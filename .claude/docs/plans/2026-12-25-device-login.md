@@ -126,17 +126,20 @@ Spec: `.claude/docs/specs/2026-12-25-device-login-design.md`. Lies sie vor jeder
 - Thorben bestätigt: keine Abfrage mehr auf seinen Geräten.
 - Basic Auth ist entfernt.
 
-## Phase 5 (optional, nur bei Local-Mode): eine Abfrage für Tor und App
+## Phase 5 (zurückgestellt): Tor-Passkey öffnet auch die App-Sitzung
 
-**Aufgaben**
+Der Pi läuft nicht im Local-Mode. Die App-Anmeldung läuft über Telegram, und zwar mit demselben Bot wie die Alarme (`TRADOOR_TELEGRAM_TOKEN`, `bins/server/src/main.rs:104-107`, `telegram.rs:1-3`, `account.rs:34-131`). Weil die App-Sitzung 400 Tage gleitend gilt, fragt sie nur einmal pro neuem Browser-Kontext. Diese Phase wird nur gebaut, wenn Thorben nach Phase 4 sagt, dass ihn das noch stört.
 
-1. Klären, ob der Pi im Local-Mode läuft (`TRADOOR_LOCAL_PASSWORD`). Wenn nicht, entfällt die Phase.
-2. Nach einem frischen, erfolgreichen `login/finish` gibt die Tor-Seite einen einmaligen, 60 Sekunden gültigen Gutschein zurück. Die App löst ihn bei `POST /api/account/local` statt des Passworts ein. Ein bloßes Geräte-Cookie reicht dafür nicht.
-3. Die Berührung von `local.rs` bleibt eine kleine Funktion, damit Upstream-Merges leicht bleiben.
+**Aufgaben (falls gebaut)**
+
+1. Verknüpfen: Ein Browser mit gültiger App-Sitzung des Telegram-Kontos und gültigem Tor-Cookie hinterlegt die Konto-ID (`owner`) in `gate_meta`. Das geschieht einmal und ist in `/gate/devices` sichtbar und lösbar.
+2. Nach einem frischen, erfolgreichen `login/finish` gibt die Tor-Seite einen einmaligen, 60 Sekunden gültigen Gutschein zurück. Ein bloßes Geräte-Cookie reicht dafür nicht.
+3. Die App löst den Gutschein mit `POST /api/account/gate` ein und bekommt eine gewöhnliche Sitzung: `Sessions::open(owner, "gate", …)` mit eigenem `provider`. So beendet `close_via` sie gezielt, und „überall abmelden“ wirkt wie bisher.
+4. Die Berührung von upstream-Dateien bleibt bei einer Route in `account.rs` bzw. `main.rs`. `session.rs` bleibt unverändert.
 
 **Tests**
 
-- PG: Der Gutschein wirkt einmal und verfällt. Ohne frische Passkey-Prüfung gibt es keinen Gutschein.
-- Die bestehenden Tests in `local.rs` bleiben grün.
+- PG: Der Gutschein wirkt einmal und verfällt. Ohne frische Passkey-Prüfung gibt es keinen Gutschein. Ohne Verknüpfung gibt es keine Sitzung. Nach dem Lösen der Verknüpfung gibt es ebenfalls keine Sitzung.
+- Die bestehenden Tests zu Sitzungen und Konten bleiben grün.
 
-**Abnahme:** Auf einem neuen Gerät führt eine Face-ID-Abfrage direkt in die angemeldete App. Der Schlüsselspeicher verlangt weiterhin seine Passphrase, falls eine gesetzt ist.
+**Abnahme:** Auf einem neuen Gerät führt eine Face-ID-Abfrage direkt in die angemeldete App, ohne Telegram. Der Schlüsselspeicher verlangt weiterhin seine Passphrase, falls eine gesetzt ist.

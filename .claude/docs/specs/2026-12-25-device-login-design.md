@@ -44,7 +44,7 @@ Die sichere Form von „dieses Gerät darf rein“ ist ein **Passkey**. Das ist 
 
 ## Nicht-Ziele
 
-- Die App-Anmeldung über Telegram, Discord oder Local-Mode ändert sich nicht (siehe Phase 5, optional).
+- Die App-Anmeldung über Telegram ändert sich nicht (siehe Phase 5, optional und zurückgestellt).
 - Kein Mehrbenutzer-System. Das Tor kennt einen Besitzer, nämlich Thorben.
 - Keine Änderung am Schlüsselspeicher.
 
@@ -66,9 +66,9 @@ Die sichere Form von „dieses Gerät darf rein“ ist ein **Passkey**. Das ist 
 | Code im Fork | Neues, abgekapseltes Modul plus eine kleine Seite; per Umgebungsvariable aus | Keiner | Keiner | Keiner |
 | Betrieb auf dem Pi | Kein zusätzlicher Dienst | Zweiter Dienst mit eigener Konfiguration, eigenen Updates und eigener Datenbank | Eigene kleine CA | Wie bisher |
 | Sicherheit | WebAuthn (phishingfest, Gerät und Biometrie); Krypto aus `webauthn-rs`; die Ablauflogik schreiben wir selbst | Weit genutzt und geprüft | Sehr stark, aber Bedienung schwach | Passwort ist erratbar und wird bei jedem Start eingegeben |
-| Single Sign-on mit der App | Möglich (Phase 5) | Nein | Nein | Nein |
+| Single Sign-on mit der App | Möglich (Phase 5, zurückgestellt) | Nein | Nein | Nein |
 
-**Entscheidung: A.** Thorbens Antwort auf die Rückfrage kam nicht zurück (der Orchestrator hat ohne Antwort beendet). Ich habe deshalb nach meiner Empfehlung entschieden. Er kann das beim Review umwerfen.
+**Entscheidung (Thorben, 2026-12-25): A.**
 
 Gründe für A:
 - Es ist der einzige Ansatz mit echter Geräteliste und sofortigem Widerruf.
@@ -79,7 +79,7 @@ B ist die solide Ausweichlösung, falls kein eigener Auth-Code in den Fork soll.
 
 ## Entscheidungen
 
-Thorben hat diese Punkte nicht beantwortet. Es sind meine Empfehlungen, er kann sie beim Review korrigieren.
+Punkte 1 bis 4 hat Thorben am 2026-12-25 bestätigt (über den Orchestrator). Punkt 5 ist aus der Umgebung des Pi und dem Code abgeleitet.
 
 1. **Bauweise:** A (siehe oben).
 2. **Wie lange ein Gerät freigegeben bleibt:** 400 Tage gleitend, wie die App-Sitzung. Bei Nutzung wird höchstens stündlich verlängert. Nach 400 Tagen ohne Nutzung läuft die Freigabe auch serverseitig ab. Face ID kommt nur, wenn kein gültiges Geräte-Cookie da ist.
@@ -91,7 +91,9 @@ Thorben hat diese Punkte nicht beantwortet. Es sind meine Empfehlungen, er kann 
    - Basic Auth wird nach der Umstellung entfernt. Es gibt kein dauerhaftes Passwort mehr.
    - Wenn alle Geräte weg sind, erzeugt ein Befehl auf dem Pi per SSH einen Einrichtungslink: `tradoor-server gate enrol --name <Gerät>`.
    - Zusätzlich gibt es beim ersten Einrichten einen einmaligen Wiederherstellungscode zum Ausdrucken oder für den Passwortmanager. Er ist 128 Bit lang und wird nur als Hash gespeichert. Er erlaubt genau eine neue Passkey-Registrierung und wird dabei ersetzt.
-5. **Local-Mode oder Telegram/Discord in der App:** offen. Phase 5 ist deshalb optional und nur für Local-Mode gedacht. Ein bestandenes Tor darf dort zusätzlich eine App-Sitzung des Local-Kontos öffnen, statt nach `TRADOOR_LOCAL_PASSWORD` zu fragen.
+5. **App-Anmeldung auf dem Pi:** kein Local-Mode. Die Umgebungsdatei des Pi enthält kein `TRADOOR_LOCAL_PASSWORD`, nur `TRADOOR_TELEGRAM_TOKEN`; der Orchestrator hat das nur lesend und nur anhand der Variablennamen geprüft. Laut Code startet dieser eine Token den Bot für **beides**: Alarme **und** die Anmeldung in der App mit Telegram (`bins/server/src/main.rs:104-107`, Start in `main.rs:283-301`, Modulkommentar `telegram.rs:1-3`, Bestätigung im Chat `telegram.rs:482` mit `account.rs:34-131`). Die App-Anmeldung läuft also über Telegram.
+   - Sie ist selten: Die App-Sitzung gilt 400 Tage gleitend, eine Anmeldung kommt nur einmal pro neuem Browser-Kontext.
+   - Folge: Phase 5 wird **zurückgestellt**. Statt der Local-Mode-Variante ist sie als „Tor-Passkey öffnet auch eine App-Sitzung des verknüpften Telegram-Kontos“ beschrieben. Sie wird erst gebaut, wenn Thorben nach Phase 4 sagt, dass ihn die Telegram-Anmeldung noch stört.
 
 ## Entwurf
 
@@ -166,7 +168,7 @@ tradoor_gate=<64 hex>; Path=/; Max-Age=34560000; HttpOnly; Secure; SameSite=Lax
 
 - Das Tor gibt nichts heraus, was den Schlüsselspeicher öffnet. Der Kontoschlüssel (Schicht 3 in `web/src/trade/keystore.ts`) kommt weiterhin nur an einen Browser, der in der App angemeldet ist. Die Passphrase (Schicht 4) und ihre Sperre nach Zeit bleiben unverändert.
 - Das Tor ist eine zusätzliche äußere Schicht.
-- Phase 5 (Local-Mode Single Sign-on) setzt eine App-Sitzung nur nach einer frischen Passkey-Prüfung mit `userVerification`. Ein bloßes Geräte-Cookie reicht dafür nicht. So wird aus einem gestohlenen Geräte-Cookie keine App-Sitzung.
+- Die zurückgestellte Phase 5 (App-Sitzung per Tor-Passkey) setzt eine App-Sitzung nur nach einer frischen Passkey-Prüfung mit `userVerification`. Ein bloßes Geräte-Cookie reicht dafür nicht. So wird aus einem gestohlenen Geräte-Cookie keine App-Sitzung.
 
 ### Sicherheit
 
