@@ -1,0 +1,42 @@
+// Velo · Aggregated Volume
+// Velo's Aggregated Volume and Aggregated Spot Volume in one pane, two lines:
+// the chart coin's volume on Velo's eight perpetuals, and on its four spot
+// markets (Binance and Bybit tether, OKX tether, Coinbase dollar). The three
+// coin-margined perpetuals (Binance, Bybit and OKX USD) are not readable yet:
+// their boxes read nothing and the title says how many perpetuals count.
+// Dollars are each bar's volume times its close for now, marked (≈). Each
+// market is volume("bybit-perp") and the like.
+pane own
+input binance = true "Binance USDT Perp"
+input bybit = true "Bybit USDT Perp"
+input okx = true "OKX USDT Swap"
+input deribit = true "Deribit USD Perp"
+input hyperliquid = true "Hyperliquid USD Perp"
+input binanceusd = true "Binance USD Perp"
+input bybitusd = true "Bybit USD Perp"
+input okxusd = true "OKX USD Perp"
+input sbinance = true "Binance USDT"
+input scoinbase = true "Coinbase USD"
+input sbybit = true "Bybit USDT"
+input sokx = true "OKX USDT"
+input measure = "Dollars" from "Dollars", "Coins" "Measure"
+
+// The title counts the perpetuals this script can read out of the eight ticked.
+title("Velo · Aggregated Volume · " + (measure == "Dollars" ? "USD (≈)" : "Coin") + " · " + str((binance ? 1 : 0) + (bybit ? 1 : 0) + (okx ? 1 : 0) + (deribit ? 1 : 0) + (hyperliquid ? 1 : 0)) + " of 8 perps")
+
+// One market's volume on this bar, in coins or dollars; na where it had no bar.
+fn size(on, market) {
+  v = on ? volume(market) : na
+  return measure == "Dollars" ? v * close(market) : v
+}
+
+// Markets added up; na only when none of them had a bar.
+fn add(a, b) {
+  return isna(a) and isna(b) ? na : nz(a) + nz(b)
+}
+
+perp = add(add(add(add(size(binance, "binance-perp"), size(bybit, "bybit-perp")), size(okx, "okx-perp")), size(deribit, "deribit-perp")), size(hyperliquid, "hyperliquid-perp"))
+spot = add(add(add(size(sbinance, "binance-spot"), size(scoinbase, "coinbase-spot@USD")), size(sbybit, "bybit-spot")), size(sokx, "okx-spot"))
+
+plot(perp, "Volume", #2962ff)
+plot(spot, "Spot Volume", #f0b90b)

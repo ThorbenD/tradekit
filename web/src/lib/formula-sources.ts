@@ -16,6 +16,7 @@ import aggregatedfunding from '../../../crates/frost-script/sources/aggregatedfu
 import longshortratio from '../../../crates/frost-script/sources/longshortratio.frost?raw';
 import aggregatedliquidations from '../../../crates/frost-script/sources/aggregatedliquidations.frost?raw';
 import aggregatedvolume from '../../../crates/frost-script/sources/aggregatedvolume.frost?raw';
+import velovolume from '../../../crates/frost-script/sources/velovolume.frost?raw';
 import wavetrendmtf from '../../../crates/frost-script/sources/wavetrendmtf.frost?raw';
 import coinbasepremium from '../../../crates/frost-script/sources/coinbasepremium.frost?raw';
 import fedspread from '../../../crates/frost-script/sources/fedspread.frost?raw';
@@ -87,6 +88,12 @@ export const BUILT_IN: Record<string, { name: string; about: string; keywords: s
     where: 'own pane',
     about: 'One coin’s volume on each exchange you tick, added up into one bar: perpetuals, spot or both, in coins or dollars, green where buyers took more across them and red where sellers did. A Frost Script: each exchange is volume("bybit-perp").',
     keywords: 'aggregated volume exchanges combined total multi exchange perp spot coins dollars binance bybit okx coinbase frost script',
+  },
+  'tradoor.velovolume': {
+    name: 'Velo · Aggregated Volume',
+    where: 'own pane',
+    about: 'Velo’s Aggregated Volume and Aggregated Spot Volume as two lines: the coin’s volume on Velo’s eight perpetuals and on Binance, Coinbase, Bybit and OKX spot, in dollars or coins. The coin-margined perpetuals are not read yet; the title counts the perpetuals that are. A Frost Script: each market is volume("bybit-perp").',
+    keywords: 'velo aggregated volume spot volume perp perpetual exchanges combined total dollars coins binance bybit okx deribit hyperliquid coinbase frost script',
   },
   'tradoor.aggregatedliquidations': {
     name: 'Aggregated Liquidations',
@@ -162,7 +169,7 @@ export const BUILT_IN: Record<string, { name: string; about: string; keywords: s
   },
 };
 
-export const SCRIPTS: Record<string, string> = { 'tradoor.cvdaggregated': cvdaggregated, 'tradoor.wavetrendmtf': wavetrendmtf, 'tradoor.aggregatedvolume': aggregatedvolume, 'tradoor.aggregatedliquidations': aggregatedliquidations, 'tradoor.aggregatedfunding': aggregatedfunding, 'tradoor.longshortratio': longshortratio, 'tradoor.coinbasepremium': coinbasepremium, 'tradoor.fedspread': fedspread, 'tradoor.flowmarks': flowmarks, 'tradoor.fvg': fvg, 'tradoor.anchorlevels': anchorlevels, 'tradoor.pvsra': pvsra, 'tradoor.obv': obv, 'tradoor.emacross': emacross, 'tradoor.smacross': smacross };
+export const SCRIPTS: Record<string, string> = { 'tradoor.cvdaggregated': cvdaggregated, 'tradoor.wavetrendmtf': wavetrendmtf, 'tradoor.aggregatedvolume': aggregatedvolume, 'tradoor.velovolume': velovolume, 'tradoor.aggregatedliquidations': aggregatedliquidations, 'tradoor.aggregatedfunding': aggregatedfunding, 'tradoor.longshortratio': longshortratio, 'tradoor.coinbasepremium': coinbasepremium, 'tradoor.fedspread': fedspread, 'tradoor.flowmarks': flowmarks, 'tradoor.fvg': fvg, 'tradoor.anchorlevels': anchorlevels, 'tradoor.pvsra': pvsra, 'tradoor.obv': obv, 'tradoor.emacross': emacross, 'tradoor.smacross': smacross };
 
 /** One of them, as the Community gives a script; not found, as it says so. */
 export function builtIn(id: string): CommunityScript & { source: string } {

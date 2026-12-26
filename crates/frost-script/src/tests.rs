@@ -82,6 +82,7 @@ fn source(name: &str) -> &'static str {
         "flowmarks" => include_str!("../sources/flowmarks.frost"),
         "fvg" => include_str!("../sources/fvg.frost"),
         "aggregatedvolume" => include_str!("../sources/aggregatedvolume.frost"),
+        "velovolume" => include_str!("../sources/velovolume.frost"),
         "aggregatedliquidations" => include_str!("../sources/aggregatedliquidations.frost"),
         "aggregatedfunding" => include_str!("../sources/aggregatedfunding.frost"),
         "longshortratio" => include_str!("../sources/longshortratio.frost"),
@@ -849,6 +850,30 @@ fn aggregated_volume_adds_up_each_ticked_exchange_coloured_by_their_delta() {
     assert_eq!(line(&out, "Volume"), vec![60.0; n]);
     let usd = run_given("aggregatedvolume", &[0.0, 0.0, 1.0], &bare, |m| if m == "bybit-perp" { [vec![1.0; n], vec![2.0; n], vec![0.5; n], vec![2.0; n], vec![10.0; n], vec![3.0; n]] } else { [vec![], vec![], vec![], vec![], vec![], vec![]] });
     assert_eq!(line(&usd, "Volume"), vec![20.0; n], "Bybit alone listed, in dollars");
+}
+
+#[test]
+fn velo_volume_draws_perp_and_spot_as_two_series() {
+    let (time, [open, high, low, close, volume], _) = two_markets();
+    let bare = Bars { time: &time, open: &open, high: &high, low: &low, close: &close, volume: &volume, buy: &[], others: &[] };
+    let first = run(source("velovolume"), &[], &bare, 2).unwrap();
+    // Velo's eight perpetuals as far as tradoor lists them (the coin-margined three come later), and its four spot markets.
+    assert_eq!(first.wanted, ["binance-perp", "bybit-perp", "okx-perp", "deribit-perp", "hyperliquid-perp", "binance-spot", "coinbase-spot@USD", "bybit-spot", "okx-spot"]);
+    assert_eq!(first.title.as_deref(), Some("Velo · Aggregated Volume · USD (≈) · 5 of 8 perps"));
+    let n = time.len();
+    // Every market 10 a bar at 2.
+    let given = |_: &str| [vec![2.0; n], vec![2.0; n], vec![2.0; n], vec![2.0; n], vec![10.0; n], vec![5.0; n]];
+    let usd = run_given("velovolume", &[], &bare, given);
+    assert_eq!(line(&usd, "Volume"), vec![100.0; n], "five perps, 10 coins at 2 each");
+    assert_eq!(line(&usd, "Spot Volume"), vec![80.0; n], "four spot markets");
+    // Measure: Coins (the 13th input, after eight perp and four spot boxes).
+    let mut coins = vec![1.0; 12];
+    coins.push(1.0);
+    let out = run_given("velovolume", &coins, &bare, given);
+    assert_eq!((line(&out, "Volume").to_vec(), line(&out, "Spot Volume").to_vec()), (vec![50.0; n], vec![40.0; n]));
+    // A market with no bar adds nothing; none at all leaves the bar empty rather than zero.
+    let empty = run_given("velovolume", &[], &bare, |_| [vec![], vec![], vec![], vec![], vec![], vec![]]);
+    assert!(line(&empty, "Volume").iter().all(|v| v.is_nan()));
 }
 
 #[test]
