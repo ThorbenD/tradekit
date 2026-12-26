@@ -115,24 +115,27 @@ pub enum Ask {
     Post(Value),
 }
 
-/// The bars of `step` (a minute or an hour) from `from` on, at most a page of
-/// them; None where the market does not list the coin.
-pub fn ask(market: Market, coin: &Coin, step: i64, from: i64) -> Option<Ask> {
+/// The bars of `step` (a minute or an hour) from `from` until `until`, at most
+/// a page of them; None where the market does not list the coin. Only the bars
+/// wanted are asked for: Binance weighs a request by its limit, Hyperliquid by
+/// its span.
+pub fn ask(market: Market, coin: &Coin, step: i64, from: i64, until: i64) -> Option<Ask> {
     let (name, bare) = (&coin.name, &coin.bare);
     let hourly = step == HOUR;
-    let end = from + market.page() * step - 1;
+    let n = (until.saturating_sub(from).saturating_add(step - 1) / step).clamp(1, market.page());
+    let end = from + n * step - 1;
     let coin_margined = coin.mult == 1.0;
     Some(Ask::Get(match market {
-        Market::BinanceUsdt => format!("{}/fapi/v1/klines?symbol={name}USDT&interval={}&startTime={from}&endTime={end}&limit=1500", oi::BINANCE, if hourly { "1h" } else { "1m" }),
-        Market::BinanceUsd if coin_margined => format!("{BINANCE_COIN}/dapi/v1/klines?symbol={bare}USD_PERP&interval={}&startTime={from}&endTime={end}&limit=1500", if hourly { "1h" } else { "1m" }),
-        Market::BinanceSpot => format!("{BINANCE_SPOT}/api/v3/klines?symbol={bare}USDT&interval={}&startTime={from}&endTime={end}&limit=1000", if hourly { "1h" } else { "1m" }),
-        Market::BybitUsdt => format!("{}/v5/market/kline?category=linear&symbol={name}USDT&interval={}&start={from}&end={end}&limit=1000", oi::BYBIT, if hourly { "60" } else { "1" }),
-        Market::BybitUsd if coin_margined => format!("{}/v5/market/kline?category=inverse&symbol={bare}USD&interval={}&start={from}&end={end}&limit=1000", oi::BYBIT, if hourly { "60" } else { "1" }),
-        Market::BybitSpot => format!("{}/v5/market/kline?category=spot&symbol={bare}USDT&interval={}&start={from}&end={end}&limit=1000", oi::BYBIT, if hourly { "60" } else { "1" }),
+        Market::BinanceUsdt => format!("{}/fapi/v1/klines?symbol={name}USDT&interval={}&startTime={from}&endTime={end}&limit={n}", oi::BINANCE, if hourly { "1h" } else { "1m" }),
+        Market::BinanceUsd if coin_margined => format!("{BINANCE_COIN}/dapi/v1/klines?symbol={bare}USD_PERP&interval={}&startTime={from}&endTime={end}&limit={n}", if hourly { "1h" } else { "1m" }),
+        Market::BinanceSpot => format!("{BINANCE_SPOT}/api/v3/klines?symbol={bare}USDT&interval={}&startTime={from}&endTime={end}&limit={n}", if hourly { "1h" } else { "1m" }),
+        Market::BybitUsdt => format!("{}/v5/market/kline?category=linear&symbol={name}USDT&interval={}&start={from}&end={end}&limit={n}", oi::BYBIT, if hourly { "60" } else { "1" }),
+        Market::BybitUsd if coin_margined => format!("{}/v5/market/kline?category=inverse&symbol={bare}USD&interval={}&start={from}&end={end}&limit={n}", oi::BYBIT, if hourly { "60" } else { "1" }),
+        Market::BybitSpot => format!("{}/v5/market/kline?category=spot&symbol={bare}USDT&interval={}&start={from}&end={end}&limit={n}", oi::BYBIT, if hourly { "60" } else { "1" }),
         // OKX answers bars older than `after` and newer than `before`.
-        Market::OkxUsdt => format!("{}/api/v5/market/history-candles?instId={bare}-USDT-SWAP&bar={}&after={}&before={}&limit=100", oi::OKX, if hourly { "1H" } else { "1m" }, end + 1, from - 1),
-        Market::OkxUsd if coin_margined => format!("{}/api/v5/market/history-candles?instId={bare}-USD-SWAP&bar={}&after={}&before={}&limit=100", oi::OKX, if hourly { "1H" } else { "1m" }, end + 1, from - 1),
-        Market::OkxSpot => format!("{}/api/v5/market/history-candles?instId={bare}-USDT&bar={}&after={}&before={}&limit=100", oi::OKX, if hourly { "1H" } else { "1m" }, end + 1, from - 1),
+        Market::OkxUsdt => format!("{}/api/v5/market/history-candles?instId={bare}-USDT-SWAP&bar={}&after={}&before={}&limit={n}", oi::OKX, if hourly { "1H" } else { "1m" }, end + 1, from - 1),
+        Market::OkxUsd if coin_margined => format!("{}/api/v5/market/history-candles?instId={bare}-USD-SWAP&bar={}&after={}&before={}&limit={n}", oi::OKX, if hourly { "1H" } else { "1m" }, end + 1, from - 1),
+        Market::OkxSpot => format!("{}/api/v5/market/history-candles?instId={bare}-USDT&bar={}&after={}&before={}&limit={n}", oi::OKX, if hourly { "1H" } else { "1m" }, end + 1, from - 1),
         Market::DeribitUsd if coin_margined && matches!(bare.as_str(), "BTC" | "ETH") => {
             format!("{}/api/v2/public/get_tradingview_chart_data?instrument_name={bare}-PERPETUAL&resolution={}&start_timestamp={from}&end_timestamp={end}", oi::DERIBIT, if hourly { "60" } else { "1" })
         }
@@ -217,6 +220,28 @@ pub fn parse(market: Market, coin: &Coin, v: &Value) -> Vec<Bar> {
     out
 }
 
+/// A market that leaves out a minute without trades (Hyperliquid, Coinbase):
+/// each closed step from `known` (else its first bar: before it lies what it
+/// no longer keeps) until `until` that it answered without a bar is a step of
+/// nothing traded. The step `until` lies in is still forming and left open.
+pub fn sparse(market: Market, mut bars: Vec<Bar>, step: i64, known: Option<i64>, until: i64) -> Vec<Bar> {
+    if !matches!(market, Market::HyperliquidUsd | Market::CoinbaseSpot) {
+        return bars;
+    }
+    let Some(mut t) = known.or_else(|| bars.first().map(|b| b.time)) else { return bars };
+    t -= t.rem_euclid(step);
+    let end = until - until.rem_euclid(step);
+    let have: HashSet<i64> = bars.iter().map(|b| b.time).collect();
+    while t < end {
+        if !have.contains(&t) {
+            bars.push(Bar { time: t, base: 0.0, quote: 0.0 });
+        }
+        t += step;
+    }
+    bars.sort_by_key(|b| b.time);
+    bars
+}
+
 /// Markets' bars as rows of every column, NaN where a market had none, oldest first.
 pub fn rows(bars: &[(Market, Vec<Bar>)]) -> Vec<(i64, [f64; WIDTH])> {
     let mut out: std::collections::BTreeMap<i64, [f64; WIDTH]> = Default::default();
@@ -267,6 +292,13 @@ const PAGE_PAUSE: Duration = Duration::from_millis(250);
 const PAGE_TRIES: u32 = 5;
 const PAGE_RETRY: Duration = Duration::from_secs(5);
 
+/// Whether an exchange's refusal says it does not list the coin (Binance's 400,
+/// Coinbase's 404, Hyperliquid's 500 with nothing in it), rather than that it
+/// is busy or away: such a market has no bars, and its history is whole.
+fn not_listed(error: &str) -> bool {
+    error.starts_with("400 ") || error.starts_with("404 ") || error == "500 Internal Server Error: null"
+}
+
 /// How long the server's own limits held a request back, from their error.
 fn held_for(error: &str) -> Option<Duration> {
     let secs: u64 = error.split(" held back for ").nth(1)?.split(' ').next()?.parse().ok()?;
@@ -299,12 +331,17 @@ pub struct Recorder {
     filled: Mutex<HashSet<String>>,
     /// One coin's history at a time, so a dozen coins starting do not crowd the exchanges.
     filling: tokio::sync::Mutex<()>,
+    /// Markets found not to list a coin, and when: not asked again every minute.
+    unlisted: Mutex<std::collections::HashMap<(String, Market), std::time::Instant>>,
 }
+
+/// How long a market found not to list a coin is left unasked.
+const UNLISTED_FOR: Duration = Duration::from_secs(6 * 3600);
 
 impl Recorder {
     pub async fn start(pool: deadpool_postgres::Pool, oi: Arc<oi::Recorder>, archive: Arc<archive::Archive>, doh: &Arc<crate::dns::Doh>) -> anyhow::Result<Arc<Self>> {
         pool.get().await?.batch_execute(TABLE).await?;
-        let recorder = Arc::new(Self { pool, http: Http::new(doh)?, oi, archive, filled: Mutex::new(HashSet::new()), filling: tokio::sync::Mutex::new(()) });
+        let recorder = Arc::new(Self { pool, http: Http::new(doh)?, oi, archive, filled: Mutex::new(HashSet::new()), filling: tokio::sync::Mutex::new(()), unlisted: Mutex::new(Default::default()) });
         tokio::spawn(recorder.clone().poll());
         Ok(recorder)
     }
@@ -313,8 +350,8 @@ impl Recorder {
         self.oi.coins()
     }
 
-    async fn fetch(&self, market: Market, coin: &Coin, step: i64, from: i64) -> Result<Vec<Bar>, String> {
-        let Some(ask) = ask(market, coin, step, from) else { return Ok(Vec::new()) };
+    async fn fetch(&self, market: Market, coin: &Coin, step: i64, from: i64, until: i64) -> Result<Vec<Bar>, String> {
+        let Some(ask) = ask(market, coin, step, from, until) else { return Ok(Vec::new()) };
         let v = match ask {
             Ask::Get(url) => self.http.get(&url).await?,
             Ask::Post(body) => self.http.post(oi::HYPERLIQUID, &body).await?,
@@ -336,13 +373,31 @@ impl Recorder {
                 }
                 let mut reads = JoinSet::new();
                 for market in Market::ALL {
+                    if self.unlisted.lock().is_ok_and(|u| u.get(&(name.clone(), market)).is_some_and(|at| at.elapsed() < UNLISTED_FOR)) {
+                        continue;
+                    }
                     let (me, coin) = (self.clone(), coin.clone());
-                    reads.spawn(async move { (market, me.fetch(market, &coin, MINUTE, minute - (RECENT - 1) * MINUTE).await) });
+                    let from = minute - (RECENT - 1) * MINUTE;
+                    reads.spawn(async move {
+                        // Held back by the limits: once more within the minute, so a busy
+                        // moment leaves no hole the next read would no longer cover.
+                        let mut read = me.fetch(market, &coin, MINUTE, from, minute + MINUTE).await;
+                        if let Some(wait) = read.as_ref().err().and_then(|e| held_for(e)).filter(|w| *w < Duration::from_secs(30)) {
+                            tokio::time::sleep(wait).await;
+                            read = me.fetch(market, &coin, MINUTE, from, minute + MINUTE).await;
+                        }
+                        (market, read.map(|bars| sparse(market, bars, MINUTE, Some(from), now_ms())))
+                    });
                 }
                 let mut bars = Vec::new();
                 while let Some(Ok((market, read))) = reads.join_next().await {
                     match read {
                         Ok(list) => bars.push((market, list)),
+                        Err(e) if not_listed(&e) => {
+                            if let Ok(mut u) = self.unlisted.lock() {
+                                u.insert((name.clone(), market), std::time::Instant::now());
+                            }
+                        }
                         Err(e) => tracing::debug!(coin = %name, market = market.id(), error = %e, "volume read failed"),
                     }
                 }
@@ -450,8 +505,14 @@ impl Recorder {
         let mut at = from;
         let mut tries = 0;
         while at < until {
-            match self.fetch(market, coin, step, at).await {
-                Ok(page) => out.extend(page.into_iter().filter(|b| b.time >= at && b.time < until)),
+            match self.fetch(market, coin, step, at, until).await {
+                Ok(page) => {
+                    let end = (at + market.page() * step).min(until);
+                    // Past its first bar a quiet step is zero; before it, unknown.
+                    let known = (!out.is_empty()).then_some(at);
+                    out.extend(sparse(market, page, step, known, end.min(now_ms())).into_iter().filter(|b| b.time >= at && b.time < until));
+                }
+                Err(e) if not_listed(&e) => return (out, true),
                 // Held back by the server's own limits, or refused once: the same page
                 // again a little later, so a busy exchange leaves no hole in the history.
                 Err(e) if tries < PAGE_TRIES => {
@@ -613,8 +674,8 @@ mod tests {
         assert!(close(spot[0].base, 5000.0) && close(spot[0].quote, 60.0));
         let perp = parse(Market::BinanceUsdt, &pepe, &v(r#"[[1,"0","0","0","0","5000",2,"60",0,"0","0","0"]]"#));
         assert!(close(perp[0].base, 5000.0), "1000PEPEUSDT counts thousands already");
-        assert_eq!(ask(Market::BinanceUsd, &pepe, MINUTE, 0), None, "no coin-margined thousand-coin contract");
-        assert_eq!(ask(Market::DeribitUsd, &Coin::parse("SOL").unwrap(), MINUTE, 0), None, "Deribit's dollar perpetuals are BTC and ETH");
+        assert_eq!(ask(Market::BinanceUsd, &pepe, MINUTE, 0, HOUR), None, "no coin-margined thousand-coin contract");
+        assert_eq!(ask(Market::DeribitUsd, &Coin::parse("SOL").unwrap(), MINUTE, 0, HOUR), None, "Deribit's dollar perpetuals are BTC and ETH");
     }
 
     #[test]
@@ -626,12 +687,40 @@ mod tests {
 
     #[test]
     fn requests_ask_for_a_page_from_the_start() {
-        let Some(Ask::Get(url)) = ask(Market::OkxUsd, &btc(), MINUTE, 60_000) else { panic!() };
+        let Some(Ask::Get(url)) = ask(Market::OkxUsd, &btc(), MINUTE, 60_000, i64::MAX) else { panic!() };
         assert!(url.ends_with("instId=BTC-USD-SWAP&bar=1m&after=6060000&before=59999&limit=100"), "{url}");
-        let Some(Ask::Get(url)) = ask(Market::CoinbaseSpot, &btc(), HOUR, 3_600_000) else { panic!() };
+        let Some(Ask::Get(url)) = ask(Market::CoinbaseSpot, &btc(), HOUR, 3_600_000, i64::MAX) else { panic!() };
         assert!(url.ends_with("BTC-USD/candles?granularity=3600&start=3600&end=1083599"), "{url}");
-        let Some(Ask::Post(body)) = ask(Market::HyperliquidUsd, &btc(), MINUTE, 0) else { panic!() };
+        let Some(Ask::Post(body)) = ask(Market::HyperliquidUsd, &btc(), MINUTE, 0, i64::MAX) else { panic!() };
         assert_eq!(body["req"]["endTime"], 5000 * MINUTE - 1);
+        // The minute's read asks for its three bars only: Hyperliquid counts the span, Binance the limit.
+        let Some(Ask::Post(body)) = ask(Market::HyperliquidUsd, &btc(), MINUTE, 0, 3 * MINUTE) else { panic!() };
+        assert_eq!(body["req"]["endTime"], 3 * MINUTE - 1);
+        let Some(Ask::Get(url)) = ask(Market::BinanceUsdt, &btc(), MINUTE, 0, 3 * MINUTE) else { panic!() };
+        assert!(url.ends_with("startTime=0&endTime=179999&limit=3"), "{url}");
+        let Some(Ask::Get(url)) = ask(Market::OkxSpot, &btc(), MINUTE, 0, 3 * MINUTE) else { panic!() };
+        assert!(url.ends_with("after=180000&before=-1&limit=3"), "{url}");
+    }
+
+    #[test]
+    fn a_market_not_listing_the_coin_is_a_whole_answer_of_nothing() {
+        assert!(not_listed(r#"400 Bad Request: {"code":-1121,"msg":"Invalid symbol."}"#), "Binance");
+        assert!(not_listed(r#"404 Not Found: {"message":"NotFound"}"#), "Coinbase");
+        assert!(not_listed("500 Internal Server Error: null"), "Hyperliquid");
+        assert!(!not_listed("429 Too Many Requests: slow down") && !not_listed("418 I'm a teapot: banned") && !not_listed("403 Forbidden: waf"));
+        assert!(!not_listed("502 Bad Gateway: <html>") && !not_listed("error sending request"));
+    }
+
+    #[test]
+    fn a_quiet_minute_on_a_market_that_leaves_it_out_is_zero_after_its_first_bar() {
+        let bar = |time, base| Bar { time, base, quote: base * 2.0 };
+        let got = sparse(Market::HyperliquidUsd, vec![bar(2 * MINUTE, 1.0), bar(4 * MINUTE, 3.0)], MINUTE, None, 6 * MINUTE + 30_000);
+        assert_eq!(got.iter().map(|b| (b.time / MINUTE, b.base)).collect::<Vec<_>>(), vec![(2, 1.0), (3, 0.0), (4, 3.0), (5, 0.0)], "before its first bar unknown, the forming minute left open");
+        assert_eq!(sparse(Market::CoinbaseSpot, vec![], MINUTE, None, 6 * MINUTE), vec![], "nothing answered is nothing known");
+        let quiet = sparse(Market::CoinbaseSpot, vec![], MINUTE, Some(3 * MINUTE), 5 * MINUTE + 1);
+        assert_eq!(quiet.iter().map(|b| (b.time / MINUTE, b.base)).collect::<Vec<_>>(), vec![(3, 0.0), (4, 0.0)], "the last minutes asked, answered without a trade");
+        let dense = vec![bar(0, 1.0), bar(2 * MINUTE, 1.0)];
+        assert_eq!(sparse(Market::BinanceUsdt, dense.clone(), MINUTE, Some(0), 6 * MINUTE), dense, "Binance lists every minute, a gap there is not a quiet minute");
     }
 
     #[test]
