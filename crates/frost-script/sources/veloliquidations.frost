@@ -1,0 +1,28 @@
+// Velo · Aggregated Liquidations
+// Velo's Aggregated Liquidations: positions closed out on the chart coin's
+// perpetuals, added up a bar at a time, shorts above the line (each a forced
+// buy) and longs below, in coins or dollars. Read from what the tradoor server
+// keeps, from the day it began keeping each coin. For now that is every
+// exchange the server follows, summed: the boxes take effect once it keeps each
+// venue apart. As a script: volume("liquidations"), delta() shorts less longs.
+pane own
+input binance = true "Binance USDT Perp"
+input bybit = true "Bybit USDT Perp"
+input okx = true "OKX USDT Swap"
+input deribit = true "Deribit USD Perp"
+input hyperliquid = true "Hyperliquid USD Perp"
+input binanceusd = true "Binance USD Perp"
+input bybitusd = true "Bybit USD Perp"
+input okxusd = true "OKX USD Perp"
+input measure = "Coins" from "Coins", "Dollars" "Measure"
+input view = "Standard" from "Standard", "Longs", "Shorts" "View"
+
+title("Velo · Aggregated Liquidations · " + (measure == "Coins" ? "Coin" : "USD") + (view == "Standard" ? "" : " · " + view) + " · every exchange followed")
+
+market = measure == "Coins" ? "liquidations" : "liquidations-usd"
+all = volume(market)
+net = delta(market)
+
+// No colour named: above zero in the theme's up colour, below in its down colour.
+histogram(view != "Longs" ? (all + net) / 2 : na, "Shorts")
+histogram(view != "Shorts" ? -(all - net) / 2 : na, "Longs")

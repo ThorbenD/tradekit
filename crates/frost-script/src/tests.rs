@@ -83,6 +83,8 @@ fn source(name: &str) -> &'static str {
         "fvg" => include_str!("../sources/fvg.frost"),
         "aggregatedvolume" => include_str!("../sources/aggregatedvolume.frost"),
         "velovolume" => include_str!("../sources/velovolume.frost"),
+        "velofunding" => include_str!("../sources/velofunding.frost"),
+        "veloliquidations" => include_str!("../sources/veloliquidations.frost"),
         "aggregatedliquidations" => include_str!("../sources/aggregatedliquidations.frost"),
         "aggregatedfunding" => include_str!("../sources/aggregatedfunding.frost"),
         "longshortratio" => include_str!("../sources/longshortratio.frost"),
@@ -911,6 +913,53 @@ fn aggregated_funding_reads_the_average_or_the_close_in_any_hours() {
     let close_24 = run_given("aggregatedfunding", &[0.0, 24.0, 1.0], &bare, given);
     assert!(line(&close_24, "Funding").iter().all(|v| (v - 0.06).abs() < 1e-12));
     assert_eq!(close_24.title.as_deref(), Some("Aggregated Funding · 24h · Close"));
+}
+
+#[test]
+fn velo_funding_defaults_to_one_hour_close() {
+    let (time, [open, high, low, close, volume], _) = two_markets();
+    let bare = Bars { time: &time, open: &open, high: &high, low: &low, close: &close, volume: &volume, buy: &[], others: &[] };
+    let n = time.len();
+    let nan = vec![f64::NAN; n];
+    // The server's close 0.008 % per eight hours, its average 0.016.
+    let given = |m: &str| {
+        assert_eq!(m, "funding");
+        [nan.clone(), nan.clone(), nan.clone(), vec![0.008; n], vec![0.016; n], nan.clone()]
+    };
+    let out = run_given("velofunding", &[], &bare, given);
+    assert!(line(&out, "Funding").iter().all(|v| (v - 0.001).abs() < 1e-12), "{:?}", line(&out, "Funding"));
+    assert_eq!(out.title.as_deref(), Some("Velo · Aggregated Funding · 1h · Close · 5 of 8 venues"));
+    // Eight boxes, then Scaled per (1 Hour, 8 Hours, 24 Hours, 1 Year) and View (Close, Average).
+    let mut eight_average = vec![1.0; 8];
+    eight_average.extend([1.0, 1.0]);
+    let avg = run_given("velofunding", &eight_average, &bare, given);
+    assert!(line(&avg, "Funding").iter().all(|v| (v - 0.016).abs() < 1e-12));
+    let mut year = vec![1.0; 8];
+    year.push(3.0);
+    let yearly = run_given("velofunding", &year, &bare, given);
+    assert!(line(&yearly, "Funding").iter().all(|v| (v - 0.008 * 365.0 * 3.0).abs() < 1e-9), "a year is 365 days of three eight-hour periods");
+}
+
+#[test]
+fn velo_liquidations_default_to_coins() {
+    let (time, [open, high, low, close, volume], _) = two_markets();
+    let bare = Bars { time: &time, open: &open, high: &high, low: &low, close: &close, volume: &volume, buy: &[], others: &[] };
+    let n = time.len();
+    let given = |m: &str| {
+        assert_eq!(m, "liquidations");
+        [vec![10.0; n], vec![10.0; n], vec![10.0; n], vec![10.0; n], vec![10.0; n], vec![7.0; n]]
+    };
+    let out = run_given("veloliquidations", &[], &bare, given);
+    assert_eq!(line(&out, "Shorts"), vec![7.0; n]);
+    assert_eq!(line(&out, "Longs"), vec![-3.0; n]);
+    assert_eq!(out.title.as_deref(), Some("Velo · Aggregated Liquidations · Coin · every exchange followed"));
+    let mut dollars = vec![1.0; 8];
+    dollars.push(1.0);
+    let usd = run_given("veloliquidations", &dollars, &bare, |m| {
+        assert_eq!(m, "liquidations-usd");
+        [vec![10.0; n], vec![10.0; n], vec![10.0; n], vec![10.0; n], vec![10.0; n], vec![7.0; n]]
+    });
+    assert_eq!(line(&usd, "Shorts"), vec![7.0; n]);
 }
 
 #[test]

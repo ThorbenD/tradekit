@@ -17,6 +17,8 @@ import longshortratio from '../../../crates/frost-script/sources/longshortratio.
 import aggregatedliquidations from '../../../crates/frost-script/sources/aggregatedliquidations.frost?raw';
 import aggregatedvolume from '../../../crates/frost-script/sources/aggregatedvolume.frost?raw';
 import velovolume from '../../../crates/frost-script/sources/velovolume.frost?raw';
+import velofunding from '../../../crates/frost-script/sources/velofunding.frost?raw';
+import veloliquidations from '../../../crates/frost-script/sources/veloliquidations.frost?raw';
 import wavetrendmtf from '../../../crates/frost-script/sources/wavetrendmtf.frost?raw';
 import coinbasepremium from '../../../crates/frost-script/sources/coinbasepremium.frost?raw';
 import fedspread from '../../../crates/frost-script/sources/fedspread.frost?raw';
@@ -95,6 +97,18 @@ export const BUILT_IN: Record<string, { name: string; about: string; keywords: s
     about: 'Velo’s Aggregated Volume and Aggregated Spot Volume as two lines: the coin’s volume on Velo’s eight perpetuals and on Binance, Coinbase, Bybit and OKX spot, in dollars or coins. The coin-margined perpetuals are not read yet; the title counts the perpetuals that are. A Frost Script: each market is volume("bybit-perp").',
     keywords: 'velo aggregated volume spot volume perp perpetual exchanges combined total dollars coins binance bybit okx deribit hyperliquid coinbase frost script',
   },
+  'tradoor.velofunding': {
+    name: 'Velo · Aggregated Funding',
+    where: 'own pane',
+    about: 'Velo’s Aggregated Funding: the running funding rate weighted by open interest, in percent per hour, eight hours, a day or a year, each bar’s close or average. Recorded by the tradoor server, for now on five of Velo’s eight perpetuals. A Frost Script: close("funding").',
+    keywords: 'velo aggregated funding rate perpetual open interest weighted oi 1h 8h hourly yearly longs shorts pay exchanges frost script',
+  },
+  'tradoor.veloliquidations': {
+    name: 'Velo · Aggregated Liquidations',
+    where: 'own pane',
+    about: 'Velo’s Aggregated Liquidations: positions closed out each bar, shorts above the line and longs below, in coins or dollars. Kept by the tradoor server for the coins it follows, from the day it began; for now every exchange it follows, summed. A Frost Script: volume("liquidations").',
+    keywords: 'velo aggregated liquidations liqs rekt long short squeeze forced exchanges combined coins dollars frost script',
+  },
   'tradoor.aggregatedliquidations': {
     name: 'Aggregated Liquidations',
     where: 'own pane',
@@ -169,7 +183,7 @@ export const BUILT_IN: Record<string, { name: string; about: string; keywords: s
   },
 };
 
-export const SCRIPTS: Record<string, string> = { 'tradoor.cvdaggregated': cvdaggregated, 'tradoor.wavetrendmtf': wavetrendmtf, 'tradoor.aggregatedvolume': aggregatedvolume, 'tradoor.velovolume': velovolume, 'tradoor.aggregatedliquidations': aggregatedliquidations, 'tradoor.aggregatedfunding': aggregatedfunding, 'tradoor.longshortratio': longshortratio, 'tradoor.coinbasepremium': coinbasepremium, 'tradoor.fedspread': fedspread, 'tradoor.flowmarks': flowmarks, 'tradoor.fvg': fvg, 'tradoor.anchorlevels': anchorlevels, 'tradoor.pvsra': pvsra, 'tradoor.obv': obv, 'tradoor.emacross': emacross, 'tradoor.smacross': smacross };
+export const SCRIPTS: Record<string, string> = { 'tradoor.cvdaggregated': cvdaggregated, 'tradoor.wavetrendmtf': wavetrendmtf, 'tradoor.aggregatedvolume': aggregatedvolume, 'tradoor.velovolume': velovolume, 'tradoor.velofunding': velofunding, 'tradoor.veloliquidations': veloliquidations, 'tradoor.aggregatedliquidations': aggregatedliquidations, 'tradoor.aggregatedfunding': aggregatedfunding, 'tradoor.longshortratio': longshortratio, 'tradoor.coinbasepremium': coinbasepremium, 'tradoor.fedspread': fedspread, 'tradoor.flowmarks': flowmarks, 'tradoor.fvg': fvg, 'tradoor.anchorlevels': anchorlevels, 'tradoor.pvsra': pvsra, 'tradoor.obv': obv, 'tradoor.emacross': emacross, 'tradoor.smacross': smacross };
 
 /** One of them, as the Community gives a script; not found, as it says so. */
 export function builtIn(id: string): CommunityScript & { source: string } {

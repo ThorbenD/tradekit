@@ -1,0 +1,27 @@
+// Velo · Aggregated Funding
+// Velo's Aggregated Funding: the chart coin's running funding rate on its
+// perpetuals, each weighted by its open interest, in percent per one hour,
+// eight, a day or a year; each bar the rate where it closed, or its average.
+// Recorded by the tradoor server, for now on five of Velo's eight perpetuals
+// (Binance, Bybit and OKX tether, Deribit, Hyperliquid): the boxes take effect
+// once the server keeps each venue apart. As a script: close("funding").
+pane own
+input binance = true "Binance USDT Perp"
+input bybit = true "Bybit USDT Perp"
+input okx = true "OKX USDT Swap"
+input deribit = true "Deribit USD Perp"
+input hyperliquid = true "Hyperliquid USD Perp"
+input binanceusd = true "Binance USD Perp"
+input bybitusd = true "Bybit USD Perp"
+input okxusd = true "OKX USD Perp"
+input scaled = "1 Hour" from "1 Hour", "8 Hours", "24 Hours", "1 Year" "Scaled Per"
+input view = "Close" from "Close", "Average" "View"
+
+hours = scaled == "1 Hour" ? 1 : scaled == "8 Hours" ? 8 : scaled == "24 Hours" ? 24 : 8760
+title("Velo · Aggregated Funding · " + (scaled == "1 Hour" ? "1h" : scaled == "8 Hours" ? "8h" : scaled == "24 Hours" ? "24h" : "1y") + " · " + view + " · 5 of 8 venues")
+
+// The server keeps percent per eight hours; its volume is the bar's average.
+rate = (view == "Close" ? close("funding") : volume("funding")) * hours / 8
+
+// No colour named: above zero in the theme's up colour, below in its down colour.
+histogram(rate, "Funding")
