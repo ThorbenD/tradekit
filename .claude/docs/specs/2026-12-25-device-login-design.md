@@ -1,6 +1,8 @@
-# Geräte-Login ohne Passwort: Passkey-Tor statt Basic Auth
+# Geräte-Login ohne Passwort: Pocket ID und oauth2-proxy statt Basic Auth
 
 Umsetzung: `.claude/docs/plans/2026-12-25-device-login.md`.
+
+Fassung vom 2026-12-26. Die erste Fassung (eigenes Passkey-Tor im tradoor-Server) steht in der Git-Historie. Sie wurde durch einen lokalen Test fertiger FOSS-Bausteine ersetzt (siehe „Lokaler Test“).
 
 ## Anlass
 
@@ -11,178 +13,172 @@ Thorben: „Ist passwortloses Login für ausgewählte Geräte je Account möglic
 **Die App-Sitzung ist nicht schuld.**
 - Eine angemeldete tradoor-Sitzung liegt in einem httpOnly-Cookie `tradoor_session`: `Max-Age` 400 Tage, `SameSite=Strict`, `Secure`.
 - Solange das Konto genutzt wird, verlängert sie sich höchstens stündlich. Sie endet nur durch Abmelden (`bins/server/src/session.rs:42-66`, Verlängerung in `middleware`, `session.rs:286-308`).
-- Gespeichert wird nur der SHA-256 des Tokens, in `account_session` (`migrations/V33__account_session.sql`).
-- Beim Start lädt `Sessions::load` alle Sitzungen aus PostgreSQL (`session.rs:121-128`). Ein Neustart des Pi oder ein Update beendet also keine Sitzung.
+- Beim Start lädt `Sessions::load` alle Sitzungen aus PostgreSQL (`session.rs:121-128`). Ein Neustart oder Update beendet keine Sitzung.
 
-**Der Grund ist das Tor davor.** Ein unauthentifizierter `curl` gegen die Seite liefert überall `HTTP/2 401`, `server: Caddy`, `www-authenticate: Basic realm="restricted"`. Das gilt für `/`, `/api/health`, `/health`, `/manifest.webmanifest` und `/api/account/local`; geprüft am 2026-12-25 nur lesend. Diese Basic Auth steht in der Caddy-Konfiguration auf dem Pi, nicht im Repo. Thorben hat bestätigt: Dieses Tor ist die lästige Abfrage. Es soll bleiben, nur ohne Benutzername und Passwort.
+**Der Grund ist das Tor davor.** Ein unauthentifizierter `curl` gegen die Seite liefert überall `HTTP/2 401`, `server: Caddy`, `www-authenticate: Basic realm="restricted"`: für `/`, `/api/health`, `/health`, `/manifest.webmanifest` und `/api/account/local` (geprüft am 2026-12-25, nur lesend). Diese Basic Auth steht in der Caddy-Konfiguration auf dem Pi, nicht im Repo. Thorben hat bestätigt: Dieses Tor ist die lästige Abfrage. Es soll bleiben, nur ohne Benutzername und Passwort.
 
-**Warum Basic Auth ständig neu fragt:**
-- Safari und WebKit merken sich Basic-Auth-Zugangsdaten nur für die laufende Sitzung. Nach Beenden der App, nach Speicherdruck und in einer Home-Bildschirm-App (eigener Prozess, eigener Speicher) kommt der Dialog wieder.
-- Auch das Manifest und die Icons liegen hinter dem Tor. Die Home-Bildschirm-Installation lädt sie deshalb nicht sauber.
+**Warum Basic Auth ständig neu fragt:** Safari und WebKit merken sich Basic-Auth-Zugangsdaten nur für die laufende Sitzung. Nach Beenden der App, nach Speicherdruck und in einer Home-Bildschirm-App kommt der Dialog wieder.
 
-**Es ist kein trivialer Konfigurationsfehler.** Ein Fix im Repo gibt es nicht. Basic Auth einfach zu entfernen würde das gewollte Tor aufgeben.
-
-**Nebenbefund (ITP):** Safari löscht nach 7 Tagen ohne Besuch Speicher, den Skripte geschrieben haben, also `localStorage` und IndexedDB. Ausgenommen sind Home-Bildschirm-Apps. Betroffen wären die Sitzungsmarke der App (`web/src/lib/owner.ts:19`) und der Schlüsselspeicher (`web/src/trade/keystore.ts`, IndexedDB `tradoor-trade`). Das httpOnly-Cookie vom Server ist davon nicht betroffen. Für Geräte, auf denen gehandelt wird, empfiehlt sich deshalb die Home-Bildschirm-App. Das ist eine Notiz, nicht Teil dieser Änderung.
+**Nebenbefund (ITP):** Safari löscht nach 7 Tagen ohne Besuch Speicher, den Skripte geschrieben haben (`localStorage`, IndexedDB), außer in Home-Bildschirm-Apps. Betroffen wären die Sitzungsmarke der App (`web/src/lib/owner.ts:19`) und der Schlüsselspeicher (`web/src/trade/keystore.ts`). Server-Cookies sind nicht betroffen. Das ist eine Notiz, nicht Teil dieser Änderung.
 
 ## Warum nicht die MAC-Adresse
 
-Thorbens Frage war, ob man Geräte über die MAC-Adresse erkennen kann. Das geht aus drei Gründen nicht:
+1. Kein Browser gibt einer Webseite die MAC-Adresse heraus.
+2. Über das Internet ist sie nicht sichtbar; beim Pi kommt nur die öffentliche IP an.
+3. iOS und macOS nutzen pro WLAN eine zufällige MAC, und jede MAC lässt sich fälschen.
 
-1. Kein Browser gibt einer Webseite die MAC-Adresse heraus, auch nicht per JavaScript.
-2. Über das Internet ist sie nicht sichtbar. Sie gilt nur im lokalen Netzsegment. Beim Pi kommt nur die öffentliche IP des Routers oder Mobilfunkanbieters an, und Caddy sieht keine MAC.
-3. iOS und macOS nutzen pro WLAN eine zufällige, private MAC, und jede MAC lässt sich mit einem Befehl fälschen.
-
-Die sichere Form von „dieses Gerät darf rein“ ist ein **Passkey**. Das ist ein Schlüsselpaar, das im Gerät bzw. im iCloud-Schlüsselbund liegt und mit Face ID oder Touch ID freigegeben wird. Dazu kommt ein langlebiges, widerrufbares Geräte-Cookie.
+Die sichere Form von „dieses Gerät darf rein“ ist ein **Passkey** (im iCloud-Schlüsselbund, freigegeben mit Face ID oder Touch ID) plus ein langlebiges Cookie.
 
 ## Ziele
 
-- Unbekannte Besucher kommen weiterhin an nichts heran: weder an die Seite noch an `/api`, `/data`, statische Dateien, Manifest oder WebSockets.
-- Ein freigegebenes Gerät öffnet die Seite ohne Abfrage. Face ID oder Touch ID kommt nur, wenn das Geräte-Cookie fehlt: bei der ersten Anmeldung, nach Widerruf, auf neuem Gerät oder in einem neuen Browser-Kontext.
-- Eine Geräteliste mit Name, angelegt, zuletzt genutzt und Browser. Jeder Eintrag lässt sich einzeln widerrufen, und die Wirkung ist sofort da.
-- Ein Rückweg, wenn alle Geräte verloren sind.
-- Der Fork bleibt gut mit upstream mergebar.
+- Unbekannte Besucher kommen an nichts heran: weder Seite noch `/api`, `/data`, statische Dateien, Manifest oder WebSockets.
+- Ein freigegebenes Gerät öffnet die Seite ohne Abfrage. Face ID kommt nur bei neuem Gerät oder Browser-Kontext, nach Abmelden aller Geräte oder nach einem Jahr ohne Nutzung.
+- Ein Rückweg, wenn alle Geräte verloren sind, ohne dauerhaftes Passwort.
+- Kein eigener Auth-Code im Fork. Der tradoor-Code bleibt unverändert und mit upstream mergebar.
+- Nativ, FOSS, kein Docker auf dem Pi.
 
 ## Nicht-Ziele
 
-- Die App-Anmeldung über Telegram ändert sich nicht (siehe Phase 5, optional und zurückgestellt).
-- Kein Mehrbenutzer-System. Das Tor kennt einen Besitzer, nämlich Thorben.
+- Die App-Anmeldung über Telegram ändert sich nicht.
+- Kein Mehrbenutzer-System.
 - Keine Änderung am Schlüsselspeicher.
 
 ## Anti-Ziele (wäre ein Fehlschlag, auch wenn es „funktioniert“)
 
-- Ein Pfad, der ohne Tor erreichbar ist, außer der Tor-Seite selbst.
+- Ein Pfad auf `trading.dreier.world`, der ohne Anmeldung erreichbar ist, außer dem Login-Rückweg `/oauth2/*`.
 - Gerätevertrauen, das die Handelsschlüssel leichter öffenbar macht.
 - Eine Ausnahme nach IP-Adresse oder Netz („im Heim-WLAN offen“).
 - Ein Rückweg, der wieder ein dauerhaftes Passwort im Netz ist.
-- Ein Upstream-Merge, der an Migrationen oder Kerndateien Konflikte erzeugt.
+- Ein Dienst, der nach Hause telefoniert, ohne dass Thorben es weiß.
 
 ## Ansätze
 
-| | A: Eigenes Passkey-Tor im tradoor-Server, Caddy `forward_auth` | B: Fertiger FOSS-Proxy (z. B. Authelia mit Passkey-Login), Caddy `forward_auth` | C: Client-Zertifikate (mTLS) in Caddy | D: Basic Auth behalten |
+| | A: Eigenes Passkey-Tor im tradoor-Server | B: Pocket ID + oauth2-proxy (gewählt) | C: Client-Zertifikate (mTLS) | D: Basic Auth behalten |
 |---|---|---|---|---|
-| Ablauf am iPhone | Einmal Face ID, danach 400 Tage gleitend nichts | Einmal Face ID im Authelia-Portal, danach Sitzungsdauer laut Authelia-Konfiguration | Zertifikat per Profil installieren, danach nichts; kein Face ID | Benutzername und Passwort bei fast jedem Start |
-| Geräteliste und Widerruf | Ja, mit Name und zuletzt genutzt, sofort wirksam | Passkeys verwaltbar, Sitzungen pro Gerät kaum sichtbar | Nur über eine Sperrliste (CRL), mühsam | Nein, nur Passwort ändern |
-| Rückweg | Befehl auf dem Pi und Wiederherstellungscode | Passwort plus Benachrichtigung (SMTP oder Datei) | Neues Zertifikat ausstellen | Passwort |
-| Code im Fork | Neues, abgekapseltes Modul plus eine kleine Seite; per Umgebungsvariable aus | Keiner | Keiner | Keiner |
-| Betrieb auf dem Pi | Kein zusätzlicher Dienst | Zweiter Dienst mit eigener Konfiguration, eigenen Updates und eigener Datenbank | Eigene kleine CA | Wie bisher |
-| Sicherheit | WebAuthn (phishingfest, Gerät und Biometrie); Krypto aus `webauthn-rs`; die Ablauflogik schreiben wir selbst | Weit genutzt und geprüft | Sehr stark, aber Bedienung schwach | Passwort ist erratbar und wird bei jedem Start eingegeben |
-| Single Sign-on mit der App | Möglich (Phase 5, zurückgestellt) | Nein | Nein | Nein |
+| Ablauf am iPhone | Einmal Face ID, danach 400 Tage gleitend nichts | Einmal Face ID, danach nichts, solange das Gerät mindestens einmal im Jahr genutzt wird | Zertifikat per Profil installieren, kein Face ID | Benutzername und Passwort bei fast jedem Start |
+| Geräteliste und Widerruf | Pro Gerät, sofort | Nur „alle Geräte abmelden“, wirksam nach dem Auffrischungs-Intervall | Sperrliste, mühsam | Passwort ändern |
+| Rückweg | Pi-Befehl, Wiederherstellungscode | Pi-Befehl erzeugt Einmal-Link (getestet) | Neues Zertifikat | Passwort |
+| Code im Fork | Neues Modul, WebAuthn-Ablauf selbst geschrieben | Keiner; nur Vorlagen unter `deploy/pi/auth/` | Keiner | Keiner |
+| Betrieb auf dem Pi | Kein zusätzlicher Dienst | Zwei zusätzliche Dienste, eigene Updates | Eigene kleine CA | Wie bisher |
+| Sicherheit | Krypto aus `webauthn-rs`, Ablauf selbst geschrieben und ungeprüft | Verbreitete, gepflegte Projekte | Sehr stark, Bedienung schwach | Erratbares Passwort |
 
-**Entscheidung (Thorben, 2026-12-25): A.**
+**Entscheidung (Thorben, 2026-12-26): B.** Am 2026-12-25 war A gewählt. Thorben hat danach gefragt, ob es dafür fertige Open-Source-Lösungen gibt. Der lokale Test hat gezeigt, dass B die Anforderungen bis auf den Widerruf pro Gerät erfüllt, ohne eigenen Sicherheitscode.
 
-Gründe für A:
-- Es ist der einzige Ansatz mit echter Geräteliste und sofortigem Widerruf.
-- Es läuft ohne zweiten Dienst auf dem Pi. Das passt zu „nativ, FOSS, kein Docker“.
-- Später ist eine einzige Abfrage für Tor und App möglich.
+Begründung:
+- Eigener Authentifizierungscode wäre die riskanteste Stelle im Fork. B nutzt Pocket ID (Passkey-only OIDC-Anbieter) und oauth2-proxy, beide weit verbreitet und gepflegt.
+- Beide gibt es als native Linux-ARM64-Programme, ohne Docker.
+- A bleibt die Ausweichlösung, falls der Widerruf pro Gerät doch zwingend wird.
 
-B ist die solide Ausweichlösung, falls kein eigener Auth-Code in den Fork soll. C scheitert an der Bedienung auf iOS, D ist das Problem selbst.
+## Lokaler Test (2026-12-26, Mac, Wegwerf-Aufbau)
+
+Pocket ID v3.4.0, oauth2-proxy v7.15.6 und Caddy v2.11.9 liefen nativ auf dem Mac, Prüfsummen kontrolliert. Getestet in einem automatisierten Brave mit virtuellem Authenticator (Passkeys zwischen Starts exportiert und wieder eingespielt, wie im iCloud-Schlüsselbund). Der Pi blieb unberührt.
+
+**Bestätigt:**
+- Ohne Anmeldung leiten Seiten auf Pocket ID um, `/api/*` und ein WebSocket-Upgrade antworten `401`.
+- Login: „Mit Passkey anmelden“, Benutzer-Bestätigung (`userVerification: required`), Rückkehr auf die ursprünglich gewünschte Seite.
+- Nach Neustart des Browsers **und** aller drei Dienste bleibt das Gerät angemeldet, ohne Abfrage.
+- oauth2-proxy setzt `_oauth2_proxy` mit `Max-Age=34560000` (400 Tage), `HttpOnly`. Brave kappt das auf 6 Monate; das ist browserspezifisch.
+- Die Auffrischung läuft nach `cookie_refresh` genau einmal und liefert ein neues Cookie. Gleichzeitige Anfragen (Seite und Favicon) zum Auffrisch-Zeitpunkt haben keinen Fehler erzeugt.
+- Fremdes Gerät: `pocket-id one-time-access-token <benutzer>` auf dem Server erzeugt einen Link `/lc/<token>`, 1 Stunde gültig. Damit kam ein Gerät ohne Passkey herein.
+- „Meine Apps“ → App-Freigabe entziehen: Nach dem Auffrischungs-Intervall muss jedes Gerät wieder Face ID machen.
+- Refresh-Token-Leerlauf lässt sich höchstens auf 525600 Minuten (365 Tage) stellen; die Frist beginnt bei jeder Auffrischung neu. Voreinstellung ist 30 Tage.
+
+**Widerlegt oder eingeschränkt:**
+- **`forward_auth` funktioniert nicht zuverlässig.** Pocket ID tauscht das Refresh-Token bei jeder Auffrischung aus. Bei Caddy `forward_auth` kommt das neue Cookie aus `/oauth2/auth` nicht beim Browser an. Die nächste Auffrischung scheitert mit `invalid_grant`. Deshalb läuft oauth2-proxy als Reverse-Proxy direkt vor der Seite.
+- **Kein Widerruf pro Gerät.** „Abmelden“ und „Von anderen Geräten abmelden“ in Pocket ID beenden nur die Sitzung bei Pocket ID, das Gerät kommt weiter auf die Seite. Wirksam ist nur das Entziehen der App-Freigabe, und das trifft alle Geräte.
+- Neue OIDC-Clients sind in Pocket ID standardmäßig auf Gruppen beschränkt („Niemand kann sich anmelden“), bis eine Gruppe erlaubt ist.
+- Pocket ID sendet ohne `ANALYTICS_DISABLED=true` Nutzungsstatistiken, fragt die neueste Version ab (`/api/version/latest`) und lädt FIDO-Metadaten.
+- oauth2-proxy beendet sich beim Start, wenn Pocket ID noch nicht antwortet.
+- Der Einmal-Link öffnet eine volle Pocket-ID-Sitzung des Benutzers. Ist dieser Admin, hat das fremde Gerät für einen Tag Zugriff auf die Pocket-ID-Verwaltung.
+- Admin-Aktionen wie Sitzungen widerrufen verlangen in Pocket ID eine frische Passkey-Bestätigung (`sudo_required`).
+
+**Nicht getestet:** echtes Touch ID in Safari, Home-Bildschirm-App auf dem iPhone (insbesondere der Sprung auf `auth.dreier.world` und zurück), „Use another device“ per QR, ein angemeldeter WebSocket durch oauth2-proxy, gleichzeitige Auffrischungen über lange Zeit.
 
 ## Entscheidungen
 
-Punkte 1 bis 4 hat Thorben am 2026-12-25 bestätigt (über den Orchestrator). Punkt 5 ist aus der Umgebung des Pi und dem Code abgeleitet.
-
-1. **Bauweise:** A (siehe oben).
-2. **Wie lange ein Gerät freigegeben bleibt:** 400 Tage gleitend, wie die App-Sitzung. Bei Nutzung wird höchstens stündlich verlängert. Nach 400 Tagen ohne Nutzung läuft die Freigabe auch serverseitig ab. Face ID kommt nur, wenn kein gültiges Geräte-Cookie da ist.
+1. **Bauweise:** B, oauth2-proxy im Reverse-Proxy-Modus.
+2. **Dauer:** Cookie 400 Tage. Refresh-Token-Leerlauf 365 Tage gleitend. Ein Gerät, das ein Jahr nicht genutzt wird, braucht danach wieder Face ID. Das weicht von den gewünschten 400 Tagen ab, weil Pocket ID nicht mehr erlaubt.
 3. **Welche Geräte:**
-   - Thorbens Apple-Geräte nutzen denselben Passkey aus dem iCloud-Schlüsselbund. Ein neues Apple-Gerät meldet sich also einfach mit Face ID oder Touch ID an.
-   - Fremde Geräte (Windows, Android ohne geteilten Passkey) kommen nur per Einmal-Link oder QR-Code dazu. Den erzeugt ein schon freigegebenes Gerät oder der Pi. Er gilt 10 Minuten und nur einmal.
-   - Geräteübergreifende Anmeldung per QR (Hybrid-Transport) erlaubt der Browser ohnehin. Sie gilt als normale Passkey-Anmeldung.
-4. **Rückweg:**
-   - Basic Auth wird nach der Umstellung entfernt. Es gibt kein dauerhaftes Passwort mehr.
-   - Wenn alle Geräte weg sind, erzeugt ein Befehl auf dem Pi per SSH einen Einrichtungslink: `tradoor-server gate enrol --name <Gerät>`.
-   - Zusätzlich gibt es beim ersten Einrichten einen einmaligen Wiederherstellungscode zum Ausdrucken oder für den Passwortmanager. Er ist 128 Bit lang und wird nur als Hash gespeichert. Er erlaubt genau eine neue Passkey-Registrierung und wird dabei ersetzt.
-5. **App-Anmeldung auf dem Pi:** kein Local-Mode. Die Umgebungsdatei des Pi enthält kein `TRADOOR_LOCAL_PASSWORD`, nur `TRADOOR_TELEGRAM_TOKEN`; der Orchestrator hat das nur lesend und nur anhand der Variablennamen geprüft. Laut Code startet dieser eine Token den Bot für **beides**: Alarme **und** die Anmeldung in der App mit Telegram (`bins/server/src/main.rs:104-107`, Start in `main.rs:283-301`, Modulkommentar `telegram.rs:1-3`, Bestätigung im Chat `telegram.rs:482` mit `account.rs:34-131`). Die App-Anmeldung läuft also über Telegram.
-   - Sie ist selten: Die App-Sitzung gilt 400 Tage gleitend, eine Anmeldung kommt nur einmal pro neuem Browser-Kontext.
-   - Folge: Phase 5 wird **zurückgestellt**. Statt der Local-Mode-Variante ist sie als „Tor-Passkey öffnet auch eine App-Sitzung des verknüpften Telegram-Kontos“ beschrieben. Sie wird erst gebaut, wenn Thorben nach Phase 4 sagt, dass ihn die Telegram-Anmeldung noch stört.
+   - Thorbens Apple-Geräte nutzen denselben Passkey aus dem iCloud-Schlüsselbund. Ein neues Apple-Gerät meldet sich mit Face ID oder Touch ID an, ohne Registrierung.
+   - Fremde Geräte kommen per QR („Use another device“, Hybrid-Transport im Browser) oder per Einmal-Link vom Pi herein. Der Link gilt 1 Stunde statt der gewünschten 10 Minuten; Pocket ID gibt die Dauer vor.
+4. **Widerruf:** nur „alle Geräte abmelden“ über die App-Freigabe in Pocket ID. Jedes Gerät braucht danach einmal Face ID. Wirksam spätestens nach `cookie_refresh` (1 Stunde). **Weicht von der ursprünglichen Anforderung (Geräteliste mit Einzel-Widerruf) ab.** Für einen einzelnen Besitzer ist das ein Face ID pro Gerät; Thorben bestätigt es vor der Umstellung (Plan, Phase 3).
+5. **Rückweg:** Basic Auth wird nach der Umstellung entfernt. Sind alle Geräte weg, erzeugt per SSH `pocket-id one-time-access-token <benutzer>` einen Einmal-Link. Der frühere Wiederherstellungscode entfällt, denn Pocket ID kennt ihn nicht. Ersatz: ein zweiter Passkey außerhalb von iCloud (z. B. Passwortmanager oder Sicherheitsschlüssel), empfohlen, nicht Pflicht.
+6. **Konten in Pocket ID:** ein Alltagskonto ohne Admin-Rechte, Mitglied der Gruppe `tradoor`, und ein getrenntes Admin-Konto. Der Einmal-Link wird für das Alltagskonto erzeugt.
+7. **App-Anmeldung:** bleibt Telegram. Der Pi läuft nicht im Local-Mode; `TRADOOR_TELEGRAM_TOKEN` startet den Bot für Alarme und App-Anmeldung (`bins/server/src/main.rs:104-107`, `telegram.rs:1-3`, `account.rs:34-131`). Die App-Sitzung gilt 400 Tage gleitend. Eine gemeinsame Anmeldung für Tor und App ist zurückgestellt.
 
 ## Entwurf
 
 ### Aufbau
 
 ```
-Browser ──HTTPS──► Caddy ──forward_auth GET /gate/check──► tradoor-server (gate)
-                     │        2xx: weiter    302/401: Antwort an den Browser
-                     └──► statische Dateien / reverse_proxy wie bisher
+Browser ──HTTPS──► Caddy (trading.dreier.world) ──► oauth2-proxy 127.0.0.1:4180 ──► Caddy 127.0.0.1:8089 (heutige tradoor-Konfiguration ohne Basic Auth)
+        ──HTTPS──► Caddy (auth.dreier.world)    ──► Pocket ID   127.0.0.1:1411
 ```
 
-- Caddy fragt vor jeder Anfrage `GET /gate/check` am tradoor-Server auf `127.0.0.1`. Das gilt für Seite, Assets, `/api`, `/data` und das WebSocket-Upgrade. Ausgenommen ist nur `/gate/*`, also Tor-Seite, Skript, Icon und WebAuthn-Endpunkte.
-- `/gate/check` liest das Cookie `tradoor_gate`. Ist es gültig, antwortet es mit `204`. Sonst antwortet es mit `302` auf `/gate/?next=<Pfad>`, wenn `Accept` HTML verlangt (Seitenaufruf), und mit `401` für alles andere.
-- Die Caddy-Vorlage kommt als `deploy/pi/Caddyfile.gate.example` ins Repo. `deploy/pi/` gehört nur dem Fork. Die echte Caddy-Konfiguration bleibt auf dem Pi.
-- Prozesse auf dem Pi selbst (Updater-Healthcheck, lokale Dienste) sprechen den Server direkt über `127.0.0.1:8080` an und gehen nicht durch Caddy. Das Tor betrifft sie nicht. In Phase 4 wird geprüft, dass der Updater nicht über die öffentliche Adresse prüft.
+- Die öffentliche Seite `trading.dreier.world` reicht alles an oauth2-proxy weiter. oauth2-proxy beantwortet `/oauth2/*` selbst und gibt angemeldete Anfragen an eine innere Caddy-Seite weiter.
+- Die innere Seite ist die heutige tradoor-Konfiguration (statische Dateien, `reverse_proxy` auf den tradoor-Server), nur ohne Basic Auth und nur auf `127.0.0.1:8089` gebunden. Sie muss als `:8089` mit `bind 127.0.0.1` stehen, nicht als `http://127.0.0.1:8089`, weil oauth2-proxy den ursprünglichen `Host` weitergibt.
+- Pocket ID läuft unter eigener Adresse `auth.dreier.world` (neuer DNS-Eintrag, Zertifikat über Caddy).
+- Prozesse auf dem Pi (Updater-Healthcheck) sprechen den tradoor-Server direkt über `127.0.0.1` an und sind nicht betroffen. Das prüft der Plan.
+- Am tradoor-Code ändert sich nichts. Die Vorlagen liegen unter `deploy/pi/auth/`; `deploy/pi/` gehört nur dem Fork.
 
-### Server-Modul `gate`
+### Pocket ID
 
-- Es liegt in `bins/server/src/gate/` (`mod.rs`, `store.rs`, `webauthn.rs`, `page.rs`). Eingeschaltet wird es nur mit `TRADOOR_GATE_ORIGIN=https://trading.dreier.world`. Ohne diese Variable gibt es keine Routen und keine Tabellen; für upstream ändert sich dann nichts.
-- In `main.rs` hängt es mit einer Zeile Router-Merge und einer Zeile Start dran. Das sind die einzigen Berührungen mit upstream-Dateien. Dazu kommt die Crate `webauthn-rs` in `bins/server/Cargo.toml`.
-- Die Tabellen kommen **nicht als refinery-Migration** (`V72…`), damit es keine Nummernkollision mit upstream gibt. Das Modul legt sie beim Start selbst an, mit `CREATE TABLE IF NOT EXISTS`, alle mit Präfix `gate_`:
-  - `gate_credential`: `id` (Credential-ID, base64url, PK), `passkey` (JSONB, serialisiertes `webauthn_rs::Passkey`), `name`, `created_at`, `last_used_at`.
-  - `gate_device`: `token_hash` (SHA-256, PK), `credential_id` (FK → `gate_credential`, `ON DELETE CASCADE`), `name`, `agent` (User-Agent, auf 200 Zeichen gekürzt), `created_at`, `last_seen_at`.
-  - `gate_enrol`: `code_hash` (PK), `kind` (`link` | `recovery`), `name`, `expires_at` (NULL beim Wiederherstellungscode), `used_at`.
-  - `gate_meta`: eine Zeile mit der WebAuthn-Benutzer-ID.
-- Wie in `session.rs` hält das Modul die lebenden Geräte-Token-Hashes im Speicher (`RwLock<HashMap>`). So kostet `/gate/check` keinen Datenbankzugriff. `last_seen_at` wird höchstens stündlich geschrieben. Ein Widerruf entfernt den Eintrag sofort aus Speicher und Tabelle.
+- Native Datei `pocket-id_linux_arm64`, eigener System-Benutzer, Daten (SQLite) unter `/var/lib/pocket-id`, systemd-Dienst.
+- Umgebung: `APP_URL=https://auth.dreier.world`, `HOST=127.0.0.1`, `PORT=1411`, `TRUST_PROXY=true`, `ANALYTICS_DISABLED=true`, `ENCRYPTION_KEY` aus einer Datei mit Rechten `0600`.
+- OIDC-Client `tradoor-gate`: Callback `https://trading.dreier.world/oauth2/callback`, PKCE, auf Gruppe `tradoor` beschränkt, Refresh-Token-Leerlauf 525600 Minuten.
+- Kein SMTP. Die Anmeldung per E-Mail-Code bleibt deshalb aus.
 
-### Cookie
+### oauth2-proxy
+
+Wichtige Einstellungen (Vorlage im Plan):
 
 ```
-tradoor_gate=<64 hex>; Path=/; Max-Age=34560000; HttpOnly; Secure; SameSite=Lax
+provider = "oidc"
+oidc_issuer_url = "https://auth.dreier.world"
+redirect_url = "https://trading.dreier.world/oauth2/callback"
+code_challenge_method = "S256"
+http_address = "127.0.0.1:4180"
+reverse_proxy = true
+upstreams = ["http://127.0.0.1:8089/"]
+api_routes = ["^/api/", "^/data/"]
+scope = "openid email profile offline_access"
+email_domains = ["*"]                       # Zugang regelt die Gruppe in Pocket ID
+insecure_oidc_allow_unverified_email = true # ohne SMTP sind E-Mails unbestätigt
+skip_provider_button = true
+cookie_secure = true
+cookie_samesite = "lax"
+cookie_expire = "9600h"
+cookie_refresh = "1h"
 ```
 
-- Es ist an den Host gebunden, ohne `Domain`. `Path=/` ist nötig, weil das Tor auch Seite und Assets schützt.
-- `Lax` statt `Strict`: Ein Link aus Telegram oder Mail auf die Seite soll ohne Abfrage öffnen. Das Cookie gewährt nur Lesezugang zum Tor und keine Aktionen in der App, denn App-Aktionen brauchen weiterhin `tradoor_session` (Strict) plus Header. Das Risiko durch Cross-Site-Anfragen ist deshalb gering.
-- Das Cookie ist unabhängig von `tradoor_session`. Abmelden in der App schließt das Tor nicht, und ein Widerruf am Tor meldet in der App nicht ab. Nach einem Widerruf kommt allerdings keine Anfrage mehr durch.
-
-### WebAuthn
-
-- Die Kryptografie macht `webauthn-rs`, die Passkey-API.
-- RP-ID ist `trading.dreier.world`, Origin ist `TRADOOR_GATE_ORIGIN`.
-- `userVerification: required`, also Face ID oder Touch ID bzw. Geräte-PIN.
-- Die Credentials sind auffindbar (Discoverable/Resident). Bei der Anmeldung gibt es deshalb kein Benutzername-Feld, nur „Mit Passkey anmelden“.
-- Es gibt einen Besitzer. Die Benutzer-ID ist fest und zufällig, beim ersten Start erzeugt und in einer Tabelle `gate_meta` (eine Zeile) gespeichert. Der Name ist „tradoor (trading.dreier.world)“.
-- Der Challenge-Zustand bleibt im Speicher, ist 5 Minuten gültig und an ein kurzes `gate_ceremony`-Cookie gebunden.
-- Endpunkte:
-  - `POST /gate/register/start` und `/gate/register/finish`: nur mit gültigem Einrichtungscode (Link, Pi-Befehl oder Wiederherstellungscode) oder von einem schon freigegebenen Gerät.
-  - `POST /gate/login/start` und `/gate/login/finish`: Bei Erfolg wird eine neue `gate_device`-Zeile angelegt und das Cookie gesetzt. Danach geht es mit `302` auf `next`, aber nur auf einen relativen Pfad, der mit `/` beginnt und nicht mit `//`.
-  - `GET /gate/devices` (Seite) und `GET /gate/api/devices`: die Geräteliste, nur mit gültigem Cookie.
-  - `POST /gate/api/devices/{id}/revoke`, `POST /gate/api/passkeys/{id}/revoke`, `POST /gate/api/enrol-link`: ebenfalls nur mit gültigem Cookie.
-- CSRF-Schutz für alle `POST` unter `/gate/`:
-  - `Origin` muss gleich `TRADOOR_GATE_ORIGIN` sein.
-  - Der Body ist JSON mit `Content-Type: application/json`.
-  - Dazu kommt `SameSite`.
-- Ratenbegrenzung wie in `local.rs:41-47`: Fehlversuche bei Einrichtungscode und Anmeldung höchstens 8 pro Adresse und 64 insgesamt pro 15 Minuten. Die Adresse kommt aus `X-Forwarded-For` der eigenen Caddy-Verbindung.
-
-### Tor-Seite
-
-- Unter `/gate/` liegt eine eigene, kleine HTML-Seite mit `gate.js`. Sie ist vom App-Bundle unabhängig, denn das App-Bundle liegt hinter dem Tor.
-- Sie hält sich an die bestehende CSP (`script-src 'self'`) und ist ruhig und schlicht gestaltet. Zu sehen sind ein Titel, eine Schaltfläche „Mit Passkey anmelden“, darunter klein „Wiederherstellungscode eingeben“ und Fehlertext.
-- `/gate/devices` zeigt eine Liste: Gerätename, Browser, zuletzt genutzt, die Schaltfläche „Widerrufen“, außerdem „Neues Gerät hinzufügen“ (Link und QR, 10 Minuten gültig) und die Passkeys mit „Löschen“. Das eigene Gerät ist markiert.
-- Die App bekommt nur einen Link „Geräte für diese Seite verwalten“, und zwar nur, wenn der Server meldet, dass das Tor aktiv ist. Mehr ändert sich am App-Code nicht.
+- `api_routes` sorgt dafür, dass Skript-Anfragen `401` statt einer Umleitung bekommen.
+- `cookie_secret` liegt in einer Datei mit Rechten `0600`, nicht im Repo.
+- `offline_access` ist nötig, damit Pocket ID ein Refresh-Token ausgibt.
+- Cookie ohne `Domain`, also nur für `trading.dreier.world`.
 
 ### iOS, Safari und Home-Bildschirm-App
 
-- Safari und die Home-Bildschirm-App haben getrennte Cookie-Speicher. Jede bekommt beim ersten Öffnen einmal Face ID und erscheint als eigenes Gerät in der Liste. Der Passkey ist derselbe.
-- Passkeys funktionieren in Home-Bildschirm-Apps ab iOS 16.
-- ITP kappt nur Cookies, die Skripte schreiben, und Cookies, die ein Drittanbieter unter fremder IP setzt. Ein vom selben Host gesetztes httpOnly-Cookie hält die vollen 400 Tage.
-- Weil auch das Manifest hinter dem Tor liegt, legt man die Home-Bildschirm-App nach der Anmeldung in Safari an. Die Seite selbst lädt danach normal.
+- Safari und die Home-Bildschirm-App haben getrennte Cookie-Speicher. Jede braucht beim ersten Öffnen einmal Face ID.
+- Offenes Risiko: Die Home-Bildschirm-App springt beim Login auf `auth.dreier.world`. iOS zeigt fremde Adressen in einer eingebetteten Browser-Ansicht. Ob das Cookie danach in der App ankommt, ist ungetestet und wird vor dem Entfernen der Basic Auth geprüft (Plan, Phase 3). Scheitert es, bleibt Safari als Weg, oder die Home-Bildschirm-App wird mit einem Einmal-Link eingerichtet.
+- Manifest und Icons liegen hinter dem Tor. Die Home-Bildschirm-App wird nach der Anmeldung in Safari angelegt.
 
 ### Handelsschlüssel
 
-- Das Tor gibt nichts heraus, was den Schlüsselspeicher öffnet. Der Kontoschlüssel (Schicht 3 in `web/src/trade/keystore.ts`) kommt weiterhin nur an einen Browser, der in der App angemeldet ist. Die Passphrase (Schicht 4) und ihre Sperre nach Zeit bleiben unverändert.
-- Das Tor ist eine zusätzliche äußere Schicht.
-- Die zurückgestellte Phase 5 (App-Sitzung per Tor-Passkey) setzt eine App-Sitzung nur nach einer frischen Passkey-Prüfung mit `userVerification`. Ein bloßes Geräte-Cookie reicht dafür nicht. So wird aus einem gestohlenen Geräte-Cookie keine App-Sitzung.
+Das Tor gibt nichts heraus, was den Schlüsselspeicher öffnet. Kontoschlüssel und Passphrase bleiben an die App-Anmeldung gebunden (`web/src/trade/keystore.ts`). Das Tor ist eine zusätzliche äußere Schicht.
 
 ### Sicherheit
 
 | Bedrohung | Antwort |
 |---|---|
-| Geräte-Cookie gestohlen | Es ist httpOnly und Secure und für Skripte unerreichbar. Im Speicher liegt nur sein Hash. Es öffnet nur das Tor, App-Aktionen brauchen weiter die App-Sitzung. In der Liste ist „zuletzt genutzt“ mit Browser zu sehen, der Widerruf wirkt sofort. |
-| Gerät verloren | Widerruf des Geräts von einem anderen Gerät aus oder per Pi-Befehl. Wird der Passkey (iCloud) selbst als verloren betrachtet: Passkey löschen, das entfernt alle Geräte dieses Passkeys mit. |
-| Phishing | WebAuthn ist an den Origin gebunden. Eine fremde Seite bekommt keine gültige Signatur. |
-| Einrichtungslink abgefangen | Er gilt 10 Minuten und einmal. Der Code wird als Hash gespeichert, Fehlversuche sind begrenzt. |
-| Wiederherstellungscode | 128 Bit, nur als Hash gespeichert, nur einmal nutzbar und danach ersetzt, Fehlversuche begrenzt. |
-| Open Redirect über `next` | Nur relative Pfade, die mit `/` beginnen und nicht mit `//` oder `/\`. |
-| Tor umgangen | Caddy schützt alles außer `/gate/*`. Der tradoor-Server lauscht nur auf `127.0.0.1`. Ein Test in Phase 4 ruft jeden bekannten Pfad ohne Cookie auf und erwartet überall `302` oder `401`. |
-| Rotation | Kein Rotieren bei jeder Anfrage, weil es mit mehreren Tabs fehleranfällig ist. Stattdessen gibt es einen serverseitigen Leerlauf-Ablauf (400 Tage), Widerruf, und eine neue Anmeldung erzeugt ein neues Token. |
+| Tor-Cookie gestohlen | httpOnly, Secure, verschlüsselt mit `cookie_secret`. Öffnet nur das Tor, App-Aktionen brauchen weiter die App-Sitzung. Widerruf über die App-Freigabe, wirksam nach höchstens 1 Stunde. |
+| Gerät verloren | App-Freigabe entziehen (alle Geräte), danach die eigenen Geräte neu mit Face ID anmelden. Ist der Passkey selbst kompromittiert: Passkey in Pocket ID löschen und neu anlegen. |
+| Phishing | WebAuthn ist an den Origin `auth.dreier.world` gebunden. |
+| Einmal-Link abgefangen | Gilt 1 Stunde und einmal, nur per SSH erzeugt, für das Alltagskonto ohne Admin-Rechte. |
+| Tor umgangen | Caddy reicht alles an oauth2-proxy. Innere Seite, oauth2-proxy, Pocket ID und tradoor-Server lauschen nur auf `127.0.0.1`. Ein Smoke-Skript ruft jeden bekannten Pfad ohne Cookie auf und erwartet `302` oder `401`. |
+| Open Redirect | oauth2-proxy akzeptiert nur Ziele auf eigenen bzw. freigegebenen Domains. |
+| Pocket ID nicht erreichbar | Angemeldete Geräte kommen bis zur nächsten Auffrischung weiter herein; danach Umleitung auf eine nicht erreichbare Login-Seite. Kein offener Zugang. |
+| Veraltete Programme | Der tradoor-Updater kennt die beiden Dienste nicht. Updates per kleinem Skript mit Prüfsummen (Plan, Phase 4). |
 
 ## Was der Umsetzer selbst entscheidet
 
-Die genaue Fehlertext-Formulierung (Deutsch und Englisch über `tl`), die Form des QR-Codes (eine kleine, abhängigkeitsfreie Bibliothek oder serverseitig als SVG) und die Aufteilung innerhalb von `bins/server/src/gate/`.
+Namen der System-Benutzer und Pfade, Wortlaut der Anleitung, Aufbau des Smoke-Skripts.
