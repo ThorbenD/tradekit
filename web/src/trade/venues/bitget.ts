@@ -1007,7 +1007,7 @@ export class BitgetConn implements Conn {
       cloid: o.clientOid ? String(o.clientOid) : null,
       buy: o.side === 'buy',
       price: num(o.price) || num(o.avgPrice),
-      size: Math.max(0, qty - num(o.cumExecQty)),
+      size: Math.max(0, +(qty - num(o.cumExecQty)).toFixed(m.szDecimals)),
       origSize: qty,
       kind: o.orderType === 'market' || isMarketId(o.clientOid) ? 'Market' : 'Limit',
       trigger: null,
