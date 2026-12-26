@@ -21,6 +21,7 @@
 - A missing venue is never summed as zero: every aggregate carries a venue count; panes dim bars with fewer venues than selected.
 - Commits: Thorben's configured git identity, no AI attribution of any kind.
 - Each phase ends with a Velo comparison (`scripts/velo-compare.ts`) within the tolerances fixed in Task 0.2; out-of-tolerance blocks the phase unless explained in `.claude/docs/velo-reference/results.md` and accepted by Thorben.
+- Efficiency budgets of spec §5.7a are acceptance criteria of every phase: served panes = 1 request on load + 30 s top-up, all aggregation server-side, hidden panes idle; server polls all-symbol endpoints, batched upserts, 15 s shared response cache, long ranges from archive files; budgets: mobile ≤ 10 % frame time, ≤ 30 MB heap, ≤ 15 first-load requests for all five panes; Pi < 2 % of one core, < 40 MB RSS extra.
 - Test commands: Rust `cargo test -p tradoor-server <filter>` / `cargo test -p tradoor-frost-script <filter>` (check crate name in `crates/frost-script/Cargo.toml`); web `cd web && deno test --quiet --allow-read=src/wasm src/<file>.test.ts` and `cd web && npm run check`.
 
 ## Review Focus
@@ -103,8 +104,9 @@ plus a test that a newly added `oi` study serialises as `oi:x255…` (defaults V
 - [ ] **Step 1: Failing tests** `velo_funding_defaults_to_one_hour_close` (served close 0.008 %/8h → plotted 0.001) and `velo_liquidations_default_to_coins` (reads `liquidations`, not `liquidations-usd`).
 - [ ] **Step 2:** Run → FAIL. **Step 3:** Write both scripts (copy logic from `aggregatedfunding`/`aggregatedliquidations`, Velo defaults, venue checkboxes inert until Phases 2/3, title states the venues actually covered). **Step 4:** Pass. **Step 5:** Commit.
 
-### Task 1.4: Phase 1 comparison
+### Task 1.4: Phase 1 comparison and client cost measurement
 
+- [ ] Measure the five panes on BTCUSDT 15m in a mobile profile (Chrome DevTools, 4× CPU throttle, mid-range device emulation): frame time, JS heap, first-load requests, with and without the panes; record in `results.md`. If `velovolume` breaks the §5.7a budget, stop and ask Thorben to switch volume to a served kind (spec §5.7a) before Phase 2.
 - [ ] Run `velo-compare.ts` for OI (VELO8), funding (documented: 5 of 8 venues), volume (documented: linear subset), liquidations (documented: all feeds, not VELO8). Record numbers and deviations in `results.md`. OI must be within tolerance. Commit `results.md`.
 
 ## Phase 2 — Perp metrics recorder (premium + funding per venue)
@@ -159,7 +161,7 @@ plus a test that a newly added `oi` study serialises as `oi:x255…` (defaults V
 - [ ] **Step 2–4:** implement per venue family that `endpoints.md` shows has history (depth from Task 0.1), throttled after OI backfill like `funding.rs` (`BACKFILL_WAIT`); never overwrite recorded rows (`samples > 0`).
 - [ ] **Step 5:** Commit.
 
-### Task 2.5: API and served kinds with venue list
+### Task 2.5: API, response cache and served kinds with venue list
 
 **Files:**
 - Modify: `bins/server/src/api.rs` (route `/premium`), `bins/server/src/perp_metrics.rs` (handler), `bins/server/src/funding.rs` (accept `venues`/`view`/`hours`; served from `perp_minute` when `venues` is given, old behaviour otherwise)
@@ -168,6 +170,8 @@ plus a test that a newly added `oi` study serialises as `oi:x255…` (defaults V
 **Interfaces:**
 - HTTP: `GET /api/premium?coin&step&from&venues=<ids,…>&agg=avg|oi&view=avg|close` → `{ time:[], value:[], venues:[] }`; same shape for `/api/funding` with `venues`, `hours`, `view`.
 - Served name: `<kind>[:COIN][@id,id,…]`, e.g. `premium:BTC@binance-usdt,okx-usd`; `readServed` returns `{ kind, coin, venues: string[] | null }`. For `premium`/`funding`, column `buy` carries the venue count.
+
+- Server: in-memory cache keyed `(kind, coin, step, venues, view, hours)`, 15 s freshness, shared by all clients; ranges older than the DB's open days read from the archive files. Rust test `second_request_within_15s_is_served_from_cache` (handler called twice → one DB read, counted via a test hook).
 
 - [ ] **Step 1: Failing tests** in `served.test.ts`: `readServed('premium:BTC@binance-usdt,okx-usd')` → `{ kind: 'premium', coin: 'BTC', venues: ['binance-usdt','okx-usd'] }`; `readServed('funding')` → venues `null`; unknown venue id → `null`. Rust: handler test that an unknown venue id is a 400.
 - [ ] **Step 2–4:** implement; `npm run check` clean.
@@ -182,8 +186,9 @@ plus a test that a newly added `oi` study serialises as `oi:x255…` (defaults V
 - [ ] **Step 2–4:** implement: Measure %/USD, Aggregation Average/OI-weighted, View Average/Close, MA window (sma); funding uses `funding@…` with hours; the legend shows `n/8 venues` for the hovered bar (spec §5.4).
 - [ ] **Step 5:** Commit.
 
-### Task 2.7: Phase 2 comparison and funding switch
+### Task 2.7: Phase 2 comparison, Pi cost and funding switch
 
+- [ ] Run the server `--release` locally with the full coin list ≥ 1 h; record average CPU, RSS delta and DB growth in `results.md` against §5.7a.
 - [ ] Compare premium and funding (VELO8) against `reference.csv`; record in `results.md`. Within tolerance → ask Thorben whether the legacy aggregated `funding` recorder may be retired (separate commit, `funding.rs` reads `perp_minute`); out of tolerance → stop and report.
 
 ## Phase 3 — Liquidations per venue, coin-margined feeds
@@ -239,4 +244,4 @@ plus a test that a newly added `oi` study serialises as `oi:x255…` (defaults V
 
 - [ ] **Step 1: Failing test:** the action adds, in order, `velovolume`, `oi` (`x255`, Coins, Candles), `velofunding`, `velopremium`, `veloliquidations` panes plus `vpvr` on the price pane.
 - [ ] **Step 2–4:** implement; browser check in the Orca browser on a local preview (BTCUSDT 15m) with a screenshot beside Velo's.
-- [ ] **Step 5:** Full comparison of all five panes; `results.md` updated; commit.
+- [ ] **Step 5:** Repeat the Task 1.4 mobile measurement with all five panes and the Pi measurement with all recorders; full comparison of all five panes; `results.md` updated; commit.

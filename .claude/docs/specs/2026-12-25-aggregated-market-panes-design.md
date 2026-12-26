@@ -203,6 +203,35 @@ Assumptions: 10 coins, VELO8, row ≈ 130 B incl. PK index.
   pool unchanged.
 - Client: hidden inverse markets add up to 3 kline series per chart using the volume pane.
 
+### 5.7a Efficiency budgets (Thorben, 2026-12-26: as efficient as possible on mobile and on the Pi)
+Binding for every phase; each phase's acceptance measures them.
+
+Client (mobile first):
+- A served pane (OI, funding, premium, liquidations) costs one compact columnar HTTP request
+  on load and one small top-up per 30 s; no websocket of its own; aggregation, weighting and
+  coverage are computed on the server, never in the browser.
+- Requests sized to the chart: step = largest server step ≤ bar, only the bars the chart holds
+  (existing `served.ts` logic); hidden or off-screen panes neither fetch top-ups nor compute
+  (existing rule for studies extended to served kinds).
+- Volume pane: every extra market is a kline series plus a stream. Budget on a mid-range
+  phone (Chrome remote profile, 4× CPU throttle): adding all five panes costs ≤ 10 % more
+  frame time, ≤ 30 MB more JS heap, ≤ 15 requests on first load. Phase 1 measures the
+  client-side volume pane against this budget; if it exceeds it, volume moves to a served kind
+  (server sums per-venue minute volume from klines it polls once a minute for the coin list)
+  and Phase 4's hidden inverse markets are dropped in favour of the server.
+- Frost scripts: venue lists built from inputs once (not per bar), as `cvdaggregated` does.
+
+Server (Raspberry Pi):
+- Polls use all-symbol endpoints (one request per venue family regardless of coin count);
+  one batched upsert per minute per table; no per-request exchange calls.
+- Responses cached in memory per `(kind, coin, step, venues, view)` for 15 s and shared by all
+  clients (pattern: `liquidations.rs` `STATS_FRESH`); long ranges read from the hourly/daily
+  archive files, not from minute rows.
+- Queries index-backed and bounded (`MAX_BUCKETS`); aggregation in one pass over rows.
+- Budget: average CPU added by all new recorders and endpoints < 2 % of one Pi core, RSS
+  < 40 MB extra, DB open-day footprint per §5.6; measured on a local build under
+  `--release` with the coin list and documented in `results.md`.
+
 ### 5.7 Upstream merge friendliness
 - New code in new files (`perp_metrics.rs`, new Frost sources, new migration); edits to
   existing files limited to registration lines (`api.rs` routes, `main.rs` start, `archive.rs`
