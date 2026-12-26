@@ -34,6 +34,12 @@ Spec: `.claude/docs/specs/2026-12-25-device-login-design.md`. Lies sie vor jeder
 
 **Abnahme:** Smoke-Skript grün, App inklusive WebSocket funktioniert angemeldet, Touch ID in Safari erfolgreich. Der Bericht sagt, dass lokal geprüft wurde.
 
+**Stand (2026-12-26, lokal auf dem Mac, abgeschlossen):**
+- Automatisch geprüft (Brave mit virtuellem Authenticator): Smoke-Skript grün (14/14; gegen die innere Seite ohne Tor 13 Fehler). Angemeldet laden App und `/api`. Der Relay-WebSocket hielt 150 s mit rund 3800 Nachrichten. Neues Gerät mit vorhandenem Passkey kommt herein. Nach dem Neustart der Dienste kommt das Gerät ohne Abfrage herein. Fremdes Gerät per Einmal-Link und per „Anderes Gerät verwenden“ (Code oder QR, auf einem angemeldeten Gerät genehmigt) kommt herein. `/oauth2/sign_out` mit Schließen des Browsers führt wieder zur Anmeldung. Ein gefälschter `X-Real-IP` wird überschrieben.
+- Dabei gefunden und behoben: Ohne `Cache-Control` zeigte ein abgemeldeter Browser die App aus dem Cache mit lauter 401. Die innere Seite setzt jetzt `no-cache` außer für `/assets/`. oauth2-proxy gab Benutzer-Header weiter (`pass_basic_auth`), das ist jetzt aus.
+- Von Thorben im Orca-Browser geprüft, gespiegelt aufs iPhone: Einmal-Link mit „Passkey hinzufügen“, die App öffnet sich, und nach einem Neustart des Browsers bleibt das Gerät ohne Abfrage angemeldet.
+- **Offen, wandert in Phase 3:** die Anmeldung mit vorhandenem Passkey per Face ID oder Touch ID in echtem Safari. Im gespiegelten Orca-Browser erschien kein Face-ID-Dialog. Vermutlich liegt das an der Spiegelung, belegt ist es nicht.
+
 ## Phase 2: Dienste auf dem Pi einrichten (nur mit Thorbens Ja)
 
 Basic Auth auf `trading.dreier.world` bleibt in dieser Phase unverändert aktiv.
@@ -60,8 +66,9 @@ Basic Auth auf `trading.dreier.world` bleibt in dieser Phase unverändert aktiv.
 3. Prüfen, dass Updater und Healthcheck über `127.0.0.1` laufen und nicht über die öffentliche Adresse (`deploy/pi/tradoor-update`).
 4. `smoke.sh https://trading.dreier.world`.
 5. Geräte anmelden: iPhone-Safari, iPhone-Home-Bildschirm-App, Mac-Safari.
-6. Zuerst die Home-Bildschirm-App prüfen: Login-Sprung auf `auth.dreier.world` und zurück, Kaltstart ohne Abfrage. Scheitert das, anhalten und mit Thorben entscheiden (Spec, Abschnitt iOS).
-7. Thorben bestätigt den Widerruf-Kompromiss: nur „alle Geräte abmelden“, kein Einzel-Widerruf. Sonst Rückbau und Wechsel zu Ansatz A.
+6. Noch vor der Home-Bildschirm-App in iPhone-Safari und Mac-Safari prüfen: Seite abmelden (`/oauth2/sign_out`), in Pocket ID abmelden, „Mit Passkey anmelden“ mit Face ID bzw. Touch ID (aus Phase 1 offen).
+7. Danach die Home-Bildschirm-App prüfen: Login-Sprung auf `auth.dreier.world` und zurück, Kaltstart ohne Abfrage. Scheitert das, anhalten und mit Thorben entscheiden (Spec, Abschnitt iOS).
+8. Thorben bestätigt den Widerruf-Kompromiss: nur „alle Geräte abmelden“, kein Einzel-Widerruf. Sonst Rückbau und Wechsel zu Ansatz A.
 
 **Abnahme:**
 - Smoke-Skript gegen `https://trading.dreier.world` grün.
