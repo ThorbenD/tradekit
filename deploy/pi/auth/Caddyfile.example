@@ -10,7 +10,9 @@ auth.example.com {
 trading.example.com {
 	reverse_proxy 127.0.0.1:4180 {
 		# Der Besucher, für tradoors Anfrage-Grenzen (bins/server/src/limits.rs).
-		# Hier gesetzt, damit ein Besucher keinen eigenen Wert mitschicken kann.
+		# Hier gesetzt bzw. entfernt, damit ein Besucher keinen eigenen Wert
+		# mitschicken kann: tradoor liest CF-Connecting-IP noch vor X-Real-IP.
+		header_up -Cf-Connecting-Ip
 		header_up X-Real-IP {remote_host}
 	}
 }

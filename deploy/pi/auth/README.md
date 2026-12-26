@@ -37,7 +37,7 @@ Basic Auth bleibt dabei aktiv, bis die Umstellung geprüft ist.
    ```
 4. Pocket ID: `pocket-id.env.example` nach `/etc/pocket-id/pocket-id.env` (0600), `APP_URL=https://auth.dreier.world` und `ENCRYPTION_KEY` (`openssl rand -base64 32`) eintragen. Unit installieren, `sudo systemctl enable --now pocket-id`.
 5. Caddy: den Block `auth.example.com` als `auth.dreier.world` ergänzen, `sudo systemctl reload caddy`.
-6. In Pocket ID unter `https://auth.dreier.world/setup`:
+6. In Pocket ID unter `https://auth.dreier.world/signup/setup`:
    1. Admin-Konto mit Passkey anlegen.
    2. Gruppe `tradoor` anlegen.
    3. Alltagskonto ohne Admin-Rechte anlegen, in die Gruppe `tradoor` aufnehmen.
