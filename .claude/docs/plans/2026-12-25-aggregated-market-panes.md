@@ -109,12 +109,23 @@ plus a test that a newly added `oi` study serialises as `oi:x255…` (defaults V
 - [ ] Measure the five panes on BTCUSDT 15m in a mobile profile (Chrome DevTools, 4× CPU throttle, mid-range device emulation): frame time, JS heap, first-load requests, with and without the panes; record in `results.md`. If `velovolume` breaks the §5.7a budget, stop and ask Thorben to switch volume to a served kind (spec §5.7a) before Phase 2.
 - [ ] Run `velo-compare.ts` for OI (VELO8), funding (documented: 5 of 8 venues), volume (documented: linear subset), liquidations (documented: all feeds, not VELO8). Record numbers and deviations in `results.md`. OI must be within tolerance. Commit `results.md`.
 
+## Phase 1b — Volume on the server (spec §5.3a, decided 2026-12-26)
+
+### Task 1b.1: Volume recorder, archive kind, API, served kinds, pane
+
+**Files:**
+- Create: `bins/server/src/volume.rs` (markets, kline parsers with captured fixtures, recorder, backfill, handler, tests)
+- Modify: `bins/server/src/main.rs` (start beside funding), `bins/server/src/api.rs` (state field, route `/volume`), `bins/server/src/archive.rs` (kind `VOLUME`, source)
+- Modify: `web/src/engine/served.ts` (+test): kinds `volume`, `volume-usd`, venue list `@ids`; `crates/frost-script/sources/velovolume.frost` (+test) reads `volume-usd@<perps>` and `volume-usd@<spot>`
+
+- [ ] Failing tests first: one parser test per market from the captured klines (base, quote per minute); `readServed('volume-usd:BTC@binance-usdt,okx-usd')`; `velovolume` wants exactly two served names. Then implement, run server ≥ 10 min, check rows for all 12 markets, check the pane in the Orca browser. Commit.
+
 ## Phase 2 — Perp metrics recorder (premium + funding per venue)
 
 ### Task 2.1: Migration and venue parsers
 
 **Files:**
-- Create: `migrations/V<n>__perp_minute.sql` (numbering per spec §5.7: decide and document in the file header how it survives upstream `V72+`; verify refinery behaviour with a test DB before choosing)
+- Table created by `perp_metrics.rs` at start (spec §5.7b), no migration file
 - Create: `bins/server/src/perp_metrics.rs` (parsers + `#[cfg(test)] mod tests` with fixtures from `endpoints.md`)
 
 **Interfaces:**
@@ -196,7 +207,7 @@ plus a test that a newly added `oi` study serialises as `oi:x255…` (defaults V
 ### Task 3.1: Per-venue minutes
 
 **Files:**
-- Create: `migrations/V<n+1>__liquidation_venue_minute.sql`
+- Table created by `liquidations.rs` at start (spec §5.7b), no migration file
 - Modify: `bins/server/src/liquidations.rs` (writer, trim, history handler), `bins/server/src/archive.rs` (kind `LIQUIDATIONS_VENUE`)
 
 **Interfaces:**
@@ -220,7 +231,7 @@ plus a test that a newly added `oi` study serialises as `oi:x255…` (defaults V
 
 - [ ] **Step 1: Failing test** `velo_liquidations_read_selected_venues` (wants `liquidations@binance-usdt,…`). **Step 2–4:** served kind accepts venue list (Task 2.5 syntax); script switches. **Step 5:** Commit; compare after ≥ 3 days of recording, record in `results.md`; ask Thorben to set the coin list on the Pi.
 
-## Phase 4 — Coin-margined volume, exact dollars, Velo view
+## Phase 4 — Velo view (Tasks 4.1 and 4.2 superseded by Phase 1b)
 
 ### Task 4.1: Hidden inverse markets
 

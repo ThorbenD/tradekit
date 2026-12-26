@@ -157,7 +157,26 @@ per-bucket value plus a coverage bitmask (venues present).
 - `GET /api/liquidation-history` gains `venues`; default VELO8.
 - Coins: `TRADOOR_LIQUIDATIONS` extended (config on the Pi, not code) to the agreed list.
 
-### 5.3 Volume (client)
+### 5.3a Volume on the server (decided 2026-12-26, replaces 5.3)
+Thorben chose to move volume to the server after Phase 1 showed the client-side pane loads
+nine extra market histories and streams per chart (over the §5.7a budget).
+- New module `bins/server/src/volume.rs`, coins = the OI recorder's coins.
+- Twelve markets: VELO8 perps + VELO_SPOT4. Each minute it reads the last three 1-minute
+  klines of each (closed minutes corrected, the forming one overwritten) and upserts one row
+  per coin and minute into `volume_minute(coin, time, <base, quote> per market)`.
+- Units per market (from the klines, see `.claude/docs/velo-reference/endpoints.md`): base in
+  coins of the chart coin, quote in dollars; exact where the venue reports quote or contract
+  value; Coinbase and Hyperliquid report base only, their dollars are base × typical price.
+- Closed days go to the metric files (archive kind `volume`, 24 columns, summed); the table
+  holds open days only. Backfill on first sight: 16 days of 1-minute klines (a 15m chart's
+  1,500 bars) and 400 days of hourly klines, throttled, under anything recorded.
+- `GET /api/volume?coin&step&from&to&venues` → per step the summed `base` and `quote` over
+  the requested markets, plus `since`. Served kinds `volume` (coins) and `volume-usd`, with
+  the venue list syntax of §5.4 (`volume-usd:BTC@binance-usdt,…`).
+- The pane `velovolume` reads two served names (perps, spot); no other markets in the browser.
+- Phase 4's hidden inverse markets in the browser are dropped.
+
+### 5.3 Volume (client) — superseded by 5.3a
 - Coin-margined perps as hidden other-markets: Binance `dapi` (`BTCUSD_PERP`), Bybit
   `inverse` (`BTCUSD`), OKX `BTC-USD-SWAP`. Klines: volume in contracts → coins via contract
   value; USD volume = contracts × face value (exact), linear = quote volume field where the
@@ -231,6 +250,14 @@ Server (Raspberry Pi):
 - Budget: average CPU added by all new recorders and endpoints < 2 % of one Pi core, RSS
   < 40 MB extra, DB open-day footprint per §5.6; measured on a local build under
   `--release` with the coin list and documented in `results.md`.
+
+### 5.7b Fork tables without migration files (ruling 2026-12-26)
+refinery (0.9, `abort_missing` and `abort_divergent` on) refuses to start when an applied
+version is missing from the files, when a file has a version at or below the latest applied
+one, or when one version has two names. A fork migration `V72` collides with upstream's next
+one; a high `V9001` makes every later upstream migration "missing". So the fork's new tables
+(`volume_minute`, `perp_minute`, `liquidation_venue_minute`) are created by their own module at
+start with `CREATE TABLE IF NOT EXISTS`, and never through `migrations/`.
 
 ### 5.7 Upstream merge friendliness
 - New code in new files (`perp_metrics.rs`, new Frost sources, new migration); edits to
