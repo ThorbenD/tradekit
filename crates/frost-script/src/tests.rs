@@ -995,20 +995,32 @@ fn velo_liquidations_default_to_coins() {
     let bare = Bars { time: &time, open: &open, high: &high, low: &low, close: &close, volume: &volume, buy: &[], others: &[] };
     let n = time.len();
     let given = |m: &str| {
-        assert_eq!(m, "liquidations");
+        assert_eq!(m, format!("liquidations@{VELO8}"));
         [vec![10.0; n], vec![10.0; n], vec![10.0; n], vec![10.0; n], vec![10.0; n], vec![7.0; n]]
     };
     let out = run_given("veloliquidations", &[], &bare, given);
     assert_eq!(line(&out, "Shorts"), vec![7.0; n]);
     assert_eq!(line(&out, "Longs"), vec![-3.0; n]);
-    assert_eq!(out.title.as_deref(), Some("Velo · Aggregated Liquidations · Coin · every exchange followed"));
+    assert_eq!(out.title.as_deref(), Some("Velo · Aggregated Liquidations · Coin · 8 venues"));
     let mut dollars = vec![1.0; 8];
     dollars.push(1.0);
     let usd = run_given("veloliquidations", &dollars, &bare, |m| {
-        assert_eq!(m, "liquidations-usd");
+        assert_eq!(m, format!("liquidations-usd@{VELO8}"));
         [vec![10.0; n], vec![10.0; n], vec![10.0; n], vec![10.0; n], vec![10.0; n], vec![7.0; n]]
     });
     assert_eq!(line(&usd, "Shorts"), vec![7.0; n]);
+}
+
+#[test]
+fn velo_liquidations_read_selected_venues() {
+    let (time, [open, high, low, close, volume], _) = two_markets();
+    let bare = Bars { time: &time, open: &open, high: &high, low: &low, close: &close, volume: &volume, buy: &[], others: &[] };
+    let mut no_okx = vec![1.0; 8];
+    no_okx[2] = 0.0;
+    no_okx[7] = 0.0;
+    let wanted = run(source("veloliquidations"), &no_okx, &bare, 2).unwrap();
+    assert_eq!(wanted.wanted, [format!("liquidations@{}", VELO8.replace(",okx-usdt", "").replace(",okx-usd", ""))]);
+    assert_eq!(wanted.title.as_deref(), Some("Velo · Aggregated Liquidations · Coin · 6 venues"));
 }
 
 #[test]

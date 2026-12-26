@@ -54,11 +54,12 @@ export function readServed(name: string): { kind: ServedKind; coin: string | nul
   // A script builds the list from its boxes, so an empty entry is left out.
   const venues = m[3]?.split(',').filter(Boolean) ?? [];
   const agg = m[4] as 'avg' | 'oi' | undefined;
-  // Volume and premium are put together over the venues named; funding may name them; nothing else does.
+  // Volume and premium are put together over the venues named.
   const must = isVolume(kind) || isPremium(kind);
   const named = m[3] !== undefined;
-  if (must !== named && !(named && kind === 'funding')) return null;
-  if ((named && venues.length === 0) || !venues.every((v) => MARKET_ID.test(v)) || (agg && (!named || isVolume(kind)))) return null;
+  // Funding and liquidations may name them; only premium and funding are put together otherwise than summed.
+  if (must !== named && !(named && (kind === 'funding' || kind.startsWith('liq')))) return null;
+  if ((named && venues.length === 0) || !venues.every((v) => MARKET_ID.test(v)) || (agg && (!named || !(isPremium(kind) || kind === 'funding')))) return null;
   const read = { kind, coin: m[2] ?? null };
   return named ? (agg ? { ...read, venues, agg } : { ...read, venues }) : read;
 }

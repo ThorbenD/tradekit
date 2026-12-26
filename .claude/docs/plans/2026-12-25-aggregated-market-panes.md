@@ -229,7 +229,7 @@ plus a test that a newly added `oi` study serialises as `oi:x255…` (defaults V
 
 ### Task 3.3: Velo liquidation pane on VELO8 + Phase 3 comparison
 
-- [ ] **Step 1: Failing test** `velo_liquidations_read_selected_venues` (wants `liquidations@binance-usdt,…`). **Step 2–4:** served kind accepts venue list (Task 2.5 syntax); script switches. **Step 5:** Commit; compare after ≥ 3 days of recording, record in `results.md`; ask Thorben to set the coin list on the Pi.
+- [ ] *(2026-12-26: Steps 1–5 done and committed; the comparison after ≥ 3 days of recording and the coin list on the Pi stay open.)* **Step 1: Failing test** `velo_liquidations_read_selected_venues` (wants `liquidations@binance-usdt,…`). **Step 2–4:** served kind accepts venue list (Task 2.5 syntax); script switches. **Step 5:** Commit; compare after ≥ 3 days of recording, record in `results.md`; ask Thorben to set the coin list on the Pi.
 
 ## Phase 4 — Velo view (Tasks 4.1 and 4.2 superseded by Phase 1b)
 

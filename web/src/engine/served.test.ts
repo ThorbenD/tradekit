@@ -85,6 +85,13 @@ Deno.test('premium and funding per venue name the venues, and how they are put t
   assertEquals(isServed('premium-usd@,okx-usd'), true);
 });
 
+Deno.test('liquidations may name Velo venues, but are never averaged', () => {
+  assertEquals(readServed('liquidations@binance-usdt,okx-usd'), { kind: 'liquidations', coin: null, venues: ['binance-usdt', 'okx-usd'] });
+  assertEquals(readServed('liquidations-usd:ETH@,deribit-usd'), { kind: 'liquidations-usd', coin: 'ETH', venues: ['deribit-usd'] });
+  assertEquals(readServed('liquidations'), { kind: 'liquidations', coin: null }, 'every exchange followed, as before');
+  assertEquals([readServed('liquidations@binance-usdt~oi'), readServed('liquidations@')], [null, null]);
+});
+
 Deno.test('premium per venue: close is the last step, volume the average, open the fewest venues counted', () => {
   const got = { since: M, time: [M, 2 * M, 3 * M], avg: [0.1, 0.3, null], close: [0.2, 0.4, 0.5], venues: [8, 7, 8] };
   const [open, high, , close, volume] = fold('premium', got, [0, M, 3 * M]);

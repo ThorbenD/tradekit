@@ -113,7 +113,7 @@ export const BUILT_IN: Record<string, { name: string; about: string; keywords: s
   'tradoor.veloliquidations': {
     name: 'Velo · Aggregated Liquidations',
     where: 'own pane',
-    about: 'Velo’s Aggregated Liquidations: positions closed out each bar, shorts above the line and longs below, in coins or dollars. Kept by the tradoor server for the coins it follows, from the day it began; for now every exchange it follows, summed. A Frost Script: volume("liquidations").',
+    about: 'Velo’s Aggregated Liquidations: positions closed out each bar, shorts above the line and longs below, in coins or dollars. Kept by the tradoor server per venue for the coins it follows (Binance, Bybit and OKX in USDT and coin-margined, Deribit, Hyperliquid), from the day it began. A Frost Script: volume("liquidations@binance-usdt,okx-usd").',
     keywords: 'velo aggregated liquidations liqs rekt long short squeeze forced exchanges combined coins dollars frost script',
   },
   'tradoor.aggregatedliquidations': {
