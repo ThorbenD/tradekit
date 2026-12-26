@@ -22,6 +22,8 @@ export interface Rig {
   sent: any[];
   rest: { method: string; path: string; params: any }[];
   state: () => AccountState;
+  /** The next close finds the book with no more than this. */
+  thin: (size: number) => void;
   /** BTC's mark price moves. */
   mark: (price: number) => void;
 }
@@ -62,32 +64,45 @@ class Core extends AccountConn {
 export function bitget(answer: (m: any) => any = (m) => ({ event: 'trade', id: m.id, code: '0', args: m.args.map(() => ({ code: '0' })) }), usdc = false): Rig {
   const sent: any[] = [];
   const rest: Rig['rest'] = [];
+  let book = Infinity;
+  /** Its answer; a position closed at the market is gone a moment after, or what the book had too little for is left. */
+  const answers = (m: any) => {
+    const said = answer(m);
+    const o = m.args[0];
+    const p = m.topic === 'place-order' && o.orderType === 'market' && o.symbol === 'BTCUSDT' && said.event === 'trade' ? c.state.positions.find((p: any) => p.coin === 'BTC' && p.size > 0 !== (o.side === 'buy')) : null;
+    if (!p || (o.posSide && o.posSide !== (p.size > 0 ? 'long' : 'short'))) return said;
+    const rest = Math.max(0, +(Math.abs(p.size) - Math.min(Number(o.qty), book)).toFixed(8));
+    book = Infinity;
+    setTimeout(() => c.onMessage({ action: 'update', arg: { topic: 'position' }, data: [{ symbol: 'BTCUSDT', posSide: p.size > 0 ? 'long' : 'short', holdMode: o.posSide ? 'hedge_mode' : 'one_way_mode', size: String(rest), avgPrice: '45000', markPrice: '45000', marginMode: 'crossed', ...(rest ? {} : { positionStatus: 'ended' }) }] }));
+    return said;
+  };
+  let c: any;
   const env = { say() {}, secret: async () => new TextEncoder().encode('{"k":"k","s":"s","p":"p"}'), activity: () => () => {}, auth: () => ({}) };
   const markets = usdc ? [BTC, BTC_USDC] : [BTC];
   const books = Object.fromEntries(markets.map((m) => [m.coin, PRICE]));
   const none: Rest = async (method, path, params) => (rest.push({ method, path, params }), { error: null, data: { list: [] } });
   if (onCore('bitget')) {
     const { hub, conn } = coreVenue('bitget', 'testnet', env, markets.map(listed), [], REF, Core);
-    const c = Object.assign(conn(), { answer, sent, rest: none });
+    c = Object.assign(conn(), { answer: answers, sent, rest: none });
     hub.books = books;
     hub.add(c);
     c.poke('live', [true]);
     if (!usdc) c.poke('usdcUnread', false);
     c.loaded = true;
-    return { c, sent, rest, state: () => c.state, mark: (price) => hub.mark({ coin: 'BTC' }, price) };
+    return { c, sent, rest, state: () => c.state, thin: (size) => (book = size), mark: (price) => hub.mark({ coin: 'BTC' }, price) };
   }
   const hub = { env, network: 'testnet', books, marks: {} as Record<string, number>, byCoin: new Map(markets.map((m) => [m.coin, m])), bySymbol: new Map(markets.map((m) => [m.symbol, m])), best: async () => PRICE, ...(usdc ? { usdc: 'there' } : {}) };
-  const c = new BitgetConn(REF, hub as never) as any;
+  c = new BitgetConn(REF, hub as never);
   c.stopped = false;
   c.ws = {
     readyState: WebSocket.OPEN,
     send(s: string) {
       const m = JSON.parse(s);
       sent.push(m);
-      queueMicrotask(() => c.onMessage(answer(m)));
+      queueMicrotask(() => c.onMessage(answers(m)));
     },
   };
   c.readyNow();
   c.rest = none;
-  return { c, sent, rest, state: () => c.state, mark: (price) => ((hub.marks = { BTC: price }), c.priced()) };
+  return { c, sent, rest, state: () => c.state, thin: (size) => (book = size), mark: (price) => ((hub.marks = { BTC: price }), c.priced()) };
 }

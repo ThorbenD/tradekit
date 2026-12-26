@@ -1,7 +1,7 @@
 /// <reference lib="deno.ns" />
 // Lighter's account side without a network: what a live account's lists carry that a testnet one's did not.
 import { assertAlmostEquals, assertEquals } from 'jsr:@std/assert@1';
-import type { AccountRef } from '../protocol.ts';
+import { DEFAULT_GUARDS, type AccountRef } from '../protocol.ts';
 import { LighterConn } from './lighter.ts';
 
 const REF = { id: 'l', venue: 'lighter', network: 'mainnet', owner: '0xabc', label: 'L', mode: 'trade', agent: null, accountIndex: 7, apiKeyIndex: 128, validUntil: 0, created: 0 } as unknown as AccountRef;
@@ -34,4 +34,18 @@ Deno.test("more than fifty of an algo's orders are all cancelled, fifty a batch"
   c.send = async (_: string, make: (sign: () => Promise<object>) => Promise<object[]>) => (sizes.push((await make(async () => ({}))).length), null);
   await c.childCancel(Array.from({ length: 120 }, (_, i) => ({ id: String(i), coin: 'BTC' })), null);
   assertEquals(sizes, [50, 50, 20]);
+});
+
+Deno.test('a close the book had too little for keeps the TP / SL on what is left, and says how much', async () => {
+  for (const [left, said] of [[0.4, 'BTC: 0.4 still open, the book had too little near the price (its TP / SL are kept)'], [0, null]] as const) {
+    const c = conn();
+    c.hub.marketPrice = async () => 40_000;
+    c.market = () => ({ id: 1, coin: 'BTC', sizeDec: 5, priceDec: 1 });
+    c.state.positions = [{ coin: 'BTC', size: 1 }];
+    c.state.orders = [{ coin: 'BTC', oid: 5, buy: false, reduceOnly: true, kind: 'Stop Market', trigger: 39_000 }];
+    const sent: string[] = [];
+    c.send = async (what: string) => (sent.push(what), (c.state.positions = left ? [{ coin: 'BTC', size: left }] : []), null);
+    assertEquals(await c.flatten('BTC', DEFAULT_GUARDS), said);
+    assertEquals(sent, left ? ['Close BTC at market'] : ['Close BTC at market', "Cancel BTC's TP / SL"]);
+  }
 });

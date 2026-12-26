@@ -36,8 +36,8 @@ Deno.test('a new stop refused after the old one was cancelled says the position 
   assertEquals(await c.exits('BTC', null, 41_000), 'Refused (the BTC stop before it was already cancelled: set it again)');
 });
 
-/** An account holding a coin with a TP and an SL, and an entry resting: `cancels` how the exchange answers each cancel. */
-function holding(cancels: string[]) {
+/** An account holding a coin with a TP and an SL, and an entry resting: `cancels` how the exchange answers each cancel, `left` what the book has too little to close. */
+function holding(cancels: string[], left = 0) {
   const hub = { assets: new Map([['BTC', { name: 'BTC', asset: 0, szDecimals: 5, maxLeverage: 40, onlyIsolated: false }]]), marketPrice: async () => 40_000 };
   const c = new HlConn(REF, hub as never) as any;
   const order = (oid: number, kind: string, exit: boolean) => ({ coin: 'BTC', oid, buy: !exit, price: 1, size: 1, origSize: 1, kind, trigger: exit ? 40_000 : null, reduceOnly: exit, positionTpsl: exit });
@@ -46,7 +46,7 @@ function holding(cancels: string[]) {
   const sent: string[] = [];
   c.send = async (a: { type: string; cancels?: unknown[] }, _what: string, gone?: boolean) => {
     sent.push(a.type);
-    if (a.type !== 'cancel') return null;
+    if (a.type !== 'cancel') return (c.state.positions = left ? [{ coin: 'BTC', size: left }] : []), null;
     return refusal({ status: 'ok', response: { type: 'cancel', data: { statuses: a.cancels!.map((_, i) => ({ error: cancels[i]! })) } } } as ExchangeReply, gone);
   };
   return { c, sent };
@@ -58,6 +58,13 @@ Deno.test('a position closed is closed: its TP and SL, gone with it, are no refu
   assertEquals(await all.c.flatten('BTC', DEFAULT_GUARDS), null);
   const one = holding([GONE, 'Too many cumulative requests']);
   assertEquals(await one.c.flatten('BTC', DEFAULT_GUARDS), 'Closed, but its TP / SL could not be taken off: Too many cumulative requests');
+});
+
+Deno.test('a close the book had too little for keeps the TP / SL on what is left, and says how much', async () => {
+  const { c, sent } = holding([], 0.4);
+  c.refresh = async () => true;
+  assertEquals(await c.flatten('BTC', DEFAULT_GUARDS), 'BTC: 0.4 still open, the book had too little near the price (its TP / SL are kept)');
+  assertEquals(sent, ['order']);
 });
 
 Deno.test('the kill switch closes every position though an entry filled just before it was cancelled', async () => {

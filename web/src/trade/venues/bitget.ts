@@ -28,7 +28,7 @@ import { midOf, reprice } from '../reprice';
 import { alive } from './alive';
 import { carry, hmac256b64, queryOf } from './rest';
 import { byRelay, Mover, proven, Route, routeOf, Unreached } from './route';
-import { clientId, emptyState, ENDED, Follows, guard, isMarketId, isPartial, KEPT, marketBound, NO_SUCH, notNow, num, ownFault, partialSize, Reading, SPOT_REDUCE, SPOT_UNREAD, spotRefusal, USDC_UNREAD, throttle, TF_MS, type Candle, type Child, type ChildNow, type Conn, type Env, type Hub, type Look } from './common';
+import { clientId, emptyState, ENDED, Follows, guard, isMarketId, isPartial, KEPT, leftOver, marketBound, NO_SUCH, notNow, num, ownFault, partialSize, Reading, SPOT_REDUCE, SPOT_UNREAD, spotRefusal, USDC_UNREAD, throttle, TF_MS, type Candle, type Child, type ChildNow, type Conn, type Env, type Hub, type Look } from './common';
 import { Kids, noneOr, OrderLists, Turns, type Asked } from './lists';
 
 export const BITGET: Record<Network, { ws: string; app: string }> = {
@@ -1454,7 +1454,7 @@ export class BitgetConn implements Conn {
   async flatten(coin: string | null, g: Guards, long?: boolean): Promise<string | null> {
     const errors: string[] = [];
     // One side's orders out: a long's sell, a short's buy.
-    // Those whose close was refused or never answered keep theirs.
+    // Those whose close was refused, never answered or took only a part keep theirs.
     const kept = new Set<string>();
     const closes = (o: OpenOrder) => (coin === null || o.coin === coin) && (long === undefined || o.buy !== long) && !kept.has(`${o.coin} ${o.buy}`);
     // The kill switch takes the entries off first, as Training and Hyperliquid do: one resting while the positions
@@ -1474,9 +1474,10 @@ export class BitgetConn implements Conn {
       this.state.positions.filter((x) => x.size !== 0 && which(x.coin) && (coin === null || x.coin === coin) && (long === undefined || x.size > 0 === long)).map(async (p) => {
         const buy = p.size < 0;
         const no = await this.place({ coin: p.coin, buy, size: Math.abs(p.size), kind: 'market', reduceOnly: true, guards: { ...g, maxUsd: 0, slippage: Math.max(g.slippage, 0.02) } });
-        if (!no) return;
+        const left = no ?? (await leftOver(p, () => this.state.positions, async () => (isUsdc(p.coin) ? !(await this.readUsdc(true)).error : (await this.readHeld(), true))));
+        if (!left) return;
         kept.add(`${p.coin} ${buy}`);
-        errors.push(`${p.coin}: ${no}${[...this.open.values(), ...this.exitsOpen.values()].some((o) => o.reduceOnly && o.coin === p.coin && o.buy === buy) ? KEPT : ''}`);
+        errors.push(`${p.coin}: ${left}${[...this.open.values(), ...this.exitsOpen.values()].some((o) => o.reduceOnly && o.coin === p.coin && o.buy === buy) ? KEPT : ''}`);
       }),
     );
     await close(() => true);

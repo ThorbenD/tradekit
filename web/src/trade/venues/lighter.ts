@@ -14,7 +14,7 @@ import { loadLighterSigner } from '../lighter-signer';
 import { fromHex, toHex } from '../signer';
 import { isSpot, LEFT, type AccountRef, type Fill, type FundingPay, type Guards, type Link, type MarketInfo, type Network, type OpenOrder, type OrderRequest, type PastOrder, type Position } from '../protocol';
 import { alive } from './alive';
-import { emptyState, Follows, guard, isPartial, KEPT, num, partialSize, throttle, tpslOf, triggerLimit, type Candle, type Child, type Conn, type Env, type Hub } from './common';
+import { emptyState, Follows, guard, isPartial, KEPT, leftOver, num, partialSize, throttle, tpslOf, triggerLimit, type Candle, type Child, type Conn, type Env, type Hub } from './common';
 import { LIGHTER_TAG } from '../counted';
 
 export const LIGHTER: Record<Network, { http: string; ws: string; chain: number; app: string }> = {
@@ -678,27 +678,34 @@ export class LighterConn implements Conn {
 
   async flatten(coin: string | null, g: Guards): Promise<string | null> {
     const closes: Record<string, number>[] = [];
-    for (const p of this.state.positions.filter((x) => x.size !== 0 && (coin === null || x.coin === coin))) {
+    const held = this.state.positions.filter((x) => x.size !== 0 && (coin === null || x.coin === coin));
+    /** What is left of them, as its stream tells: Lighter has no other word of it. */
+    const left = async (more = '') => (await Promise.all(held.map(async (p) => ((no) => no && `${p.coin}: ${no}${more}`)(await leftOver(p, () => this.state.positions, async () => true))))).filter(Boolean).join('; ') || null;
+    for (const p of held) {
       const m = this.market(p.coin);
       if (!m) continue;
       const buy = p.size < 0;
       const px = await this.hub.marketPrice(p.coin, buy, Math.max(g.slippage, 0.02));
       closes.push({ market: m.id, clientOrder: clientIndex(), base: this.base(m, Math.abs(p.size)), ask: buy ? 0 : 1, reduce: 1, price: this.px(m, px), type: TYPE.market, tif: TIF.ioc, trigger: 0, expiry: 0 });
     }
-    if (!coin)
+    if (!coin) {
       // The kill switch: the closes, then every order gone, in one batch.
-      return this.send('Cancel every order and close every position', async (sign) => {
+      const no = await this.send('Cancel every order and close every position', async (sign) => {
         const out = [];
         for (const c of closes) out.push(await sign({ op: 'order', order: c }));
         out.push(await sign({ op: 'cancelAll', cancelTif: 0, cancelTime: 0, cancelMarket: 255 }));
         return out;
       });
+      return no ?? left();
+    }
     // One coin closed keeps its entries resting. Its exits go once the close is through: a close refused keeps them.
     const exits = this.state.orders.filter((o) => o.coin === coin && o.reduceOnly);
     const m = this.market(coin);
     if (closes.length) {
       const no = await this.send(`Close ${coin} at market`, async (sign) => [await sign({ op: 'order', order: closes[0]! })]);
       if (no) return exits.length ? `${no}${KEPT}` : no;
+      const open = await left(exits.length ? KEPT : '');
+      if (open) return open;
     }
     if (!exits.length || !m) return null;
     const no = await this.send(`Cancel ${coin}'s TP / SL`, async (sign) => {

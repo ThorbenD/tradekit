@@ -4,7 +4,7 @@
  * there are), an account's connection on it, and the guards every order is
  * held to before it is signed.
  */
-import type { AccountRef, AccountState, Books, Fill, FromWorker, FundingPay, Guards, Link, MarketInfo, OpenOrder, OrderRequest, PastOrder } from '../protocol';
+import type { AccountRef, AccountState, Books, Fill, FromWorker, FundingPay, Guards, Link, MarketInfo, OpenOrder, OrderRequest, PastOrder, Position } from '../protocol';
 
 /** What the worker gives a venue. */
 export interface Env {
@@ -213,6 +213,22 @@ export function spotRefusal(req: OrderRequest): string | null {
 
 /** Said with a close that did not go through: an exit taken off all the same would leave the position without a stop. */
 export const KEPT = ' (its TP / SL are kept)';
+
+/** How long a close is given to be shown: the account's stream tells of one well within it, and its lists, `lag` behind, after. */
+const CLOSED_MS = 1_000;
+/** Said where the account could not be read after a close the stream told nothing of. */
+export const UNSEEN = 'closed, but the account could not be read after: check what is left of it';
+
+/**
+ * What a close that went through left of its position, said; null where nothing is. An order at the market takes no
+ * more than the book has within the slippage, and its rest is cancelled: that rest keeps its TP / SL.
+ */
+export async function leftOver(held: Position, now: () => Position[], read: () => Promise<boolean>, lag = 0): Promise<string | null> {
+  const left = () => now().filter((p) => p.coin === held.coin && p.size > 0 === held.size > 0).reduce((s, p) => s + Math.abs(p.size), 0);
+  for (let ms = 0; left() && ms < CLOSED_MS + lag; ms += 50) await new Promise((r) => setTimeout(r, 50));
+  if (left() && !(await read().catch(() => false))) return UNSEEN;
+  return left() ? `${+left().toFixed(8)} still open, the book had too little near the price` : null;
+}
 
 /** The kill switch pressed before an account's spot orders were read: what it could not cancel is said, never taken for done. */
 export const SPOT_UNREAD = 'Its spot orders are not read yet, none of them was cancelled. Try again in a moment';

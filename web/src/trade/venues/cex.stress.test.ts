@@ -243,19 +243,24 @@ async function run(name: Any, seed: number, nature: Nature, steps: number, each:
         const is = (k: 'tp' | 'sl', at: number | null) => at === null || now[k] === at || (nature.refuse > 0 && [...x.algos.values()].some((o) => o.reduce && o.side === a.kept!.side && o[k]?.trigger === at && o[k]!.size >= x.pos[o.side].size));
         if (!is('tp', a.kept.tp) || !is('sl', a.kept.sl)) tell(`the ${a.kept.side}'s TP / SL should be ${a.kept.tp}/${a.kept.sl}, the exchange has ${now.tp}/${now.sl}, nothing said`);
       }
-      // Not closed, whatever it was refused for: its TP / SL stay on it.
+      // Not closed, or not all of it, for whatever reason: its TP / SL stay on what is left, and that is said.
       const shut = a.untouched ? SIDES.filter((k) => k !== a.untouched) : a.kill ? SIDES : [];
       for (const side of shut) {
         const [was, now] = [full[side], fullOf(x, side)];
         const stays = (['tp', 'sl'] as const).every((k) => now[k] === was[k] || (now[k] && a.left?.some((y) => y.side === side && y[k] === now[k])));
-        if (pos[side] > 0 && x.pos[side].size === pos[side] && !stays) tell(`the ${side} was not closed and lost its TP / SL: ${was.tp}/${was.sl} → ${now.tp}/${now.sl}`);
+        const rest = x.pos[side].size;
+        if (rest > 0 && rest <= pos[side] && !stays) tell(`${rest} of the ${side} was not closed and lost its TP / SL: ${was.tp}/${was.sl} → ${now.tp}/${now.sl}`);
+        if (rest > 0 && rest < pos[side] && !no) tell(`${rest} of the ${side} was not closed, and nothing said`);
       }
       if (a.untouched && pos[a.untouched] > 0) {
         const was = full[a.untouched];
         const now = fullOf(x, a.untouched);
         if (x.pos[a.untouched].size !== pos[a.untouched] || now.tp !== was.tp || now.sl !== was.sl) tell(`the ${a.untouched} changed: ${pos[a.untouched]} ${was.tp}/${was.sl} → ${x.pos[a.untouched].size} ${now.tp}/${now.sl}`);
       }
-      if (no && !nature.refuse && !FAIR.test(no) && !(a.kill && open.test(no))) tell('refused');
+      // What a close left is said as large as it is.
+      const left = a.untouched ? no?.match(/: ([\d.]+) still open, the book had too little/) : null;
+      if (left && Number(left[1]) !== x.pos[shut[0]!].size) tell(`said to be open: ${left[1]}, and it is ${x.pos[shut[0]!].size}`);
+      if (no && !left && !nature.refuse && !FAIR.test(no) && !(a.kill && open.test(no))) tell('refused');
     }
     const round = nature.block ? await t.home() : [];
     if (round.length) problems.push(`${name} seed ${seed}: still on the relay: ${round.join(', ')}`);

@@ -9,7 +9,7 @@ import { actions, API, assetsOf, isMarketCloid, isPerp, newCloid, Nonces, orderW
 import { isExit, LEFT, type AccountRef, type Fill, type Guards, type Link, type MarketInfo, type Network, type OpenOrder, type OrderRequest, type PastOrder, type Position, type FundingPay } from '../protocol';
 import type { Signer } from '../signer';
 import { alive } from './alive';
-import { emptyState, Follows, guard, isPartial, KEPT, num, partialSize, throttle, tpslOf, triggerLimit, type Candle, type Child, type Conn, type Env, type Hub } from './common';
+import { emptyState, Follows, guard, isPartial, KEPT, leftOver, num, partialSize, throttle, tpslOf, triggerLimit, type Candle, type Child, type Conn, type Env, type Hub } from './common';
 
 export class HlHub implements Hub {
   markets = new Map<string, MarketInfo>();
@@ -374,13 +374,15 @@ export class HlConn implements Conn {
   }
 
   /** Positions and orders read now. */
-  async refresh() {
+  async refresh(): Promise<boolean> {
     try {
       const [cs, orders] = await Promise.all([this.hub.request('info', { type: 'clearinghouseState', user: this.ref.owner }), this.hub.request('info', { type: 'frontendOpenOrders', user: this.ref.owner })]);
       this.readClearinghouse(cs);
       this.readOrders(orders as any[]);
+      return true;
     } catch {
       // The next push brings it.
+      return false;
     }
   }
 
@@ -617,7 +619,8 @@ export class HlConn implements Conn {
       if (no) return no;
     }
     const wires: OrderWire[] = [];
-    for (const p of this.state.positions.filter((x) => x.size !== 0 && (coin === null || x.coin === coin))) {
+    const held = this.state.positions.filter((x) => x.size !== 0 && (coin === null || x.coin === coin));
+    for (const p of held) {
       const asset = this.asset(p.coin);
       if (!asset) continue;
       const buy = p.size < 0;
@@ -628,9 +631,12 @@ export class HlConn implements Conn {
       const no = await this.send(actions.order(wires), coin ? `Close ${coin} at market` : `Close ${wires.length} position${wires.length > 1 ? 's' : ''} at market`);
       if (no) return exits.length ? `${no}${KEPT}` : no;
     }
+    const rest = await Promise.all(held.map((p) => leftOver(p, () => this.state.positions, () => this.refresh())));
+    const open = held.flatMap((p, i) => (rest[i] ? [{ coin: p.coin, no: `${p.coin}: ${rest[i]}${exits.some((o) => o.coin === p.coin) ? KEPT : ''}` }] : []));
     // Hyperliquid takes them off with the position, maybe before it is asked to.
-    const no = exits.length ? await this.cancel(exits, true) : null;
-    return no && coin !== null ? `${LEFT}: ${no}` : no;
+    const done = exits.filter((o) => !open.some((x) => x.coin === o.coin));
+    const no = done.length ? await this.cancel(done, true) : null;
+    return [...open.map((x) => x.no), ...(no ? [coin !== null ? `${LEFT}: ${no}` : no] : [])].join('; ') || null;
   }
 
   /** The latest 2,000 orders that are done: filled, cancelled, rejected, triggered. */

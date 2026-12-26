@@ -556,6 +556,16 @@ test('a close refused keeps the TP / SL and the reduce-only orders of that side:
   }
 });
 
+test('a close the book had too little for keeps the TP / SL on what is left, and says how much', async () => {
+  const { c, sent, rest, state, thin } = conn();
+  bothWays(c);
+  c.onMessage(push('strategy-order', [{ symbol: 'BTCUSDT', orderId: '982', posSide: 'long', status: 'live', tpslMode: 'full', stopLoss: '44000' }]));
+  thin(0.007);
+  assertEquals(await c.flatten('BTC', { maxUsd: 0, band: 0, slippage: 0.01 }, true), 'BTC: 0.003 still open, the book had too little near the price (its TP / SL are kept)');
+  assertEquals([sent.map((m) => m.topic), rest.filter((r) => r.method === 'POST')], [['place-order'], []]);
+  assertEquals(state().positions.map((p) => p.size).sort(), [-0.02, 0.003]);
+});
+
 test('a reduce-only order that ended with the position is no refusal of the close either, alone or among several', async () => {
   for (const ids of [['1'], ['1', '2']]) {
     const { c } = conn((m) => (m.topic === 'place-order' ? { event: 'trade', id: m.id, code: '0', args: [{ code: '0' }] } : ids.length === 1 ? { event: 'error', id: m.id, code: '25204', msg: 'Order does not exist' } : { event: 'trade', id: m.id, code: '0', args: m.args.map(() => ({ code: '25204', msg: 'Order does not exist' })) }));
@@ -577,7 +587,8 @@ test('held both ways, closing one side leaves the other and its TP / SL', async 
   await c.flatten('BTC', g, true);
   assertEquals(sent.map((m) => [m.topic, m.args[0].side, m.args[0].posSide, m.args[0].qty]), [['place-order', 'sell', 'long', '0.0100']]);
   assertEquals(rest.filter((r) => r.method === 'POST').map((r) => r.params.orderId), ['960']);
-  // No side given: both, as the kill switch.
+  // No side given: whichever are held, as the kill switch.
+  bothWays(c);
   await c.flatten('BTC', g);
   assertEquals(sent.length, 3);
 });
@@ -691,13 +702,13 @@ const HELD = { symbol: 'BTCPERP', posSide: 'long', holdMode: 'one_way_mode', tot
 /** The same, on an exchange whose USDC markets are read; `lists` is what REST answers, by path and category. */
 function usdcConn(lists: Record<string, unknown> = {}, answer?: (m: any) => any) {
   const r = conn(answer, true);
-  r.c.rest = async (method: string, path: string, params: any) => (r.rest.push({ method, path, params }), { error: null, data: lists[`${path.split('/').pop()} ${params.category ?? ''}`.trim()] ?? { list: [] } });
+  r.c.rest = async (method: string, path: string, params: any) => (r.rest.push({ method, path, params }), path.endsWith('cancel-strategy-order') && delete lists['unfilled-strategy-orders USDC-FUTURES'], { error: null, data: lists[`${path.split('/').pop()} ${params.category ?? ''}`.trim()] ?? { list: [] } });
   return r;
 }
 const settings = (accountLevel: string) => ({ settings: { uid: '7', holdMode: 'one_way_mode', accountLevel, symbolConfigList: [{ category: 'USDC-FUTURES', symbol: 'BTCPERP', leverage: '25', marginMode: 'crossed' }] } });
 
-/** Its answers, what is held in USDC gone from the lists once its close was sent, and its orders and TP / SL with it. */
-const closing = (lists: Record<string, unknown>) => (m: any) => (m.category === 'usdc-futures' && (m.topic === 'place-order' ? delete lists['current-position USDC-FUTURES'] && delete lists['unfilled-strategy-orders USDC-FUTURES'] : delete lists['unfilled-orders USDC-FUTURES']), { event: 'trade', id: m.id, code: '0', args: m.args.map(() => ({ code: '0' })) });
+/** Its answers, what is held in USDC gone from the lists once its close was sent, and its orders once they were cancelled. */
+const closing = (lists: Record<string, unknown>) => (m: any) => (m.category === 'usdc-futures' && (m.topic === 'place-order' ? delete lists['current-position USDC-FUTURES'] : delete lists['unfilled-orders USDC-FUTURES']), { event: 'trade', id: m.id, code: '0', args: m.args.map(() => ({ code: '0' })) });
 
 test('USDC alone is free money where Bitget pools the two dollars, and only then', async () => {
   for (const [level, free] of [['basic', 900], ['advanced', 900], ['isolated', 0], ['delta', 0]] as const) {

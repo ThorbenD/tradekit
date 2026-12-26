@@ -14,7 +14,7 @@ import { baseOf, freeFor, isSpot, LEFT, spotPair, SPOT_QUOTE, VENUE_INFO, type A
 import { decimalsOf } from '../../lib/format';
 import { positionFills } from '../position-fills';
 import { midOf, reprice } from '../reprice';
-import { childOf, clientId, emptyState, Follows, guard, isPartial, KEPT, marketBound, NO_SUCH, notNow, num, partialSize, Reading, SPOT_REDUCE, SPOT_UNREAD, spotRefusal, throttle, tpslOf, unanswered, USDC_UNREAD, type Candle, type Child, type ChildNow, type Conn, type Env, type Hub, type Look } from './common';
+import { childOf, clientId, emptyState, Follows, guard, isPartial, KEPT, leftOver, marketBound, NO_SUCH, notNow, num, partialSize, Reading, SPOT_REDUCE, SPOT_UNREAD, spotRefusal, throttle, tpslOf, unanswered, USDC_UNREAD, type Candle, type Child, type ChildNow, type Conn, type Env, type Hub, type Look } from './common';
 import { Reach, words, type Feed } from './reach';
 import { credsOf, type Creds } from './rest';
 
@@ -1162,15 +1162,17 @@ export abstract class CexConn<H extends CexHub = CexHub> implements Conn {
     // The kill switch takes the entries off first, spot's with them: one resting while the positions closed could fill
     // and open one again. One coin closed keeps its entries.
     if (coin === null) await off((o) => !o.reduceOnly, 'Cancel every order');
-    // Those whose close was refused or never answered keep their exits.
+    // Those whose close was refused, never answered or took only a part keep their exits.
     const kept = new Set<string>();
     const exit = (o: OpenOrder) => o.reduceOnly && (coin === null || (o.coin === coin && (long === undefined || o.buy !== long)));
     await pooled([...this.positions.values()].filter((x) => x.size !== 0 && (coin === null || x.coin === coin) && (long === undefined || x.size > 0 === long)), AT_ONCE, async (p) => {
       const buy = p.size < 0;
       const no = await this.place({ coin: p.coin, buy, size: Math.abs(p.size), kind: 'market', reduceOnly: true, guards: { ...g, maxUsd: 0, slippage: Math.max(g.slippage, 0.02) } });
-      if (!no) return;
+      const left = no ?? (await leftOver(p, () => [...this.positions.values()], () => this.readAccount(true), this.lag));
+      if (!left) return;
       kept.add(`${p.coin} ${buy}`);
-      errors.push(`${p.coin}: ${no}${[...this.open.values()].some((o) => exit(o) && o.coin === p.coin && o.buy === buy) ? KEPT : ''}`);
+      // What the kill switch left is closed again, and said after that.
+      if (no || coin !== null) errors.push(`${p.coin}: ${left}${[...this.open.values()].some((o) => exit(o) && o.coin === p.coin && o.buy === buy) ? KEPT : ''}`);
     });
     const closed = coin !== null && !errors.length;
     // Then the exits, once the closes are through: a long's sells, a short's buys.

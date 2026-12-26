@@ -113,8 +113,10 @@ export function rig(name: Name): Rig {
     return r;
   };
   /** The exchange's answer to one request, in its own shape. */
+  let refused = false;
   const answer = (op: string, rows: any[], ws: boolean): any => {
     const r = no(op);
+    refused = !!r;
     if (name === 'binance') {
       if (r) return ws ? { status: 400, error: { code: Number(r.code), msg: r.msg, ...(op === 'order.cancelReplace' ? { data: { cancelResult: 'SUCCESS', newOrderResult: 'FAILURE', newOrderResponse: { code: -2010, msg: r.msg } } } : {}) } } : { code: Number(r.code), msg: r.msg };
       const result = /order\.place|POST \/fapi\/v1\/order$/.test(op) ? { status: 'FILLED', executedQty: rows[0].quantity } : /openOrders\.status|ticker\.price|myTrades/.test(op) || (/^GET/.test(op) && !/accountConfig|v3\/account/.test(op)) ? [] : op === 'account.status' ? { balances: [] } : /v3\/account/.test(op) ? { totalMarginBalance: '1000', totalInitialMargin: '0', availableBalance: '1000' } : {};
@@ -139,13 +141,23 @@ export function rig(name: Name): Rig {
     if (/^GET/.test(op)) return { code: String(r?.code ?? 0), msg: r?.msg ?? '', data: [] };
     return { code: r ? '1' : '0', msg: '', data: rows.map(() => ({ sCode: r ? String(r.code) : '0', sMsg: r?.msg ?? '' })) };
   };
+  /** A position closed at the market is gone a moment after. */
+  const took = (op: string, rows: any[], said: any): any => {
+    if (refused || !/order/.test(op) || /cancel|^DELETE|^GET/i.test(op)) return said;
+    for (const row of rows) {
+      const o = readOrder({ name } as Rig, { op, rows: [row], ws: false });
+      const p = o.tif === 'Ioc' && !o.spot ? state().positions.find((p) => p.coin === 'BTC' && p.size > 0 !== o.buy) : null;
+      if (p && o.size === Math.abs(p.size) && (c.hedge || o.reduce)) setTimeout(() => position(0, c.hedge ? { side: p.size > 0 ? 'long' : 'short' } : {}));
+    }
+    return said;
+  };
   hub.reach.signed = async (_: unknown, _host: string, req: any) => {
     const op = `${req.method} ${req.path}`;
     const q = Object.fromEntries(new URLSearchParams(req.query ?? ''));
     const body = req.body ? JSON.parse(req.body) : q;
     const rows = Array.isArray(body) ? body : (body.request ?? body.orderList ?? (body.batchOrders ? JSON.parse(body.batchOrders) : [body]));
     sent.push({ op, rows, ws: false });
-    return { json: answer(op, rows, false), status: 200, refused: null };
+    return { json: took(op, rows, answer(op, rows, false)), status: 200, refused: null };
   };
   const line = () => ({
     live: true,
@@ -159,7 +171,7 @@ export function rig(name: Name): Rig {
       const op = m.method ?? m.op;
       const rows = m.params ? [m.params] : (m.args[0]?.request ?? m.args);
       sent.push({ op, rows, ws: true });
-      return answer(op, rows, true);
+      return took(op, rows, answer(op, rows, true));
     },
   });
   const c = conn();

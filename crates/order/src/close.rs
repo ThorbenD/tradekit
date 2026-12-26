@@ -1,19 +1,22 @@
 //! The way out: one coin's position closed, or everything (the kill switch).
-//! What was refused keeps its TP / SL, and what is still there after is said.
+//! What was refused, or closed only in part, keeps its TP / SL, and what is still there after is said.
 
 use std::rc::Rc;
 
 use crate::account::Account;
-use crate::figures::{most, print, some};
+use crate::figures::{most, print, round_to, some};
 use crate::kinds::{Held, Market, Name, No, Order, Ref, Request};
 use crate::limits::{Guards, Kind};
 use crate::run::{pooled, Over};
-use crate::words::{gone, KEPT, LEFT, SPOT_UNREAD, USDC_UNREAD};
+use crate::words::{gone, KEPT, LEFT, SPOT_UNREAD, UNSEEN, USDC_UNREAD};
 
 /// Requests at once where an exchange takes them one by one.
 const AT_ONCE: usize = 10;
 /// What filled a moment before a close is shown by then.
 const LATE_MS: f64 = 1_500.0;
+/// How long a close is given to be shown: the account's stream tells of one well within it, and its lists, `lag` behind, after.
+const CLOSED_MS: f64 = 1_000.0;
+const LOOK_MS: f64 = 50.0;
 /// What a close may slip, at least: getting out matters more than the last cent.
 const SLIP: f64 = 0.02;
 
@@ -23,12 +26,13 @@ impl Account {
         if let Some(c) = coin {
             let late = self.desk.late(self, c);
             let mut said: Vec<String> = self.flat(coin, g, long).await.into_iter().collect();
+            // The second look closes what is there again, and what it says of that is the newer word.
             if late {
                 self.hub.run.sleep(LATE_MS).await;
                 if !self.desk.read_account(self).await {
                     said.push(USDC_UNREAD.into());
                 } else if self.still_held().iter().any(|p| *p.coin == *c && long.is_none_or(|long| (p.size > 0.0) == long)) {
-                    said.extend(self.flat(coin, g, long).await);
+                    said = self.flat(coin, g, long).await.into_iter().collect();
                 }
             }
             once(&mut said);
@@ -93,25 +97,44 @@ impl Account {
         let exit = |o: &Order| o.reduce_only && coin.is_none_or(|c| *o.coin == *c && long.is_none_or(|long| o.buy != long));
         let list: Vec<Held> = self.still_held().into_iter().filter(|p| coin.is_none_or(|c| *p.coin == *c) && long.is_none_or(|long| (p.size > 0.0) == long)).collect();
         let guards = Guards { max_usd: 0.0, slippage: most(g.slippage, SLIP), ..g };
-        let refused = pooled(list.len(), AT_ONCE, |i| {
+        let left = pooled(list.len(), AT_ONCE, |i| {
             let p = &list[i];
             Box::pin(async move {
                 let buy = p.size < 0.0;
                 let req = Request { coin: p.coin.clone(), buy, size: p.size.abs(), kind: Kind::Market, price: 0.0, trigger: 0.0, tif: None, reduce_only: true, tp: 0.0, sl: 0.0, guards };
-                self.place(req).await.map(|no| (p.coin.clone(), buy, no))
+                let no = self.place(req).await;
+                let refused = no.is_some();
+                let left = if refused { no } else { self.left_over(p).await };
+                left.map(|left| (p.coin.clone(), buy, refused, left))
             })
         });
-        // Those whose close was refused or never answered keep their exits.
-        let kept: Vec<(Name, bool, String)> = refused.await.into_iter().flatten().collect();
-        for (c, buy, no) in &kept {
+        // Those whose close was refused, never answered or took only a part keep their exits.
+        let kept: Vec<(Name, bool, bool, String)> = left.await.into_iter().flatten().collect();
+        // What the kill switch left is closed again, and said after that.
+        for (c, buy, _, no) in kept.iter().filter(|(_, _, refused, _)| *refused || coin.is_some()) {
             let stays = self.ledger.borrow().open.values().any(|o| exit(o) && o.coin == *c && o.buy == *buy);
             errors.push(format!("{c}: {no}{}", if stays { KEPT } else { "" }));
         }
         let closed = coin.is_some() && errors.is_empty();
         // Then the exits, once the closes are through: a long's sells, a short's buys.
         let what = coin.map_or("Cancel every TP / SL".into(), |c| format!("Cancel {c}'s TP / SL"));
-        self.off(&|o| exit(o) && !kept.iter().any(|(c, buy, _)| o.coin == *c && o.buy == *buy), what, coin.is_none(), &mut errors).await;
+        self.off(&|o| exit(o) && !kept.iter().any(|(c, buy, ..)| o.coin == *c && o.buy == *buy), what, coin.is_none(), &mut errors).await;
         (!errors.is_empty()).then(|| format!("{}{}", if closed { format!("{LEFT}: ") } else { String::new() }, errors.join("; ")))
+    }
+
+    /// What a close that went through left of its position, said. An order at the market takes no more than the book has
+    /// within the slippage, and its rest is cancelled.
+    async fn left_over(&self, held: &Held) -> No {
+        let left = || self.ledger.borrow().positions.values().filter(|p| p.coin == held.coin && (p.size > 0.0) == (held.size > 0.0)).fold(0.0, |s, p| s + p.size.abs());
+        let (mut waited, most) = (0.0, CLOSED_MS + self.ledger.borrow().lag);
+        while some(left()) && waited < most {
+            self.hub.run.sleep(LOOK_MS).await;
+            waited += LOOK_MS;
+        }
+        if some(left()) && !self.desk.read_account(self).await {
+            return Some(UNSEEN.into());
+        }
+        some(left()).then(|| format!("{} still open, the book had too little near the price", print(round_to(left(), 8))))
     }
 
     /// Every open order that is one `of` those taken off; what would not go is said.
