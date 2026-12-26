@@ -69,6 +69,7 @@ const LOADERS: Record<Venue, () => Promise<VenueModule>> = {
 const ON_CORE: Partial<Record<Venue, () => Promise<VenueModule>>> = {
   bitget: async () => (await import('../core/index')).ON_CORE.bitget,
   bybit: async () => (await import('../core/index')).ON_CORE.bybit,
+  gate: async () => (await import('../core/index')).ON_CORE.gate,
 };
 
 const loaded = new Map<Venue, Promise<VenueModule>>();

@@ -34,10 +34,14 @@ export const IN_USDC: Any[] = ['binance', 'bybit', 'bingx', 'bitunix', 'bitget']
 const BG_PERPS = [{ symbol: 'BTCUSDT', baseCoin: 'BTC', quoteCoin: 'USDT' }, { symbol: 'BTCPERP', baseCoin: 'BTC', quoteCoin: 'USDC' }].map((m) => ({ ...m, status: 'online', type: 'perpetual', pricePrecision: '1', quantityPrecision: '3', priceMultiplier: '0.1', quantityMultiplier: '0.001', minOrderQty: '0.001', minOrderAmount: '5', maxLeverage: '100' }));
 const BG_SPOT = { symbol: 'BTCUSDT', baseCoin: 'BTC', quoteCoin: 'USDT', status: 'online', isReality: 'no', pricePrecision: '1', quantityPrecision: '5', minOrderQty: '0.00001', minOrderAmount: '1' };
 
+/** Gate's. */
+const GT_PERP = { name: 'BTC_USDT', status: 'trading', in_delisting: false, quanto_multiplier: `${Q}`, order_price_round: '0.1', order_size_min: 1, leverage_max: '100', mark_price: '45000', market_order_slip_ratio: '0.05' };
+const GT_SPOT = { id: 'BTC_USDT', base: 'BTC', quote: 'USDT', trade_status: 'tradable', precision: 1, amount_precision: 5, min_base_amount: '0.00001', min_quote_amount: '1' };
+
 /** Bitget's or Gate's hub with its markets listed, nothing opened, and an account on it. */
 function own(name: 'bitget' | 'gate', env: any): { hub: any; conn: () => any } {
   const ref = { id: 'acct', venue: name, network: 'mainnet', owner: 'key', label: `${name} 1`, mode: 'trade', agent: 'key', validUntil: 0, created: 0 } as AccountRef;
-  if (onCore(name)) return coreVenue(name, 'mainnet', env, BG_PERPS, [BG_SPOT], ref);
+  if (onCore(name)) return name === 'gate' ? coreVenue(name, 'mainnet', env, [GT_PERP], [GT_SPOT], ref) : coreVenue(name, 'mainnet', env, BG_PERPS, [BG_SPOT], ref);
   const hub: any = name === 'bitget' ? new BitgetHub('mainnet', env) : new GateHub('mainnet', env);
   const both = { pxDecimals: 1, tick: 0.1, maxLeverage: 100 };
   const [perp, spot] = [{ ...both, coin: 'BTC', szDecimals: name === 'gate' ? 4 : 3, minUsd: 5, step: 0.001, minQty: 0.001, symbol: 'BTCUSDT', contract: 'BTC_USDT', q: Q, minContracts: 1 }, { ...both, coin: 'BTC/USDT', szDecimals: 5, minUsd: 1, step: 0.00001, minQty: 0.00001, symbol: 'BTCUSDT', pair: 'BTC_USDT' }];

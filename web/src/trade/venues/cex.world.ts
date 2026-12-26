@@ -711,6 +711,7 @@ export class Net {
     if (pathname === '/api/v5/public/time') return { code: '0', data: [{ ts: String(at) }] };
     // Bitget is asked for a price when only its answering matters.
     if (pathname === '/api/v3/market/tickers') return { code: '00000', data: [] };
+    if (pathname === '/api/v4/spot/time') return { server_time: at };
     if (pathname === '/openApi/swap/v2/server/time') return { code: 0, data: { serverTime: at } };
     return pathname === '/v5/market/tickers' && this.x.nature.usdc && search.endsWith('symbol=BTCUSDT') ? { retCode: 0, time: at, result: { list: [] } } : null;
   }

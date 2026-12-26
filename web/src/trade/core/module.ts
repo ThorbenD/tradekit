@@ -20,12 +20,14 @@ interface Exports {
   or_check?(len: number): number;
 }
 
+export type Method = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
+
 /** What the core wants done (crates/order/src/run.rs). One with an `id` waits for `reply`. */
 export type Act =
   | { do: 'say'; m: any }
   | { do: 'fresh'; account: string }
   | { do: 'unlock'; id: number; account: string }
-  | { do: 'rest'; id: number; account: string; post: boolean; path: string; query: string; body: string; quiet: boolean }
+  | { do: 'rest'; id: number; account: string; method: Method; path: string; query: string; body: string; quiet: boolean }
   | { do: 'read'; id: number; path: string }
   | { do: 'afresh'; id: number }
   | { do: 'lines'; account: string; on: boolean }

@@ -6,41 +6,12 @@
  */
 import { assert, assertEquals } from 'jsr:@std/assert';
 import { PARTNER } from '../partner.ts';
-import { DEFAULT_GUARDS, type AccountRef, type AccountState, type OpenOrder, type OrderRequest } from '../protocol.ts';
-import { FLATTEN_AT_ONCE, GateConn, refusal } from './gate.ts';
+import { DEFAULT_GUARDS, type OpenOrder, type OrderRequest } from '../protocol.ts';
+import { gate as conn, REF, type Asked as Rest } from './gate.harness.ts';
+import { refusal } from './gate.ts';
 
 // Timers the connection keeps (its throttled notices, a request's timeout) outlive a test by design.
 const test = (name: string, fn: () => Promise<void> | void) => Deno.test({ name, fn, sanitizeOps: false, sanitizeResources: false });
-
-/** BTC_USDT: a contract is 0.0001 BTC. */
-const BTC = { coin: 'BTC', contract: 'BTC_USDT', q: 0.0001, tick: 0.1, minContracts: 1, slip: 0.05, szDecimals: 4, pxDecimals: 1, maxLeverage: 125, minUsd: 1 };
-const REF = { id: 'acct', venue: 'gate', network: 'testnet', owner: 'k', label: 'Gate 1', mode: 'trade', agent: 'k' } as unknown as AccountRef;
-
-type Rest = { method: string; path: string; params: any; json: any };
-
-/** A connection logged in on a fake socket: `sent` the requests over it, `rest` what went to the relay. */
-function conn(o: { answer?: (m: any) => any; lists?: Record<string, unknown> } = {}) {
-  const ok = (m: any) => ({ request_id: m.payload.req_id, header: { status: '200', channel: m.channel }, data: { result: { req_id: m.payload.req_id, id: 1 } } });
-  const answer = o.answer ?? ok;
-  const sent: any[] = [];
-  const rest: Rest[] = [];
-  const env = { say() {}, secret: async () => new TextEncoder().encode('{"k":"k","s":"s"}'), activity: () => () => {}, auth: () => ({}) };
-  const hub = { env, network: 'testnet', books: { BTC: { bid: 45_000, ask: 45_000.1 } }, byCoin: new Map([['BTC', BTC]]), byContract: new Map([['BTC_USDT', BTC]]), best: async () => ({ bid: 45_000, ask: 45_000.1 }) };
-  const c = new GateConn(REF, hub as never) as any;
-  c.stopped = false;
-  c.ws = {
-    readyState: WebSocket.OPEN,
-    send(s: string) {
-      const m = JSON.parse(s);
-      sent.push(m);
-      // Gate answers an API request twice: that it took it, then how it went.
-      queueMicrotask(() => (c.onMessage({ request_id: m.payload.req_id, ack: true }), c.onMessage(answer(m))));
-    },
-  };
-  c.readyNow();
-  c.rest = async (method: string, path: string, params: any = {}, json?: any) => (rest.push({ method, path, params, json }), { error: null, data: o.lists?.[path] ?? [] });
-  return { c, sent, rest, state: () => c.state as AccountState, req: (i: number) => sent[i].payload.req_param };
-}
 
 const order = (o: Partial<OrderRequest>): OrderRequest => ({ coin: 'BTC', buy: true, size: 0.01, kind: 'limit', price: 44_000, guards: DEFAULT_GUARDS, ...o });
 const update = (channel: string, result: unknown[]) => ({ time: 1_700_000_000, channel, event: 'update', result });
@@ -86,14 +57,14 @@ test('a short is negative contracts; isolated has its own leverage; no liquidati
   assertEquals([p!.size, p!.cross, p!.leverage, p!.liquidation], [-0.05, false, 20, null]);
 });
 
-test('an open order is in coins, what is left of it, post-only; finished, it goes to the history', () => {
+test('an open order is in coins, what is left of it, post-only; finished, it goes to the history', async () => {
   const { c, state } = conn();
   c.onMessage(update('futures.orders', [ORDER]));
   const [o] = state().orders;
   assertEquals([o!.coin, o!.buy, o!.price, o!.size, o!.origSize, o!.kind, o!.tif, o!.reduceOnly, o!.cloid, o!.time], ['BTC', true, 44_000, 0.006, 0.01, 'Limit', 'Alo', false, 't-td1', 1_700_000_000_123]);
   c.onMessage(update('futures.orders', [{ ...ORDER, left: 0, status: 'finished', finish_as: 'filled', finish_time_ms: 1_700_000_005_000 }]));
   assertEquals(state().orders, []);
-  assertEquals([c.lists.closed[0].status, c.lists.closed[0].statusTime], ['filled', 1_700_000_005_000]);
+  assertEquals((await c.history()).map((o: any) => [o.status, o.statusTime]), [['filled', 1_700_000_005_000]]);
 });
 
 test('an algo’s slice at the market, a limit to Gate, is called a market order, after a refresh too', () => {
@@ -322,11 +293,9 @@ test('watching only: nothing is sent', async () => {
 });
 
 test('several cancelled at once: one refused stops none of the others', async () => {
-  const { c, sent } = conn();
+  const { c, sent } = conn({ answer: (m) => ({ request_id: m.payload.req_id, ...(m.payload.req_param.order_id === '4872460' ? { header: { status: '400' }, data: { errs: { label: 'SERVER_ERROR', message: 'Server busy' } } } : { header: { status: '200' }, data: { result: {} } }) }) });
   c.onMessage(update('futures.orders', [ORDER, { ...ORDER, id: 4_872_461, id_string: '4872461' }]));
-  const real = c.request.bind(c);
-  c.request = async (...a: any[]) => (await real(...a), a[1].order_id === '4872460' ? 'refused' : null);
-  assertEquals(await c.cancel(c.state.orders.map((o: OpenOrder) => ({ coin: 'BTC', oid: o.oid }))), 'refused');
+  assertEquals(await c.cancel(c.state.orders.map((o: OpenOrder) => ({ coin: 'BTC', oid: o.oid }))), 'Server busy (SERVER_ERROR)');
   assertEquals(sent.length, 2);
 });
 
@@ -420,21 +389,20 @@ test('Gate has a stop tradoor was not told of: read, and moved', async () => {
 const slipOf = (sent: any[]) => sent.filter((m) => m.channel === 'futures.order_place').map((m) => m.payload.req_param.market_order_slip_ratio);
 
 test("a market order asks for no more slippage than the market's own limit; a lower one named in a refusal is kept", async () => {
-  const { c, sent } = conn({ lists: { '/accounts': ACCOUNT, '/positions': [POSITION] } });
+  const { c, sent, slip } = conn({ lists: { '/accounts': ACCOUNT, '/positions': [POSITION] } });
   await c.readAccount();
-  const btc = { ...BTC, slip: 0.01 };
-  c.hub.byCoin.set('BTC', btc);
+  slip(0.01);
   assertEquals(await c.flatten('BTC', DEFAULT_GUARDS), null);
   assertEquals(slipOf(sent), ['0.01']);
-  btc.slip = 0.05;
   const old = conn({
     lists: { '/accounts': ACCOUNT, '/positions': [POSITION] },
-    answer: (m) => (m.payload.req_param.market_order_slip_ratio > 0.01 ? { request_id: m.payload.req_id, header: { status: '400' }, data: { errs: { label: 'INVALID_SLIP_RATIO', message: 'valid range: (0, 0.01]' } } } : { request_id: m.payload.req_id, header: { status: '200' }, data: { result: {} } }),
+    answer: (m) => (m.payload.req_param.market_order_slip_ratio > 0.01 ? { request_id: m.payload.req_id, header: { status: '400' }, data: { errs: { label: 'INVALID_SLIP_RATIO', message: 'valid range: (0, 0.01]' } } } : { request_id: m.payload.req_id, header: { status: '200' }, data: { result: { text: m.payload.req_param.text, status: 'finished', left: 0 } } }),
   });
-  old.c.hub.byCoin.set('BTC', btc);
   await old.c.readAccount();
   assertEquals(await old.c.flatten(null, DEFAULT_GUARDS), null);
-  assertEquals([slipOf(old.sent), btc.slip], [['0.02', '0.01'], 0.01]);
+  assertEquals(slipOf(old.sent), ['0.02', '0.01']);
+  assertEquals(await old.c.place(order({ kind: 'market', price: undefined, guards: { ...DEFAULT_GUARDS, slippage: 0.03 } })), null);
+  assertEquals(slipOf(old.sent), ['0.02', '0.01', '0.01'], 'known from there on');
 });
 
 test('a close refused keeps the TP / SL, one coin closed or the kill switch; gone all the same, they come off', async () => {
@@ -443,9 +411,12 @@ test('a close refused keeps the TP / SL, one coin closed or the kill switch; gon
     for (const gone of [false, true]) {
       const positions = [POSITION];
       const { c, rest } = conn({ lists: { '/accounts': ACCOUNT, '/positions': positions }, answer: (m) => (gone && positions.pop(), busy(m)) });
+      // Held for a while: the lists are not behind.
+      c.lag = 0;
       await c.readAccount();
       c.readTriggers([STOP]);
-      const no = await c.flatten(coin, DEFAULT_GUARDS);
+      // The kill switch says what is still open too, on the core.
+      const no = (await c.flatten(coin, DEFAULT_GUARDS))?.split('; ')[0] ?? null;
       assertEquals([no, rest.filter((r) => r.method === 'DELETE').length], gone ? [null, 1] : ['BTC: Server busy (SERVER_ERROR) (its TP / SL are kept)', 0], `${coin} ${gone}`);
     }
   }

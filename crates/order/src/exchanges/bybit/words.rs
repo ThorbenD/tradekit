@@ -2,7 +2,7 @@
 
 use crate::figures::{print, some};
 use crate::json::Json;
-use crate::words::then;
+use crate::words::{then, PAST};
 
 pub const UNKNOWN_KEY: &str = "Bybit does not know this API key";
 pub const NOT_ALLOWED: &str = "This API key may not do this: give it Orders and Positions, read and write, on Bybit";
@@ -13,7 +13,6 @@ const FAULT: &str = "Bybit had a fault of its own and may have taken it all the 
 const SHORT: &str = "Not enough free in your Bybit account";
 const FAR: &str = "The price is past what Bybit takes from the market's own now";
 const TERMS: &str = "Bybit wants its terms for this market accepted first: do that on Bybit";
-const PAST: &str = "The price is already past this trigger: it would fire at once";
 
 /// More at once than it takes: it goes once more.
 pub const BUSY: f64 = 10006.0;

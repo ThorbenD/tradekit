@@ -1,12 +1,13 @@
 import { assertEquals } from 'jsr:@std/assert';
 import { PARTNER } from '../partner.ts';
 import { VENUE_INFO } from '../protocol.ts';
-import { apiSignText, decimals, restSignText } from './gate.ts';
+import { apiSignText, restSignText } from './gate-api.ts';
+import { decimals } from './gate.ts';
 import { hmac512hex, queryOf } from './rest.ts';
 
 // Signatures checked against Python's hmac/hashlib on the same text.
 Deno.test('a WebSocket API request is signed as Gate signs it', async () => {
-  const text = apiSignText('futures.order_place', { contract: 'BTC_USDT', size: 10, price: '0', tif: 'ioc' }, 1_700_000_000);
+  const text = apiSignText('futures.order_place', JSON.stringify({ contract: 'BTC_USDT', size: 10, price: '0', tif: 'ioc' }), 1_700_000_000);
   assertEquals(text, 'api\nfutures.order_place\n{"contract":"BTC_USDT","size":10,"price":"0","tif":"ioc"}\n1700000000');
   assertEquals(await hmac512hex('secret123', text), '2d9fc1e45baca77a3963b7f258db674ff9942594e664d5f61916d822f5fa21f301ca5bcbcd6d30d10d5fb3478b1f2cc2fa20a6b7c4bc105235fe1723e23050b0');
 });

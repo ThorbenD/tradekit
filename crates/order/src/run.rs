@@ -17,6 +17,28 @@ use crate::kinds::Name;
 /// Something on its way.
 pub type Soon<'a, T> = Pin<Box<dyn Future<Output = T> + 'a>>;
 
+/// How something is asked over HTTP.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Method {
+    Get,
+    Post,
+    Put,
+    Patch,
+    Delete,
+}
+
+impl Method {
+    pub fn word(self) -> &'static str {
+        match self {
+            Method::Get => "GET",
+            Method::Post => "POST",
+            Method::Put => "PUT",
+            Method::Patch => "PATCH",
+            Method::Delete => "DELETE",
+        }
+    }
+}
+
 /// What the host is asked to do. One with an `id` waits for `Run::reply`.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Act {
@@ -27,7 +49,7 @@ pub enum Act {
     /// Read an account's key and wipe it, to know that it is there and unlocked.
     Unlock { id: u32, account: Name },
     /// A request signed with an account's key. The host signs none but those it knows.
-    Rest { id: u32, account: Name, post: bool, path: &'static str, query: String, body: String, quiet: bool },
+    Rest { id: u32, account: Name, method: Method, path: String, query: String, body: String, quiet: bool },
     /// A public read, by its path.
     Read { id: u32, path: String },
     /// The exchange's clock and the way to it, read again.

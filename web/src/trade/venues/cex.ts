@@ -1163,17 +1163,20 @@ export abstract class CexConn<H extends CexHub = CexHub> implements Conn {
     // and open one again. One coin closed keeps its entries.
     if (coin === null) await off((o) => !o.reduceOnly, 'Cancel every order');
     // Those whose close was refused, never answered or took only a part keep their exits.
-    const kept = new Set<string>();
+    const at = (p: Position) => `${p.coin} ${p.size < 0}`;
+    const kept = new Map<string, { p: Position; no: string | null; left: string }>();
     const exit = (o: OpenOrder) => o.reduceOnly && (coin === null || (o.coin === coin && (long === undefined || o.buy !== long)));
-    await pooled([...this.positions.values()].filter((x) => x.size !== 0 && (coin === null || x.coin === coin) && (long === undefined || x.size > 0 === long)), AT_ONCE, async (p) => {
+    const closing = [...this.positions.values()].filter((x) => x.size !== 0 && (coin === null || x.coin === coin) && (long === undefined || x.size > 0 === long));
+    await pooled(closing, AT_ONCE, async (p) => {
       const buy = p.size < 0;
       const no = await this.place({ coin: p.coin, buy, size: Math.abs(p.size), kind: 'market', reduceOnly: true, guards: { ...g, maxUsd: 0, slippage: Math.max(g.slippage, 0.02) } });
       const left = no ?? (await leftOver(p, () => [...this.positions.values()], () => this.readAccount(true), this.lag));
-      if (!left) return;
-      kept.add(`${p.coin} ${buy}`);
-      // What the kill switch left is closed again, and said after that.
-      if (no || coin !== null) errors.push(`${p.coin}: ${left}${[...this.open.values()].some((o) => exit(o) && o.coin === p.coin && o.buy === buy) ? KEPT : ''}`);
+      if (left) kept.set(at(p), { p, no, left });
     });
+    // One gone all the same has nothing left for them to guard.
+    if ([...kept.values()].some((k) => k.no) && (await this.readAccount(true))) for (const { p, no } of kept.values()) if (no && ![...this.positions.values()].some((x) => x.size !== 0 && at(x) === at(p))) kept.delete(at(p));
+    // What the kill switch left is closed again, and said after that.
+    for (const { p, no, left } of closing.flatMap((p) => kept.get(at(p)) ?? [])) if (no || coin !== null) errors.push(`${p.coin}: ${left}${[...this.open.values()].some((o) => exit(o) && o.coin === p.coin && o.buy === p.size < 0) ? KEPT : ''}`);
     const closed = coin !== null && !errors.length;
     // Then the exits, once the closes are through: a long's sells, a short's buys.
     await off((o) => exit(o) && !kept.has(`${o.coin} ${o.buy}`), coin === null ? 'Cancel every TP / SL' : `Cancel ${coin}'s TP / SL`);

@@ -91,6 +91,8 @@ pub struct Ledger {
     /// The equity less the positions' PnL when last read: as each position is priced again, equity moves with it.
     base: Option<f64>,
     owned: Map<Holding>,
+    /// What is owned comes without its worth there: each is taken at its spot market's bid, once that is known.
+    pub unpriced: bool,
     /// Its open spot orders were read, or the key may not trade spot.
     pub spot_known: bool,
     /// Something is held in the perpetuals priced in USDC that could not be read.
@@ -426,6 +428,11 @@ impl Ledger {
         if self.owned.is_empty() && self.holdings.is_none() {
             return;
         }
+        if self.unpriced {
+            for h in self.owned.values_mut() {
+                h.value = h.amount * if &*h.asset == SPOT_QUOTE { 1.0 } else { ms.best(&spot_pair(&h.asset)).map_or(0.0, |b| b.bid) };
+            }
+        }
         let mut list: Vec<_> = self.owned.values().map(|h| (h.clone(), Some(spot_pair(&h.asset)).filter(|c| ms.by_coin.has(c)))).collect();
         insertion_sort_by(&mut list, |a, b| a.0.value > b.0.value);
         self.holdings = Some(list);
@@ -453,7 +460,8 @@ impl Ledger {
     pub fn filled(&mut self, list: Vec<Fill>) {
         let mut fresh: Vec<Fill> = Vec::new();
         for mut f in list {
-            f.tid = self.id_of(&format!("x{}", f.xid));
+            // Numbered apart: spot's trades and the perpetuals' may share their numbers.
+            f.tid = self.id_of(&format!("x{}{}", if is_spot(&f.coin) { "s" } else { "" }, f.xid));
             if self.fills.iter().chain(&fresh).any(|have| have.tid == f.tid) {
                 continue;
             }
@@ -479,6 +487,10 @@ impl Ledger {
     /// A new price: each position at it, and the most a buy or a sell can be.
     pub fn priced(&mut self, ms: &Markets) {
         let sized = self.room(ms, false);
+        if self.unpriced && self.holdings.iter().flatten().any(|(h, coin)| h.value == 0.0 && coin.as_deref().is_some_and(|c| ms.best(c).is_some())) {
+            self.list_holdings(ms);
+            self.changed();
+        }
         if self.repriced(ms) || sized {
             self.changed();
         }

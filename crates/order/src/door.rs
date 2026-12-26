@@ -326,7 +326,7 @@ fn act(a: &Act) -> Row {
         Act::Say(m) => of("say").raw("m", m),
         Act::Fresh { account } => of("fresh").text("account", account),
         Act::Unlock { id, account } => of("unlock").num("id", n(*id)).text("account", account),
-        Act::Rest { id, account, post, path, query, body, quiet } => of("rest").num("id", n(*id)).text("account", account).yes("post", *post).text("path", path).text("query", query).text("body", body).yes("quiet", *quiet),
+        Act::Rest { id, account, method, path, query, body, quiet } => of("rest").num("id", n(*id)).text("account", account).text("method", method.word()).text("path", path).text("query", query).text("body", body).yes("quiet", *quiet),
         Act::Read { id, path } => of("read").num("id", n(*id)).text("path", path),
         Act::Afresh { id } => of("afresh").num("id", n(*id)),
         Act::Lines { account, on } => of("lines").text("account", account).yes("on", *on),

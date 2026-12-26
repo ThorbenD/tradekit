@@ -32,8 +32,8 @@ export const BITGET: Exchange = {
   // It answers a page what is public, and refuses it what is signed.
   relayed: 'signed',
   may: {
-    get: ['/api/v3/account/assets', '/api/v3/account/financial-records', '/api/v3/account/settings', '/api/v3/position/current-position', '/api/v3/trade/fills', '/api/v3/trade/history-orders', '/api/v3/trade/order-info', '/api/v3/trade/unfilled-orders', '/api/v3/trade/unfilled-strategy-orders'],
-    post: ['/api/v3/account/set-leverage', '/api/v3/trade/cancel-order', '/api/v3/trade/cancel-strategy-order', '/api/v3/trade/modify-order', '/api/v3/trade/modify-strategy-order', '/api/v3/trade/place-order', '/api/v3/trade/place-strategy-order'],
+    GET: ['/api/v3/account/assets', '/api/v3/account/financial-records', '/api/v3/account/settings', '/api/v3/position/current-position', '/api/v3/trade/fills', '/api/v3/trade/history-orders', '/api/v3/trade/order-info', '/api/v3/trade/unfilled-orders', '/api/v3/trade/unfilled-strategy-orders'],
+    POST: ['/api/v3/account/set-leverage', '/api/v3/trade/cancel-order', '/api/v3/trade/cancel-strategy-order', '/api/v3/trade/modify-order', '/api/v3/trade/modify-strategy-order', '/api/v3/trade/place-order', '/api/v3/trade/place-strategy-order'],
     ask: ['usdt-futures', 'usdc-futures', 'spot'].flatMap((category) => ['place-order', 'batch-place', 'cancel-order', 'batch-cancel', 'modify-order'].map((topic) => `${category} ${topic}`)),
   },
   clock: ({ reach, host }) => reach.clock(`${host}/api/v3/market/tickers?category=USDT-FUTURES&symbol=BTCUSDT`, (a) => num(a.requestTime)),

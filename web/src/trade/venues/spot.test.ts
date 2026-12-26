@@ -7,7 +7,7 @@ import { assert, assertEquals, assertStringIncludes } from 'jsr:@std/assert';
 import { PARTNER } from '../partner.ts';
 import { baseOf, DEFAULT_GUARDS, isSpot, spotPair, type AccountRef, type AccountState, type OrderRequest } from '../protocol.ts';
 import { BitgetConn } from './bitget.ts';
-import { GateConn } from './gate.ts';
+import { gate as rig } from './gate.harness.ts';
 import { GateSpotHub } from './gate-spot.ts';
 import type { Child } from './common.ts';
 
@@ -34,27 +34,10 @@ function bitget(answer: (m: any) => any = (m) => ({ event: 'trade', id: m.id, co
   return { c, sent, rest, push, state: () => c.state as AccountState };
 }
 
-/** Gate's, its spot side logged in on a socket of its own. */
-function gate(o: { answer?: (m: any) => any; lists?: Record<string, unknown>; error?: string } = {}) {
-  const perp = { coin: 'BTC', contract: 'BTC_USDT', q: 0.0001, tick: 0.1, minContracts: 1, szDecimals: 4, pxDecimals: 1, maxLeverage: 125, minUsd: 1 };
-  const books = BOOKS();
-  const hub: any = { env: env(), network: 'testnet', books, byCoin: new Map([['BTC', perp]]), byContract: new Map([['BTC_USDT', perp]]), best: async (c: string) => books[c]! };
-  const pair = { coin: 'BTC/USDT', pair: 'BTC_USDT', szDecimals: 5, pxDecimals: 1, maxLeverage: 1, minUsd: 3, tick: 0.1, step: 0.00001, minQty: 0.00001 };
-  hub.spot = { byCoin: new Map([['BTC/USDT', pair]]), byPair: new Map([['BTC_USDT', pair]]) };
-  const c = new GateConn(ref('gate'), hub as never) as any;
-  const sent: any[] = [];
-  const futures: any[] = [];
-  const rest: { method: string; path: string; params: any; json: any }[] = [];
-  c.stopped = false;
-  const socket = (to: any[], back: (m: any) => void) => ({ readyState: WebSocket.OPEN, send: (s: string) => (to.push(JSON.parse(s)), queueMicrotask(() => back(JSON.parse(s)))) });
-  const ok = (m: any) => ({ request_id: m.payload.req_id, header: { status: '200', channel: m.channel }, data: { result: { req_id: m.payload.req_id } } });
-  c.ws = socket(futures, (m) => c.onMessage(ok(m)));
-  c.spot.stopped = false;
-  c.spot.up = true;
-  c.spot.ws = socket(sent, (m) => (c.spot.onMessage({ request_id: m.payload.req_id, ack: true }), c.spot.onMessage((o.answer ?? ok)(m))));
-  c.readyNow();
-  c.rest = async (method: string, path: string, params: any = {}, json?: any) => (rest.push({ method, path, params, json }), { error: o.error ?? null, data: o.lists?.[path] ?? [] });
-  return { c, hub, sent, futures, rest, push: (channel: string, result: unknown[]) => c.spot.onMessage({ channel, event: 'update', result }), state: () => c.state as AccountState };
+/** Gate's, its spot side logged in on a socket of its own: what goes over that is `sent`. */
+function gate(o: Parameters<typeof rig>[0] = {}) {
+  const r = rig({ ...o, spot: true });
+  return { ...r, sent: r.spot, futures: r.sent };
 }
 
 test('a spot market goes by its pair, a perpetual by its coin', () => {
@@ -159,8 +142,8 @@ test('Bitget: spot takes no stop, TP / SL or reduce-only, and says so without as
 // ---- Gate ----
 
 test("Gate: the spot wallet's coins at the price now, beside the futures account and out of its value", async () => {
-  const { c, state } = gate({ lists: { '/spot/accounts': [{ currency: 'USDT', available: '900', locked: '100' }, { currency: 'BTC', available: '0.004', locked: '0.006' }, { currency: 'GT', available: '0', locked: '0' }] } });
-  await c.spot.snapshot();
+  const { readSpot, state } = gate({ lists: { '/spot/accounts': [{ currency: 'USDT', available: '900', locked: '100' }, { currency: 'BTC', available: '0.004', locked: '0.006' }, { currency: 'GT', available: '0', locked: '0' }] } });
+  await readSpot();
   assertEquals(state().holdings, [
     { asset: 'USDT', coin: null, amount: 1000, available: 900, value: 1000 },
     { asset: 'BTC', coin: 'BTC/USDT', amount: 0.01, available: 0.004, value: 0.01 * 44_990 },
@@ -168,14 +151,15 @@ test("Gate: the spot wallet's coins at the price now, beside the futures account
   assertEquals(state().value, 0);
 });
 
-test("Gate: a spot order pushed joins the account's, leaves when finished; a fill once, its fee in USD", () => {
-  const { push, state, c } = gate();
+test("Gate: a spot order pushed joins the account's, leaves when finished; a fill once, its fee in USD", async () => {
+  const { push, state, c, spotRead } = gate();
+  spotRead();
   const o = { id: '30784435', text: 't-td1', create_time_ms: '1700000000123.456', update_time_ms: '1700000000123.456', event: 'put', currency_pair: 'BTC_USDT', type: 'limit', side: 'buy', amount: '0.01', price: '44000', time_in_force: 'poc', left: '0.006', finish_as: 'open' };
   push('spot.orders', [o]);
   const [x] = state().orders;
   assertEquals([x!.coin, x!.buy, x!.price, x!.size, x!.origSize, x!.kind, x!.tif, x!.reduceOnly, x!.time], ['BTC/USDT', true, 44_000, 0.006, 0.01, 'Limit', 'Alo', false, 1_700_000_000_123]);
   push('spot.orders', [{ ...o, event: 'finish', left: '0', finish_as: 'filled' }]);
-  assertEquals([state().orders.length, c.spot.lists.closed[0].status], [0, 'filled']);
+  assertEquals([state().orders.length, (await c.history())[0].status], [0, 'filled']);
   const f = { id: 5736713, order_id: '30784435', currency_pair: 'BTC_USDT', create_time_ms: '1700000001000.1', side: 'buy', amount: '0.01', role: 'taker', price: '44000', fee: '0.00001', fee_currency: 'BTC', text: 't-td1' };
   push('spot.usertrades', [f]);
   push('spot.usertrades', [f]);
@@ -198,8 +182,8 @@ test("Gate: a spot limit and a market sell go out on spot's socket in coins, non
 });
 
 test('Gate: a spot order is moved and cancelled by its id and pair; the kill switch cancels it and sells no coin', async () => {
-  const { c, sent, push, state } = gate({ lists: { '/spot/accounts': [{ currency: 'BTC', available: '0.01', locked: '0' }] } });
-  await c.spot.snapshot();
+  const { c, sent, push, state, readSpot } = gate({ lists: { '/spot/accounts': [{ currency: 'BTC', available: '0.01', locked: '0' }] } });
+  await readSpot();
   push('spot.orders', [{ id: '77', event: 'put', currency_pair: 'BTC_USDT', type: 'limit', side: 'buy', amount: '0.01', price: '44000', time_in_force: 'gtc', left: '0.01', create_time_ms: '1700000000123' }]);
   const o = state().orders[0]!;
   await c.move(o, 43_000);
@@ -209,21 +193,21 @@ test('Gate: a spot order is moved and cancelled by its id and pair; the kill swi
 });
 
 test('Gate: with no spot socket the same goes over REST, a move as PATCH; a refusal is told in words', async () => {
-  const { c, rest, push, state } = gate();
+  const { c, rest, push, state, spotDown } = gate();
   push('spot.orders', [{ id: '77', event: 'put', currency_pair: 'BTC_USDT', type: 'limit', side: 'buy', amount: '0.01', price: '44000', time_in_force: 'gtc', left: '0.01', create_time_ms: '1700000000123' }]);
   const o = state().orders[0]!;
-  c.spot.up = false;
-  c.spot.ws = null;
+  spotDown();
   await c.place(buy());
   await c.move(o, 43_000);
   await c.cancel([{ coin: o.coin, oid: o.oid }]);
-  assertEquals(rest.map((r) => [r.method, r.path]), [['POST', '/spot/orders'], ['PATCH', '/spot/orders/77'], ['DELETE', '/spot/orders/77']]);
-  assertEquals([rest[0]!.json.currency_pair, rest[1]!.json, rest[2]!.params], ['BTC_USDT', { price: '43000.0' }, { currency_pair: 'BTC_USDT' }]);
+  const asked = rest.filter((r) => r.method !== 'GET');
+  assertEquals(asked.map((r) => [r.method, r.path]), [['POST', '/spot/orders'], ['PATCH', '/spot/orders/77'], ['DELETE', '/spot/orders/77']]);
+  assertEquals([asked[0]!.json.currency_pair, asked[1]!.json, asked[2]!.params], ['BTC_USDT', { price: '43000.0' }, { currency_pair: 'BTC_USDT' }]);
   const no = gate({ answer: (m) => ({ request_id: m.payload.req_id, header: { status: '400', channel: m.channel }, data: { errs: { label: 'BALANCE_NOT_ENOUGH', message: 'Not enough balance' } } }) });
   assertStringIncludes(await no.c.place(buy()), 'Not enough free in your Gate spot account');
   // The kill switch before the spot side is read says so; a key with no right to spot has none to read.
   assertStringIncludes((await no.c.flatten(null, DEFAULT_GUARDS)) ?? '', 'not read yet');
-  no.c.spot.refused = true;
+  no.spotless();
   assertEquals(await no.c.flatten(null, DEFAULT_GUARDS), null);
 });
 
@@ -246,13 +230,13 @@ test('Gate: the pairs it lists are the USDT ones that trade now, and a price pus
 
 test('Gate: a list of spot orders read before a push came never undoes it', async () => {
   const order = (id: string, o: Record<string, unknown> = {}) => ({ id, text: `t-${id}`, currency_pair: 'BTC_USDT', type: 'limit', side: 'buy', price: '44000', amount: '0.01', left: '0.01', time_in_force: 'gtc', create_time_ms: '1', status: 'open', ...o });
-  const { c, push, state } = gate();
+  const { c, push, state, readSpot } = gate();
   push('spot.orders', [order('1', { event: 'put' })]);
   const plain = c.rest;
   let land = () => {};
   const held = new Promise<void>((r) => (land = r));
   c.rest = async (method: string, path: string, params: any) => (path === '/spot/open_orders' ? (await held, { error: null, data: [{ currency_pair: 'BTC_USDT', orders: [order('1'), order('3')] }] }) : plain(method, path, params));
-  const read = c.spot.snapshot();
+  const read = readSpot();
   await new Promise((r) => setTimeout(r, 0));
   // While the list is on its way: the first is cancelled, a second goes in.
   push('spot.orders', [order('1', { event: 'finish', finish_as: 'cancelled', status: 'cancelled' }), order('2', { event: 'put' })]);
@@ -327,8 +311,8 @@ test("an algo's spot order over is counted by what it filled, told of its end be
 });
 
 test('Gate: ten spot orders a second, the rest waiting their turn; the kill switch drops those still waiting', async () => {
-  const { c, sent } = gate();
-  c.spot.known = true;
+  const { c, sent, spotRead } = gate();
+  spotRead();
   const going = c.childPlace(Array.from({ length: 15 }, (_, i) => child({ id: `t-td${i}` })), null);
   await new Promise((r) => setTimeout(r, 200));
   assertEquals(sent.length, 10);

@@ -9,7 +9,7 @@ use tradoor_core::sort::insertion_sort_by;
 
 use crate::account::Account;
 use crate::figures::print;
-use crate::json::{Json, Row};
+use crate::json::{num, Json, Row};
 use crate::kinds::{is_spot, rows, Candle, Market, Name};
 use crate::map::{Map, Set};
 use crate::price::Best;
@@ -20,6 +20,10 @@ pub trait Exchange {
     /// `bybit`, and as it is written: `Bybit`.
     fn id(&self) -> &'static str;
     fn name(&self) -> &'static str;
+    /// What tradoor's own ids of orders begin with there.
+    fn prefix(&self) -> &'static str {
+        ""
+    }
     /// The public feeds, the perpetuals' first.
     fn feeds(&self) -> usize;
     /// The perpetuals, priced in USDT and in USDC; and the spot markets.
@@ -406,8 +410,15 @@ impl Hub {
                     side.clear();
                 }
                 for level in list {
-                    let [p, q, ..] = level.list() else { continue };
-                    let (p, size) = (p.num(), q.num() * m.grid.lot);
+                    // A price and a size, side by side or by name.
+                    let (p, q) = match level.list() {
+                        [p, q, ..] => (p.num(), q.num()),
+                        _ => (num(level, "p"), num(level, "s")),
+                    };
+                    let size = q * m.grid.lot;
+                    if !(p > 0.0) {
+                        continue;
+                    }
                     let at = side.binary_search_by(|x| if up { x.0.total_cmp(&p) } else { p.total_cmp(&x.0) });
                     match at {
                         Ok(i) if size > 0.0 => side[i].1 = size,

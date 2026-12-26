@@ -8,6 +8,8 @@ pub const SPOT_UNREAD: &str = "Its spot orders are not read yet, none of them wa
 pub const USDC_UNREAD: &str = "Its positions priced in USDC are not read yet, none of them was closed. Try again in a moment";
 /// Said with a close that did not go through: an exit taken off all the same would leave the position without a stop.
 pub const KEPT: &str = " (its TP / SL are kept)";
+/// A trigger refused as it would be set off at once.
+pub const PAST: &str = "The price is already past this trigger: it would fire at once";
 /// Said where the account could not be read after a close the stream told nothing of.
 pub const UNSEEN: &str = "closed, but the account could not be read after: check what is left of it";
 /// How a close that went through begins when something of the position's TP / SL stays.

@@ -18,7 +18,7 @@ use crate::json::{Json, Query, Row};
 use crate::kinds::{no_json, Ask, Held, Legs, Market, Name, No, Paid, Past, Ref, Request, StopAsk, Told};
 use crate::ledger::{Ledger, Want};
 use crate::map::Map;
-use crate::run::{Act, Over, Reply, Soon};
+use crate::run::{Act, Method, Over, Reply, Soon};
 use crate::words::{astray, locked, LOCKED, WATCHING};
 
 /// An exchange's own side of one account: how it is asked, and how what it says is read.
@@ -83,6 +83,16 @@ pub trait Desk {
     fn cannot(&self, _req: &Request) -> No {
         None
     }
+    /// A TP / SL is an order on the position alone there: an entry's goes on once the entry has filled.
+    fn exits_after(&self) -> bool {
+        false
+    }
+    /// What the last order at the market left unfilled, in coins, where its answer said: told once.
+    fn rest(&self, _coin: &str, _buy: bool) -> Option<f64> {
+        None
+    }
+    /// The kill switch was pressed: orders waiting for their turn are not to go.
+    fn halt(&self, _a: &Account) {}
     /// It takes a reduce-only order of any size: under its smallest, and for more than is held.
     fn reduces_any(&self) -> bool {
         false
@@ -92,7 +102,7 @@ pub trait Desk {
         false
     }
     #[cfg(feature = "checks")]
-    fn poke(&self, _what: &str, _v: &Json) {}
+    fn poke(&self, _a: &Account, _what: &str, _v: &Json) {}
 }
 
 /// After so long with no word, a read asked for as something changed is asked for again; each longer than the last.
@@ -263,18 +273,19 @@ impl Account {
 
     // ---- the exchange asked with its key, which the host signs with ----
 
-    async fn rest(&self, post: bool, path: &'static str, query: String, body: String, quiet: bool) -> Reply {
-        self.hub.run.ask(|id| Act::Rest { id, account: self.id.clone(), post, path, query, body, quiet }).await
+    /// One request; a read's key is asked for quietly.
+    pub async fn rest(&self, method: Method, path: &str, query: Query, body: String) -> Reply {
+        self.hub.run.ask(|id| Act::Rest { id, account: self.id.clone(), method, path: path.into(), query: query.end(), body, quiet: method == Method::Get }).await
     }
 
     /// Something read.
-    pub async fn get(&self, path: &'static str, query: Query) -> Reply {
-        self.rest(false, path, query.end(), String::new(), true).await
+    pub async fn get(&self, path: &str, query: Query) -> Reply {
+        self.rest(Method::Get, path, query, String::new()).await
     }
 
     /// Something done.
-    pub async fn post(&self, path: &'static str, body: Row) -> Reply {
-        self.rest(true, path, String::new(), body.end(), false).await
+    pub async fn post(&self, path: &str, body: Row) -> Reply {
+        self.rest(Method::Post, path, Query::default(), body.end()).await
     }
 
     /// Whether a line is there to be asked on, now or in a moment.
@@ -592,7 +603,7 @@ impl Account {
             "spotKnown" => self.ledger.borrow_mut().spot_known = v.yes(),
             "lag" => self.ledger.borrow_mut().lag = v.num(),
             "live" => v.list().iter().enumerate().for_each(|(i, on)| self.line_is(i, on.yes())),
-            _ => self.desk.poke(what, v),
+            _ => self.desk.poke(self, what, v),
         }
     }
 }

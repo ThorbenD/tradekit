@@ -26,7 +26,8 @@ const pair = (a: string[], b: string[]): string | null => (a.sort().join() === b
 /** What tradoor shows against what the exchange holds. */
 function mirror({ c, x, coin }: Trip): string[] {
   // BingX and OKX do not say which way an entry's trigger waits: with the price past it on the way there, that is anyone's guess.
-  const entry = (kind: string) => (/bingx|okx/.test(c.ref.venue) && x.nature.lose ? '' : kind);
+  // Gate says which way each waits, and calls every one a stop.
+  const entry = (kind: string) => (c.ref.venue === 'gate' || (/bingx|okx/.test(c.ref.venue) && x.nature.lose) ? '' : kind);
   const out: string[] = [];
   const say = (what: string, a: string[], b: string[]) => {
     const no = pair(a, b);
@@ -59,7 +60,7 @@ const fullOf = (x: Exchange, side: Side) => {
 };
 
 /** A refusal that is the right answer to what was asked. */
-const FAIR = /smallest size|already cover|No BTC(-USDC)? position|already past this trigger|wrong side|would have crossed|Not enough free|take profit and the stop on either side|nothing for it to reduce|no position (left )?for this|no such order|smallest order|place it from the position once the entry fills|on that side for it to guard|takes no stop that opens a position|Stop orders on Bitget are not in tradoor|best (bid|ask) is refused here|can only decrease the position|is too small for \w+ to place again/i;
+const FAIR = /smallest size|already cover|No BTC(-USDC)? position|already past this trigger|wrong side|would have crossed|Not enough free|take profit and the stop on either side|nothing for it to reduce|no position (left )?for this|no such order|smallest order|place it from the position once the entry fills|on that side for it to guard|There is no position$|takes no stop that opens a position|Stop orders on Bitget are not in tradoor|best (bid|ask) is refused here|can only decrease the position|is too small for \w+ to place again/i;
 
 async function run(name: Any, seed: number, nature: Nature, steps: number, each: (t: Trip, said: (string | null)[]) => void = () => {}): Promise<string[]> {
   const t = await open(name, seed, nature);
@@ -183,7 +184,7 @@ async function run(name: Any, seed: number, nature: Nature, steps: number, each:
       // On a rough line a trader does not wait either, and the price does not stand still.
       for (let i = rough ? 1 + Math.floor(random() * 4) : 1; i > 0; i--) {
         if (rough && random() < 0.12) {
-          const line = pick(['user', 'orders', null, name === 'okx' ? 'algos' : name === 'binance' || name === 'bingx' ? 'spot' : 'user']);
+          const line = pick(['user', 'orders', null, name === 'okx' ? 'algos' : name === 'binance' || name === 'bingx' || name === 'gate' ? 'spot' : 'user']);
           const ms = random() < 0.3 ? random() * 20_000 : 0;
           what += ` [${line ?? 'public'} line drops${ms ? ` for ${(ms / 1000).toFixed(1)} s` : ''}]`;
           net.downUntil = clock.now + ms;
@@ -283,7 +284,7 @@ const KINDS: [string, Partial<Nature>][] = [
 /** Those with a pretend exchange that knows all of this. */
 const SHARED: Any[] = NAMES.filter((name) => name in DIALECTS);
 /** Written anew in the core, not from cex.ts: its random orders run there, and there is no other version to hold it against. */
-const CORE_ONLY: Any[] = ['bitget'];
+const CORE_ONLY: Any[] = ['bitget', 'gate'];
 for (const name of [...SHARED, ...CORE_ONLY]) {
   const here = <T>(does: () => Promise<T>) => (CORE_ONLY.includes(name) ? onCore(true, does) : does());
   if (arg('only') && arg('only') !== name) continue;

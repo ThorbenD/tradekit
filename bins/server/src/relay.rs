@@ -46,8 +46,8 @@ const REST: [(&str, &[&str]); 32] = [
     ("api.kraken.com", &["/0/public/OHLC"]),
     ("futures.kraken.com", &["/api/charts/v1/trade/"]),
     ("mainnet.zklighter.elliot.ai", &["/api/v1/candles"]),
-    // `contracts/`: the coins in one, which its sizes count.
-    ("api.gateio.ws", &["/api/v4/spot/candlesticks", "/api/v4/futures/usdt/candlesticks", "/api/v4/futures/usdt/contracts/"]),
+    // `contracts/`: the coins in one, which its sizes count. The clock is the order system's.
+    ("api.gateio.ws", &["/api/v4/spot/time", "/api/v4/spot/candlesticks", "/api/v4/futures/usdt/candlesticks", "/api/v4/futures/usdt/contracts/"]),
     // `depth`: the order book a DOM lays the stream's changes over, as on Binance.
     ("fapi.asterdex.com", &["/fapi/v1/klines", "/fapi/v1/depth"]),
     ("sapi.asterdex.com", &["/api/v1/klines", "/api/v1/depth"]),

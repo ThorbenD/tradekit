@@ -50,7 +50,7 @@ function opened(url: string, ms: number): Promise<WebSocket> {
 
 /** A signed request, ready to go: its query and body as they were signed. */
 export interface Signed {
-  method: 'GET' | 'POST' | 'PUT' | 'DELETE';
+  method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
   path: string;
   query?: string;
   body?: string;
@@ -223,6 +223,9 @@ export class Reach {
     this.seen(direct, false);
     return this.blocked ? round() : this.orRound(direct, round);
   }
+
+  /** An account's socket on an exchange tradoor carries none of: straight to it, or none at all. */
+  only = (direct: string): Promise<WebSocket> => opened(direct, RELAY_MS).catch(() => Promise.reject(new Unreached(`${this.name} could not be reached`)));
 
   private async ticketed(relayed: Relayed): Promise<WebSocket> {
     const res = await fetch(`/api/trade/${this.exchange}/ticket`, { method: 'POST', headers: relayed.env.auth() });
@@ -449,7 +452,7 @@ abstract class Wire<O extends WireOptions> {
 }
 
 /** A public socket, following the topics asked for; open while there are any, or always. */
-export class Feed extends Wire<WireOptions & { ask: (on: boolean, topics: string[]) => unknown; most: number; hello?: unknown; always?: boolean; gap?: number }> {
+export class Feed extends Wire<WireOptions & { ask: (on: boolean, topics: string[]) => unknown; most: number; apart?: (topic: string) => boolean; hello?: unknown; always?: boolean; gap?: number }> {
   protected readonly waits = [1000, 2000, 5000, 10_000];
   private topics = new Set<string>();
   private followed = 0;
@@ -469,7 +472,9 @@ export class Feed extends Wire<WireOptions & { ask: (on: boolean, topics: string
     else this.stop();
   }
 
-  private ask(on: boolean, topics: string[]) {
+  /** `most` of them a message; one that goes `apart` has its own. */
+  private ask(on: boolean, all: string[]) {
+    const topics = this.o.apart ? all.filter((t) => !this.o.apart!(t) || this.send(this.o.ask(on, [t]))) : all;
     for (let i = 0; i < topics.length; i += this.o.most) this.send(this.o.ask(on, topics.slice(i, i + this.o.most)));
   }
 

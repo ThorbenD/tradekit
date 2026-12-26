@@ -40,15 +40,15 @@ class Core extends AccountConn {
     if (a.do === 'lines' || a.do === 'tell') return;
     if (a.do === 'ready') return reply(true, '');
     if (a.do === 'ask') {
-      const m = JSON.parse(this.hub.own.frame('1', a.op, a.text, 0));
+      const m = JSON.parse(this.hub.own.frame('1', a.op, a.text, () => 0, this.creds) as string);
       this.sent.push(m);
       return queueMicrotask(() => reply(true, JSON.stringify(this.answer(m))));
     }
     if (a.do !== 'rest' || !this.rest) return super.act(a);
-    const params = a.post ? JSON.parse(a.body) : Object.fromEntries(new URLSearchParams(a.query));
+    const params = a.method === 'POST' ? JSON.parse(a.body) : Object.fromEntries(new URLSearchParams(a.query));
     // The size of a page is no matter of a test's.
     delete params.limit;
-    void this.rest(a.post ? 'POST' : 'GET', a.path, params).then((r) => reply(r.error === null, r.error ?? JSON.stringify({ code: '00000', data: r.data })));
+    void this.rest(a.method, a.path, params).then((r) => reply(r.error === null, r.error ?? JSON.stringify({ code: '00000', data: r.data })));
   }
   onMessage = (m: unknown) => this.line(0).hear(JSON.stringify(m));
   /** Its settings are read as its line comes up, and so where a test asks for them. */

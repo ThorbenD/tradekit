@@ -12,8 +12,8 @@ export const BYBIT: Exchange = {
   venue: 'bybit',
   host: (network) => HOSTS[network].rest,
   may: {
-    get: ['/v5/account/info', '/v5/account/transaction-log', '/v5/account/wallet-balance', '/v5/execution/list', '/v5/order/history', '/v5/order/realtime', '/v5/position/list', '/v5/user/query-api'],
-    post: ['/v5/order/amend', '/v5/order/cancel', '/v5/order/cancel-all', '/v5/order/cancel-batch', '/v5/order/create', '/v5/order/create-batch', '/v5/position/add-margin', '/v5/position/set-leverage', '/v5/position/trading-stop'],
+    GET: ['/v5/account/info', '/v5/account/transaction-log', '/v5/account/wallet-balance', '/v5/execution/list', '/v5/order/history', '/v5/order/realtime', '/v5/position/list', '/v5/user/query-api'],
+    POST: ['/v5/order/amend', '/v5/order/cancel', '/v5/order/cancel-all', '/v5/order/cancel-batch', '/v5/order/create', '/v5/order/create-batch', '/v5/position/add-margin', '/v5/position/set-leverage', '/v5/position/trading-stop'],
     ask: ['order.amend', 'order.cancel', 'order.cancel-batch', 'order.create', 'order.create-batch'],
   },
   // Any answer of Bybit's has the time on it.
@@ -57,5 +57,5 @@ export const BYBIT: Exchange = {
 
   sign: async (c, now, { method, query, body }) => ({ headers: await signedHeaders(c, now, query || body), ...(PARTNER.bybit && method === 'POST' ? { partner: { 'X-Referer': PARTNER.bybit } } : {}) }),
 
-  frame: (id, op, params, now) => `{"reqId":${JSON.stringify(id)},"header":${JSON.stringify({ 'X-BAPI-TIMESTAMP': String(now), 'X-BAPI-RECV-WINDOW': '5000', ...(PARTNER.bybit ? { Referer: PARTNER.bybit } : {}) })},"op":${JSON.stringify(op)},"args":[${params}]}`,
+  frame: (id, op, params, now) => `{"reqId":${JSON.stringify(id)},"header":${JSON.stringify({ 'X-BAPI-TIMESTAMP': String(now()), 'X-BAPI-RECV-WINDOW': '5000', ...(PARTNER.bybit ? { Referer: PARTNER.bybit } : {}) })},"op":${JSON.stringify(op)},"args":[${params}]}`,
 };

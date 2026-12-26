@@ -21,19 +21,15 @@
  * Its spot markets are `gate-spot.ts`'s: whatever is asked of a pair
  * (`BTC/USDT`) goes there, and its orders, fills and coins join the account's.
  */
-import { PARTNER } from '../partner';
 import { baseOf, isSpot, LEFT, type AccountRef, type Fill, type FundingPay, type Guards, type Link, type MarketInfo, type Network, type OpenOrder, type OrderRequest, type PastOrder, type Position } from '../protocol';
 import { midOf, reprice } from '../reprice';
 import { alive } from './alive';
 import { clientId, emptyState, ENDED, Follows, guard, isMarketId, isPartial, KEPT, NO_SUCH, notNow, num, partialSize, Reading, SPOT_UNREAD, throttle, TF_MS, tpslOf, unanswered, type Candle, type Child, type ChildNow, type Conn, type Env, type Hub, type Look } from './common';
 import { became, GateSpot, GateSpotHub, spotWords } from './gate-spot';
 import { Kids, OrderLists, Turns, type Asked } from './lists';
-import { carry, exactly, hmac512hex, queryOf, sha512hex } from './rest';
+import { asked, follows, GATE, login as loginOf, secs, signedHeaders } from './gate-api';
+import { carry, exactly, queryOf } from './rest';
 
-export const GATE: Record<Network, { ws: string; rest: string }> = {
-  mainnet: { ws: 'wss://fx-ws.gateio.ws/v4/ws/usdt', rest: 'https://api.gateio.ws' },
-  testnet: { ws: 'wss://ws-testnet.gate.com/v4/ws/futures/usdt', rest: 'https://api-testnet.gateapi.io' },
-};
 const BASE = '/api/v4/futures/usdt';
 /** A route's whole path: the futures', but for spot's own (`/spot/…`). */
 const pathOf = (path: string) => (path.startsWith('/spot/') ? `/api/v4${path}` : `${BASE}${path}`);
@@ -73,7 +69,7 @@ const parse = (d: unknown): any => {
   }
 };
 
-const now = () => Math.floor(Date.now() / 1000);
+const now = () => secs(Date.now());
 const isPong = (raw: string) => raw.includes('"futures.pong"');
 
 /** Gate's refusals in words, where its own labels are terse. */
@@ -102,21 +98,12 @@ export const refusal = (label: unknown, message: unknown) => WORDS[String(label)
 /** Refused as the whole position has its TP or SL there: Gate keeps one of each a side. */
 const THERE = /has one for the whole position already/;
 
-/** A Gate WebSocket API request's signature: event, channel, the request as JSON and the time, a line each. */
-export const apiSignText = (channel: string, param: unknown, time: number) => `api\n${channel}\n${JSON.stringify(param)}\n${time}`;
-/** A REST request's: method, path, query, the body's SHA-512 and the time, a line each. */
-export const restSignText = async (method: Method, path: string, query: string, body: string, time: number) => `${method}\n${path}\n${query}\n${await sha512hex(body)}\n${time}`;
-
 /** A private socket, logged in: resolves with it and the account's user id once Gate says so, rejects with its words. */
 function login(url: string, c: Creds): Promise<{ ws: WebSocket; uid: string }> {
   return new Promise((resolve, reject) => {
     const ws = new WebSocket(url);
     const timer = setTimeout(() => (ws.close(), reject(new Error('Gate did not answer the login'))), 10_000);
-    ws.onopen = async () => {
-      const time = now();
-      const channel = 'futures.login';
-      ws.send(JSON.stringify({ time, channel, event: 'api', payload: { req_id: 'login', timestamp: String(time), api_key: c.k, signature: await hmac512hex(c.s, apiSignText(channel, {}, time)), req_param: {} } }));
-    };
+    ws.onopen = async () => ws.send(JSON.stringify(await loginOf('futures', c, now())));
     ws.onmessage = (e) => {
       const m = parse(e.data);
       if (m?.header?.channel !== 'futures.login') return;
@@ -135,10 +122,7 @@ async function rest(env: Env, network: Network, c: Creds | null, method: Method,
   const query = queryOf(params);
   const body = json === undefined ? '' : typeof json === 'string' ? json : JSON.stringify(json);
   let headers: Record<string, string> = {};
-  if (c) {
-    const time = now();
-    headers = { KEY: c.k, Timestamp: String(time), SIGN: await hmac512hex(c.s, await restSignText(method, full, query, body, time)) };
-  }
+  if (c) headers = await signedHeaders(c, now(), method, full, query, body);
   const r = await carry(env, 'gate', network === 'testnet', { method, path: full, query, body, headers }, exactly);
   if (r.refused) return { error: r.refused, data: null };
   if (r.status >= 400 || (r.json && !Array.isArray(r.json) && r.json.label)) return { error: (path.startsWith('/spot/') ? spotWords : refusal)(r.json?.label, r.json?.message ?? r.json?.detail), data: null };
@@ -600,17 +584,7 @@ export class GateConn implements Conn {
   private async listen(sock: WebSocket) {
     const c = await this.creds().catch(() => null);
     if (!c) return;
-    for (const [channel, payload] of [
-      ['futures.orders', [this.uid, '!all']],
-      ['futures.usertrades', [this.uid, '!all']],
-      ['futures.positions', [this.uid, '!all']],
-      ['futures.balances', [this.uid]],
-      ['futures.autoorders', [this.uid, '!all']],
-    ] as [string, string[]][]) {
-      const time = now();
-      const SIGN = await hmac512hex(c.s, `channel=${channel}&event=subscribe&time=${time}`);
-      if (sock.readyState === WebSocket.OPEN) sock.send(JSON.stringify({ time, channel, event: 'subscribe', payload, auth: { method: 'api_key', KEY: c.k, SIGN } }));
-    }
+    for (const m of await follows('futures', this.uid, c, now())) if (sock.readyState === WebSocket.OPEN) sock.send(JSON.stringify(m));
   }
 
   /** The socket will not log in: the account read over REST every 3 s until it does. */
@@ -936,16 +910,14 @@ export class GateConn implements Conn {
       return e instanceof Error ? e.message : String(e);
     }
     const id = `r${++this.seq}`;
-    const time = now();
-    const signature = await hmac512hex(c.s, apiSignText(channel, param, time));
+    const frame = await asked(id, channel, JSON.stringify(param), c, now());
     // It may have closed while the request was signed.
     if (this.ws?.readyState !== WebSocket.OPEN) return 'The line to Gate closed: nothing was sent, try again';
     const reply = new Promise<any>((resolve) => {
       this.waiting.set(id, resolve);
       setTimeout(() => this.waiting.delete(id) && resolve({ header: { status: 'timeout' }, data: { errs: { message: 'Gate did not answer in 10 s: check the order before sending it again' } } }), 10_000);
     });
-    const payload = { req_id: id, timestamp: String(time), api_key: c.k, signature, req_param: param, ...(channel === 'futures.order_place' ? { req_header: { 'X-Gate-Channel-Id': PARTNER.gate } } : {}) };
-    this.ws.send(JSON.stringify({ time, channel, event: 'api', payload }));
+    this.ws.send(frame);
     const m = await reply;
     if (String(m.header?.status) === '200') return this.learn(m.data?.result), null;
     return refusal(m.data?.errs?.label, m.data?.errs?.message);

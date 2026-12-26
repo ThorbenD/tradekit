@@ -906,7 +906,7 @@ impl Desk for BybitDesk {
     }
 
     #[cfg(feature = "checks")]
-    fn poke(&self, what: &str, v: &Json) {
+    fn poke(&self, _a: &Account, what: &str, v: &Json) {
         if what == "isolated" {
             self.0.isolated.set(v.yes());
         }

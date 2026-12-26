@@ -11,8 +11,8 @@
 import { VENUE_INFO, type AccountRef, type AccountState, type Books, type FundingPay, type Guards, type Link, type MarketInfo, type Network, type OpenOrder, type OrderRequest, type PastOrder, type Venue } from '../protocol';
 import { clientId, emptyState, type Candle, type Child, type ChildNow, type Conn, type Env, type Hub, type Look } from '../venues/common';
 import { Reach, words, type Feed, type Line, type Signed } from '../venues/reach';
-import { asItCame, credsOf, type Creds } from '../venues/rest';
-import { Core, FELL, type Act } from './module';
+import { asItCame, carry, credsOf, type Creds } from '../venues/rest';
+import { Core, FELL, type Act, type Method } from './module';
 
 /** What of an exchange is not in the core: where it is, how a request is signed, and which ones may be. */
 export interface Exchange {
@@ -21,20 +21,27 @@ export interface Exchange {
   host(network: Network): string;
   /** Which of its REST goes through tradoor's server always, where the exchange answers a page some of it. */
   relayed?: 'signed';
-  /** All the core may have signed: what is read, what is sent, and what goes over a line. */
-  may: { get: readonly string[]; post: readonly string[]; ask: readonly string[] };
+  /** Its public reads go through tradoor's server with the signed ones where the network blocks it, and on its testnet always. */
+  carried?: true;
+  /** What tradoor's own ids of orders begin with there. */
+  prefix?: string;
+  /** All the core may have signed: by how it is asked, a `{}` for one id or name in a path; and what goes over a line. */
+  may: Partial<Record<Method, readonly string[]>> & { ask: readonly string[] };
   clock(hub: CoreHub): Promise<void>;
   /** Its public sockets, the perpetuals' first: that one's line is the hub's. */
   feeds(hub: CoreHub): Feed[];
   /** An account's own sockets, by the core's numbers for them. */
   lines(conn: CoreConn): Line[];
-  sign(c: Creds, now: number, req: { method: 'GET' | 'POST'; path: string; query: string; body: string }): Promise<Pick<Signed, 'headers' | 'partner' | 'query'>>;
-  /** A request as it goes over a line, under the name its answer comes back with. */
-  frame(id: string, op: string, params: string, now: number): string;
+  sign(c: Creds, now: number, req: { method: Method; path: string; query: string; body: string }): Promise<Pick<Signed, 'headers' | 'partner' | 'query'>>;
+  /** A request as it goes over a line, under the name its answer comes back with; signed with the key where each is. */
+  frame(id: string, op: string, params: string, now: () => number, creds: () => Promise<Creds>): string | Promise<string>;
 }
 
 /** Said of whatever was under way as the exchange was let go of. */
 const LEFT = 'The account was disconnected: check the order before sending it again';
+
+/** Whether a path is on a list. A `{}` there is one id or name and no more: no slash, no dot. */
+export const listed = (list: readonly string[] = [], path: string): boolean => list.some((p) => p === path || (p.includes('{}') && new RegExp(`^${p.replaceAll('{}', '[A-Za-z0-9_-]{1,64}')}$`).test(path)));
 
 type With<K extends Act['do']> = Extract<Act, { do: K }>;
 
@@ -192,13 +199,33 @@ export class CoreHub implements Hub {
 
   /** Public REST; the exchange's refusal of this network thrown in words. */
   protected async read(url: string): Promise<string> {
+    const round = () => this.own.carried && (this.network === 'testnet' || this.reach.blocked);
+    if (round()) return this.carried(url);
     const res = await this.reach.get(url);
+    if (!res.ok && round()) return this.carried(url);
     // By tradoor's server it is the server that was refused, not the user's connection.
     if (res.status === 451 || res.status === 403) throw new Error(this.reach.blocked || this.reach.shut ? `${this.name} refused tradoor's server (${res.status})` : `${this.name} does not serve this network (${res.status})`);
     const text = await res.text().catch(() => '');
     if (res.ok && text) return text;
-    const said = await new Response(text).json().catch(() => null);
-    throw new Error(said?.msg ?? said?.error ?? `${this.name} answered ${res.status}`);
+    throw this.refusal(text, res.status);
+  }
+
+  /** The same through tradoor's server, by the way the signed requests go: unsigned. */
+  private async carried(url: string): Promise<string> {
+    const { pathname: path, search } = new URL(url);
+    const r = await carry(this.env, this.venue, this.network === 'testnet', { method: 'GET', path, query: search.slice(1) }, asItCame);
+    if (r.refused || r.status >= 400) throw r.refused ? new Error(r.refused) : this.refusal(r.json, r.status);
+    return r.json;
+  }
+
+  private refusal(text: string, status: number): Error {
+    let said: any = null;
+    try {
+      said = JSON.parse(text);
+    } catch {
+      // By its status, then.
+    }
+    return new Error(said?.msg ?? said?.error ?? said?.message ?? `${this.name} answered ${status}`);
   }
 
   setLink = (link: Link): void => {
@@ -345,17 +372,24 @@ export class CoreConn implements Conn {
   private async asked(a: With<'ask'>): Promise<void> {
     const { own, reach } = this.hub;
     if (!own.may.ask.includes(a.op)) return this.refused(a.id, a.op);
-    const id = clientId();
-    const m = await this.lines[a.line]!.ask(id, own.frame(id, a.op, a.text, reach.now()));
+    const [id, line] = [clientId(), this.lines[a.line]!];
+    let frame = own.frame(id, a.op, a.text, reach.now, this.creds);
+    if (typeof frame !== 'string') {
+      const signed = await frame.catch((e) => (this.core.reply(a.id, false, 0, words(e)), null));
+      if (signed === null) return;
+      // It may have closed while the request was signed.
+      if (!line.live) return this.core.reply(a.id, false, 0, `The line to ${this.hub.name} closed: nothing was sent, try again`);
+      frame = signed;
+    }
+    const m = await line.ask(id, frame);
     this.core.reply(a.id, m.lost === undefined, 0, m.lost ?? JSON.stringify(m));
   }
 
   /** One request, signed here with the account's key, which goes no further than this. */
   private async signed(a: With<'rest'>): Promise<void> {
     const { own, reach, env, host } = this.hub;
-    const method = a.post ? 'POST' : 'GET';
-    if (!own.may[a.post ? 'post' : 'get'].includes(a.path)) return this.refused(a.id, `${method} ${a.path}`);
-    const req = { method, path: a.path, query: a.query, body: a.body } as const;
+    if (!listed(own.may[a.method], a.path)) return this.refused(a.id, `${a.method} ${a.path}`);
+    const req = { method: a.method, path: a.path, query: a.query, body: a.body };
     try {
       const r = await reach.signed(env, host, { ...req, ...(await own.sign(await this.creds(a.quiet), reach.now(), req)) }, !!this.is.bound, asItCame);
       // Left as it came, for the core to read.
@@ -384,7 +418,7 @@ export class CoreConn implements Conn {
   childLook = (child: Child): Promise<Look> => this.ask({ do: 'childLook', child }).then((l) => (l === FELL ? 'unanswered' : (l as Look)));
   childState = (child: Child): ChildNow => this.core.look({ of: 'child', account: this.is.id, id: child.id }) ?? { open: false, remaining: 0, filled: 0, avg: 0, known: false };
   // Never none: an algo keeps it, and may ask while the core starts again.
-  childId = (_coin: string, market = false): string => this.core.look({ of: 'id', account: this.is.id, market }) ?? clientId('', market);
+  childId = (_coin: string, market = false): string => this.core.look({ of: 'id', account: this.is.id, market }) ?? clientId(this.hub.own.prefix, market);
   tick = (coin: string): number => this.hub.markets.get(coin)?.tick ?? 0;
   history = (): Promise<PastOrder[]> => this.core.ask({ do: 'history', account: this.is.id }).then(thrown);
   fundingHistory = (since: number): Promise<FundingPay[]> => this.core.ask({ do: 'funding', account: this.is.id, since }).then(thrown).then((list: FundingPay[]) => list.map((p) => ({ ...p, rate: p.rate ?? NaN })));

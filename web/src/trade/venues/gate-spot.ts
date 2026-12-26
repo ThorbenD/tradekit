@@ -12,14 +12,12 @@
  * guard: Gate's own market buy takes its size in USDT, and this way both
  * sides take coins.
  */
-import { PARTNER } from '../partner';
 import { alive } from './alive';
 import { baseOf, spotPair, type Books, type Fill, type Holding, type MarketInfo, type Network, type OpenOrder, type OrderRequest, type PastOrder } from '../protocol';
 import { ENDED, guard, isMarketId, marketBound, notNow, num, SPOT_REDUCE, spotRefusal, throttle, TF_MS, type Candle, type Child, type ChildNow, type Look } from './common';
 import { Kids, noneOr, OrderLists, Turns, type Asked } from './lists';
-import { hmac512hex } from './rest';
+import { asked, follows, GATE, login } from './gate-api';
 
-const WS: Record<Network, string> = { mainnet: 'wss://api.gateio.ws/ws/v4/', testnet: 'wss://ws-testnet.gate.com/v4/ws/spot' };
 const SOCKET_WAIT_MS = 100;
 const HALTED = 'Not sent: the kill switch was pressed while it waited its turn';
 
@@ -132,7 +130,7 @@ export class GateSpotHub {
   private connect() {
     if (this.closed || this.ws) return;
     clearTimeout(this.timer);
-    const sock = new WebSocket(WS[this.network]);
+    const sock = new WebSocket(GATE[this.network].spot);
     this.ws = sock;
     sock.onopen = () => {
       if (this.ws !== sock) return;
@@ -274,13 +272,9 @@ export class GateSpot {
     } catch {
       return void (this.timer = setTimeout(() => void this.connect(), 15_000) as unknown as number);
     }
-    const sock = new WebSocket(WS[this.env.network]);
+    const sock = new WebSocket(GATE[this.env.network].spot);
     this.ws = sock;
-    sock.onopen = async () => {
-      const time = now();
-      // A login signs no parameters: the line for them is empty.
-      sock.send(JSON.stringify({ time, channel: 'spot.login', event: 'api', payload: { req_id: 'login', timestamp: String(time), api_key: c.k, signature: await hmac512hex(c.s, `api\nspot.login\n\n${time}`) } }));
-    };
+    sock.onopen = async () => sock.send(JSON.stringify(await login('spot', c, now())));
     sock.onmessage = (e) => {
       if (this.ws !== sock) return;
       const m = parse(e.data);
@@ -303,11 +297,7 @@ export class GateSpot {
   }
 
   private async listen(sock: WebSocket, c: { k: string; s: string }) {
-    for (const [channel, payload] of [['spot.orders', ['!all']], ['spot.usertrades', ['!all']], ['spot.balances', undefined]] as const) {
-      const time = now();
-      const SIGN = await hmac512hex(c.s, `channel=${channel}&event=subscribe&time=${time}`);
-      if (sock.readyState === WebSocket.OPEN) sock.send(JSON.stringify({ time, channel, event: 'subscribe', ...(payload ? { payload } : {}), auth: { method: 'api_key', KEY: c.k, SIGN } }));
-    }
+    for (const m of await follows('spot', '', c, now())) if (sock.readyState === WebSocket.OPEN) sock.send(JSON.stringify(m));
   }
 
   /** What it owns, its open orders and latest fills, over REST; Gate's refusal, if it gave one. */
@@ -480,14 +470,13 @@ export class GateSpot {
       return e instanceof Error ? e.message : String(e);
     }
     const id = `s${++this.seq}`;
-    const time = now();
-    const signature = await hmac512hex(c.s, `api\n${channel}\n${JSON.stringify(param)}\n${time}`);
+    const frame = await asked(id, channel, JSON.stringify(param), c, now());
     if (this.ws?.readyState !== WebSocket.OPEN) return 'The line to Gate closed: nothing was sent, try again';
     const reply = new Promise<any>((resolve) => {
       this.waiting.set(id, resolve);
       setTimeout(() => this.waiting.delete(id) && resolve({ header: { status: 'timeout' }, data: { errs: { message: 'Gate did not answer in 10 s: check the order before sending it again' } } }), 10_000);
     });
-    this.ws.send(JSON.stringify({ time, channel, event: 'api', payload: { req_id: id, timestamp: String(time), api_key: c.k, signature, req_param: param, ...(channel === 'spot.order_place' ? { req_header: { 'X-Gate-Channel-Id': PARTNER.gate } } : {}) } }));
+    this.ws.send(frame);
     const m = await reply;
     return String(m.header?.status) === '200' ? null : spotWords(m.data?.errs?.label, m.data?.errs?.message);
   }

@@ -315,12 +315,23 @@ each('a close refused keeps the TP / SL: one coin closed, or the kill switch', a
     r.position(-0.02);
     r.exit('91', false, 46_000);
     const from = r.asked().length;
-    // Refused however often it is asked: the kill switch tries more than once.
-    r.refuse(/order/, { binance: -2019, bybit: 110007, okx: 51008, bingx: 101204, bitunix: 20003 }[r.name], '', 9);
+    // Refused however often it is asked, and nothing told of the account: the kill switch tries more than once.
+    r.refuse(/./, { binance: -2019, bybit: 110007, okx: 51008, bingx: 101204, bitunix: 20003 }[r.name], '', 99);
     const no = (await r.c.flatten(coin, DEFAULT_GUARDS))!;
     assertMatch(no, /BTC: .*\(its TP \/ SL are kept\)/);
     assertEquals([...new Set(r.asked().slice(from).map((s) => kindOf(r, s.op, s.rows[0])))], ['close']);
   }
+});
+
+each('a close refused of a position that is gone all the same takes the TP / SL off, and is no failure', async (r) => {
+  r.position(-0.02);
+  r.exit('91', false, 46_000);
+  // Held for a while: the lists are not behind.
+  r.c.lag = 0;
+  await new Promise((done) => setTimeout(done, 5));
+  r.refuse(/order/, { binance: -2022, bybit: 110017, okx: 51169, bingx: 101205, bitunix: 30005 }[r.name]);
+  assertEquals(await r.c.flatten('BTC', DEFAULT_GUARDS), null);
+  assertEquals(r.asked().length, 2);
 });
 
 each('the kill switch says so when the spot orders were not read', async (r) => {

@@ -13,6 +13,10 @@ use crate::limits::{guard, is_partial, market_bound, partial_size, spot_refusal,
 use crate::run::{all, Over, Soon};
 use crate::words::{gone, no_such, not_now, unanswered};
 
+/// An entry's position is shown by the account's stream within this, and looked for so often.
+const FILLED_MS: f64 = 1_000.0;
+const LOOK_MS: f64 = 50.0;
+
 /// Why it may not go: it is for another market, or for none.
 type Checked<T> = Result<T, String>;
 
@@ -93,9 +97,34 @@ impl Account {
             return Some(crate::words::WATCHING.into());
         }
         match self.checked(&m, &req).await {
-            Err(no) => Some(no),
-            Ok((what, work)) => self.noted(Some(what), work).await,
+            Err(no) => return Some(no),
+            Ok((what, work)) => {
+                if let Some(no) = self.noted(Some(what), work).await {
+                    return Some(no);
+                }
+            }
         }
+        let exits = !m.spot() && req.kind == Kind::Market && (some(req.tp) || some(req.sl)) && self.desk.exits_after();
+        if exits { self.exits_now(&m, &req).await } else { None }
+    }
+
+    /// The TP / SL of an entry that has just filled, put on the position it made.
+    async fn exits_now(&self, m: &Rc<Market>, req: &Request) -> No {
+        let there = || self.ledger.borrow().positions.values().any(|p| p.coin == m.coin && some(p.size) && (p.size > 0.0) == req.buy);
+        let mut waited = 0.0;
+        while !there() && waited < FILLED_MS {
+            self.hub.run.sleep(LOOK_MS).await;
+            waited += LOOK_MS;
+        }
+        let read = there() || self.desk.read_account(self).await;
+        let no = if there() {
+            self.exits(&m.coin, Some(req.tp).filter(|v| some(*v)), Some(req.sl).filter(|v| some(*v)), 1.0).await?
+        } else if read {
+            format!("There is no {} position on that side for it to guard", m.coin)
+        } else {
+            format!("The account could not be read after: check it on {}", self.hub.name())
+        };
+        Some(format!("The entry filled, its TP / SL did not go on. {no}"))
     }
 
     /// An order held to the limits: what it is in words, and its way to the exchange, not yet begun.
@@ -145,9 +174,11 @@ impl Account {
         let price = if market { self.within(m, req.buy, market_bound(req.buy, req.guards.slippage, best)) } else { req.price };
         let tif = if market { Tif::Ioc } else { req.tif.unwrap_or(Tif::Gtc) };
         let slip = market.then_some(req.guards.slippage);
-        let ask = Ask { m: m.clone(), buy: req.buy, size, price, tif, reduce_only: req.reduce_only, id, market, slip, tp: req.tp, sl: req.sl };
+        // On an exchange that keeps them on the position alone, they follow the entry.
+        let (tp, sl) = if self.desk.exits_after() { (0.0, 0.0) } else { (req.tp, req.sl) };
+        let ask = Ask { m: m.clone(), buy: req.buy, size, price, tif, reduce_only: req.reduce_only, id, market, slip, tp, sl };
         let mut what = format!("{side} {} {} {}", print(size), m.coin, if market { "at market".into() } else { format!("@ {}", print(req.price)) });
-        for (name, at) in [("TP", req.tp), ("SL", req.sl)] {
+        for (name, at) in [("TP", tp), ("SL", sl)] {
             if some(at) {
                 what.push_str(&format!(", {name} {}", print(at)));
             }
@@ -158,7 +189,7 @@ impl Account {
     /// A client order id of tradoor's own: letters and digits, 32 at most. A market order's has an x after the mark: it
     /// goes as a limit, and the exchange calls it a limit; this is how tradoor knows it again, after a refresh too.
     pub fn client_id(&self, market: bool) -> Name {
-        let mut id = String::from(if market { "tdx" } else { "td" });
+        let mut id = format!("{}{}", self.hub.own.prefix(), if market { "tdx" } else { "td" });
         base36(&mut id, self.now().max(0.0) as u64);
         base36(&mut id, self.hub.run.chance().into());
         id.into()
@@ -344,7 +375,7 @@ impl Account {
     }
 
     /// The TP / SL that covers all of a position: set as the whole one's, or else a part that has come to be all of it.
-    fn whole_legs(&self, p: &Held) -> Legs {
+    pub(crate) fn whole_legs(&self, p: &Held) -> Legs {
         let mut there = Legs::default();
         for (id, o) in self.ledger.borrow().open.iter() {
             if o.coin != p.coin || o.trigger.is_none() || !o.reduce_only || o.buy != (p.size < 0.0) || is_partial(o.size, o.of_position, p.size) {

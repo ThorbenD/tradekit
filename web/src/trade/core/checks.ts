@@ -6,6 +6,7 @@
 import type { AccountRef, Network } from '../protocol.ts';
 import { BITGET } from './bitget.ts';
 import { BYBIT } from './bybit.ts';
+import { GATE } from './gate.ts';
 import { CoreConn, CoreHub, type Exchange } from './hub.ts';
 import type { Act } from './module.ts';
 
@@ -13,9 +14,9 @@ import type { Act } from './module.ts';
 const { args, readFileSync } = (globalThis as any).Deno;
 
 /** The exchanges the core runs, and whether the tests at hand are to run on it: `deno test … -- core=rust`. */
-export const OWN: Record<string, Exchange> = { bitget: BITGET, bybit: BYBIT };
+export const OWN: Record<string, Exchange> = { bitget: BITGET, bybit: BYBIT, gate: GATE };
 /** A list of markets as each answers with it. */
-const LISTED: Record<string, (rows: unknown[]) => unknown> = { bitget: (data) => ({ code: '00000', data }), bybit: (list) => ({ retCode: 0, result: { list } }) };
+const LISTED: Record<string, (rows: unknown[]) => unknown> = { bitget: (data) => ({ code: '00000', data }), bybit: (list) => ({ retCode: 0, result: { list } }), gate: (rows) => rows };
 let asked = args.includes('core=rust');
 export const onCore = (name: string): boolean => asked && name in OWN;
 /** Run on the core, or on the TypeScript, whatever was asked for. */

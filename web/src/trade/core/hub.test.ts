@@ -12,8 +12,8 @@ import { rig, type Rig } from '../venues/cex.harness.ts';
 import { CALM } from '../venues/cex.trip.ts';
 import { Clock, Exchange, Luck, Net, put } from '../venues/cex.world.ts';
 import { BYBIT } from './bybit.ts';
-import { compiled, run } from './checks.ts';
-import { CoreHub } from './hub.ts';
+import { compiled, OWN, run } from './checks.ts';
+import { CoreHub, listed } from './hub.ts';
 import { FELL } from './module.ts';
 
 const test = (name: string, fn: () => Promise<void> | void) => Deno.test({ name, fn, sanitizeOps: false, sanitizeResources: false });
@@ -188,17 +188,26 @@ test('what is not on its list is not signed, whatever asks for it, and no list h
   const was = console.error;
   console.error = () => {};
   try {
-    for (const path of ['/v5/asset/withdraw/create', '/v5/asset/transfer/inter-transfer', '/v5/user/create-sub-api', '/v5/order/create/../../asset/withdraw/create']) for (const post of [true, false]) r.c.act({ do: 'rest', id: 1, account: 'acct', post, path, query: '', body: '{}', quiet: false });
-    r.c.act({ do: 'rest', id: 1, account: 'acct', post: true, path: '/v5/order/realtime', query: '', body: '{}', quiet: false });
+    for (const path of ['/v5/asset/withdraw/create', '/v5/asset/transfer/inter-transfer', '/v5/user/create-sub-api', '/v5/order/create/../../asset/withdraw/create']) for (const method of ['GET', 'POST', 'PUT', 'PATCH', 'DELETE']) r.c.act({ do: 'rest', id: 1, account: 'acct', method, path, query: '', body: '{}', quiet: false });
+    r.c.act({ do: 'rest', id: 1, account: 'acct', method: 'POST', path: '/v5/order/realtime', query: '', body: '{}', quiet: false });
     r.c.act({ do: 'ask', id: 1, account: 'acct', line: 0, op: 'withdraw', text: '{}' });
     await new Promise((done) => setTimeout(done, 5));
   } finally {
     console.error = was;
     r.hub.core.reply = reply;
   }
-  assertEquals([asked, said.length], [0, 10]);
+  assertEquals([asked, said.length], [0, 22]);
   for (const [, ok, , why] of said) assert(ok === false && /nothing was sent$/.test(why as string));
-  for (const list of Object.values(BYBIT.may)) for (const p of list) assert(!/withdraw|transfer|asset|sub/i.test(p), p);
+  for (const own of Object.values(OWN)) for (const list of Object.values(own.may)) for (const p of list) assert(!/withdraw|transfer|asset\/|sub[^s]|loan|borrow/i.test(p), p);
+});
+
+test("a path with an order's id in it is on the list for one id, and for nothing put in its place", () => {
+  const { DELETE, GET, POST } = OWN.gate!.may;
+  const at = '/api/v4/futures/usdt';
+  for (const id of ['94294117235059', 't-tdxmfk2l1abc_9']) assert(listed(DELETE, `${at}/orders/${id}`), id);
+  for (const id of ['', '..', '../../../wallet/transfers', '1/../2', '1%2F2', '1?x=1', '1#a', '1 2', '1\n', 'x'.repeat(65)]) assert(!listed(DELETE, `${at}/orders/${id}`), id);
+  assert(listed(GET, `${at}/orders`) && !listed(DELETE, `${at}/orders`), 'all the orders at once are not one of them');
+  assert(!listed(POST, `${at}/positions/BTC_USDT/margin`) && !listed(undefined, `${at}/orders`));
 });
 
 test('a core that stops on a fault answers what was under way, says so, and is opened again with its accounts', async () => {

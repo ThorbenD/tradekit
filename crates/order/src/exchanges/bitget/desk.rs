@@ -1037,7 +1037,7 @@ impl Desk for BitgetDesk {
     }
 
     #[cfg(feature = "checks")]
-    fn poke(&self, what: &str, v: &Json) {
+    fn poke(&self, _a: &Account, what: &str, v: &Json) {
         match what {
             "set" => self.0.set.set(v.yes()),
             "toldAt" => self.0.told_at.set(v.num()),

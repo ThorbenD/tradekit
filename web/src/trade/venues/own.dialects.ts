@@ -193,13 +193,52 @@ export class Gate extends Words implements Dialect {
 
   attach() {}
 
+  /** A TP / SL or a stop: set off by the price rising to its trigger (rule 1) or falling to it, and one of each for all of a side's position. */
+  private put({ initial: i, trigger: t, order_type: kind }: any): { no: Why | null; id?: string } {
+    const { x } = this;
+    const lots = n(i.size);
+    const whole = !!i.close || !!i.auto_size;
+    const side: Side = (whole ? /close-long/.test(kind) : lots > 0 !== !!i.reduce_only) ? 'long' : 'short';
+    const right = i.contract === 'BTC_USDT' && /^t-\w{1,28}$/.test(i.text) && whole === (lots === 0) && (!whole || (x.nature.hedge ? i.auto_size === `close_${side}` && !i.close : !!i.close && !i.auto_size)) && [1, 2].includes(t.rule) && n(t.price) > 0 && i.tif === (n(i.price) > 0 ? 'gtc' : 'ioc');
+    if (!right || (whole && kind !== `close-${side}-position`)) throw new Error(`Gate was asked for a stop as ${JSON.stringify([i, t, kind])}`);
+    if (x.all.some((o) => o.cid === i.text) || x.stops.some((a) => a.cid === i.text)) throw new Error(`the id ${i.text} was sent twice`);
+    const buy = whole ? side === 'short' : lots > 0;
+    const leg = { trigger: n(t.price), price: n(i.price), size: q8(Math.abs(lots) * Q) };
+    const tp = (t.rule === 1) !== buy;
+    const r = x.algoOn({ cid: i.text, side, buy, reduce: whole || !!i.reduce_only, tp: tp ? leg : null, sl: tp ? null : leg }, 'leg');
+    return 'no' in r ? { no: r.no } : { no: null, id: r.a.id };
+  }
+  private stop(method: string, id: string, b: any): Why | null {
+    const a = this.x.algos.get(id);
+    if (method === 'DELETE') return this.x.algoCancel(id);
+    const to = { trigger: n(b.trigger_price), price: n(b.price) };
+    // One of the whole position says so again, or Gate takes it for one of no size.
+    if (a && isWhole(a) !== (this.x.nature.hedge ? b.auto_size === `close_${a.side}` : !!b.close)) throw new Error(`Gate was asked to move a stop as ${JSON.stringify(b)}`);
+    return this.x.algoChange(id, a?.tp ? { tp: to } : { sl: to });
+  }
+  private stopRow = (a: Algo): Row => {
+    const leg = (a.tp ?? a.sl)!;
+    const whole = isWhole(a);
+    const { hedge } = this.x.nature;
+    return {
+      id: `#${a.id}`, user: 7, status: 'open', create_time: a.at / 1000, order_type: a.reduce ? `${whole ? '' : 'plan-'}close-${a.side}-position` : '',
+      initial: { contract: 'BTC_USDT', size: this.lots(leg.size, a.buy), price: s(leg.price), tif: leg.price ? 'gtc' : 'ioc', text: a.cid, reduce_only: a.reduce, close: whole && !hedge, auto_size: whole && hedge ? `close_${a.side}` : '' },
+      trigger: { strategy_type: 0, price_type: 0, price: s(leg.trigger), rule: !!a.tp !== a.buy ? 1 : 2 },
+    };
+  };
+
   rest(method: string, path: string, q: Record<string, string>, b: any): unknown {
     const { x } = this;
     const bad = (why: Why) => ({ label: this.labels[why][0], message: this.labels[why][1] });
+    // The same of a TP / SL and a stop, which has words of its own for some.
+    const not = (why: Why) => (why === 'gone' ? { label: 'AUTO_ORDER_NOT_FOUND', message: 'order not found' } : why === 'taken' ? { label: 'AUTO_USER_EXIST_POSITION_ORDER', message: 'user exist close position order' } : why === 'past' ? { label: 'AUTO_TRIGGER_PRICE_LESS_LAST', message: 'invalid argument: Trigger.Price must < last_price' } : bad(why));
     const spot = path.startsWith('/api/v4/spot');
     const op = path.replace(/^\/api\/v4\/(spot|futures\/usdt)\//, '');
     const row = (o: Ord) => (spot ? this.spotRow(o) : this.row(o));
     const id = /^orders\/(.+)$/.exec(op)?.[1];
+    const stop = /^price_orders\/(?:amend\/)?(\d+)$/.exec(op)?.[1];
+    if (stop) return ((no) => (no ? not(no) : { id: `#${stop}` }))(this.stop(method, stop, b));
+    if (method === 'POST' && op === 'price_orders') return ((r) => (r.no ? not(r.no) : { id: `#${r.id}` }))(this.put(b));
     if (method === 'POST' && op === 'orders') return ((r) => (r.no ? bad(r.no) : row(r.o!)))(this.one('place', b, spot));
     if (id && (method === 'DELETE' || method === 'PUT' || method === 'PATCH')) return ((r) => (r.no ? bad(r.no) : {}))(this.one(method === 'DELETE' ? 'cancel' : 'amend', { ...b, order_id: id }, spot));
     if (method !== 'GET') throw new Error(`Gate was asked ${method} ${op}`);
@@ -215,7 +254,7 @@ export class Gate extends Words implements Dialect {
     }
     if (op === 'orders') return q.status === 'open' ? v.orders.filter((o) => !o.spot).slice(-100).reverse().map(row) : x.all.filter((o) => o.spot === spot && o.state !== 'open' && o.upd <= v.at && !forgotten(o)).sort((a, z) => z.upd - a.upd).slice(0, n(q.limit ?? 100)).map(row);
     if (op === 'my_trades') return v.fills.filter((f) => f.order.spot === spot).slice(-n(q.limit ?? 100)).reverse().map((f) => (spot ? this.spotFill(f) : this.fillRow(f)));
-    if (op === 'price_orders') return [];
+    if (op === 'price_orders') return v.algos.slice(n(q.offset ?? 0)).slice(0, n(q.limit ?? 100)).map(this.stopRow);
     if (op === 'accounts') return spot ? ((free) => (['BTC', 'USDT'] as const).map((currency) => ({ currency, available: s(free[currency]), locked: s(q8(v.owned[currency] - free[currency])) })))(x.free(v)) : { user: 7, total: '100000', unrealised_pnl: '0', position_margin: '0', order_margin: '0', available: '100000', position_mode: x.nature.hedge ? 'dual' : 'single' };
     if (op === 'positions') return SIDES.filter((k) => v.pos[k].size > 0).map((k) => ({ contract: 'BTC_USDT', mode: x.nature.hedge ? `dual_${k}` : 'single', size: this.lots(v.pos[k].size, k === 'long'), margin: '10', leverage: '0', cross_leverage_limit: '10', entry_price: s(v.pos[k].avg), value: s(v.pos[k].size * x.mark), mark_price: s(x.mark), unrealised_pnl: '0', liq_price: '0' }));
     if (op === 'open_orders') return ((list) => (list.length ? [{ currency_pair: 'BTC_USDT', total: list.length, orders: list }] : []))(v.orders.filter((o) => o.spot).map(row));
@@ -247,7 +286,10 @@ export class Gate extends Words implements Dialect {
   position(side: Side) {
     this.tell('user', { channel: 'futures.positions', event: 'update', result: [{ contract: 'BTC_USDT', mode: this.x.nature.hedge ? `dual_${side}` : 'single', size: this.lots(this.x.nature.hedge ? this.x.pos[side].size : this.x.pos.long.size || -this.x.pos.short.size, !this.x.nature.hedge || side === 'long') }] });
   }
-  algo(_: Algo) {}
+  /** That one changed, and not to what. */
+  algo(a: Algo, how: 'on' | 'off' | 'fired') {
+    this.tell('user', { channel: 'futures.autoorders', event: 'update', result: [{ id: `#${a.id}`, status: how === 'on' ? 'open' : 'finished' }] });
+  }
   wallet() {
     const free = this.x.free();
     this.tell('spot', { channel: 'spot.balances', event: 'update', result: (['BTC', 'USDT'] as const).map((currency) => ({ currency, available: s(free[currency]), freeze: s(q8(this.x.owned[currency] - free[currency])) })) });
