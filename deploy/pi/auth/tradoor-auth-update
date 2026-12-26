@@ -1,0 +1,207 @@
+#!/bin/bash
+# Updates für die Programme des Tors: Pocket ID und oauth2-proxy.
+#
+#   tradoor-auth-update check                       installierte und neueste Versionen; Exit 10, wenn es neuere gibt
+#   sudo tradoor-auth-update install [<prog>] [--version vX.Y.Z] [--dry-run]
+#                                                   <prog>: pocket-id, oauth2-proxy oder all (Standard)
+#   sudo tradoor-auth-update rollback <prog>        die vorige Datei (und bei Pocket ID die Daten davor) zurück
+#
+# install lädt vom GitHub-Release, prüft die Datei gegen die Prüfsumme des
+# Releases und gegen den Digest, den GitHub für die Datei meldet, legt eine
+# Sicherung an (tradoor-auth-backup), behält die bisherige Datei als *.prev,
+# tauscht, startet neu, prüft den Dienst und danach smoke.sh gegen die Seite.
+# Schlägt etwas fehl, kommt die vorige Datei zurück, bei Pocket ID auch die
+# Daten von vor dem Update: Pocket ID ändert beim Start seine Datenbank, und
+# eine ältere Version startet auf der neueren nicht.
+#
+# Nichts wird ohne Aufruf installiert; der Timer tradoor-auth-watch ruft nur check.
+set -Eeuo pipefail
+
+CONF=/etc/tradoor-auth.conf
+SITE_URL=https://trading.dreier.world
+SMOKE=/usr/local/lib/tradoor-auth/smoke.sh
+STATE=/var/lib/tradoor-auth
+# shellcheck source=/dev/null
+[ -r "$CONF" ] && . "$CONF"
+
+BIN=/usr/local/bin
+log() { printf '[%s] %s\n' "$(date +%H:%M:%S)" "$*" >&2; }
+die() { log "FEHLER: $*"; exit 1; }
+gh_api() { curl --proto '=https' -fsS -m 30 --max-filesize 5000000 -H 'Accept: application/vnd.github+json' "https://api.github.com/repos/$1"; }
+
+repo() { case $1 in pocket-id) echo pocket-id/pocket-id ;; oauth2-proxy) echo oauth2-proxy/oauth2-proxy ;; *) die "unbekanntes Programm: $1" ;; esac; }
+
+installed() {  # installierte Version als vX.Y.Z
+  case $1 in
+    pocket-id) "$BIN/pocket-id" version 2>/dev/null | awk '{print "v"$2}' ;;
+    oauth2-proxy) "$BIN/oauth2-proxy" --version 2>/dev/null | awk '{print $2}' ;;
+  esac
+}
+
+release_json() {  # release_json <prog> [tag]
+  local r; r=$(repo "$1")
+  if [ -n "${2:-}" ]; then gh_api "$r/releases/tags/$2"; else gh_api "$r/releases/latest"; fi
+}
+
+asset_names() {  # asset_names <prog> <tag>: Datei und Prüfsummendatei des Releases
+  case $1 in
+    pocket-id) echo "pocket-id_linux_arm64 checksums.txt" ;;
+    oauth2-proxy) echo "oauth2-proxy-$2.linux-arm64.tar.gz oauth2-proxy-$2.linux-arm64.tar.gz-sha256sum.txt" ;;
+  esac
+}
+
+newer() {  # newer <a> <b>: a ist neuer als b
+  [ "$1" != "$2" ] && [ "$(printf '%s\n%s\n' "${1#v}" "${2#v}" | sort -V | tail -1)" = "${1#v}" ]
+}
+
+check() {
+  local p have want rc=0
+  for p in pocket-id oauth2-proxy; do
+    have=$(installed $p || true)
+    want=$(release_json $p | python3 -c 'import json,sys; print(json.load(sys.stdin)["tag_name"])') || { log "$p: GitHub nicht erreichbar"; rc=1; continue; }
+    if newer "$want" "$have"; then
+      echo "$p: $have installiert, $want verfügbar – einspielen mit: sudo tradoor-auth-update install $p"
+      [ $rc -eq 0 ] && rc=10
+    else
+      echo "$p: $have ist aktuell"
+    fi
+  done
+  return $rc
+}
+
+fetch() {  # fetch <prog> <tag> <dir>: laden, prüfen, Programmdatei nach <dir>/<prog>
+  local p=$1 tag=$2 dir=$3 file sums json digest want got
+  read -r file sums <<<"$(asset_names "$p" "$tag")"
+  json=$(release_json "$p" "$tag")
+  digest=$(python3 -c 'import json,sys; d=json.load(sys.stdin); print(next((a.get("digest") or "") for a in d["assets"] if a["name"]==sys.argv[1]))' "$file" <<<"$json") || die "$p $tag: $file nicht im Release"
+  base="https://github.com/$(repo "$p")/releases/download/$tag"
+  curl --proto '=https' --proto-redir '=https' -fsSL -m 600 --max-filesize 300000000 -o "$dir/$file" "$base/$file"
+  curl --proto '=https' --proto-redir '=https' -fsSL -m 60 --max-filesize 1000000 -o "$dir/$sums" "$base/$sums"
+  got=$(sha256sum "$dir/$file" | cut -d' ' -f1)
+  want=$(awk -v f="$file" '{n=$2; sub(/^\*/, "", n); sub(/^.*\//, "", n); if (n==f) print $1}' "$dir/$sums" | head -1)
+  [ -n "$want" ] || die "$p $tag: $file steht nicht in $sums"
+  [ "$got" = "$want" ] || die "$p $tag: Prüfsumme falsch ($got statt $want laut $sums)"
+  if [ -n "$digest" ]; then
+    [ "sha256:$got" = "$digest" ] || die "$p $tag: Prüfsumme passt nicht zum Digest von GitHub ($digest)"
+  else
+    log "$p $tag: GitHub meldet keinen Digest; geprüft nur gegen $sums"
+  fi
+  log "$p $tag: Prüfsumme in Ordnung ($got)"
+  case $p in
+    pocket-id) cp "$dir/$file" "$dir/$p" ;;
+    oauth2-proxy) tar -C "$dir" -xzf "$dir/$file"; cp "$dir/oauth2-proxy-$tag.linux-arm64/oauth2-proxy" "$dir/$p" ;;
+  esac
+  chmod 0755 "$dir/$p"
+  # Die neue Datei muss auf diesem Gerät laufen und die erwartete Version nennen.
+  case $p in
+    pocket-id) grep -qx "pocket-id ${tag#v}" <<<"$("$dir/$p" version)" || die "$p: neue Datei meldet nicht ${tag#v}" ;;
+    oauth2-proxy) grep -q "^oauth2-proxy $tag " <<<"$("$dir/$p" --version)" || die "$p: neue Datei meldet nicht $tag" ;;
+  esac
+}
+
+healthy() {  # healthy <prog>: der Dienst antwortet
+  local url
+  case $1 in
+    pocket-id) url=http://127.0.0.1:1411/.well-known/openid-configuration ;;
+    oauth2-proxy) url=http://127.0.0.1:4180/oauth2/ping ;;
+  esac
+  for _ in $(seq 60); do
+    systemctl is-active --quiet "$1" && curl -fs -o /dev/null -m 5 "$url" && return 0
+    sleep 1
+  done
+  return 1
+}
+
+site_ok() { "$SMOKE" "$SITE_URL" >&2; }
+
+swap_in() {  # swap_in <prog> <neue-datei>
+  local p=$1 new=$2
+  if [ "$p" = pocket-id ]; then
+    systemctl stop oauth2-proxy pocket-id
+    # Daten von vor dem Update, für den Rückweg nach einer Datenbank-Migration.
+    rm -rf "$STATE/pocket-id-data.prev"; cp -a /var/lib/pocket-id "$STATE/pocket-id-data.prev"
+  else
+    systemctl stop oauth2-proxy
+  fi
+  cp -p "$BIN/$p" "$BIN/$p.prev"
+  install -o root -g root -m 0755 "$new" "$BIN/$p.new"; mv "$BIN/$p.new" "$BIN/$p"
+  [ "$p" = pocket-id ] && systemctl start pocket-id
+  systemctl start oauth2-proxy
+}
+
+rollback() {
+  local p=$1
+  [ -x "$BIN/$p.prev" ] || die "$p: keine vorige Datei ($BIN/$p.prev)"
+  log "$p: zurück auf $("$BIN/$p.prev" version 2>/dev/null || "$BIN/$p.prev" --version 2>/dev/null | head -1)"
+  systemctl stop oauth2-proxy
+  if [ "$p" = pocket-id ]; then
+    systemctl stop pocket-id
+    if [ -d "$STATE/pocket-id-data.prev" ]; then
+      rm -rf /var/lib/pocket-id; cp -a "$STATE/pocket-id-data.prev" /var/lib/pocket-id
+    fi
+  fi
+  cp -p "$BIN/$p.prev" "$BIN/$p.new"; mv "$BIN/$p.new" "$BIN/$p"
+  [ "$p" = pocket-id ] && systemctl start pocket-id
+  systemctl start oauth2-proxy
+  healthy "$p" && healthy oauth2-proxy || die "$p: läuft auch nach dem Rückweg nicht – bitte prüfen (journalctl -u $p)"
+  site_ok || die "$p: smoke.sh nach dem Rückweg fehlgeschlagen – bitte prüfen"
+  log "$p: Rückweg erfolgreich"
+}
+
+install_one() {  # install_one <prog> <tag|""> <dry>
+  local p=$1 tag=$2 dry=$3 have work
+  have=$(installed "$p" || true)
+  [ -n "$tag" ] || tag=$(release_json "$p" | python3 -c 'import json,sys; print(json.load(sys.stdin)["tag_name"])')
+  if [ "$tag" = "$have" ] && [ -z "${FORCE:-}" ]; then log "$p: $have ist schon installiert"; return 0; fi
+  work=$(mktemp -d); trap 'rm -rf "$work"; trap - RETURN' RETURN
+  log "$p: $have → $tag"
+  fetch "$p" "$tag" "$work"
+  if [ "$dry" = 1 ]; then log "$p: Trockenlauf – geladen und geprüft, nichts getauscht"; return 0; fi
+  TRADOOR_AUTH_LOCKED=1 "$(dirname "$0")/tradoor-auth-backup" >/dev/null || die "Sicherung vor dem Update fehlgeschlagen"
+  swap_in "$p" "$work/$p"
+  # Zum Testen des Rückwegs: TRADOOR_AUTH_TEST_FAIL=1 wertet die Prüfung nach dem Tausch als gescheitert.
+  if [ -n "${TRADOOR_AUTH_TEST_FAIL:-}" ]; then log "Test: Prüfung nach dem Tausch als gescheitert gewertet"; ok=0
+  elif healthy "$p" && healthy oauth2-proxy && site_ok; then ok=1
+  else ok=0; fi
+  if [ $ok = 1 ]; then
+    log "$p: $tag läuft, smoke.sh grün"
+  else
+    log "$p: $tag ist nicht gesund – Rückweg"
+    rollback "$p"
+    return 1
+  fi
+}
+
+main() {
+  local cmd=${1:-check}; shift || true
+  case $cmd in
+    check) check ;;
+    install|rollback)
+      [ "$(id -u)" -eq 0 ] || die "bitte mit sudo ausführen"
+      exec 9>/run/lock/tradoor-auth.lock; flock -n 9 || die "läuft bereits"
+      install -d -m 0700 "$STATE"
+      if [ "$cmd" = rollback ]; then rollback "${1:?Programm angeben: pocket-id oder oauth2-proxy}"; return; fi
+      local prog=all tag="" dry=0
+      while [ $# -gt 0 ]; do
+        case $1 in
+          --version) tag=${2:?}; shift ;;
+          --dry-run) dry=1 ;;
+          pocket-id|oauth2-proxy|all) prog=$1 ;;
+          *) die "unbekannt: $1" ;;
+        esac
+        shift
+      done
+      [ -z "$tag" ] || [ "$prog" != all ] || die "--version nur mit einem Programm"
+      local rc=0
+      if [ "$prog" = all ]; then
+        install_one pocket-id "" $dry || rc=1
+        install_one oauth2-proxy "" $dry || rc=1
+      else
+        install_one "$prog" "$tag" $dry || rc=1
+      fi
+      return $rc ;;
+    *) die "unbekannt: $cmd (check, install, rollback)" ;;
+  esac
+}
+
+main "$@"

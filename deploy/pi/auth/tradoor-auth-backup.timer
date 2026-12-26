@@ -1,0 +1,10 @@
+[Unit]
+Description=Tägliche Sicherung des Tors (Pocket ID, oauth2-proxy)
+
+[Timer]
+OnCalendar=*-*-* 03:30
+RandomizedDelaySec=20m
+Persistent=true
+
+[Install]
+WantedBy=timers.target

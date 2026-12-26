@@ -95,6 +95,14 @@ Basic Auth auf `trading.dreier.world` bleibt in dieser Phase unverändert aktiv.
 
 **Abnahme:** Ein Update-Lauf auf dem Pi mit Thorbens Ja ist erfolgreich, das Smoke-Skript ist danach grün.
 
+**Stand Phase 4 (2026-12-26, live auf dem Pi), Entscheidungen von Thorben:** tägliche Sicherung auf dem Pi, die Kopie auf ein anderes Gerät kommt später. Der Wächter meldet nur ins Journal, ohne Telegram; `/etc/tradoor-update.conf` bleibt unverändert. Nichts wird automatisch installiert.
+- `install.sh` hat `tradoor-auth-backup`, `tradoor-auth-update`, `smoke.sh` und die Timer `tradoor-auth-backup.timer` (täglich) und `tradoor-auth-watch.timer` (montags) installiert. Beide Timer sind aktiv.
+- Sicherung über den Dienst: Das Archiv enthält beide Datenbanken, die Uploads, `/etc/pocket-id` und `/etc/oauth2-proxy` und hat Rechte 0600. `verify` meldet `integrity_check` ok.
+- Wächter: Der Dienst ist durchgelaufen, Pocket ID v3.4.0 und oauth2-proxy v7.15.6 sind aktuell.
+- Update-Skript: Der Trockenlauf beider Programme ist grün. Pocket ID wurde mit `FORCE=1` echt neu eingespielt: Sicherung, Tausch, Neustart, smoke.sh grün. Der Rückweg wurde für beide Programme mit `TRADOOR_AUTH_TEST_FAIL=1` getestet, bei Pocket ID mit Rückkopie der Daten. Danach war smoke.sh grün (14/14), die Konten `admin` und `thorben` und alle 3 Passkeys sind unverändert.
+- Nicht getestet: `tradoor-auth-backup restore` auf dem Pi. Den Lauf hat die Freigabe des Agenten nicht zugelassen. Das Zurückspielen der Pocket-ID-Daten ist im Rückweg des Update-Skripts erprobt.
+- Offen: eine Kopie der Archive auf ein anderes Gerät.
+
 ## Zurückgestellt: gemeinsame Anmeldung für Tor und App
 
 Die App-Anmeldung bleibt Telegram. Die App-Sitzung gilt 400 Tage gleitend und fragt nur einmal pro neuem Browser-Kontext. Eine Kopplung (z. B. tradoor vertraut dem Header `X-Forwarded-Email` von oauth2-proxy) wäre ein eigener Entwurf mit Prüfung gegen den Schlüsselspeicher. Er entsteht nur, wenn Thorben nach Phase 3 sagt, dass ihn die Telegram-Anmeldung noch stört.

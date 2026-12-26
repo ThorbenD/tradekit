@@ -16,7 +16,13 @@ Der tradoor-Code weiß nichts vom Tor. Updater und Healthcheck sprechen den Serv
 | `oauth2-proxy.cfg.example` | `/etc/oauth2-proxy/oauth2-proxy.cfg` (root, 0644) |
 | `oauth2-proxy.service` | `/etc/systemd/system/` |
 | `Caddyfile.example` | Vorlage für die Blöcke in `/etc/caddy/Caddyfile` |
-| `smoke.sh` | läuft von jedem Rechner aus |
+| `smoke.sh` | läuft von jedem Rechner aus; `install.sh` legt eine Kopie nach `/usr/local/lib/tradoor-auth/` |
+| `install.sh` | installiert die Sicherung, das Update-Skript und die beiden Timer |
+| `tradoor-auth-backup` | `/usr/local/sbin/`: Sicherung und Wiederherstellung |
+| `tradoor-auth-update` | `/usr/local/sbin/`: Versionen prüfen, Updates einspielen, Rückweg |
+| `tradoor-auth-backup.service`, `.timer` | täglich gegen 03:30 eine Sicherung |
+| `tradoor-auth-watch.service`, `.timer` | montags: neue Versionen ins Journal melden, installiert nichts |
+| `tradoor-auth.conf.example` | optional `/etc/tradoor-auth.conf` (Sicherungsort, Anzahl, Adresse der Seite) |
 
 ## Einrichten
 
@@ -83,3 +89,62 @@ Nur oauth2-proxys eigene Pfade: `/oauth2/*` (Anmeldung, Rückruf, `/oauth2/ping`
 ## Pocket ID nach außen
 
 Mit `ANALYTICS_DISABLED` und `VERSION_CHECK_DISABLED` sendet Pocket ID keine Statistik und fragt nicht nach neuen Versionen. Es lädt weiterhin die FIDO-Metadaten der Passkey-Hersteller.
+
+## Sicherung
+
+`sudo deploy/pi/auth/install.sh` richtet sie ein. Täglich gegen 03:30 schreibt `tradoor-auth-backup` ein Archiv nach `/var/backups/tradoor-auth/` (root, 0600) und behält die letzten 14. Darin sind:
+
+- die Pocket-ID-Datenbanken `pocket-id.db` und `francis.db`, im laufenden Betrieb konsistent kopiert (SQLite-Online-Backup)
+- `/var/lib/pocket-id/data/uploads`
+- `/etc/pocket-id` (mit `ENCRYPTION_KEY`) und `/etc/oauth2-proxy` (mit Client- und Cookie-Secret)
+
+Das Archiv enthält also alle Geheimnisse des Tors. Nur root darf es lesen, und es darf nicht an einen offenen Ort.
+
+```sh
+sudo tradoor-auth-backup                        # jetzt sichern
+sudo tradoor-auth-backup list                   # Archive
+sudo tradoor-auth-backup verify <archiv>        # entpacken und prüfen, ändert nichts
+journalctl -u tradoor-auth-backup               # Läufe des Timers
+```
+
+**Wiederherstellen:**
+
+1. Archiv wählen (`sudo tradoor-auth-backup list`) und prüfen: `sudo tradoor-auth-backup verify <archiv>`.
+2. `sudo tradoor-auth-backup restore <archiv>`. Das Skript:
+   - hält oauth2-proxy und Pocket ID an,
+   - legt den heutigen Stand unter `/var/backups/tradoor-auth/before-restore-<zeit>/` ab,
+   - spielt Datenbanken, Uploads, `/etc/pocket-id` und `/etc/oauth2-proxy` zurück,
+   - startet beide Dienste und lässt `smoke.sh` laufen.
+3. Läuft danach etwas nicht, liegt der Stand von vorher im Ordner `before-restore-…`.
+
+Auf einem neuen Pi: zuerst die Programme, Benutzer und Units nach „Einrichten“ (Schritte 2 bis 4 ohne den neuen `ENCRYPTION_KEY`), dann `install.sh`, das Archiv nach `/var/backups/tradoor-auth/` kopieren und `restore`. Der `ENCRYPTION_KEY` kommt aus dem Archiv. Ohne ihn lassen sich die gespeicherten Schlüssel von Pocket ID nicht lesen.
+
+**Offen: eine Kopie auf ein anderes Gerät.** Die Archive liegen auf derselben Platte wie Pocket ID. Sie helfen bei einer kaputten Datenbank oder einem missglückten Update, nicht beim Ausfall der Platte. Bis es eine Kopie auf ein anderes Gerät gibt (zum Beispiel per `rsync` auf den Mac), bleibt bei Plattenverlust nur der Weg über „Einrichten“: neue Konten und neue Passkeys.
+
+## Updates
+
+Montags sieht `tradoor-auth-watch` nach neuen Versionen auf GitHub und schreibt das Ergebnis ins Journal. Es installiert nichts.
+
+```sh
+journalctl -u tradoor-auth-watch -n 5           # letzte Meldung
+tradoor-auth-update check                       # jetzt prüfen; Exit 10 = es gibt eine neuere Version
+sudo tradoor-auth-update install --dry-run      # laden und prüfen, nichts tauschen
+sudo tradoor-auth-update install                # beide auf die neueste Version
+sudo tradoor-auth-update install pocket-id --version v3.4.0
+sudo tradoor-auth-update rollback pocket-id     # von Hand zurück auf die vorige Datei
+```
+
+Vor einem Update die Release-Notizen lesen, vor allem bei Pocket ID: Ein Update ändert dort die Datenbank.
+
+`install` macht für jedes Programm:
+
+1. Die Datei vom GitHub-Release laden.
+2. Sie gegen die Prüfsummendatei des Releases und gegen den SHA-256-Digest prüfen, den GitHub für die Datei meldet.
+3. Prüfen, dass die neue Datei auf dem Pi startet und die erwartete Version nennt.
+4. Eine Sicherung anlegen (`tradoor-auth-backup`). Bei Pocket ID kommt eine Kopie von `/var/lib/pocket-id` nach `/var/lib/tradoor-auth/pocket-id-data.prev`.
+5. Die bisherige Datei als `/usr/local/bin/<programm>.prev` behalten, tauschen und neu starten.
+6. Den Dienst prüfen und `smoke.sh` gegen die Seite laufen lassen.
+7. Schlägt etwas fehl: die vorige Datei zurück, bei Pocket ID auch die Daten von vorher (eine ältere Version startet nicht auf einer migrierten Datenbank), neu starten, erneut prüfen.
+
+`TRADOOR_AUTH_TEST_FAIL=1` wertet die Prüfung nach dem Tausch als gescheitert. Damit lässt sich der Rückweg ausprobieren, zusammen mit `FORCE=1` auch ohne neue Version: `sudo FORCE=1 TRADOOR_AUTH_TEST_FAIL=1 tradoor-auth-update install oauth2-proxy`.
+
