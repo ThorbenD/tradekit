@@ -95,19 +95,19 @@ export const BUILT_IN: Record<string, { name: string; about: string; keywords: s
   'tradoor.velovolume': {
     name: 'Velo · Aggregated Volume',
     where: 'own pane',
-    about: 'Velo’s Aggregated Volume and Aggregated Spot Volume as two lines: the coin’s volume on Velo’s eight perpetuals and on Binance, Coinbase, Bybit and OKX spot, in dollars or coins. Kept by the tradoor server from the exchanges’ own minute bars and summed there, so a chart loads one answer per line. A Frost Script: volume("volume-usd@binance-usdt,okx-usd").',
+    about: 'Velo’s Aggregated Volume and Aggregated Spot Volume as two lines: the coin’s volume on Velo’s eight perpetuals and on Binance, Coinbase, Bybit and OKX spot, in dollars or coins. Kept by the tradoor server from the exchanges’ own minute bars and summed there, so a chart loads one answer per line; a bar missing a market that lists the coin is drawn faint. Only for the coins the server is set to record (TRADOOR_OPEN_INTEREST): empty for others. A Frost Script: volume("volume-usd@binance-usdt,okx-usd").',
     keywords: 'velo aggregated volume spot volume perp perpetual exchanges combined total dollars coins binance bybit okx deribit hyperliquid coinbase frost script',
   },
   'tradoor.velofunding': {
     name: 'Velo · Aggregated Funding',
     where: 'own pane',
-    about: 'Velo’s Aggregated Funding: the running funding rate on Velo’s eight perpetuals, weighted by open interest or all alike, in percent per hour, eight hours, a day or a year, each bar’s close or average. Kept per venue by the tradoor server and put together there; a bar missing a venue is drawn faint. A Frost Script: close("funding@binance-usdt,okx-usd~oi").',
+    about: 'Velo’s Aggregated Funding: the running funding rate on Velo’s eight perpetuals, weighted by open interest or all alike, in percent per hour, eight hours, a day or a year, each bar’s close or average. Kept per venue by the tradoor server and put together there; a bar missing a venue that lists the coin is drawn faint. Only for the coins the server is set to record (TRADOOR_OPEN_INTEREST): empty for others. A Frost Script: close("funding@binance-usdt,okx-usd~oi").',
     keywords: 'velo aggregated funding rate perpetual open interest weighted oi 1h 8h hourly yearly longs shorts pay exchanges frost script',
   },
   'tradoor.velopremium': {
     name: 'Velo · Aggregated Premium',
     where: 'own pane',
-    about: 'Velo’s Aggregated Premium: how far Velo’s eight perpetuals trade above or below their index, in percent or dollars, all alike or weighted by open interest, each bar’s average or close, over an MA window. Kept per venue by the tradoor server from mark and index prices; a bar missing a venue is drawn faint. A Frost Script: close("premium@binance-usdt,okx-usd~avg").',
+    about: 'Velo’s Aggregated Premium: how far Velo’s eight perpetuals trade above or below their index, in percent or dollars, all alike or weighted by open interest, each bar’s average or close, over an MA window. Kept per venue by the tradoor server from mark and index prices; a bar missing a venue that lists the coin is drawn faint. Only for the coins the server is set to record (TRADOOR_OPEN_INTEREST): empty for others. A Frost Script: close("premium@binance-usdt,okx-usd~avg").',
     keywords: 'velo aggregated premium basis mark index price perpetual perp discount contango backwardation exchanges frost script',
   },
   'tradoor.veloliquidations': {
