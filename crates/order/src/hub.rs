@@ -25,6 +25,10 @@ pub trait Exchange {
     /// The perpetuals, priced in USDT and in USDC; and the spot markets.
     fn perps<'a>(&'a self, hub: &'a Hub) -> Soon<'a, Result<Vec<Market>, String>>;
     fn spots<'a>(&'a self, hub: &'a Hub) -> Soon<'a, Result<Vec<Market>, String>>;
+    /// The perpetuals priced in USDC, where the exchange lists them apart.
+    fn usdc_perps<'a>(&'a self, _hub: &'a Hub) -> Option<Soon<'a, Result<Vec<Market>, String>>> {
+        None
+    }
     /// The topics that give a market's prices, each with its feed; with `ladder`, its book too.
     fn topics(&self, m: &Market, ladder: bool) -> Vec<(usize, String)>;
     /// A feed's message.
@@ -118,10 +122,12 @@ pub struct Hub {
     afresh: RefCell<(f64, Afresh)>,
     books_said: Cell<bool>,
     closed: Cell<bool>,
+    /// The perpetuals priced in USDC are in, where they are listed apart.
+    pub usdc_there: Cell<bool>,
 }
 
 const AFRESH_MS: f64 = 10_000.0;
-const SPOT_AGAIN_MS: f64 = 30_000.0;
+const LIST_AGAIN_MS: f64 = 30_000.0;
 const BOOKS_MS: f64 = 80.0;
 const DEPTH_MS: f64 = 100.0;
 /// The levels a DOM is given, a side.
@@ -140,6 +146,7 @@ impl Hub {
             afresh: RefCell::new((f64::NEG_INFINITY, Afresh::Unknown)),
             books_said: Cell::new(false),
             closed: Cell::new(false),
+            usdc_there: Cell::new(false),
         })
     }
 
@@ -156,29 +163,34 @@ impl Hub {
         self.run.act(Act::Say(row.end()));
     }
 
-    /// The perpetuals read, and the spot markets after them, which nothing waits for. The refusal, or none.
+    /// The perpetuals read, and the other markets after them, which nothing waits for. The refusal, or none.
     pub async fn start(self: &Rc<Self>) -> Option<String> {
         match self.own.perps(self).await {
             Err(why) => return Some(why),
             Ok(list) if list.is_empty() => return Some(format!("{} listed no markets", self.name())),
             Ok(list) => self.list(list, false),
         }
-        self.spot_soon();
+        self.list_soon(false);
+        self.list_soon(true);
         None
     }
 
-    /// The spot markets, read once; tried again every 30 s until they come.
-    fn spot_soon(self: &Rc<Self>) {
+    /// The spot markets, or the perpetuals priced in USDC that are listed apart, read once; tried again every 30 s until
+    /// they come.
+    fn list_soon(self: &Rc<Self>, spot: bool) {
         let hub = self.clone();
         self.run.spawn(async move {
             while !hub.closed.get() {
-                let Ok(list) = hub.own.spots(&hub).await else {
-                    hub.run.sleep(SPOT_AGAIN_MS).await;
+                let list = if spot { Some(hub.own.spots(&hub)) } else { hub.own.usdc_perps(&hub) };
+                let Some(list) = list else { return };
+                let Ok(list) = list.await else {
+                    hub.run.sleep(LIST_AGAIN_MS).await;
                     continue;
                 };
-                hub.list(list, true);
+                hub.list(list, spot);
+                hub.usdc_there.set(hub.usdc_there.get() || !spot);
                 hub.refollow();
-                hub.each(|a| a.spot_listed());
+                hub.each(|a| a.listed());
                 return;
             }
         });
@@ -288,7 +300,11 @@ impl Hub {
         match what {
             // A fault of its own, to see what the host makes of it.
             "fault" => panic!("asked for by a test"),
-            "markets" => self.list(self.own.listing(v.text(), spot), spot),
+            "markets" => {
+                let list = self.own.listing(v.text(), spot);
+                self.usdc_there.set(self.usdc_there.get() || list.iter().any(Market::usdc));
+                self.list(list, spot);
+            }
             "followed" => v.list().iter().for_each(|c| self.markets.borrow_mut().followed.set(&c.text().into(), ())),
             "books" => each(&|ms, c, v| {
                 let side = |k: &str| v.get(k).map_or(0.0, Json::num);

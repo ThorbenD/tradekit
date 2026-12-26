@@ -38,7 +38,7 @@ pub enum Act {
     Ready { id: u32, account: Name, line: usize },
     /// Something asked on a line, `text` its parameters: the host says it as the exchange wants it said, with the time and
     /// a name its answer comes back under.
-    Ask { id: u32, account: Name, line: usize, op: &'static str, text: String },
+    Ask { id: u32, account: Name, line: usize, op: String, text: String },
     /// A message with no answer of its own.
     Tell { account: Name, line: usize, text: String },
     /// All a public feed is to follow from here on.

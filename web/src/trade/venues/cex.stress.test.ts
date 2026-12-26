@@ -8,10 +8,10 @@
  */
 import './alone.ts';
 import { DEFAULT_GUARDS } from '../protocol.ts';
-import { NAMES, type Name } from './cex.harness.ts';
+import { NAMES } from './cex.harness.ts';
 import { OWN as ON_CORE, run as onCore } from '../core/checks.ts';
 import { DIALECTS } from './cex.dialects.ts';
-import { CALM, IN_USDC, open, OWN, ROUGH, type Trip } from './cex.trip.ts';
+import { CALM, IN_USDC, open, OWN, ROUGH, type Any, type Trip } from './cex.trip.ts';
 import { Exchange, isWhole, q8, r1, rng, SIDES, type Nature, type Side } from './cex.world.ts';
 
 const test = (name: string, fn: () => Promise<void> | void) => Deno.test({ name, fn, sanitizeOps: false, sanitizeResources: false });
@@ -59,9 +59,9 @@ const fullOf = (x: Exchange, side: Side) => {
 };
 
 /** A refusal that is the right answer to what was asked. */
-const FAIR = /smallest size|already cover|No BTC(-USDC)? position|already past this trigger|wrong side|would have crossed|Not enough free|take profit and the stop on either side|nothing for it to reduce|no position (left )?for this|no such order|smallest order|place it from the position once the entry fills|on that side for it to guard|takes no stop that opens a position|can only decrease the position|is too small for \w+ to place again/i;
+const FAIR = /smallest size|already cover|No BTC(-USDC)? position|already past this trigger|wrong side|would have crossed|Not enough free|take profit and the stop on either side|nothing for it to reduce|no position (left )?for this|no such order|smallest order|place it from the position once the entry fills|on that side for it to guard|takes no stop that opens a position|Stop orders on Bitget are not in tradoor|best (bid|ask) is refused here|can only decrease the position|is too small for \w+ to place again/i;
 
-async function run(name: Name, seed: number, nature: Nature, steps: number, each: (t: Trip, said: (string | null)[]) => void = () => {}): Promise<string[]> {
+async function run(name: Any, seed: number, nature: Nature, steps: number, each: (t: Trip, said: (string | null)[]) => void = () => {}): Promise<string[]> {
   const t = await open(name, seed, nature);
   const { c, x, coin, net, clock, problems, notes, until, price } = t;
   const random = rng(seed ^ 0x5eed);
@@ -212,7 +212,7 @@ async function run(name: Name, seed: number, nature: Nature, steps: number, each
       for (let i = 0; i < 8 && (c.unreadUntil || c.reading || c.spot?.reading); i++) await clock.advance(20_000);
       const no = said.find((v) => v) ?? null;
       const where = `${name} seed ${seed}${nature.hedge ? ' hedge' : ''} step ${step}${what}${no ? ` → "${said.filter(Boolean).join('" "')}"` : ''}`;
-      const tell = (s: string) => problems.push(`${where}: ${s}\n    ${x.log.slice(Number(arg("log") ?? (rough ? -14 : -8))).join(' | ')}`);
+      const tell = (s: string) => problems.push(`${where}: ${s}\n    ${x.log.slice(Number(arg("log") ?? (rough ? -14 : -8))).join(' | ')}${arg('wrote') ? `\n      ${net.wrote.slice(-Number(arg('wrote'))).join('\n      ')}` : ''}`);
       for (let i = known; i < problems.length; i++) problems[i] = `${where}: ${problems[i]}\n    ${x.log.slice(-8).join(' | ')}`;
       for (const v of said) if (v?.startsWith('threw')) tell(v);
       each(t, said);
@@ -275,13 +275,18 @@ const KINDS: [string, Partial<Nature>][] = [
   ['a bad line', ROUGH],
   ['a network that blocks it at times', { ...ROUGH, block: 0.12 }],
 ];
-for (const name of NAMES) {
-  if (!(name in DIALECTS) || (arg('only') && arg('only') !== name)) continue;
+/** Those with a pretend exchange that knows all of this. */
+const SHARED: Any[] = NAMES.filter((name) => name in DIALECTS);
+/** Written anew in the core, not from cex.ts: its random orders run there, and there is no other version to hold it against. */
+const CORE_ONLY: Any[] = ['bitget'];
+for (const name of [...SHARED, ...CORE_ONLY]) {
+  const here = <T>(does: () => Promise<T>) => (CORE_ONLY.includes(name) ? onCore(true, does) : does());
+  if (arg('only') && arg('only') !== name) continue;
   for (const [what, nature] of KINDS) {
     if (arg('kind') && !what.includes(arg('kind')!)) continue;
     test(`${name} stress, ${what}: what tradoor shows is what the exchange holds, nothing lost unsaid`, async () => {
       const all: string[] = [];
-      for (const hedge of [false, true]) for (let i = 0; i < RUNS; i++) all.push(...(await run(name, (FROM + i) * 7919 + (hedge ? 1 : 0), { ...CALM, ...OWN[name], ...nature, hedge, tidy: (FROM + i) % 2 === 1, stays: !!OWN[name].stays && (FROM + i) % 3 === 1, usdc: IN_USDC.includes(name) && (FROM + i) % 3 === 0 }, STEPS)));
+      for (const hedge of [false, true]) for (let i = 0; i < RUNS; i++) all.push(...(await here(() => run(name, (FROM + i) * 7919 + (hedge ? 1 : 0), { ...CALM, ...OWN[name], ...nature, hedge, tidy: (FROM + i) % 2 === 1, stays: !!OWN[name].stays && (FROM + i) % 3 === 1, usdc: IN_USDC.includes(name) && (FROM + i) % 3 === 0 }, STEPS))));
       if (all.length) throw new Error(`${all.length} problems:\n${all.slice(0, Number(arg('show') ?? 12)).join('\n')}`);
     });
   }
@@ -294,7 +299,7 @@ const apart = (list: any[]) => list.map(({ oid: _, tid: __, xid: ___, ...o }) =>
 /** tradoor's ids and the pretend exchange's. */
 const ID = /\btdx?[0-9a-z]{9,}|\b7000000\d{12}\b/g;
 /** All that was sent, said and shown on one run. What differs of itself is evened out: which of two sent in one moment went first, and the ids, by the order they came in. */
-async function story(name: Name, seed: number, nature: Nature): Promise<string[]> {
+async function story(name: Any, seed: number, nature: Nature): Promise<string[]> {
   const out: string[] = [];
   const chance = Math.random;
   Math.random = rng(seed ^ 0xc0de);
@@ -313,8 +318,8 @@ async function story(name: Name, seed: number, nature: Nature): Promise<string[]
   return out.map((l) => l.replace(ID, (id) => `${id.replace(/^(tdx?|7).*/, '$1')}#${ids.get(id) ?? (ids.set(id, ids.size), ids.size - 1)}`));
 }
 
-for (const name of Object.keys(ON_CORE) as Name[]) {
-  if (!(name in DIALECTS) || (arg('only') && arg('only') !== name)) continue;
+for (const name of SHARED) {
+  if (!(name in ON_CORE) || (arg('only') && arg('only') !== name)) continue;
   for (const [what, nature] of KINDS) {
     if (arg('kind') && !what.includes(arg('kind')!)) continue;
     test(`${name} on both cores, ${what}: the same is sent, said and shown`, async () => {

@@ -10,24 +10,13 @@ use std::rc::Rc;
 use crate::account::Desk;
 use crate::grid::{decimals, Grid};
 use crate::hub::{Exchange, Hub};
-use crate::json::{Json, Query};
+use crate::json::{at, num, Json, Query};
 use crate::kinds::{spot_pair, usdc_perp, Candle, Market};
 use crate::price::Best;
 use crate::run::Soon;
 use words::answer;
 
 pub struct Bybit;
-
-const NULL: Json = Json::Null;
-
-/// A field, or null: what an exchange leaves out reads as nothing.
-fn at<'a, 'j>(j: &'j Json<'a>, key: &str) -> &'j Json<'a> {
-    j.get(key).unwrap_or(&NULL)
-}
-
-fn num(j: &Json, key: &str) -> f64 {
-    at(j, key).num()
-}
 
 fn category(spot: bool) -> &'static str {
     if spot { "spot" } else { "linear" }
@@ -150,7 +139,7 @@ impl Exchange for Bybit {
         Box::pin(async move {
             let text = hub.read(format!("/v5/market/tickers?{}", of(&m).end())).await?;
             let list = listed(&text)?;
-            let t = list.first().unwrap_or(&NULL);
+            let t = list.first().unwrap_or(&Json::Null);
             Ok(Best { bid: num(t, "bid1Price"), ask: num(t, "ask1Price") })
         })
     }

@@ -12,14 +12,27 @@ use crate::words::{gone, KEPT, LEFT, SPOT_UNREAD, USDC_UNREAD};
 
 /// Requests at once where an exchange takes them one by one.
 const AT_ONCE: usize = 10;
+/// What filled a moment before a close is shown by then.
+const LATE_MS: f64 = 1_500.0;
 /// What a close may slip, at least: getting out matters more than the last cent.
 const SLIP: f64 = 0.02;
 
 impl Account {
     /// `long`: that side alone, where a coin is held both ways. No coin: all of them, and every order.
     pub async fn flatten(&self, coin: Option<&str>, g: Guards, long: Option<bool>) -> No {
-        if coin.is_some() {
-            return self.flat(coin, g, long).await;
+        if let Some(c) = coin {
+            let late = self.desk.late(self, c);
+            let mut said: Vec<String> = self.flat(coin, g, long).await.into_iter().collect();
+            if late {
+                self.hub.run.sleep(LATE_MS).await;
+                if !self.desk.read_account(self).await {
+                    said.push(USDC_UNREAD.into());
+                } else if self.still_held().iter().any(|p| *p.coin == *c && long.is_none_or(|long| (p.size > 0.0) == long)) {
+                    said.extend(self.flat(coin, g, long).await);
+                }
+            }
+            once(&mut said);
+            return (!said.is_empty()).then(|| said.join("; "));
         }
         let late: Vec<(Name, Rc<Market>, Over)> = self.sending.borrow().iter().map(|(cid, (m, over))| (cid.clone(), m.clone(), over.clone())).collect();
         let moving: Vec<Over> = self.shifting.borrow().values().chain(self.guarding.borrow().iter()).cloned().collect();

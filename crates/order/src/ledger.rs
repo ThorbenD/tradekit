@@ -25,7 +25,7 @@ pub enum Want {
     Refresh,
     /// Everything is, in a second: two lists did not agree.
     Third,
-    /// A list says other than what was heard after it, or just before.
+    /// A list says other than what was heard after it, or just before: it is read again where an exchange's lists trail.
     Behind,
     /// A coin's leverage and margin mode, for an exchange that lists them one coin at a time.
     SetUp(Rc<Market>),
@@ -67,6 +67,8 @@ pub struct Ledger {
     pub rooms: Map<Room>,
     holdings: Option<Vec<(Holding, Option<Name>)>>,
     two_sided: Option<bool>,
+    /// The account's number there, where the exchange says it.
+    pub uid: Option<Name>,
 
     /// The exchange's ids are past what a number holds: each gets a small one of tradoor's, its place here and one.
     ids: Map<u32>,
@@ -130,8 +132,8 @@ const CLOSED: usize = 100;
 pub const FILLS: usize = 2000;
 
 impl Ledger {
-    pub fn new(at: &'static str, funding_apart: bool) -> Ledger {
-        Ledger { at, funding_apart, ..Ledger::default() }
+    pub fn new(at: &'static str) -> Ledger {
+        Ledger { at, ..Ledger::default() }
     }
 
     // ---- numbers for things ----
@@ -169,8 +171,10 @@ impl Ledger {
     }
 
     /// Pushed since a list was asked for, or a moment before it, or told by a list asked for later: the newer word.
+    /// The wallet's list says all of it, its push only what it was sent for: a moment's lead does not count there.
     pub fn newer(&self, id: &str, asked: u64) -> bool {
-        self.pushed.get(id).is_some_and(|&(n, at)| n > asked || (self.lag > 0.0 && at > self.asked_at(asked).unwrap_or(self.now) - self.lag))
+        let trails = self.lag > 0.0 && id != "wallet";
+        self.pushed.get(id).is_some_and(|&(n, at)| n > asked || (trails && at > self.asked_at(asked).unwrap_or(self.now) - self.lag))
     }
 
     /// `news`: a list said it, and it was news. Where lists trail, another asked for just after may still be of before it.
@@ -368,6 +372,11 @@ impl Ledger {
     pub fn set_hedge(&mut self, on: bool) {
         self.hedge = on;
         self.two_sided = Some(on);
+    }
+
+    /// The equity as it is now, the positions at the mark.
+    pub fn equity(&self) -> f64 {
+        self.value
     }
 
     fn pnl(&self) -> f64 {
@@ -628,6 +637,9 @@ impl Ledger {
         if let Some(on) = self.two_sided {
             row = row.yes("twoSided", on);
         }
+        if let Some(uid) = &self.uid {
+            row = row.text("uid", uid);
+        }
         row.num("at", self.now).end()
     }
 }
@@ -680,7 +692,7 @@ mod tests {
 
     #[test]
     fn a_list_asked_for_before_a_push_does_not_undo_it() {
-        let mut l = Ledger::new("Bybit", false);
+        let mut l = Ledger::new("Bybit");
         l.tell(vec![told("1", "td1", true)], None);
         let asked = l.asking();
         l.tell(vec![told("1", "td1", false)], None);

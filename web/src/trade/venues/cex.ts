@@ -161,7 +161,7 @@ export abstract class CexHub implements Hub {
     const res = await this.reach.get(url);
     const body = await res.json().catch(() => null);
     // By tradoor's server it is the server that was refused, not the user's connection.
-    if (res.status === 451 || res.status === 403) throw new Error(this.reach.blocked || this.reach.relayed ? `${this.name} refused tradoor's server (${res.status})` : `${this.name} does not serve this network (${res.status})`);
+    if (res.status === 451 || res.status === 403) throw new Error(this.reach.blocked || this.reach.shut ? `${this.name} refused tradoor's server (${res.status})` : `${this.name} does not serve this network (${res.status})`);
     if (body === null || !res.ok) throw new Error(body?.msg ?? body?.error ?? `${this.name} answered ${res.status}`);
     return body;
   }
@@ -890,10 +890,11 @@ export abstract class CexConn<H extends CexHub = CexHub> implements Conn {
   protected upAt = -Infinity;
   /** Orders on their way until `sent` ends. */
   private away<T>(asks: { m: Market; id: string }[], sent: Promise<T>): Promise<T> {
+    const from = Date.now();
     const over = sent.catch(() => {}).finally(() => {
       asks.forEach((a) => this.sending.delete(a.id));
-      // Taken as the stream was only just asked for: it may not tell of them, and the lists were read before them.
-      if (Date.now() - this.upAt < JUST_UP_MS && !this.stopped) void this.snapshot();
+      // Taken as the stream was only just asked for, or before it was: it may not tell of them, and the lists were read before them.
+      if ((Date.now() - this.upAt < JUST_UP_MS || this.upAt >= from) && !this.stopped) void this.snapshot();
     });
     for (const a of asks) this.sending.set(a.id, { m: a.m, over });
     return sent;

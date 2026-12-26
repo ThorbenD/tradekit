@@ -12,22 +12,21 @@ use std::cell::{Cell, RefCell};
 use std::future::Future;
 use std::rc::{Rc, Weak};
 
+use crate::figures::most;
 use crate::hub::{Afresh, Hub, Markets};
-use crate::json::{Json, Row};
+use crate::json::{Json, Query, Row};
 use crate::kinds::{no_json, Ask, Held, Legs, Market, Name, No, Paid, Past, Ref, Request, StopAsk, Told};
 use crate::ledger::{Ledger, Want};
 use crate::map::Map;
-use crate::run::{Act, Over, Soon};
+use crate::run::{Act, Over, Reply, Soon};
 use crate::words::{astray, locked, LOCKED, WATCHING};
 
 /// An exchange's own side of one account: how it is asked, and how what it says is read.
 ///
 /// None of it holds an order to a limit: `Account` has done that before anything comes here.
 pub trait Desk {
-    /// The exchange does not say a position's funding with it: it is added up from the payments since it opened.
-    fn funding_apart(&self) -> bool {
-        false
-    }
+    /// What is so of every account there, before anything is read of it.
+    fn begins(&self, _l: &mut Ledger) {}
     /// Whether the account's stream is up.
     fn streaming(&self, a: &Account) -> bool;
     /// A line opened, and is logged in; or would not, and why (`first`: of a row of tries).
@@ -46,8 +45,6 @@ pub trait Desk {
     fn spot_whole<'a>(&'a self, _a: &'a Account) -> Soon<'a, bool> {
         Box::pin(async { true })
     }
-    /// A list says other than what was heard after it: read again, where an exchange's lists are known to trail.
-    fn behind(&self, _a: &Account) {}
 
     /// Orders placed: each one's refusal, or none.
     fn send<'a>(&'a self, a: &'a Account, asks: &'a [Ask]) -> Soon<'a, Vec<No>>;
@@ -78,12 +75,21 @@ pub trait Desk {
     fn wrong_mode(&self, _no: &str) -> bool {
         false
     }
-    fn other_mode(&self, a: &Account, _asks: &[Ask]) {
+    /// Those it refused, before they go once more.
+    fn other_mode(&self, a: &Account, _asks: &mut [Ask]) {
         a.keep(|l, _| l.set_hedge(!l.hedge));
     }
-    /// What TP / SL an entry of its kind can carry, in words where it cannot.
-    fn entry_exits(&self, _req: &Request) -> No {
+    /// Why it takes no such order of a perpetual, in words: a stop, or a TP / SL that an entry of its kind cannot carry.
+    fn cannot(&self, _req: &Request) -> No {
         None
+    }
+    /// It takes a reduce-only order of any size: under its smallest, and for more than is held.
+    fn reduces_any(&self) -> bool {
+        false
+    }
+    /// Something of a coin's filled a moment ago whose position may not be shown yet.
+    fn late(&self, _a: &Account, _coin: &str) -> bool {
+        false
     }
     #[cfg(feature = "checks")]
     fn poke(&self, _what: &str, _v: &Json) {}
@@ -137,6 +143,8 @@ pub struct Account {
 
     changing: Cell<bool>,
     refreshing: Cell<bool>,
+    /// When that was last asked for.
+    refresh_at: Cell<f64>,
     third: Cell<bool>,
     figures_missed: Cell<u32>,
     /// When all of it is read again, a part of the last read not come (or 0); and how many reads in a row missed one.
@@ -156,7 +164,8 @@ pub struct Account {
 impl Account {
     pub fn new(hub: Rc<Hub>, id: Name, label: String, trades: bool, until: f64) -> Rc<Account> {
         let desk = hub.own.desk();
-        let ledger = Ledger::new(hub.name(), desk.funding_apart());
+        let mut ledger = Ledger::new(hub.name());
+        desk.begins(&mut ledger);
         Rc::new_cyclic(|me| Account {
             me: me.clone(),
             id,
@@ -177,6 +186,7 @@ impl Account {
             said: RefCell::default(),
             changing: Cell::new(false),
             refreshing: Cell::new(false),
+            refresh_at: Cell::new(0.0),
             third: Cell::new(false),
             figures_missed: Cell::new(0),
             unread_until: Cell::new(0.0),
@@ -215,19 +225,19 @@ impl Account {
 
     /// Something done to what it holds, and what follows from it done after. Never inside another.
     pub fn keep<T>(&self, run: impl FnOnce(&mut Ledger, &Markets) -> T) -> T {
-        let (out, wants) = {
+        let (out, wants, trails) = {
             let l = &mut *self.ledger.borrow_mut();
             l.now = self.now();
             l.asks_set_up = self.trades() && !self.stopped();
             let out = run(l, &self.hub.markets.borrow());
-            (out, std::mem::take(&mut l.wants))
+            (out, std::mem::take(&mut l.wants), l.lag > 0.0)
         };
         for w in wants {
             match w {
                 Want::Changed => self.changed(),
-                Want::Refresh => self.refresh(),
-                Want::Third => self.third(),
-                Want::Behind => self.desk.behind(self),
+                Want::Refresh if !trails => self.refresh(),
+                Want::Behind if !trails => {}
+                Want::Third | Want::Refresh | Want::Behind => self.third(),
                 Want::SetUp(m) => self.desk.read_set_up(self, m),
                 Want::Undone(what, why) => self.note(Some(what)).tell(self, "refused", why, true),
             }
@@ -249,6 +259,32 @@ impl Account {
                 then(&a);
             }
         });
+    }
+
+    // ---- the exchange asked with its key, which the host signs with ----
+
+    async fn rest(&self, post: bool, path: &'static str, query: String, body: String, quiet: bool) -> Reply {
+        self.hub.run.ask(|id| Act::Rest { id, account: self.id.clone(), post, path, query, body, quiet }).await
+    }
+
+    /// Something read.
+    pub async fn get(&self, path: &'static str, query: Query) -> Reply {
+        self.rest(false, path, query.end(), String::new(), true).await
+    }
+
+    /// Something done.
+    pub async fn post(&self, path: &'static str, body: Row) -> Reply {
+        self.rest(true, path, String::new(), body.end(), false).await
+    }
+
+    /// Whether a line is there to be asked on, now or in a moment.
+    pub async fn ready(&self, line: usize) -> bool {
+        self.hub.run.ask(|id| Act::Ready { id, account: self.id.clone(), line }).await.ok
+    }
+
+    /// One request on a line, and its answer.
+    pub async fn asked(&self, line: usize, op: String, text: String) -> Reply {
+        self.hub.run.ask(|id| Act::Ask { id, account: self.id.clone(), line, op, text }).await
     }
 
     // ---- told to the page ----
@@ -374,11 +410,21 @@ impl Account {
 
     /// The figures and positions read again soon: what an order or a fill moved.
     pub fn refresh(&self) {
+        self.refresh_at.set(self.now());
+        self.refresh_soon();
+    }
+
+    fn refresh_soon(&self) {
         if self.refreshing.replace(true) {
             return;
         }
-        self.later(REFRESH_MS, |a| {
+        let trails = self.ledger.borrow().lag;
+        self.later(most(REFRESH_MS, trails), move |a| {
             a.refreshing.set(false);
+            // Asked for again meanwhile: what that moved may not be in a list that trails.
+            if a.now() - a.refresh_at.get() < trails {
+                a.refresh_soon();
+            }
             a.go(|a| async move {
                 if a.desk.read_account(&a).await {
                     return a.figures_missed.set(0);
@@ -395,6 +441,14 @@ impl Account {
                 }
             });
         });
+    }
+
+    /// What the stream was not there to tell of: the lists say it. Read now, and where they are behind it once more past that.
+    pub fn catch_up(&self) {
+        self.snapshot();
+        if self.ledger.borrow().lag > 0.0 {
+            self.third();
+        }
     }
 
     fn third(&self) {
@@ -465,8 +519,8 @@ impl Account {
         self.changed();
     }
 
-    /// The spot markets came after the account: what it owns and its spot orders, read against them.
-    pub fn spot_listed(&self) {
+    /// More markets came after the account: what it owns and its orders there, read against them.
+    pub fn listed(&self) {
         self.keep(|l, ms| l.list_holdings(ms));
         if !self.stopped() {
             self.snapshot();
@@ -534,6 +588,7 @@ impl Account {
             "complain" => self.complain(v.list()[0].text(), if v.list().len() > 1 { at(1) } else { f64::INFINITY }),
             "loaded" => self.loaded.set(v.yes()),
             "stopped" => self.stopped.set(v.yes()),
+            "usdcUnread" => self.ledger.borrow_mut().usdc_unread = v.yes(),
             "spotKnown" => self.ledger.borrow_mut().spot_known = v.yes(),
             "lag" => self.ledger.borrow_mut().lag = v.num(),
             "live" => v.list().iter().enumerate().for_each(|(i, on)| self.line_is(i, on.yes())),

@@ -7,11 +7,11 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use super::words::{answer, ending, key_refused, quiet, refusal, BUSY, GONE, NOT_ALLOWED, NO_USDC, UNKNOWN_KEY};
-use super::{at, category, num, NULL};
+use super::category;
 use crate::account::{Account, Desk};
 use crate::figures::{fixed, print, some};
 use crate::hub::Markets;
-use crate::json::{decode, Json, Query, Row};
+use crate::json::{at, decode, num, Json, Query, Row};
 use crate::kinds::{is_market_id, is_usdc, kind_of, waits, Ask, Fill, Held, Holding, Leg, Legs, Market, MarketKind, Name, No, Order, Paid, Past, Ref, StopAsk, Tif, Told};
 use crate::ledger::{dir_of, left, Ledger, Whole};
 use crate::map::Map;
@@ -149,29 +149,21 @@ fn named(r: &Ref) -> Row {
     }
 }
 
-/// Bybit asked with an account's key.
-async fn rest(a: &Account, path: &'static str, query: Query, body: Option<Row>, quiet: bool) -> Got {
-    let (post, body) = (body.is_some(), body.map_or(String::new(), Row::end));
-    let reply = a.hub.run.ask(|id| Act::Rest { id, account: a.id.clone(), post, path, query: query.end(), body, quiet }).await;
-    Got { reply, key: "result" }
-}
-
 async fn get(a: &Account, path: &'static str, query: Query) -> Got {
-    rest(a, path, query, None, true).await
+    Got { reply: a.get(path, query).await, key: "result" }
 }
 
 async fn post(a: &Account, path: &'static str, body: Row) -> Got {
-    rest(a, path, Query::default(), Some(body), false).await
+    Got { reply: a.post(path, body).await, key: "result" }
 }
 
 /// One order request: over the trade socket, or over REST when it is not there in time.
 async fn order(a: &Account, op: Op, batch: bool, body: Row) -> Got {
     let (op, path) = op.at(batch);
-    if !a.hub.run.ask(|id| Act::Ready { id, account: a.id.clone(), line: ORDERS }).await.ok {
+    if !a.ready(ORDERS).await {
         return post(a, path, body).await;
     }
-    let reply = a.hub.run.ask(|id| Act::Ask { id, account: a.id.clone(), line: ORDERS, op, text: body.end() }).await;
-    Got { reply, key: "data" }
+    Got { reply: a.asked(ORDERS, op.into(), body.end()).await, key: "data" }
 }
 
 /// Every page of a list, 50 at a time, each row handed to `one`: the refusal, or none.
@@ -287,7 +279,7 @@ impl BybitDesk {
         if leverage > 0.0 {
             l.set_up.set(&m.symbol, (leverage, cross));
         }
-        let entry = if *at(x, "avgPrice") == NULL { num(x, "entryPrice") } else { num(x, "avgPrice") };
+        let entry = if *at(x, "avgPrice") == Json::Null { num(x, "entryPrice") } else { num(x, "avgPrice") };
         let worth = size.abs() * num(x, "markPrice");
         let p = Held {
             coin: m.coin.clone(),
@@ -568,8 +560,8 @@ fn payment(ms: &Markets, f: &Json) -> Option<Paid> {
 
 impl Desk for BybitDesk {
     /// Bybit says no position's funding with it.
-    fn funding_apart(&self) -> bool {
-        true
+    fn begins(&self, l: &mut Ledger) {
+        l.funding_apart = true;
     }
 
     // ---- its lines ----
@@ -841,7 +833,7 @@ impl Desk for BybitDesk {
         crate::words::says(no, &["position idx not match"])
     }
 
-    fn other_mode(&self, a: &Account, asks: &[Ask]) {
+    fn other_mode(&self, a: &Account, asks: &mut [Ask]) {
         if asks.iter().any(|k| k.m.usdc()) {
             self.0.usdc_hedge.set(!self.0.usdc_hedge.get());
         }

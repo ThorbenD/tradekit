@@ -4,6 +4,7 @@
  * (crates/order, `checks`). So the same tests hold for both. Never in the app.
  */
 import type { AccountRef, Network } from '../protocol.ts';
+import { BITGET } from './bitget.ts';
 import { BYBIT } from './bybit.ts';
 import { CoreConn, CoreHub, type Exchange } from './hub.ts';
 import type { Act } from './module.ts';
@@ -12,7 +13,9 @@ import type { Act } from './module.ts';
 const { args, readFileSync } = (globalThis as any).Deno;
 
 /** The exchanges the core runs, and whether the tests at hand are to run on it: `deno test … -- core=rust`. */
-export const OWN: Record<string, Exchange> = { bybit: BYBIT };
+export const OWN: Record<string, Exchange> = { bitget: BITGET, bybit: BYBIT };
+/** A list of markets as each answers with it. */
+const LISTED: Record<string, (rows: unknown[]) => unknown> = { bitget: (data) => ({ code: '00000', data }), bybit: (list) => ({ retCode: 0, result: { list } }) };
 let asked = args.includes('core=rust');
 export const onCore = (name: string): boolean => asked && name in OWN;
 /** Run on the core, or on the TypeScript, whatever was asked for. */
@@ -39,7 +42,7 @@ class Hub extends CoreHub {
   }
   /** Markets as the exchange lists them. */
   listed(rows: unknown[], spot: boolean): void {
-    this.poke('markets', JSON.stringify({ retCode: 0, result: { list: rows } }), spot);
+    this.poke('markets', JSON.stringify(LISTED[this.venue]!(rows)), spot);
   }
   override get books(): any {
     const books = super.books as Record<string, unknown>;
@@ -71,10 +74,10 @@ class Hub extends CoreHub {
   mark = (m: { coin: string }, price: number) => this.poke('mark', [m.coin, price]);
 }
 
-class Conn extends CoreConn {
-  private poke = (what: string, v: unknown) => this.core.tell({ do: 'poke', account: this.ref.id, what, v });
+export class AccountConn extends CoreConn {
+  poke = (what: string, v: unknown) => this.core.tell({ do: 'poke', account: this.ref.id, what, v });
   private inner = () => this.core.look({ of: 'inner', account: this.ref.id }) ?? {};
-  private do = (what: string) => this.core.ask({ do: what, account: this.ref.id });
+  protected do = (what: string): Promise<any> => this.core.ask({ do: what, account: this.ref.id });
 
   get loaded(): boolean {
     return this.inner().loaded;
@@ -109,7 +112,7 @@ class Conn extends CoreConn {
   complain = (...v: unknown[]) => this.poke('complain', v);
   readAll = () => this.do('readAll');
   readAccount = () => this.do('readAccount');
-  snapshot = () => this.do('snapshot');
+  snapshot = (..._: boolean[]) => this.do('snapshot');
 
   /** On these lines, up as they are, with no socket opened. */
   rigged(line: () => any): void {
@@ -121,7 +124,7 @@ class Conn extends CoreConn {
 }
 
 /** An exchange's hub on the core with its markets listed, nothing opened, and an account on it. */
-export function coreVenue(name: string, network: Network, env: any, perps: unknown[], spots: unknown[], ref: AccountRef): { hub: any; conn: () => any } {
+export function coreVenue(name: string, network: Network, env: any, perps: unknown[], spots: unknown[], ref: AccountRef, Conn = AccountConn): { hub: any; conn: () => any } {
   const hub = new Hub(OWN[name]!, network, env);
   hub.open(compiled());
   hub.listed(perps, false);

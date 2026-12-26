@@ -35,13 +35,14 @@ impl Account {
         self.away(on, Box::pin(async {
             let no = self.sent(&asks).await;
             let wrong = |no: &No| no.as_deref().is_some_and(|x| self.desk.wrong_mode(x));
-            let again: Vec<Ask> = asks.iter().zip(&no).filter(|(_, no)| wrong(no)).map(|(a, _)| a.clone()).collect();
+            let mut again: Vec<Ask> = asks.iter().zip(&no).filter(|(_, no)| wrong(no)).map(|(a, _)| a.clone()).collect();
             if again.is_empty() {
                 self.untaken(&asks, &no);
                 return no.into_iter().flatten().next();
             }
-            self.desk.other_mode(self, &again);
-            let then = self.sent(&again).await;
+            self.desk.other_mode(self, &mut again);
+            let on = again.iter().map(|a| (a.id.clone(), a.m.clone())).collect();
+            let then = self.away(on, Box::pin(self.sent(&again))).await;
             let no: Vec<No> = no.into_iter().map(|x| if wrong(&x) { None } else { x }).collect();
             self.untaken(&asks, &no);
             self.untaken(&again, &then);
@@ -69,7 +70,7 @@ impl Account {
 
     /// Orders on their way until `sent` ends.
     async fn away<T>(&self, on: Vec<(Name, Rc<Market>)>, sent: Soon<'_, T>) -> T {
-        let over = Over::default();
+        let (over, from) = (Over::default(), self.now());
         for (id, m) in &on {
             self.sending.borrow_mut().set(id, (m.clone(), over.clone()));
         }
@@ -77,9 +78,10 @@ impl Account {
         for (id, _) in &on {
             self.sending.borrow_mut().take(id);
         }
-        // Taken as the stream was only just asked for: it may not tell of them, and the lists were read before them.
-        if self.now() - self.up_at.get() < JUST_UP_MS && !self.stopped() {
-            self.snapshot();
+        // Taken as the stream was only just asked for, or before it was: it may not tell of them, and the lists were read before them.
+        let up = self.up_at.get();
+        if (self.now() - up < JUST_UP_MS || up >= from) && !self.stopped() {
+            self.catch_up();
         }
         over.set();
         came
@@ -100,10 +102,8 @@ impl Account {
     async fn checked<'a>(&'a self, m: &Rc<Market>, req: &Request) -> Checked<(String, Soon<'a, No>)> {
         let cannot = if m.spot() {
             spot_refusal(req.kind, req.tp, req.sl, req.reduce_only).map(String::from)
-        } else if some(req.tp) || some(req.sl) {
-            self.desk.entry_exits(req)
         } else {
-            None
+            self.desk.cannot(req)
         };
         if let Some(no) = cannot {
             return Err(no);
@@ -113,9 +113,10 @@ impl Account {
             Err(_) => self.hub.markets.borrow().best(&req.coin),
         };
         // No more than there is to reduce: an exchange may refuse the whole order for it.
-        let held = if req.reduce_only { self.ledger.borrow().positions.values().filter(|p| p.coin == req.coin && (p.size < 0.0) == req.buy).fold(0.0, |s, p| s + p.size.abs()) } else { 0.0 };
+        let any = req.reduce_only && self.desk.reduces_any();
+        let held = if req.reduce_only && !any { self.ledger.borrow().positions.values().filter(|p| p.coin == req.coin && (p.size < 0.0) == req.buy).fold(0.0, |s, p| s + p.size.abs()) } else { 0.0 };
         let size = m.grid.on_step(if held > 0.0 { least(req.size, held) } else { req.size });
-        if !(size > 0.0) || size < m.grid.min_qty {
+        if !(size > 0.0) || (size < m.grid.min_qty && !any) {
             return Err(format!("Below {}'s smallest size on {}, {}", m.coin, self.hub.name(), print(most(m.grid.min_qty, m.grid.step))));
         }
         let floor = Floor { coin: &m.coin, sz_decimals: m.grid.sz_decimals, min_usd: m.grid.min_usd };
@@ -143,7 +144,8 @@ impl Account {
         }
         let price = if market { self.within(m, req.buy, market_bound(req.buy, req.guards.slippage, best)) } else { req.price };
         let tif = if market { Tif::Ioc } else { req.tif.unwrap_or(Tif::Gtc) };
-        let ask = Ask { m: m.clone(), buy: req.buy, size, price, tif, reduce_only: req.reduce_only, id, market, tp: req.tp, sl: req.sl };
+        let slip = market.then_some(req.guards.slippage);
+        let ask = Ask { m: m.clone(), buy: req.buy, size, price, tif, reduce_only: req.reduce_only, id, market, slip, tp: req.tp, sl: req.sl };
         let mut what = format!("{side} {} {} {}", print(size), m.coin, if market { "at market".into() } else { format!("@ {}", print(req.price)) });
         for (name, at) in [("TP", req.tp), ("SL", req.sl)] {
             if some(at) {
@@ -443,7 +445,7 @@ impl Account {
             self.ledger.borrow_mut().kids.set(&c.id, ());
             let market = c.tif == Tif::Ioc;
             let price = if market { self.within(&m, c.buy, c.price) } else { c.price };
-            Ask { buy: c.buy, size: m.grid.on_step(c.size), price, tif: c.tif, reduce_only: c.reduce_only, id: c.id, market, tp: 0.0, sl: 0.0, m }
+            Ask { buy: c.buy, size: m.grid.on_step(c.size), price, tif: c.tif, reduce_only: c.reduce_only, id: c.id, market, slip: None, tp: 0.0, sl: 0.0, m }
         });
         let asks = asks.collect();
         self.noted(what, Box::pin(self.send_all(asks))).await

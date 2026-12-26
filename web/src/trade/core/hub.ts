@@ -19,6 +19,8 @@ export interface Exchange {
   venue: Venue;
   /** Its REST address. */
   host(network: Network): string;
+  /** Which of its REST goes through tradoor's server always, where the exchange answers a page some of it. */
+  relayed?: 'signed';
   /** All the core may have signed: what is read, what is sent, and what goes over a line. */
   may: { get: readonly string[]; post: readonly string[]; ask: readonly string[] };
   clock(hub: CoreHub): Promise<void>;
@@ -26,7 +28,7 @@ export interface Exchange {
   feeds(hub: CoreHub): Feed[];
   /** An account's own sockets, by the core's numbers for them. */
   lines(conn: CoreConn): Line[];
-  sign(c: Creds, now: number, req: { method: 'GET' | 'POST'; path: string; query: string; body: string }): Promise<Pick<Signed, 'headers' | 'partner'>>;
+  sign(c: Creds, now: number, req: { method: 'GET' | 'POST'; path: string; query: string; body: string }): Promise<Pick<Signed, 'headers' | 'partner' | 'query'>>;
   /** A request as it goes over a line, under the name its answer comes back with. */
   frame(id: string, op: string, params: string, now: number): string;
 }
@@ -69,7 +71,7 @@ export class CoreHub implements Hub {
     this.venue = own.venue;
     this.name = VENUE_INFO[own.venue].name;
     this.host = own.host(network);
-    this.reach = new Reach(this.name, own.venue, network === 'testnet', !VENUE_INFO[own.venue].direct);
+    this.reach = new Reach(this.name, own.venue, network === 'testnet', own.relayed ?? !VENUE_INFO[own.venue].direct);
     this.feeds = own.feeds(this);
   }
 
@@ -192,7 +194,7 @@ export class CoreHub implements Hub {
   protected async read(url: string): Promise<string> {
     const res = await this.reach.get(url);
     // By tradoor's server it is the server that was refused, not the user's connection.
-    if (res.status === 451 || res.status === 403) throw new Error(this.reach.blocked || this.reach.relayed ? `${this.name} refused tradoor's server (${res.status})` : `${this.name} does not serve this network (${res.status})`);
+    if (res.status === 451 || res.status === 403) throw new Error(this.reach.blocked || this.reach.shut ? `${this.name} refused tradoor's server (${res.status})` : `${this.name} does not serve this network (${res.status})`);
     const text = await res.text().catch(() => '');
     if (res.ok && text) return text;
     const said = await new Response(text).json().catch(() => null);
@@ -330,7 +332,7 @@ export class CoreConn implements Conn {
       case 'ask':
         return void this.asked(a);
       case 'rest':
-        return void this.rest(a);
+        return void this.signed(a);
     }
   }
 
@@ -349,7 +351,7 @@ export class CoreConn implements Conn {
   }
 
   /** One request, signed here with the account's key, which goes no further than this. */
-  private async rest(a: With<'rest'>): Promise<void> {
+  private async signed(a: With<'rest'>): Promise<void> {
     const { own, reach, env, host } = this.hub;
     const method = a.post ? 'POST' : 'GET';
     if (!own.may[a.post ? 'post' : 'get'].includes(a.path)) return this.refused(a.id, `${method} ${a.path}`);

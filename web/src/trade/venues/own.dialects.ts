@@ -6,7 +6,7 @@
  * What their pages leave open goes one way or the other, a run at a time.
  */
 import { Words } from './cex.dialects.ts';
-import { q8, r1, SIDES, type Algo, type Dialect, type Fill, type Ord, type Side, type Sock, type Why } from './cex.world.ts';
+import { isWhole, q8, r1, SIDES, type Algo, type Dialect, type Fill, type Ord, type Side, type Sock, type Why } from './cex.world.ts';
 
 const n = Number;
 const s = String;
@@ -22,7 +22,7 @@ export class Bitget extends Words implements Dialect {
   override named = (_: string, text: string): string => (this.x.nature.usdc ? text.replaceAll('"symbol":"BTCUSDT","category":"USDT-FUTURES"', '"symbol":"BTCPERP","category":"USDC-FUTURES"').replaceAll('"symbol":"BTCUSDT","posSide"', '"symbol":"BTCPERP","posSide"') : text);
   /** Whether its line tells of the positions in USDC's markets: its page does not say. */
   private quiet = !!this.x.nature.usdc && this.x.random() < 0.5;
-  private codes: Record<Why, [string, string]> = { chance: ['99999', 'refused by chance'], gone: ['25204', 'Order does not exist'], reduce: ['25232', 'No position to reduce'], past: ['25209', 'Trigger price is past'], taken: ['25212', 'Duplicate clientOid'], cross: ['40815', 'Post only would cross'], mode: ['40774', 'The order type for unilateral position must also be the unilateral position type'], poor: ['40762', 'The order amount exceeds the balance'], state: ['25206', 'The size is below what has filled'], position: ['25232', 'No position'] };
+  private codes: Record<Why | 'whole', [string, string]> = { chance: ['99999', 'refused by chance'], gone: ['25204', 'Order does not exist'], reduce: ['25232', 'No position to reduce'], past: ['25209', 'Trigger price is past'], taken: ['25212', 'Duplicate clientOid'], cross: ['40815', 'Post only would cross'], mode: ['40774', 'The order type for unilateral position must also be the unilateral position type'], poor: ['40762', 'The order amount exceeds the balance'], state: ['25206', 'The size is below what has filled'], position: ['25232', 'No position'], whole: ['25500', 'A TP / SL of the whole position is there already'] };
   /** How it says there is no such order when asked for one, and whether its fills over REST carry tradoor's id. */
   private does = { missing: ['code', 'words', 'empty'][Math.floor(this.x.random() * 3)]!, namesFills: this.x.random() < 0.5, crossed: this.x.random() < 0.5 ? ('refuse' as const) : ('cancel' as const) };
 
@@ -56,20 +56,50 @@ export class Bitget extends Words implements Dialect {
     const reduce = hedged ? buy === (a.posSide === 'short') : /yes/i.test(a.reduceOnly ?? '');
     const market = a.orderType === 'market';
     const price = market ? r1(this.x.mark * (buy ? 1.1 : 0.9)) : n(a.price);
-    const r = this.x.place({ cid: a.clientOid, spot, buy, reduce, price, size: n(a.qty), tif: market ? 'Ioc' : ({ gtc: 'Gtc', post_only: 'Alo', ioc: 'Ioc' } as const)[a.timeInForce as 'gtc'], hedged }, this.does.crossed);
+    // The socket's words for an entry's own TP / SL, and REST's.
+    const r = this.x.place({ cid: a.clientOid, spot, buy, reduce, price, size: n(a.qty), tif: market ? 'Ioc' : ({ gtc: 'Gtc', post_only: 'Alo', ioc: 'Ioc' } as const)[a.timeInForce as 'gtc'], tp: n(a.takeprofit ?? a.takeProfit ?? 0), sl: n(a.stoploss ?? a.stopLoss ?? 0), hedged }, this.does.crossed);
     return 'no' in r ? { no: r.no } : { no: null, id: r.o.id, cid: r.o.cid };
   }
 
-  attach() {}
+  /** A side's TP / SL for all of it: Bitget keeps one, with either leg or both. */
+  private full = (side: Side): Algo | undefined => [...this.x.algos.values()].find((a) => a.side === side && isWhole(a));
+
+  attach(side: Side, tp: number, sl: number) {
+    const leg = (trigger: number) => (trigger ? { trigger, price: 0, size: 0 } : undefined);
+    const there = this.full(side);
+    if (there) this.x.algoChange(there.id, { tp: leg(tp), sl: leg(sl) });
+    else this.x.algoOn({ cid: '', side, buy: side === 'short', reduce: true, tp: leg(tp) ?? null, sl: leg(sl) ?? null });
+  }
+
+  /** A TP / SL placed, changed or taken off: REST alone takes it. */
+  private strategy(op: string, b: any): { no: Why | 'whole' | null; id?: string } {
+    if (op === 'cancel') return { no: this.x.algoCancel(s(b.orderId)), id: b.orderId };
+    const leg = (k: 'tp' | 'sl', trigger: unknown) => (trigger === undefined ? undefined : { trigger: n(trigger), price: b[`${k}OrderType`] === 'limit' ? n(b[`${k}LimitPrice`]) : 0, size: b.tpslMode === 'partial' ? n(b.qty) : 0 });
+    if (op === 'modify') {
+      const a = this.x.algos.get(s(b.orderId));
+      // The type and the limit it had stay, where a change does not say them; so does all of the position.
+      const to = (k: 'tp' | 'sl', trigger: unknown) => (trigger === undefined ? undefined : { trigger: n(trigger), price: a?.[k]?.price ?? 0, size: a && isWhole(a) ? 0 : n(b.qty) });
+      return { no: this.x.algoChange(s(b.orderId), { tp: to('tp', b.takeProfit), sl: to('sl', b.stopLoss) }), id: b.orderId };
+    }
+    const side: Side = b.posSide;
+    if (this.x.all.some((o) => o.cid === b.clientOid) || this.x.stops.some((a) => a.cid === b.clientOid)) throw new Error(`the id ${b.clientOid} was sent twice`);
+    if (b.type !== 'tpsl' || !SIDES.includes(side) || (b.tpslMode === 'partial') !== (n(b.qty) > 0)) throw new Error(`Bitget was asked for a TP / SL as ${JSON.stringify(b)}`);
+    const r = this.x.algoOn({ cid: b.clientOid, side, buy: side === 'short', reduce: true, tp: leg('tp', b.takeProfit) ?? null, sl: leg('sl', b.stopLoss) ?? null }, 'order');
+    return 'no' in r ? { no: r.no === 'taken' ? 'whole' : r.no } : { no: null, id: r.a.id };
+  }
 
   rest(method: string, path: string, q: Record<string, string>, b: any): unknown {
     const { x } = this;
     const ok = (data: unknown) => ({ code: '00000', msg: 'success', data });
-    const bad = (why: Why) => ({ code: this.codes[why][0], msg: this.codes[why][1], data: null });
+    const bad = (why: Why | 'whole') => ({ code: this.codes[why][0], msg: this.codes[why][1], data: null });
     const op = path.replace('/api/v3/', '');
     if (method === 'POST') {
-      const what = /^trade\/(place|cancel|modify)-order$/.exec(op)?.[1];
+      const [, what, exit] = /^trade\/(place|cancel|modify)-(strategy-)?order$/.exec(op) ?? [];
       if (!what) throw new Error(`Bitget was asked ${method} ${op}`);
+      if (exit) {
+        const r = this.strategy(what, b);
+        return r.no === 'gone' ? { code: '25575', msg: 'Failed to stop the strategy because the corresponding strategy ID could not be found', data: null } : r.no ? bad(r.no) : ok({ orderId: r.id });
+      }
       const r = this.one(what, b, b.category === 'SPOT');
       return r.no ? bad(r.no) : ok({ orderId: r.id, clientOid: r.cid });
     }
@@ -81,7 +111,7 @@ export class Bitget extends Words implements Dialect {
     if (op === 'account/assets') return ok({ accountEquity: '100000', assets: this.account().coin });
     if (op === 'position/current-position') return ok({ list: SIDES.filter((k) => v.pos[k].size > 0).map((k) => this.posRow(k)) });
     if (op === 'trade/unfilled-orders') return ok({ list: v.orders.filter((o) => o.spot === spot).slice(-100).reverse().map((o) => this.row(o, spot)) });
-    if (op === 'trade/unfilled-strategy-orders') return ok({ list: [] });
+    if (op === 'trade/unfilled-strategy-orders') return ok({ list: v.algos.map((a) => this.exitRow(a, 'live')) });
     if (op === 'trade/history-orders') return ok({ list: x.all.filter((o) => o.spot === spot && o.state !== 'open' && o.upd <= v.at).slice(-100).reverse().map((o) => this.row(o, spot)) });
     if (op === 'trade/fills') return ok({ list: v.fills.filter((f) => f.order.spot === spot).slice(-100).reverse().map((f) => ({ ...this.fillRow(f), ...(this.does.namesFills ? {} : { clientOid: undefined }) })) });
     if (op === 'trade/order-info') {
@@ -98,6 +128,10 @@ export class Bitget extends Words implements Dialect {
     ...(spot ? {} : { posSide: this.x.nature.hedge ? o.side : 'net', reduceOnly: !this.x.nature.hedge && o.reduce ? 'yes' : 'no' }), createdTime: s(o.at), updatedTime: s(o.upd), ...(o.state === 'canceled' ? { cancelReason: o.why === 'user' ? 'normal_cancel' : `${o.why}_cancel` } : {}),
   });
   private fillRow = (f: Fill): Row => ({ execId: f.id, orderId: f.order.id, clientOid: f.order.cid, symbol: 'BTCUSDT', category: f.order.spot ? 'SPOT' : 'USDT-FUTURES', side: f.order.buy ? 'buy' : 'sell', execPrice: s(f.price), execQty: s(f.qty), execTime: s(f.at), execPnl: s(f.pnl), tradeScope: f.maker ? 'maker' : 'taker', tradeSide: this.x.nature.hedge ? (f.order.reduce ? 'close' : 'open') : f.order.buy ? 'buy_single' : 'sell_single', feeDetail: [{ feeCoin: 'USDT', fee: '0' }] });
+  private exitRow = (a: Algo, status: string): Row => ({
+    orderId: a.id, clientOid: a.cid, symbol: 'BTCUSDT', category: 'USDT-FUTURES', posSide: a.side, side: a.buy ? 'buy' : 'sell', status, tpslMode: isWhole(a) ? 'full' : 'partial', qty: isWhole(a) ? '' : s((a.tp ?? a.sl)!.size),
+    takeProfit: a.tp ? s(a.tp.trigger) : '', tpOrderType: a.tp?.price ? 'limit' : 'market', tpLimitPrice: a.tp?.price ? s(a.tp.price) : '', stopLoss: a.sl ? s(a.sl.trigger) : '', slOrderType: a.sl?.price ? 'limit' : 'market', slLimitPrice: a.sl?.price ? s(a.sl.price) : '', createdTime: s(a.at),
+  });
   private posRow = (side: Side): Row => ((p) => ({ symbol: 'BTCUSDT', posSide: side, holdMode: this.x.nature.hedge ? 'hedge_mode' : 'one_way_mode', size: s(p.size), avgPrice: s(p.avg), markPrice: s(this.x.mark), unrealisedPnl: '0', marginSize: '10', leverage: '10', marginMode: 'crossed', liqPrice: '0' }))(this.x.pos[side]);
   private account = (): Row => ((free) => ({ totalEquity: '100000', imr: '0', coin: (['BTC', 'USDT'] as const).map((coin) => ({ coin, balance: s(this.x.owned[coin]), available: s(free[coin]), usdValue: s(this.x.owned[coin] * (coin === 'BTC' ? this.x.mark : 1)) })) }))(this.x.free());
 
@@ -108,7 +142,9 @@ export class Bitget extends Words implements Dialect {
   position(side: Side) {
     if (!this.quiet) this.news({ action: 'update', arg: { topic: 'position' }, data: [this.posRow(side)] });
   }
-  algo(_: Algo) {}
+  algo(a: Algo, how: 'on' | 'off' | 'fired') {
+    this.news({ action: 'update', arg: { topic: 'strategy-order' }, data: [this.exitRow(a, how === 'on' ? 'live' : how === 'off' ? 'cancelled' : 'executed')] });
+  }
   wallet() {
     this.news({ action: 'update', arg: { topic: 'account' }, data: [this.account()] });
   }

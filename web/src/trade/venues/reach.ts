@@ -10,7 +10,8 @@
  *
  * BingX and Bitunix answer no page's REST at all, only its sockets: theirs
  * goes through tradoor's server always (`relayed`), signed here too, and the
- * sockets straight to the exchange as the others' do.
+ * sockets straight to the exchange as the others' do. Bitget and Gate answer
+ * a page what is public: only what is signed goes that way (`'signed'`).
  *
  * Beside it, what keeps a socket: `Feed`, a public one that follows topics,
  * and `Line`, an account's, whose requests find their answers.
@@ -79,19 +80,23 @@ export class Reach {
     /** By the server's name for it. */
     readonly exchange: string,
     readonly demo: boolean,
-    /** It answers no page: its REST goes through tradoor's server, and a socket that will not open does too. */
-    readonly relayed = false,
+    /** It answers no page, or none that asks for an account's (`signed`): that REST goes through tradoor's server, and a socket that will not open does too. */
+    readonly relayed: boolean | 'signed' = false,
   ) {}
 
   get blocked(): boolean {
     return this.route.blocked;
   }
+  /** It answers no page's REST at all. */
+  get shut(): boolean {
+    return this.relayed === true;
+  }
 
   /** The exchange answers this browser: a read of it, and each host it is asked at. One of them alone is half a way, and would leave the rest with none. */
   private async answers(): Promise<boolean> {
     const signal = AbortSignal.timeout(DIRECT_WS_MS);
-    const reads = this.relayed ? [] : [...this.hosts.rest].map((h) => fetch(h, { mode: 'no-cors', signal }).then(() => true));
-    if (!this.relayed && this.clockUrl) reads.push(fetch(this.clockUrl, { signal }).then((r) => r.ok));
+    const reads = this.shut ? [] : [...this.hosts.rest].map((h) => fetch(h, { mode: 'no-cors', signal }).then(() => true));
+    if (!this.shut && this.clockUrl) reads.push(fetch(this.clockUrl, { signal }).then((r) => r.ok));
     const streams = [...this.hosts.streams.values()].map((url) => opened(url, DIRECT_WS_MS).then((ws) => (ws.close(), true)));
     const all = await Promise.allSettled([...reads, ...streams]);
     return all.every((r) => r.status === 'fulfilled' && r.value);
@@ -131,7 +136,7 @@ export class Reach {
     let sent = Date.now();
     const found = !this.blocked;
     this.hosts.rest.add(new URL(url).origin);
-    if (!this.blocked && !this.relayed) {
+    if (!this.blocked && !this.shut) {
       // The wait is for an answer to begin: a long list may take longer to arrive on a slow line, and that is no block.
       const abort = new AbortController();
       const timer = setTimeout(() => abort.abort(), DIRECT_MS);
@@ -185,11 +190,11 @@ export class Reach {
     }
   }
 
-  /** A public socket: the exchange's, or tradoor's market relay by the stream's name there (none for a demo's). */
+  /** A public socket: the exchange's, or tradoor's market relay by the stream's name there (a demo's only where that names it). */
   async stream(direct: string, relay: string): Promise<WebSocket> {
     const round = async () => byRelay(await opened(`${wsOrigin()}/api/relay/ws?venue=${relay}`, RELAY_MS), this.route);
     this.seen(direct, true);
-    if (this.demo) return opened(direct, RELAY_MS);
+    if (this.demo && !relay.endsWith('-demo')) return opened(direct, RELAY_MS);
     return this.blocked ? round() : this.orRound(direct, round);
   }
 

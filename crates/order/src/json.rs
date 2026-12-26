@@ -68,6 +68,17 @@ impl<'a> Json<'a> {
     }
 }
 
+const NULL: Json = Json::Null;
+
+/// A field, or null: what an exchange leaves out reads as nothing.
+pub fn at<'a, 'j>(j: &'j Json<'a>, key: &str) -> &'j Json<'a> {
+    j.get(key).unwrap_or(&NULL)
+}
+
+pub fn num(j: &Json, key: &str) -> f64 {
+    at(j, key).num()
+}
+
 impl Json<'_> {
     /// Itself as text again, a number in the digits it came in.
     pub fn write(&self, out: &mut String) {

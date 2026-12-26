@@ -1,7 +1,7 @@
 /** An account of `cex.ts` on a pretend exchange (`cex.world.ts`), read once and followed: what the random tests set out from. */
 import type { AccountRef } from '../protocol.ts';
 import { unanswered } from './common.ts';
-import { onCore } from '../core/checks.ts';
+import { coreVenue, onCore } from '../core/checks.ts';
 import { venue, type Name } from './cex.harness.ts';
 import { BitgetConn, BitgetHub } from './bitget.ts';
 import { DIALECTS } from './cex.dialects.ts';
@@ -30,8 +30,14 @@ export const ROUGH: Partial<Nature> = { latency: [10, 900], lose: 0.04, miss: 0.
 /** Those with a coin's perpetual in USDC beside the one in USDT. */
 export const IN_USDC: Any[] = ['binance', 'bybit', 'bingx', 'bitunix', 'bitget'];
 
+/** Bitget's markets as it lists them. */
+const BG_PERPS = [{ symbol: 'BTCUSDT', baseCoin: 'BTC', quoteCoin: 'USDT' }, { symbol: 'BTCPERP', baseCoin: 'BTC', quoteCoin: 'USDC' }].map((m) => ({ ...m, status: 'online', type: 'perpetual', pricePrecision: '1', quantityPrecision: '3', priceMultiplier: '0.1', quantityMultiplier: '0.001', minOrderQty: '0.001', minOrderAmount: '5', maxLeverage: '100' }));
+const BG_SPOT = { symbol: 'BTCUSDT', baseCoin: 'BTC', quoteCoin: 'USDT', status: 'online', isReality: 'no', pricePrecision: '1', quantityPrecision: '5', minOrderQty: '0.00001', minOrderAmount: '1' };
+
 /** Bitget's or Gate's hub with its markets listed, nothing opened, and an account on it. */
 function own(name: 'bitget' | 'gate', env: any): { hub: any; conn: () => any } {
+  const ref = { id: 'acct', venue: name, network: 'mainnet', owner: 'key', label: `${name} 1`, mode: 'trade', agent: 'key', validUntil: 0, created: 0 } as AccountRef;
+  if (onCore(name)) return coreVenue(name, 'mainnet', env, BG_PERPS, [BG_SPOT], ref);
   const hub: any = name === 'bitget' ? new BitgetHub('mainnet', env) : new GateHub('mainnet', env);
   const both = { pxDecimals: 1, tick: 0.1, maxLeverage: 100 };
   const [perp, spot] = [{ ...both, coin: 'BTC', szDecimals: name === 'gate' ? 4 : 3, minUsd: 5, step: 0.001, minQty: 0.001, symbol: 'BTCUSDT', contract: 'BTC_USDT', q: Q, minContracts: 1 }, { ...both, coin: 'BTC/USDT', szDecimals: 5, minUsd: 1, step: 0.00001, minQty: 0.00001, symbol: 'BTCUSDT', pair: 'BTC_USDT' }];
@@ -40,7 +46,6 @@ function own(name: 'bitget' | 'gate', env: any): { hub: any; conn: () => any } {
   if (name === 'bitget') hub.bySymbol.set('BTCUSDT', perp).set('BTCPERP', usdc), hub.byCoin.set('BTC-USDC', usdc), hub.markets.set('BTC-USDC', usdc), (hub.usdc = 'there'), hub.byCoin.set('BTC/USDT', spot), hub.spotBySymbol.set('BTCUSDT', spot);
   else hub.byContract.set('BTC_USDT', perp), hub.spot.byCoin.set('BTC/USDT', spot), hub.spot.byPair.set('BTC_USDT', spot);
   hub.markets.set('BTC', perp).set('BTC/USDT', spot);
-  const ref = { id: 'acct', venue: name, network: 'mainnet', owner: 'key', label: `${name} 1`, mode: 'trade', agent: 'key', validUntil: 0, created: 0 } as AccountRef;
   return { hub, conn: () => (name === 'bitget' ? new BitgetConn(ref, hub) : new GateConn(ref, hub)) };
 }
 
@@ -79,8 +84,9 @@ export async function open(name: Any, seed: number, nature: Nature): Promise<Tri
     },
     auth: () => ({}),
   };
-  const older = name === 'bitget' || name === 'gate';
-  const { hub, conn } = older ? own(name, env) : venue(name, env, IN_USDC.includes(name));
+  /** With an account of its own, not `cex.ts`'s nor the core's. */
+  const older = (name === 'bitget' || name === 'gate') && !onCore(name);
+  const { hub, conn } = name === 'bitget' || name === 'gate' ? own(name, env) : venue(name, env, IN_USDC.includes(name));
   const coin = nature.usdc ? 'BTC-USDC' : 'BTC';
   const c = conn();
 
@@ -154,7 +160,7 @@ export async function open(name: Any, seed: number, nature: Nature): Promise<Tri
   hub.followed = new Set([coin, 'BTC/USDT']);
   hub.add(c);
   quote();
-  const loaded = () => (name === 'bitget' ? c.ws && c.spotKnown && c.usdcKnown : name === 'gate' ? c.ws && c.spot.known && c.spot.up : c.loaded);
+  const loaded = () => (!older ? c.loaded : name === 'bitget' ? c.ws && c.spotKnown && c.usdcKnown : c.ws && c.spot.known && c.spot.up);
   for (let i = 0; i < 1800 && !loaded(); i++) await clock.advance(50);
   if (!loaded()) throw new Error(`${name} never read the account`);
   await clock.advance(1500);

@@ -163,6 +163,8 @@ pub struct Ask {
     pub id: Name,
     /// At the market: a limit that fills at once or not at all.
     pub market: bool,
+    /// How far past the best price a person lets it fill, a fraction; none for an algo's, whose price says it.
+    pub slip: Option<f64>,
     pub tp: f64,
     pub sl: f64,
 }
