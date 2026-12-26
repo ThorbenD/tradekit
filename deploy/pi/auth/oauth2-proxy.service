@@ -1,0 +1,25 @@
+[Unit]
+Description=oauth2-proxy (Tor vor der Seite)
+# Beendet sich sofort, wenn Pocket ID noch nicht antwortet; Restart= versucht es erneut.
+After=network-online.target pocket-id.service
+Wants=network-online.target pocket-id.service
+
+[Service]
+User=oauth2-proxy
+Group=oauth2-proxy
+# Geheimnisse bleiben root:root 0600 in /etc/oauth2-proxy; systemd gibt dem Dienst eine Kopie.
+LoadCredential=client-secret:/etc/oauth2-proxy/client-secret
+LoadCredential=cookie-secret:/etc/oauth2-proxy/cookie-secret
+ExecStart=/usr/local/bin/oauth2-proxy --config=/etc/oauth2-proxy/oauth2-proxy.cfg
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_INET AF_INET6
+
+[Install]
+WantedBy=multi-user.target

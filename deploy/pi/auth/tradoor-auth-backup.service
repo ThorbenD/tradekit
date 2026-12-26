@@ -1,0 +1,8 @@
+[Unit]
+Description=Sicherung des Tors (Pocket ID, oauth2-proxy)
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/tradoor-auth-backup create
+Nice=10
+IOSchedulingClass=idle

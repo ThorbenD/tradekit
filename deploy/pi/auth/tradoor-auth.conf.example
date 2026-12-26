@@ -1,0 +1,5 @@
+# /etc/tradoor-auth.conf – optional; gelesen von tradoor-auth-backup und tradoor-auth-update.
+# Ohne die Datei gelten diese Werte.
+BACKUP_DIR=/var/backups/tradoor-auth
+KEEP=14
+SITE_URL=https://trading.dreier.world

@@ -1,0 +1,141 @@
+#!/bin/bash
+# Sicherung und Wiederherstellung des Tors (Pocket ID, oauth2-proxy) auf dem Pi.
+#
+#   sudo tradoor-auth-backup                   neues Archiv unter $BACKUP_DIR, alte über $KEEP hinaus löschen
+#   sudo tradoor-auth-backup list              vorhandene Archive
+#   sudo tradoor-auth-backup verify <archiv>   Archiv entpacken und die Datenbanken prüfen, ohne etwas zu ändern
+#   sudo tradoor-auth-backup restore <archiv>  Pocket ID und oauth2-proxy aus dem Archiv zurückholen
+#
+# Ein Archiv enthält die Pocket-ID-Datenbanken (konsistent kopiert, während der
+# Dienst läuft), /var/lib/pocket-id/data/uploads, /etc/pocket-id und
+# /etc/oauth2-proxy. Darin stehen ENCRYPTION_KEY, Client- und Cookie-Secret:
+# Archive sind nur für root lesbar und gehören nicht an einen offenen Ort.
+set -Eeuo pipefail
+
+CONF=/etc/tradoor-auth.conf
+BACKUP_DIR=/var/backups/tradoor-auth
+KEEP=14
+SITE_URL=https://trading.dreier.world
+SMOKE=/usr/local/lib/tradoor-auth/smoke.sh
+# shellcheck source=/dev/null
+[ -r "$CONF" ] && . "$CONF"
+
+DATA=/var/lib/pocket-id
+log() { printf '[%s] %s\n' "$(date +%H:%M:%S)" "$*" >&2; }
+die() { log "FEHLER: $*"; exit 1; }
+[ "$(id -u)" -eq 0 ] || die "bitte mit sudo ausführen"
+# tradoor-auth-update hält die Sperre schon, wenn es vor einem Update sichert.
+if [ -z "${TRADOOR_AUTH_LOCKED:-}" ]; then
+  exec 9>/run/lock/tradoor-auth.lock
+  flock -n 9 || die "läuft bereits (tradoor-auth-backup oder tradoor-auth-update)"
+fi
+
+# Eine SQLite-Datenbank im laufenden Betrieb konsistent kopieren (Online-Backup-API).
+sqlite_copy() {
+  python3 - "$1" "$2" <<'EOF'
+import sqlite3, sys
+src = sqlite3.connect(f"file:{sys.argv[1]}?mode=ro", uri=True)
+dst = sqlite3.connect(sys.argv[2])
+src.backup(dst)
+dst.close(); src.close()
+EOF
+}
+
+sqlite_ok() {
+  python3 - "$1" <<'EOF'
+import sqlite3, sys
+r = sqlite3.connect(f"file:{sys.argv[1]}?mode=ro", uri=True).execute("PRAGMA integrity_check").fetchone()[0]
+sys.exit(0 if r == "ok" else 1)
+EOF
+}
+
+create() {
+  local work name
+  install -d -m 0700 "$BACKUP_DIR"
+  work=$(mktemp -d); trap 'rm -rf "$work"; trap - RETURN' RETURN
+  umask 077
+  mkdir -p "$work/var/lib/pocket-id/data" "$work/etc"
+  for db in "$DATA"/data/*.db; do
+    [ -e "$db" ] || continue
+    sqlite_copy "$db" "$work/var/lib/pocket-id/data/$(basename "$db")"
+  done
+  [ -d "$DATA/data/uploads" ] && cp -a "$DATA/data/uploads" "$work/var/lib/pocket-id/data/"
+  for d in /etc/pocket-id /etc/oauth2-proxy; do
+    [ -d "$d" ] && cp -a "$d" "$work/etc/"
+  done
+  printf 'pocket-id: %s\noauth2-proxy: %s\nerstellt: %s\n' \
+    "$(/usr/local/bin/pocket-id version 2>/dev/null || echo ?)" \
+    "$(/usr/local/bin/oauth2-proxy --version 2>/dev/null | head -1 || echo ?)" \
+    "$(date -Is)" > "$work/MANIFEST"
+  name="$BACKUP_DIR/tradoor-auth-$(date +%Y%m%d-%H%M%S).tar.gz"
+  tar -C "$work" -czf "$name.tmp" .
+  chmod 0600 "$name.tmp"; mv "$name.tmp" "$name"
+  log "Sicherung: $name ($(du -h "$name" | cut -f1))"
+  # Alte Archive über $KEEP hinaus entfernen.
+  ls -1t "$BACKUP_DIR"/tradoor-auth-*.tar.gz 2>/dev/null | tail -n +$((KEEP + 1)) | while read -r old; do
+    log "Entferne alte Sicherung $old"; rm -f "$old"
+  done
+  echo "$name"
+}
+
+unpack() {  # unpack <archiv> <ziel>: entpacken und prüfen
+  local a=$1 dst=$2
+  [ -f "$a" ] || die "kein Archiv: $a"
+  tar -C "$dst" -xzf "$a"
+  [ -f "$dst/MANIFEST" ] || die "kein MANIFEST im Archiv"
+  [ -f "$dst/var/lib/pocket-id/data/pocket-id.db" ] || die "pocket-id.db fehlt im Archiv"
+  for db in "$dst"/var/lib/pocket-id/data/*.db; do
+    sqlite_ok "$db" || die "Datenbank beschädigt: $(basename "$db")"
+  done
+  [ -f "$dst/etc/pocket-id/pocket-id.env" ] || die "/etc/pocket-id/pocket-id.env fehlt im Archiv"
+  [ -f "$dst/etc/oauth2-proxy/oauth2-proxy.cfg" ] || die "/etc/oauth2-proxy/oauth2-proxy.cfg fehlt im Archiv"
+}
+
+verify() {
+  local work
+  work=$(mktemp -d); trap 'rm -rf "$work"; trap - RETURN' RETURN
+  unpack "$1" "$work"
+  sed 's/^/   /' "$work/MANIFEST" >&2
+  log "Archiv in Ordnung: Datenbanken bestehen integrity_check, Konfiguration ist vollständig"
+}
+
+restore() {
+  local a=$1 work safety
+  work=$(mktemp -d); trap 'rm -rf "$work"; trap - RETURN' RETURN
+  unpack "$a" "$work"
+  sed 's/^/   /' "$work/MANIFEST" >&2
+  log "Halte oauth2-proxy und Pocket ID an"
+  systemctl stop oauth2-proxy pocket-id
+  # Der heutige Stand bleibt daneben liegen, falls die Wiederherstellung selbst ein Fehler war.
+  safety="$BACKUP_DIR/before-restore-$(date +%Y%m%d-%H%M%S)"
+  install -d -m 0700 "$safety"
+  cp -a "$DATA" "$safety/pocket-id"
+  cp -a /etc/pocket-id /etc/oauth2-proxy "$safety/"
+  log "Bisheriger Stand gesichert unter $safety"
+  rm -f "$DATA"/data/*.db "$DATA"/data/*.db-wal "$DATA"/data/*.db-shm
+  cp -a "$work"/var/lib/pocket-id/data/*.db "$DATA/data/"
+  if [ -d "$work/var/lib/pocket-id/data/uploads" ]; then
+    rm -rf "$DATA/data/uploads"; cp -a "$work/var/lib/pocket-id/data/uploads" "$DATA/data/"
+  fi
+  chown -R pocket-id:pocket-id "$DATA"
+  cp -a "$work"/etc/pocket-id/. /etc/pocket-id/
+  cp -a "$work"/etc/oauth2-proxy/. /etc/oauth2-proxy/
+  chown -R root:root /etc/pocket-id /etc/oauth2-proxy
+  chmod 0600 /etc/pocket-id/pocket-id.env /etc/oauth2-proxy/client-secret /etc/oauth2-proxy/cookie-secret
+  log "Starte Pocket ID und oauth2-proxy"
+  systemctl start pocket-id
+  for _ in $(seq 60); do curl -fs -o /dev/null http://127.0.0.1:1411/.well-known/openid-configuration && break; sleep 1; done
+  systemctl start oauth2-proxy
+  for _ in $(seq 30); do curl -fs -o /dev/null http://127.0.0.1:4180/oauth2/ping && break; sleep 1; done
+  systemctl is-active --quiet pocket-id oauth2-proxy || die "Dienste laufen nach der Wiederherstellung nicht – Stand davor: $safety"
+  if [ -x "$SMOKE" ]; then "$SMOKE" "$SITE_URL" >&2 || die "smoke.sh nach der Wiederherstellung fehlgeschlagen – Stand davor: $safety"; fi
+  log "Wiederhergestellt aus $a"
+}
+
+case "${1:-create}" in
+  create) create ;;
+  list) ls -lh "$BACKUP_DIR"/tradoor-auth-*.tar.gz 2>/dev/null || echo "keine Sicherungen" ;;
+  verify) verify "${2:?Archiv angeben}" ;;
+  restore) restore "${2:?Archiv angeben}" ;;
+  *) die "unbekannt: $1 (create, list, verify <archiv>, restore <archiv>)" ;;
+esac

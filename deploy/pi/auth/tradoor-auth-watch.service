@@ -1,0 +1,15 @@
+[Unit]
+Description=Neue Versionen von Pocket ID und oauth2-proxy melden (ins Journal, installiert nichts)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+# Exit 10 heißt: eine neuere Version ist verfügbar (steht im Journal).
+SuccessExitStatus=10
+ExecStart=/usr/local/sbin/tradoor-auth-update check
+DynamicUser=true
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true

@@ -1,0 +1,60 @@
+# /etc/oauth2-proxy/oauth2-proxy.cfg – das Tor vor der ganzen Seite.
+# Caddy reicht jede Anfrage an die Seite hierher. Mit gültigem Cookie geht sie
+# weiter an die innere Seite (127.0.0.1:8089); sonst gehen Seitenaufrufe auf
+# die Anmeldung bei Pocket ID, und Skript-Anfragen bekommen 401.
+#
+# Absichtlich als Reverse-Proxy und nicht hinter Caddys forward_auth: Pocket ID
+# gibt bei jeder Auffrischung ein neues Refresh-Token aus, und über
+# forward_auth kommt das Cookie mit dem neuen Token nie beim Browser an.
+
+provider = "oidc"
+provider_display_name = "Pocket ID"
+oidc_issuer_url = "https://auth.example.com"
+client_id = "<Client-ID aus Pocket ID>"
+client_secret_file = "/run/credentials/oauth2-proxy.service/client-secret"
+code_challenge_method = "S256"
+redirect_url = "https://trading.example.com/oauth2/callback"
+# Nur mit offline_access gibt Pocket ID ein Refresh-Token aus.
+scope = "openid email profile offline_access"
+
+http_address = "127.0.0.1:4180"
+reverse_proxy = true
+trusted_proxy_ips = ["127.0.0.1/32", "::1/128"]
+upstreams = ["http://127.0.0.1:8089/"]
+# Gestreamte Antworten ohne Verzögerung weiterreichen.
+flush_interval = "100ms"
+# Skript- und Datei-Anfragen bekommen 401 statt einer Umleitung auf die
+# Anmeldung. So startet nur ein Seitenaufruf eine Anmeldung, nicht jede Datei,
+# die eine Seite aus dem Cache nachlädt.
+api_routes = ["^/api/", "^/data/", "^/assets/"]
+skip_provider_button = true
+# Eigene Endpunkte unter /oauth2/, damit sonst nichts ohne Anmeldung antwortet.
+ping_path = "/oauth2/ping"
+ready_path = "/oauth2/ready"
+
+# Wer hinein darf, entscheidet Pocket ID: Der Client lässt nur die dort
+# erlaubte Gruppe zu. Ohne SMTP sind die E-Mail-Adressen dort unbestätigt.
+email_domains = ["*"]
+insecure_oidc_allow_unverified_email = true
+
+# Beide Geheimnis-Dateien kommen über LoadCredential (oauth2-proxy.service).
+# cookie-secret: head -c 32 /dev/urandom | base64 | tr '+/' '-_' | tr -d '\n'
+cookie_secret_file = "/run/credentials/oauth2-proxy.service/cookie-secret"
+cookie_secure = true
+cookie_samesite = "lax"
+cookie_httponly = true
+# Jede Anmeldung mit eigenem Prüf-Cookie: Starten zwei Anfragen zugleich eine
+# Anmeldung (Home-Bildschirm-App), überschreibt die zweite sonst das der ersten,
+# und der Rücksprung endet mit 500 (PKCE invalid_grant).
+cookie_csrf_per_request = true
+cookie_csrf_expire = "15m"
+# 400 Tage, so lange wie ein Browser ein Cookie höchstens hält.
+cookie_expire = "9600h"
+# Spätestens nach dieser Zeit ist ein Gerät draußen, nachdem in Pocket ID die
+# App-Freigabe entzogen wurde („Meine Apps“).
+cookie_refresh = "1h"
+
+# Keine Benutzerdaten an die innere Seite: tradoor liest sie nicht.
+pass_user_headers = false
+pass_basic_auth = false
+set_xauthrequest = false
