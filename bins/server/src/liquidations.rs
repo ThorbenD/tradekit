@@ -173,8 +173,7 @@ async fn session(venue: &LiquidationFeed, url: &str, collector: &Collector, tx: 
                     ws.send(Message::text(answer)).await?;
                 }
                 for hit in (venue.parse)(&text, &lookup) {
-                    // Spelled as asked for, or by coin where one feed carries every market.
-                    let Some(ticker) = collector.tickers.iter().find(|t| **t == hit.symbol || coin_of(t) == hit.symbol) else { continue };
+                    let Some(ticker) = ticker_of(&collector.tickers, &hit) else { continue };
                     let _ = collector.live.send((ticker.clone(), hit.clone()));
                     if tx.send((ticker.clone(), hit)).await.is_err() {
                         return Ok(false);
@@ -191,6 +190,13 @@ async fn session(venue: &LiquidationFeed, url: &str, collector: &Collector, tx: 
             }
         }
     }
+}
+
+/// The followed ticker a hit counts for: spelled as asked for, by coin where one feed carries
+/// every market, or `<COIN>USD` from a coin-margined perpetual of Binance, Bybit or OKX.
+pub fn ticker_of<'a>(tickers: &'a [String], hit: &Hit) -> Option<&'a String> {
+    let coin_margined = matches!(hit.venue, "binance-perp" | "bybit-perp" | "okx-perp").then(|| hit.symbol.strip_suffix("USD")).flatten();
+    tickers.iter().find(|t| **t == hit.symbol || coin_of(t) == hit.symbol || coin_margined == Some(coin_of(t)))
 }
 
 /// Contract sizes and market numbers, fetched before subscribing — fresh on
@@ -272,9 +278,94 @@ async fn insert(pool: &deadpool_postgres::Pool, batch: &mut Vec<(String, Hit)>) 
     if let Err(e) = result {
         tracing::error!(error = %e, rows = rows.len(), "writing liquidations");
     }
-    if let Err(e) = add_minutes(pool, &minutes(&rows, now_ms())).await {
+    let now = now_ms();
+    if let Err(e) = add_minutes(pool, &minutes(&rows, now)).await {
         tracing::error!(error = %e, "adding up liquidation minutes");
     }
+    if let Err(e) = add_venue_minutes(pool, &minutes_by_venue(&rows, now)).await {
+        tracing::error!(error = %e, "adding up liquidation minutes by venue");
+    }
+}
+
+/// Velo's eight perpetuals, as open interest names them, in `perp_metrics::VENUES` order.
+pub const VENUE_IDS: [&str; 8] = ["binance-usdt", "bybit-usdt", "okx-usdt", "deribit-usd", "hyperliquid-usd", "binance-usd", "bybit-usd", "okx-usd"];
+
+/// Which of Velo's eight a hit is from. Binance and Bybit spell their markets out
+/// (`BTCUSDT`, coin-margined `BTCUSD`); OKX names its USDT swaps by coin and its
+/// coin-margined ones `BTCUSD`; Deribit and Hyperliquid have one perpetual a coin.
+/// Every other exchange (and Binance's USDC markets) is in the totals only.
+pub fn oi_venue_of(feed: &str, symbol: &str) -> Option<&'static str> {
+    let usd = symbol.ends_with("USD");
+    match feed {
+        "binance-perp" if usd => Some("binance-usd"),
+        "binance-perp" if symbol.ends_with("USDT") => Some("binance-usdt"),
+        "bybit-perp" if usd => Some("bybit-usd"),
+        "bybit-perp" if symbol.ends_with("USDT") => Some("bybit-usdt"),
+        "okx-perp" if usd => Some("okx-usd"),
+        "okx-perp" => Some("okx-usdt"),
+        "deribit-perp" => Some("deribit-usd"),
+        "hyperliquid-perp" => Some("hyperliquid-usd"),
+        _ => None,
+    }
+}
+
+/// Coins (4 decimals) then dollars (2) of longs and shorts, each of `VENUE_IDS`: longs' coins, shorts' coins, longs' dollars, shorts' dollars.
+pub const VENUE_SCALES: [u8; 32] = [4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2];
+
+/// A day of `liquidation_venue_minute` as the archive files it, one row a coin and minute (generated: VENUE_IDS × the four sums).
+pub const VENUE_DAY_QUERY: &str = "SELECT coin, time, COALESCE(SUM(long_qty) FILTER (WHERE venue = 'binance-usdt'), 0), COALESCE(SUM(long_qty) FILTER (WHERE venue = 'bybit-usdt'), 0), COALESCE(SUM(long_qty) FILTER (WHERE venue = 'okx-usdt'), 0), COALESCE(SUM(long_qty) FILTER (WHERE venue = 'deribit-usd'), 0), COALESCE(SUM(long_qty) FILTER (WHERE venue = 'hyperliquid-usd'), 0), COALESCE(SUM(long_qty) FILTER (WHERE venue = 'binance-usd'), 0), COALESCE(SUM(long_qty) FILTER (WHERE venue = 'bybit-usd'), 0), COALESCE(SUM(long_qty) FILTER (WHERE venue = 'okx-usd'), 0), COALESCE(SUM(short_qty) FILTER (WHERE venue = 'binance-usdt'), 0), COALESCE(SUM(short_qty) FILTER (WHERE venue = 'bybit-usdt'), 0), COALESCE(SUM(short_qty) FILTER (WHERE venue = 'okx-usdt'), 0), COALESCE(SUM(short_qty) FILTER (WHERE venue = 'deribit-usd'), 0), COALESCE(SUM(short_qty) FILTER (WHERE venue = 'hyperliquid-usd'), 0), COALESCE(SUM(short_qty) FILTER (WHERE venue = 'binance-usd'), 0), COALESCE(SUM(short_qty) FILTER (WHERE venue = 'bybit-usd'), 0), COALESCE(SUM(short_qty) FILTER (WHERE venue = 'okx-usd'), 0), COALESCE(SUM(long_usd) FILTER (WHERE venue = 'binance-usdt'), 0), COALESCE(SUM(long_usd) FILTER (WHERE venue = 'bybit-usdt'), 0), COALESCE(SUM(long_usd) FILTER (WHERE venue = 'okx-usdt'), 0), COALESCE(SUM(long_usd) FILTER (WHERE venue = 'deribit-usd'), 0), COALESCE(SUM(long_usd) FILTER (WHERE venue = 'hyperliquid-usd'), 0), COALESCE(SUM(long_usd) FILTER (WHERE venue = 'binance-usd'), 0), COALESCE(SUM(long_usd) FILTER (WHERE venue = 'bybit-usd'), 0), COALESCE(SUM(long_usd) FILTER (WHERE venue = 'okx-usd'), 0), COALESCE(SUM(short_usd) FILTER (WHERE venue = 'binance-usdt'), 0), COALESCE(SUM(short_usd) FILTER (WHERE venue = 'bybit-usdt'), 0), COALESCE(SUM(short_usd) FILTER (WHERE venue = 'okx-usdt'), 0), COALESCE(SUM(short_usd) FILTER (WHERE venue = 'deribit-usd'), 0), COALESCE(SUM(short_usd) FILTER (WHERE venue = 'hyperliquid-usd'), 0), COALESCE(SUM(short_usd) FILTER (WHERE venue = 'binance-usd'), 0), COALESCE(SUM(short_usd) FILTER (WHERE venue = 'bybit-usd'), 0), COALESCE(SUM(short_usd) FILTER (WHERE venue = 'okx-usd'), 0) FROM liquidation_venue_minute WHERE time >= $1 AND time < $2 GROUP BY coin, time ORDER BY coin, time";
+
+/// Created at start (no migration file, spec §5.7b): a row for each coin, venue and
+/// minute that had a hit. Closed days go to the metric files (archive kind `liquidations-venue`).
+pub const VENUE_TABLE: &str = "CREATE TABLE IF NOT EXISTS liquidation_venue_minute (
+    coin TEXT NOT NULL, venue TEXT NOT NULL, time BIGINT NOT NULL,
+    long_qty DOUBLE PRECISION NOT NULL, short_qty DOUBLE PRECISION NOT NULL, long_usd DOUBLE PRECISION NOT NULL, short_usd DOUBLE PRECISION NOT NULL,
+    PRIMARY KEY (coin, venue, time));
+CREATE INDEX IF NOT EXISTS liquidation_venue_minute_time_idx ON liquidation_venue_minute (time);";
+
+pub async fn create_tables(pool: &deadpool_postgres::Pool) -> anyhow::Result<()> {
+    pool.get().await?.batch_execute(VENUE_TABLE).await?;
+    Ok(())
+}
+
+/// The hits of Velo's eight summed by coin, venue and minute, all but those that arrive late.
+pub fn minutes_by_venue(rows: &[(String, Hit)], now: i64) -> Vec<((String, &'static str, i64), Minute)> {
+    let mut sums: HashMap<(String, &'static str, i64), Minute> = HashMap::new();
+    for (ticker, h) in rows.iter().filter(|(_, h)| now - h.time <= LATE_MS) {
+        let Some(venue) = oi_venue_of(h.venue, &h.symbol) else { continue };
+        let m = sums.entry((coin_of(ticker).to_string(), venue, h.time - h.time.rem_euclid(60_000))).or_default();
+        if h.long {
+            m.long_qty += h.qty;
+            m.long_usd += h.qty * h.price;
+        } else {
+            m.short_qty += h.qty;
+            m.short_usd += h.qty * h.price;
+        }
+    }
+    sums.into_iter().collect()
+}
+
+async fn add_venue_minutes(pool: &deadpool_postgres::Pool, sums: &[((String, &'static str, i64), Minute)]) -> Result<(), String> {
+    if sums.is_empty() {
+        return Ok(());
+    }
+    let client = pool.get().await.map_err(|e| e.to_string())?;
+    let coins: Vec<&str> = sums.iter().map(|((c, _, _), _)| c.as_str()).collect();
+    let venues: Vec<&str> = sums.iter().map(|((_, v, _), _)| *v).collect();
+    let times: Vec<i64> = sums.iter().map(|((_, _, t), _)| *t).collect();
+    let col = |f: fn(&Minute) -> f64| sums.iter().map(|(_, m)| f(m)).collect::<Vec<f64>>();
+    let (lq, sq, lu, su) = (col(|m| m.long_qty), col(|m| m.short_qty), col(|m| m.long_usd), col(|m| m.short_usd));
+    client
+        .execute(
+            "INSERT INTO liquidation_venue_minute (coin, venue, time, long_qty, short_qty, long_usd, short_usd)
+             SELECT * FROM UNNEST($1::text[], $2::text[], $3::int8[], $4::float8[], $5::float8[], $6::float8[], $7::float8[])
+             ON CONFLICT (coin, venue, time) DO UPDATE SET long_qty = liquidation_venue_minute.long_qty + EXCLUDED.long_qty, short_qty = liquidation_venue_minute.short_qty + EXCLUDED.short_qty,
+                 long_usd = liquidation_venue_minute.long_usd + EXCLUDED.long_usd, short_usd = liquidation_venue_minute.short_usd + EXCLUDED.short_usd",
+            &[&coins, &venues, &times, &lq, &sq, &lu, &su],
+        )
+        .await
+        .map_err(|e| e.to_string())?;
+    Ok(())
 }
 
 /// A minute's liquidations of one coin, every exchange together.
@@ -335,6 +426,7 @@ async fn trim_old(pool: &deadpool_postgres::Pool) -> Result<(), String> {
     let now = now_ms();
     let gone = client.execute("DELETE FROM liquidation WHERE time < $1", &[&(now - DAY_MS)]).await.map_err(|e| e.to_string())?;
     client.execute("DELETE FROM liquidation_minute WHERE time < $1", &[&(now - MINUTES_KEPT_MS)]).await.map_err(|e| e.to_string())?;
+    client.execute("DELETE FROM liquidation_venue_minute WHERE time < $1", &[&(now - MINUTES_KEPT_MS)]).await.map_err(|e| e.to_string())?;
     if gone > 0 {
         tracing::debug!(rows = gone, "trimmed liquidations older than a day");
     }
@@ -511,12 +603,30 @@ pub struct HistoryParams {
     step: i64,
     from: i64,
     to: Option<i64>,
+    /// Some of `VENUE_IDS`, comma-separated: only those, from the day the server began keeping them apart.
+    venues: Option<String>,
+}
+
+/// The columns of `VENUE_IDS` a list names; an id not among them is refused.
+fn venue_columns(list: &str) -> Result<Vec<usize>, ApiError> {
+    let mut cols = Vec::new();
+    for id in list.split(',').filter(|v| !v.is_empty()) {
+        let at = VENUE_IDS.iter().position(|v| *v == id).ok_or_else(|| ApiError::bad_request(format!("unknown venue: {id}")))?;
+        if !cols.contains(&at) {
+            cols.push(at);
+        }
+    }
+    if cols.is_empty() {
+        return Err(ApiError::bad_request("venues names none"));
+    }
+    Ok(cols)
 }
 
 /// `GET /api/liquidation-history?coin=BTC&step=3600000&from=…`: the coin's
 /// liquidations on every exchange, summed in steps, oldest first: longs and
 /// shorts closed out, in coins and in dollars. `since` is when the server began
-/// keeping them; a step since then that is missing had none.
+/// keeping them; a step since then that is missing had none. With `venues`, only
+/// those of Velo's eight, kept apart since this server began doing so.
 pub async fn history(State(state): State<AppState>, Query(p): Query<HistoryParams>) -> ApiResult<Json<Value>> {
     let collector = state.liquidations.as_ref().ok_or_else(|| ApiError::not_found("liquidations are not being kept on this server"))?;
     if !collector.tickers.iter().any(|t| coin_of(t) == p.coin) {
@@ -531,9 +641,13 @@ pub async fn history(State(state): State<AppState>, Query(p): Query<HistoryParam
     if to <= from || (to - from) / p.step > MAX_BUCKETS {
         return Err(ApiError::bad_request(format!("from..to must span 1 to {MAX_BUCKETS} steps")));
     }
+    let picked = p.venues.as_deref().map(venue_columns).transpose()?;
+    let client = state.pool.get().await?;
+    if let Some(cols) = picked {
+        return venue_history(&state, &client, &p, from, to, &cols).await;
+    }
     // Closed days from the files, the rest from the database.
     let kind = &crate::archive::LIQUIDATIONS;
-    let client = state.pool.get().await?;
     let mut since: Option<i64> = client.query_one("SELECT MIN(time) FROM liquidation_minute WHERE coin = $1", &[&p.coin]).await?.get(0);
     // Before any day is closed, the files hold what came before the database's first day.
     let closed = state.archive.closed(kind).unwrap_or_else(|| since.map_or(i64::MAX, |t| t - t.rem_euclid(DAY_MS)));
@@ -560,6 +674,49 @@ pub async fn history(State(state): State<AppState>, Query(p): Query<HistoryParam
         "coin": p.coin,
         "step": p.step,
         "since": since,
+        "time": out.iter().map(|r| r.0).collect::<Vec<_>>(),
+        "long": col(0),
+        "short": col(1),
+        "longUsd": col(2),
+        "shortUsd": col(3),
+    })))
+}
+
+/// The history of the venues in `cols`: their four sums added up a step at a time.
+async fn venue_history(state: &AppState, client: &tokio_postgres::Client, p: &HistoryParams, from: i64, to: i64, cols: &[usize]) -> ApiResult<Json<Value>> {
+    let kind = &crate::archive::LIQUIDATIONS_VENUE;
+    let mut since: Option<i64> = client.query_one("SELECT MIN(time) FROM liquidation_venue_minute WHERE coin = $1", &[&p.coin]).await?.get(0);
+    let closed = state.archive.closed(kind).unwrap_or_else(|| since.map_or(i64::MAX, |t| t - t.rem_euclid(DAY_MS)));
+    let mut out: Vec<(i64, [f64; 4])> = Vec::new();
+    if from < closed {
+        let kept = state.archive.read(kind, &p.coin, from, to.min(closed), p.step);
+        let n = VENUE_IDS.len();
+        // A venue without a hit in a filed minute is 0 there already; NaN only where nothing was filed.
+        let sum = |row: &[f64], f: usize| cols.iter().map(|&c| row[f * n + c]).filter(|v| v.is_finite()).sum::<f64>();
+        out = crate::archive::buckets(&kept, p.step, VENUE_SCALES.len(), crate::archive::Fold::Sum).into_iter().map(|(t, row)| (t, [sum(&row, 0), sum(&row, 1), sum(&row, 2), sum(&row, 3)])).collect();
+    }
+    if let Some(kept) = state.archive.since(kind, &p.coin) {
+        since = Some(since.map_or(kept, |s| s.min(kept)));
+    }
+    if to > closed {
+        let ids: Vec<&str> = cols.iter().map(|&c| VENUE_IDS[c]).collect();
+        let rows = client
+            .query(
+                "SELECT (time / $4) * $4 AS b, SUM(long_qty), SUM(short_qty), SUM(long_usd), SUM(short_usd)
+                 FROM liquidation_venue_minute WHERE coin = $1 AND time >= $2 AND time < $3 AND venue = ANY($5) GROUP BY b ORDER BY b",
+                &[&p.coin, &from.max(closed), &to, &p.step, &ids],
+            )
+            .await?;
+        out.extend(rows.iter().map(|r| (r.get::<_, i64>(0), [r.get(1), r.get(2), r.get(3), r.get(4)])));
+    }
+    // A step of a filed day where none of these venues had a hit is left out, as the database leaves it.
+    out.retain(|(_, v)| v.iter().any(|x| *x != 0.0));
+    let col = |i: usize| out.iter().map(|r| r.1[i]).collect::<Vec<_>>();
+    Ok(Json(json!({
+        "coin": p.coin,
+        "step": p.step,
+        "since": since,
+        "venues": cols.iter().map(|&c| VENUE_IDS[c]).collect::<Vec<_>>(),
         "time": out.iter().map(|r| r.0).collect::<Vec<_>>(),
         "long": col(0),
         "short": col(1),
@@ -608,6 +765,61 @@ mod tests {
     }
 
     #[test]
+    fn venue_of_maps_feeds_to_oi_ids() {
+        let cases = [
+            (("binance-perp", "BTCUSDT"), Some("binance-usdt")),
+            (("binance-perp", "BTCUSD"), Some("binance-usd")),
+            (("binance-perp", "BTCUSDC"), None),
+            (("bybit-perp", "1000PEPEUSDT"), Some("bybit-usdt")),
+            (("bybit-perp", "BTCUSD"), Some("bybit-usd")),
+            (("okx-perp", "BTC"), Some("okx-usdt")),
+            (("okx-perp", "BTCUSD"), Some("okx-usd")),
+            (("deribit-perp", "BTC"), Some("deribit-usd")),
+            (("hyperliquid-perp", "BTC"), Some("hyperliquid-usd")),
+            (("bitget-perp", "BTCUSDT"), None),
+            (("gate-perp", "BTC"), None),
+        ];
+        for ((feed, symbol), want) in cases {
+            assert_eq!(oi_venue_of(feed, symbol), want, "{feed} {symbol}");
+        }
+        assert!(VENUE_IDS.iter().all(|id| crate::perp_metrics::VENUES.iter().any(|v| v.id() == *id)), "Velo's eight, as open interest names them");
+    }
+
+    #[test]
+    fn minutes_split_by_venue() {
+        let hit = |venue: &'static str, symbol: &str, time: i64, long: bool, qty: f64| ("BTCUSDT".to_string(), Hit { venue, symbol: symbol.into(), time, price: 100.0, qty, long });
+        let rows = vec![hit("binance-perp", "BTCUSDT", 60_001, true, 1.0), hit("okx-perp", "BTC", 60_002, false, 2.0), hit("binance-perp", "BTCUSD", 60_003, true, 4.0), hit("gate-perp", "BTC", 60_004, true, 8.0)];
+        let mut by_venue = minutes_by_venue(&rows, 120_000);
+        by_venue.sort_by_key(|((_, v, _), _)| *v);
+        let got: Vec<(&str, f64, f64)> = by_venue.iter().map(|((_, v, _), m)| (*v, m.long_qty, m.short_qty)).collect();
+        assert_eq!(got, [("binance-usd", 4.0, 0.0), ("binance-usdt", 1.0, 0.0), ("okx-usdt", 0.0, 2.0)], "Gate is left out of the venues");
+        assert!(by_venue.iter().all(|((c, _, t), _)| c == "BTC" && *t == 60_000));
+        let all = minutes(&rows, 120_000);
+        assert_eq!(all.len(), 1);
+        assert_eq!((all[0].1.long_qty, all[0].1.short_qty), (13.0, 2.0), "the totals still count every exchange");
+        assert!(minutes_by_venue(&rows, 60_000 + LATE_MS + 10).is_empty(), "late hits are left out here too");
+    }
+
+    #[test]
+    fn a_venue_list_names_velos_eight_only() {
+        assert_eq!(venue_columns("okx-usd,binance-usdt,okx-usd").ok(), Some(vec![7, 0]));
+        assert!(venue_columns("binance-usdt,gate-perp").is_err());
+        assert!(venue_columns(",").is_err());
+    }
+
+    #[test]
+    fn coin_margined_hits_reach_the_ticker_of_their_coin() {
+        let tickers = vec!["BTCUSDT".to_string()];
+        let hit = |venue: &'static str, symbol: &str| Hit { venue, symbol: symbol.into(), time: 0, price: 1.0, qty: 1.0, long: true };
+        assert_eq!(ticker_of(&tickers, &hit("binance-perp", "BTCUSD")), Some(&tickers[0]));
+        assert_eq!(ticker_of(&tickers, &hit("okx-perp", "BTCUSD")), Some(&tickers[0]));
+        assert_eq!(ticker_of(&tickers, &hit("binance-perp", "BTCUSDT")), Some(&tickers[0]));
+        assert_eq!(ticker_of(&tickers, &hit("okx-perp", "BTC")), Some(&tickers[0]));
+        assert_eq!(ticker_of(&tickers, &hit("kraken-perp", "BTCUSD")), None, "only the exchanges with coin-margined feeds spell it so");
+        assert_eq!(ticker_of(&tickers, &hit("binance-perp", "ETHUSD")), None);
+    }
+
+    #[test]
     fn coins_of_tickers() {
         assert_eq!([coin_of("BTCUSDT"), coin_of("ETHUSDC"), coin_of("SOLUSD"), coin_of("USDT")], ["BTC", "ETH", "SOL", "USDT"]);
     }
@@ -653,6 +865,39 @@ mod tests {
         client.execute("DELETE FROM liquidation WHERE ticker = $1", &[&T]).await.unwrap();
         assert_eq!(left, 3, "the trim removed only what is older than a day");
 
+    }
+
+    /// Velo's eight kept apart beside the totals, and a closed day filed with each venue in its columns.
+    #[tokio::test]
+    #[ignore = "needs a Postgres at DATABASE_URL"]
+    async fn venue_minutes_are_written_and_filed_by_venue() {
+        let url = std::env::var("DATABASE_URL").expect("DATABASE_URL");
+        let pool = deadpool_postgres::Config { url: Some(url), ..Default::default() }.create_pool(Some(deadpool_postgres::Runtime::Tokio1), tokio_postgres::NoTls).unwrap();
+        create_tables(&pool).await.unwrap();
+        let client = pool.get().await.unwrap();
+        const T: &str = "ZZVENUSDT";
+        client.execute("DELETE FROM liquidation_venue_minute WHERE coin = 'ZZVEN'", &[]).await.unwrap();
+        let now = now_ms();
+        let hit = |venue: &'static str, symbol: &str, qty: f64, long: bool| (T.to_string(), Hit { venue, symbol: symbol.into(), time: now - 60_000, price: 10.0, qty, long });
+        let mut batch = vec![hit("binance-perp", T, 1.0, true), hit("binance-perp", "ZZVENUSD", 2.0, false), hit("okx-perp", "ZZVEN", 3.0, true), hit("okx-perp", "ZZVEN", 4.0, true), hit("gate-perp", "ZZVEN", 5.0, true)];
+        insert(&pool, &mut batch).await;
+        let rows = client.query("SELECT venue, long_qty, short_qty, long_usd FROM liquidation_venue_minute WHERE coin = 'ZZVEN' ORDER BY venue", &[]).await.unwrap();
+        let got: Vec<(String, f64, f64, f64)> = rows.iter().map(|r| (r.get(0), r.get(1), r.get(2), r.get(3))).collect();
+        assert_eq!(got, [("binance-usd".into(), 0.0, 2.0, 0.0), ("binance-usdt".into(), 1.0, 0.0, 10.0), ("okx-usdt".into(), 7.0, 0.0, 70.0)]);
+
+        // A day three days back, filed: each venue's sums in its own columns.
+        let day = (now / DAY_MS - 3) * DAY_MS;
+        client.execute("DELETE FROM liquidation_venue_minute WHERE coin = 'ZZVEN'", &[]).await.unwrap();
+        for (venue, lq) in [("bybit-usdt", 1.5), ("okx-usd", 2.5)] {
+            client.execute("INSERT INTO liquidation_venue_minute VALUES ('ZZVEN', $1, $2, $3, 0, $4, 0)", &[&venue, &(day + 60_000), &lq, &(lq * 10.0)]).await.unwrap();
+        }
+        let filed = client.query(VENUE_DAY_QUERY, &[&day, &(day + DAY_MS)]).await.unwrap();
+        client.execute("DELETE FROM liquidation_venue_minute WHERE coin = 'ZZVEN'", &[]).await.unwrap();
+        let row = filed.iter().find(|r| r.get::<_, String>(0) == "ZZVEN").expect("the coin's minute");
+        let at = |i: usize| row.get::<_, f64>(i + 2);
+        let (bybit, okx_usd) = (VENUE_IDS.iter().position(|v| *v == "bybit-usdt").unwrap(), VENUE_IDS.iter().position(|v| *v == "okx-usd").unwrap());
+        assert_eq!((at(bybit), at(okx_usd), at(16 + okx_usd), at(8 + bybit), at(0)), (1.5, 2.5, 25.0, 0.0, 0.0));
+        assert_eq!(row.len(), 2 + VENUE_SCALES.len());
     }
 
     /// A whole session against a stand-in exchange: it subscribes, passes on a

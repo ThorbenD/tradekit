@@ -282,6 +282,8 @@ async fn main() -> anyhow::Result<()> {
                 Some(oi) => Some(volume::Recorder::start(work.clone(), oi.clone(), archive.clone(), &doh).await?),
                 None => None,
             };
+            // Its per-venue minutes, created before the collector writes them (spec §5.7b).
+            liquidations::create_tables(&work).await?;
             let perp_metrics = match &open_interest {
                 Some(oi) => Some(perp_metrics::Recorder::start(work.clone(), oi.clone(), archive.clone(), &doh).await?),
                 None => None,

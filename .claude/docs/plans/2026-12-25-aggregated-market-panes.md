@@ -214,9 +214,9 @@ plus a test that a newly added `oi` study serialises as `oi:x255…` (defaults V
 - Table `liquidation_venue_minute(coin, venue, time, long_qty, short_qty, long_usd, short_usd, PRIMARY KEY (coin, venue, time))`, venue = `OiVenue` id.
 - Produces: `pub fn oi_venue_of(feed: &str, symbol: &str) -> Option<&'static str>` (e.g. `("binance-perp","BTCUSDT") → "binance-usdt"`, `("okx-perp","BTC-USD-SWAP") → "okx-usd"`); `minutes_by_venue(rows, now) -> Vec<((String, &'static str, i64), Minute)>`.
 
-- [ ] **Step 1: Failing tests** `venue_of_maps_feeds_to_oi_ids` and `minutes_split_by_venue` (two hits same minute different venues → two rows; existing `minutes()` totals unchanged). Feeds outside VELO8 (Bitget, Gate…) still map to their own ids or `None` and still feed `liquidation_minute`.
-- [ ] **Step 2–4:** implement; `/api/liquidation-history` accepts `venues` (default: legacy totals when absent).
-- [ ] **Step 5:** Commit.
+- [x] **Step 1: Failing tests** `venue_of_maps_feeds_to_oi_ids` and `minutes_split_by_venue` (two hits same minute different venues → two rows; existing `minutes()` totals unchanged). Feeds outside VELO8 (Bitget, Gate…) still map to their own ids or `None` and still feed `liquidation_minute`.
+- [x] **Step 2–4:** implement; `/api/liquidation-history` accepts `venues` (default: legacy totals when absent).
+- [x] **Step 5:** Commit.
 
 ### Task 3.2: Coin-margined liquidation feeds
 

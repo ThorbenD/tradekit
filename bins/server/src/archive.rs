@@ -40,6 +40,8 @@ pub const FUNDING: Kind = Kind { name: "funding", step: HOUR, scales: &[6], fold
 pub const OPEN_INTEREST: Kind = Kind { name: "open-interest", step: HOUR, scales: &[4; 15], fold: Fold::Last };
 /// Coins then dollars traded on each of `volume::Market::ALL`, summed.
 pub const VOLUME: Kind = Kind { name: "volume", step: MINUTE, scales: &crate::volume::SCALES, fold: Fold::Sum };
+/// Longs' and shorts' coins and dollars on each of Velo's eight perpetuals (`liquidations::VENUE_IDS`), summed.
+pub const LIQUIDATIONS_VENUE: Kind = Kind { name: "liquidations-venue", step: MINUTE, scales: &crate::liquidations::VENUE_SCALES, fold: Fold::Sum };
 /// Each of Velo's eight perpetuals' premium (percent) and funding (percent an hour), the minute's average.
 pub const PERP_AVG: Kind = Kind { name: "perp-avg", step: MINUTE, scales: &crate::perp_metrics::AVG_SCALES, fold: Fold::Mean };
 /// The same as the minute ended, and each one's index price.
@@ -339,7 +341,7 @@ pub struct Source {
     pub drop: Option<&'static str>,
 }
 
-pub const SOURCES: [Source; 7] = [
+pub const SOURCES: [Source; 8] = [
     Source {
         kind: &LIQUIDATIONS,
         day: "SELECT coin, time, long_qty, short_qty, long_usd, short_usd FROM liquidation_minute WHERE time >= $1 AND time < $2 ORDER BY coin, time",
@@ -365,6 +367,7 @@ pub const SOURCES: [Source; 7] = [
         drop: None,
     },
     Source { kind: &VOLUME, day: crate::volume::DAY_QUERY, venues: false, drop: Some("volume_minute") },
+    Source { kind: &LIQUIDATIONS_VENUE, day: crate::liquidations::VENUE_DAY_QUERY, venues: false, drop: Some("liquidation_venue_minute") },
     // Both kinds come from one table: perp_metrics.rs drops its rows once both have the day.
     Source { kind: &PERP_AVG, day: crate::perp_metrics::DAY_QUERY_AVG, venues: false, drop: None },
     Source { kind: &PERP_LAST, day: crate::perp_metrics::DAY_QUERY_LAST, venues: false, drop: None },
