@@ -117,10 +117,15 @@ pub fn parse_okx_funding(v: &Value) -> Option<(f64, f64)> {
     rate.is_finite().then_some((rate, hours))
 }
 
-/// OKX's `mark-price` and `index-tickers`, with the funding last read.
-pub fn parse_okx(mark: &Value, index: &Value, funding: Option<(f64, f64)>) -> Option<Reading> {
+/// OKX's `mark-price?instType=SWAP`: every swap's mark in one answer, by `instId`.
+pub fn okx_marks(v: &Value) -> HashMap<String, f64> {
+    v["data"].as_array().into_iter().flatten().filter_map(|m| Some((m["instId"].as_str()?.to_string(), m["markPx"].as_str()?.parse::<f64>().ok().filter(|p| p.is_finite())?))).collect()
+}
+
+/// A swap's mark from `okx_marks`, its `index-tickers`, and the funding last read.
+pub fn parse_okx(mark: Option<f64>, index: &Value, funding: Option<(f64, f64)>) -> Option<Reading> {
     let (rate, interval_h) = funding.unwrap_or((f64::NAN, 8.0));
-    Reading { mark: num(&mark["data"][0]["markPx"]), index: num(&index["data"][0]["idxPx"]), funding: rate, interval_h }.checked()
+    Reading { mark: mark?, index: num(&index["data"][0]["idxPx"]), funding: rate, interval_h }.checked()
 }
 
 /// Deribit's book summary: the perpetual's index is its estimated delivery
@@ -281,8 +286,8 @@ async fn write(pool: &deadpool_postgres::Pool, rows: &[(String, i64, [Option<Row
 
 /// How often this module's own venues are read; the open interest recorder reads the rest as often.
 const POLL: Duration = Duration::from_secs(15);
-/// OKX's funding is read every this many polls.
-const FUNDING_EVERY: u64 = 4;
+/// OKX's funding is read every this many polls: it moves slowly, and each read is a request a swap.
+const FUNDING_EVERY: u64 = 8;
 /// A venue that does not list a coin is asked again after this long.
 const UNLISTED_FOR: Duration = Duration::from_secs(3_600);
 
@@ -353,6 +358,14 @@ impl Recorder {
                     && let Ok(mut p) = self.binance_periods.lock() {
                         *p = crate::funding::parse_binance_periods(&v);
                     }
+            // Every OKX swap's mark in one request; only the index is asked for a coin at a time.
+            let marks: Arc<HashMap<String, f64>> = Arc::new(match self.http.get(&format!("{}/api/v5/public/mark-price?instType=SWAP", oi::OKX)).await {
+                Ok(v) => okx_marks(&v),
+                Err(e) => {
+                    tracing::debug!(error = %e, "OKX marks not read");
+                    HashMap::new()
+                }
+            });
             let mut reads = tokio::task::JoinSet::new();
             for name in &coins {
                 let Some(coin) = Coin::parse(name) else { continue };
@@ -363,9 +376,9 @@ impl Recorder {
                     if self.skipped(name, venue) || (venue == OiVenue::OkxUsd && coin.mult != 1.0) {
                         continue;
                     }
-                    let (me, coin) = (self.clone(), coin.clone());
+                    let (me, coin, marks) = (self.clone(), coin.clone(), marks.clone());
                     let funding = tick.is_multiple_of(FUNDING_EVERY);
-                    reads.spawn(async move { me.read(venue, &coin, funding).await });
+                    reads.spawn(async move { me.read(venue, &coin, funding, &marks).await });
                 }
             }
             while reads.join_next().await.is_some() {}
@@ -377,7 +390,7 @@ impl Recorder {
     }
 
     /// One of this module's own venues, into the minute.
-    async fn read(&self, venue: OiVenue, coin: &Coin, funding: bool) {
+    async fn read(&self, venue: OiVenue, coin: &Coin, funding: bool, marks: &HashMap<String, f64>) {
         let name = &coin.name;
         let result: Result<Option<Reading>, String> = async {
             Ok(match venue {
@@ -394,16 +407,14 @@ impl Recorder {
                             all.insert((name.clone(), venue), f);
                         }
                     }
-                    let mark_url = format!("{}/api/v5/public/mark-price?instType=SWAP&instId={inst}-SWAP", oi::OKX);
-                    let index_url = format!("{}/api/v5/market/index-tickers?instId={inst}", oi::OKX);
-                    let (mark, index) = tokio::join!(self.http.get(&mark_url), self.http.get(&index_url));
-                    let (mark, index) = (mark?, index?);
-                    if mark["code"] != "0" || mark["data"].as_array().is_none_or(|d| d.is_empty()) {
-                        return Ok(None);
-                    }
+                    // A swap missing from a whole answer is not listed; no answer at all says nothing.
+                    let Some(&mark) = marks.get(&format!("{inst}-SWAP")) else {
+                        return if marks.is_empty() { Err("OKX marks not read".to_string()) } else { Ok(None) };
+                    };
+                    let index = self.http.get(&format!("{}/api/v5/market/index-tickers?instId={inst}", oi::OKX)).await?;
                     let f = self.okx_funding.lock().ok().and_then(|all| all.get(&(name.clone(), venue)).copied());
                     // OKX counts a thousand-coin contract's index per single coin.
-                    parse_okx(&mark, &index, f).map(|r| Reading { mark: r.mark * coin.mult, index: r.index * coin.mult, ..r })
+                    parse_okx(Some(mark), &index, f).map(|r| Reading { mark: r.mark * coin.mult, index: r.index * coin.mult, ..r })
                 }
             })
         }
@@ -1182,7 +1193,9 @@ mod tests {
         assert!(close(r.mark, 49648.46) && close(r.index, 49675.52) && r.funding == 0.0 && r.interval_h == 8.0);
         let f = parse_okx_funding(&v(r#"{"code":"0","data":[{"instId":"BTC-USDT-SWAP","fundingRate":"0.0000050096221848","fundingTime":"1798329600000","nextFundingTime":"1798358400000","prevFundingTime":"1798300800000"}]}"#)).unwrap();
         assert_eq!(f, (0.0000050096221848, 8.0));
-        let r = parse_okx(&v(r#"{"code":"0","data":[{"instId":"BTC-USDT-SWAP","markPx":"49650.2"}]}"#), &v(r#"{"code":"0","data":[{"instId":"BTC-USDT","idxPx":"49675.8"}]}"#), Some(f)).unwrap();
+        let marks = okx_marks(&v(r#"{"code":"0","data":[{"instId":"BTC-USDT-SWAP","instType":"SWAP","markPx":"49650.2","ts":"1"},{"instId":"BTC-USD-SWAP","instType":"SWAP","markPx":"49640","ts":"1"},{"instId":"ETH-USDT-SWAP","markPx":"x"}]}"#));
+        assert_eq!((marks.len(), marks.get("BTC-USD-SWAP")), (2, Some(&49640.0)), "every swap from one answer; a mark that is no number is left out");
+        let r = parse_okx(marks.get("BTC-USDT-SWAP").copied(), &v(r#"{"code":"0","data":[{"instId":"BTC-USDT","idxPx":"49675.8"}]}"#), Some(f)).unwrap();
         assert!(close(r.mark, 49650.2) && close(r.index, 49675.8) && close(r.funding, 0.0000050096221848));
         let r = parse_deribit(&v(r#"{"result":[{"instrument_name":"BTC-PERPETUAL","mark_price":49647.35,"estimated_delivery_price":49633.73,"funding_8h":7.308e-05}]}"#)).unwrap();
         assert!(close(r.mark, 49647.35) && close(r.index, 49633.73) && close(r.funding, 7.308e-05) && r.interval_h == 8.0);
@@ -1200,7 +1213,7 @@ mod tests {
         assert!(parse_deribit(&v(r#"{"result":[{"mark_price":100,"estimated_delivery_price":"NaN"}]}"#)).is_none());
         assert!(parse_bybit(&v(r#"{"retCode":10001,"result":{}}"#)).is_none());
         // A rate missing leaves the premium.
-        let r = parse_okx(&v(r#"{"data":[{"markPx":"101"}]}"#), &v(r#"{"data":[{"idxPx":"100"}]}"#), None).unwrap();
+        let r = parse_okx(Some(101.0), &v(r#"{"data":[{"idxPx":"100"}]}"#), None).unwrap();
         assert!(close(r.premium(), 1.0) && r.funding_per_hour().is_nan());
     }
 
