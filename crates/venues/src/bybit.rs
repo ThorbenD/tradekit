@@ -169,20 +169,43 @@ pub use liquidations::{LIQUIDATIONS, LIQUIDATIONS_INVERSE};
 mod liquidations {
     use serde_json::{json, Value};
 
-    use crate::feed::{coin_of, Hit, Lookup, LiquidationFeed, secs, number};
+    use crate::feed::{coin_of, Hit, Lookup, LiquidationFeed, Prepare, secs, number};
 
     pub const LIQUIDATIONS: LiquidationFeed = LiquidationFeed { ping: Some((|| r#"{"op":"ping"}"#.into(), secs(15))), silence: secs(60), ..LiquidationFeed::new("bybit-perp", "wss://stream.bybit.com/v5/public/linear", subscribe, parse) };
 
-    /// The inverse perpetuals (`BTCUSD`) on their own socket, Bybit's hits like the rest.
-    pub const LIQUIDATIONS_INVERSE: LiquidationFeed = LiquidationFeed { ping: Some((|| r#"{"op":"ping"}"#.into(), secs(15))), silence: secs(120), ..LiquidationFeed::new("bybit-inverse", "wss://stream.bybit.com/v5/public/inverse", subscribe_inverse, parse_inverse) };
+    /// The inverse perpetuals (`BTCUSD`) on their own socket, Bybit's hits like the rest;
+    /// only the coins Bybit lists one for are asked for.
+    pub const LIQUIDATIONS_INVERSE: LiquidationFeed = LiquidationFeed {
+        ping: Some((|| r#"{"op":"ping"}"#.into(), secs(15))),
+        silence: secs(120),
+        prepare: Some(Prepare { url: "https://api.bybit.com/v5/market/instruments-info?category=inverse", read: |v, lookup| lookup.sizes = inverse_perpetuals(v) }),
+        ..LiquidationFeed::new("bybit-inverse", "wss://stream.bybit.com/v5/public/inverse", subscribe_inverse, parse_inverse)
+    };
+
+    /// The inverse perpetuals trading, by symbol (`BTCUSD`); their quarterlies left out.
+    pub fn inverse_perpetuals(v: &Value) -> std::collections::HashMap<String, f64> {
+        v["result"]["list"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|i| i["contractType"] == "InversePerpetual" && i["status"] == "Trading")
+            .filter_map(|i| Some((i["symbol"].as_str()?.to_string(), 1.0)))
+            .collect()
+    }
 
     /// One topic a frame: Bybit refuses a whole frame over one topic it does not know.
     fn subscribe(tickers: &[String], _: &Lookup) -> Vec<String> {
         tickers.iter().map(|t| json!({ "op": "subscribe", "args": [format!("allLiquidation.{t}")] }).to_string()).collect()
     }
 
-    fn subscribe_inverse(tickers: &[String], _: &Lookup) -> Vec<String> {
-        tickers.iter().map(|t| json!({ "op": "subscribe", "args": [format!("allLiquidation.{}USD", coin_of(t))] }).to_string()).collect()
+    fn subscribe_inverse(tickers: &[String], lookup: &Lookup) -> Vec<String> {
+        tickers
+            .iter()
+            .map(|t| format!("{}USD", coin_of(t)))
+            // No list read: every coin asked, as a topic Bybit does not know is only refused.
+            .filter(|s| lookup.sizes.is_empty() || lookup.sizes.contains_key(s))
+            .map(|s| json!({ "op": "subscribe", "args": [format!("allLiquidation.{s}")] }).to_string())
+            .collect()
     }
 
     /// An inverse contract is a dollar: `v` dollars at `p` are `v / p` coins.

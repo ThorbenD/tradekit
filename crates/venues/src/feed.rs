@@ -327,6 +327,11 @@ mod tests {
         assert_eq!(hits, [Hit { venue: "bybit-perp", symbol: "BTCUSD".into(), time: 1798318000100, price: 50000.0, qty: 0.01, long: true }]);
         assert_eq!((feed.subscribe)(&["BTCUSDT".to_string(), "SOLUSDT".to_string()], &Lookup::default()), [r#"{"args":["allLiquidation.BTCUSD"],"op":"subscribe"}"#, r#"{"args":["allLiquidation.SOLUSD"],"op":"subscribe"}"#]);
         assert!(feed.url.ends_with("/v5/public/inverse"));
+        // Bybit's list: SOL has an inverse perpetual, XAU none, BTC a quarterly besides.
+        let info = serde_json::from_str(r#"{"retCode":0,"result":{"category":"inverse","list":[{"symbol":"BTCUSD","contractType":"InversePerpetual","status":"Trading"},{"symbol":"BTCUSDH27","contractType":"InverseFutures","status":"Trading"},{"symbol":"SOLUSD","contractType":"InversePerpetual","status":"Trading"}]}}"#).unwrap();
+        let mut lookup = Lookup::default();
+        (feed.prepare.unwrap().read)(&info, &mut lookup);
+        assert_eq!((feed.subscribe)(&["BTCUSDT".to_string(), "XAUUSDT".to_string(), "SOLUSDT".to_string()], &lookup), [r#"{"args":["allLiquidation.BTCUSD"],"op":"subscribe"}"#, r#"{"args":["allLiquidation.SOLUSD"],"op":"subscribe"}"#], "no topic for a coin without one");
     }
 
     #[test]

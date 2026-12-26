@@ -256,31 +256,44 @@ pub fn rows(bars: &[(Market, Vec<Bar>)]) -> Vec<(i64, [f64; WIDTH])> {
     out.into_iter().collect()
 }
 
-/// Each step's coins and dollars summed over `markets`, and how many of them
-/// had a bar in it; a step none of them traded in is left out.
-pub fn sums(rows: &[(i64, Vec<f64>)], markets: &[Market]) -> Vec<(i64, f64, f64, u32)> {
-    rows.iter()
-        .filter_map(|(t, row)| {
-            let (mut base, mut quote, mut n) = (0.0, 0.0, 0);
-            for m in markets {
-                let (b, q) = (row[m.column()], row[m.column() + Market::ALL.len()]);
-                if b.is_finite() && q.is_finite() {
-                    base += b;
-                    quote += q;
-                    n += 1;
-                }
+/// Each step's coins and dollars summed over `markets` from the rows in it (a
+/// minute's, or an hour's where only hours are kept), and the fewest of them that
+/// had a bar in any one of those rows: a market missing for ten minutes of a
+/// quarter counts it short, so the chart can mark the quarter. A step none of
+/// them traded in is left out.
+pub fn sums(rows: &[(i64, Vec<f64>)], step: i64, markets: &[Market]) -> Vec<(i64, f64, f64, u32)> {
+    let mut out: Vec<(i64, f64, f64, u32)> = Vec::new();
+    for (t, row) in rows {
+        let (mut base, mut quote, mut n) = (0.0, 0.0, 0);
+        for m in markets {
+            let (b, q) = (row[m.column()], row[m.column() + Market::ALL.len()]);
+            if b.is_finite() && q.is_finite() {
+                base += b;
+                quote += q;
+                n += 1;
             }
-            (n > 0).then_some((*t, base, quote, n))
-        })
-        .collect()
+        }
+        if n == 0 {
+            continue;
+        }
+        let at = t - t.rem_euclid(step);
+        match out.last_mut() {
+            Some(last) if last.0 == at => {
+                last.1 += base;
+                last.2 += quote;
+                last.3 = last.3.min(n);
+            }
+            _ => out.push((at, base, quote, n)),
+        }
+    }
+    out
 }
 
-/// Kept rows summed into steps of `step`. A row longer than the step (an hour
-/// filed where only hours are kept) is left out: its sum in one of four
+/// The kept rows a chart of `step` is summed from. A row longer than the step (an
+/// hour filed where only hours are kept) is left out: its sum in one of four
 /// quarters would show a fourfold spike, so the chart shows a gap instead.
-pub fn steps_of(kept: &[(i64, i64, Vec<f64>)], step: i64) -> Vec<(i64, Vec<f64>)> {
-    let fine: Vec<_> = kept.iter().filter(|r| r.1 <= step).cloned().collect();
-    archive::buckets(&fine, step, WIDTH, archive::Fold::Sum)
+pub fn rows_for(kept: &[(i64, i64, Vec<f64>)], step: i64) -> Vec<(i64, Vec<f64>)> {
+    kept.iter().filter(|r| r.1 <= step).map(|r| (r.0, r.2.clone())).collect()
 }
 
 /// How far back a coin is filled at a minute, and at an hour.
@@ -310,6 +323,15 @@ const SETTLE: Duration = Duration::from_secs(5);
 /// Minutes read each time: the forming one and the two before, corrected as the exchange settles them.
 const RECENT: i64 = 3;
 
+/// Rows of every market a minute, flat ($3, $4: `$5` figures a row), each market's
+/// figure over the kept one, the kept one where it has none.
+const UPSERT: &str = "INSERT INTO volume_minute (coin, time, base, quote)
+     SELECT $1, t.time, ($3::float8[])[((t.i - 1) * $5 + 1):(t.i * $5)], ($4::float8[])[((t.i - 1) * $5 + 1):(t.i * $5)]
+     FROM UNNEST($2::bigint[]) WITH ORDINALITY AS t(time, i)
+     ON CONFLICT (coin, time) DO UPDATE SET
+       base = ARRAY(SELECT CASE WHEN n = 'NaN' THEN o ELSE n END FROM UNNEST(EXCLUDED.base, volume_minute.base) AS x(n, o)),
+       quote = ARRAY(SELECT CASE WHEN n = 'NaN' THEN o ELSE n END FROM UNNEST(EXCLUDED.quote, volume_minute.quote) AS x(n, o))";
+
 pub(crate) const TABLE: &str = "CREATE TABLE IF NOT EXISTS volume_minute (
     coin  TEXT             NOT NULL CHECK (coin ~ '^[A-Z0-9]{1,20}$'),
     time  BIGINT           NOT NULL,
@@ -325,12 +347,12 @@ pub const DAY_QUERY: &str = "SELECT coin, time, base[1], base[2], base[3], base[
 pub struct Recorder {
     pool: deadpool_postgres::Pool,
     http: Http,
-    oi: Arc<oi::Recorder>,
+    /// Catch-ups and backfills: within a backfill's share of each exchange.
+    history: Http,
+    /// The coins recorded: the server's configured list, not every coin a chart asked for,
+    /// so the load on the exchanges is what that list makes it.
+    coins: Vec<String>,
     archive: Arc<archive::Archive>,
-    /// Coins caught up since the server started.
-    filled: Mutex<HashSet<String>>,
-    /// One coin's history at a time, so a dozen coins starting do not crowd the exchanges.
-    filling: tokio::sync::Mutex<()>,
     /// Markets found not to list a coin, and when: not asked again every minute.
     unlisted: Mutex<std::collections::HashMap<(String, Market), std::time::Instant>>,
 }
@@ -339,22 +361,29 @@ pub struct Recorder {
 const UNLISTED_FOR: Duration = Duration::from_secs(6 * 3600);
 
 impl Recorder {
-    pub async fn start(pool: deadpool_postgres::Pool, oi: Arc<oi::Recorder>, archive: Arc<archive::Archive>, doh: &Arc<crate::dns::Doh>) -> anyhow::Result<Arc<Self>> {
+    /// Before the archive starts: it holds the kind's days open until the catch-up is in.
+    pub async fn start(pool: deadpool_postgres::Pool, coins: Vec<String>, archive: Arc<archive::Archive>, doh: &Arc<crate::dns::Doh>) -> anyhow::Result<Arc<Self>> {
         pool.get().await?.batch_execute(TABLE).await?;
-        let recorder = Arc::new(Self { pool, http: Http::new(doh)?, oi, archive, filled: Mutex::new(HashSet::new()), filling: tokio::sync::Mutex::new(()), unlisted: Mutex::new(Default::default()) });
+        archive.hold(&archive::VOLUME);
+        let recorder = Arc::new(Self { pool, http: Http::new(doh)?, history: Http::history(doh)?, coins, archive, unlisted: Mutex::new(Default::default()) });
         tokio::spawn(recorder.clone().poll());
+        tokio::spawn(recorder.clone().fill());
         Ok(recorder)
     }
 
     pub fn coins(&self) -> Vec<String> {
-        self.oi.coins()
+        self.coins.clone()
     }
 
     async fn fetch(&self, market: Market, coin: &Coin, step: i64, from: i64, until: i64) -> Result<Vec<Bar>, String> {
+        Self::fetch_on(&self.http, market, coin, step, from, until).await
+    }
+
+    async fn fetch_on(http: &Http, market: Market, coin: &Coin, step: i64, from: i64, until: i64) -> Result<Vec<Bar>, String> {
         let Some(ask) = ask(market, coin, step, from, until) else { return Ok(Vec::new()) };
         let v = match ask {
-            Ask::Get(url) => self.http.get(&url).await?,
-            Ask::Post(body) => self.http.post(oi::HYPERLIQUID, &body).await?,
+            Ask::Get(url) => http.get(&url).await?,
+            Ask::Post(body) => http.post(oi::HYPERLIQUID, &body).await?,
         };
         Ok(parse(market, coin, &v))
     }
@@ -368,9 +397,6 @@ impl Recorder {
             let minute = now_ms() - now_ms().rem_euclid(MINUTE);
             for name in self.coins() {
                 let Some(coin) = Coin::parse(&name) else { continue };
-                if self.filled.lock().map(|mut f| f.insert(name.clone())).unwrap_or(false) {
-                    tokio::spawn(self.clone().fill(coin.clone()));
-                }
                 let mut reads = JoinSet::new();
                 for market in Market::ALL {
                     if self.unlisted.lock().is_ok_and(|u| u.get(&(name.clone(), market)).is_some_and(|at| at.elapsed() < UNLISTED_FOR)) {
@@ -410,25 +436,7 @@ impl Recorder {
 
     /// Rows into the table, each market's figure over what was kept, kept where it has none.
     async fn write(&self, coin: &str, rows: &[(i64, [f64; WIDTH])]) -> Result<(), String> {
-        if rows.is_empty() {
-            return Ok(());
-        }
-        let client = self.pool.get().await.map_err(|e| e.to_string())?;
-        let n = Market::ALL.len();
-        for (time, row) in rows {
-            let (base, quote) = (row[..n].to_vec(), row[n..].to_vec());
-            client
-                .execute(
-                    "INSERT INTO volume_minute (coin, time, base, quote) VALUES ($1, $2, $3, $4)
-                     ON CONFLICT (coin, time) DO UPDATE SET
-                       base = ARRAY(SELECT CASE WHEN n = 'NaN' THEN o ELSE n END FROM UNNEST(EXCLUDED.base, volume_minute.base) AS x(n, o)),
-                       quote = ARRAY(SELECT CASE WHEN n = 'NaN' THEN o ELSE n END FROM UNNEST(EXCLUDED.quote, volume_minute.quote) AS x(n, o))",
-                    &[&coin, time, &base, &quote],
-                )
-                .await
-                .map_err(|e| e.to_string())?;
-        }
-        Ok(())
+        write_rows(&self.pool, coin, rows).await
     }
 
     /// The day not yet closed into the files starts here.
@@ -439,35 +447,46 @@ impl Recorder {
         })
     }
 
-    /// A coin's history at each start: first the minutes of the days not yet
-    /// filed (the ones the server was away for among them) into the table, so
-    /// today's chart is whole within a minute or two; then, once per level, the
-    /// hours and minutes before into the files.
-    async fn fill(self: Arc<Self>, coin: Coin) {
-        let _one = self.filling.lock().await;
-        let name = coin.name.clone();
+    /// The history at each start, one read at a time with perp_metrics.rs's: first
+    /// every coin's minutes of the days not yet filed (the ones the server was away
+    /// for among them) into the table, so today's chart is whole and no such day is
+    /// filed with a hole; then, once per level, the hours and minutes before into the files.
+    async fn fill(self: Arc<Self>) {
+        tokio::time::sleep(archive::HISTORY_WAIT).await;
+        let coins: Vec<Coin> = self.coins.iter().filter_map(|c| Coin::parse(c)).collect();
+        {
+            let _lane = archive::HISTORY_LANE.lock().await;
+            for coin in &coins {
+                self.catch_up(coin).await;
+            }
+        }
+        self.archive.release(&archive::VOLUME);
+        for coin in &coins {
+            let _lane = archive::HISTORY_LANE.lock().await;
+            let (now, open) = (now_ms(), self.open_day());
+            if !self.archive.filled(&archive::VOLUME, &coin.name, HOUR) {
+                let hours_from = now - BACKFILL_HOURS_MS;
+                self.backfill(coin, HOUR, hours_from - hours_from.rem_euclid(HOUR), open).await;
+            }
+            if !self.archive.filled(&archive::VOLUME, &coin.name, MINUTE) {
+                self.backfill(coin, MINUTE, (now - BACKFILL_MINUTES_MS).max(0) / DAY * DAY, open).await;
+            }
+        }
+    }
+
+    /// The whole open stretch, not from the newest row: the poll has written the
+    /// last minutes already, and the hole lies before them. Rows already kept are
+    /// only overwritten where a market answered.
+    async fn catch_up(&self, coin: &Coin) {
         let open = self.open_day();
-        // The whole open stretch, not from the newest row: the poll has written
-        // the last minutes already, and the hole lies before them. Rows already
-        // kept are only overwritten where a market answered.
         let mut per_market = Vec::new();
         for market in Market::ALL {
-            per_market.push((market, self.range(market, &coin, MINUTE, open, now_ms()).await.0));
+            per_market.push((market, self.range(market, coin, MINUTE, open, now_ms()).await.0));
         }
-        if let Err(e) = self.write(&name, &rows(&per_market)).await {
-            tracing::error!(coin = %name, error = %e, "catching up volume");
+        if let Err(e) = self.write(&coin.name, &rows(&per_market)).await {
+            tracing::error!(coin = %coin.name, error = %e, "catching up volume");
         }
-        tracing::info!(coin = %name, from = open, "volume caught up");
-        // Each level once, marked only when every market answered every page, so a
-        // fill a restart or an exchange broke off is done again at the next start.
-        let now = now_ms();
-        if !self.archive.filled(&archive::VOLUME, &name, HOUR) {
-            let hours_from = now - BACKFILL_HOURS_MS;
-            self.backfill(&coin, HOUR, hours_from - hours_from.rem_euclid(HOUR), open).await;
-        }
-        if !self.archive.filled(&archive::VOLUME, &name, MINUTE) {
-            self.backfill(&coin, MINUTE, (now - BACKFILL_MINUTES_MS).max(0) / DAY * DAY, open).await;
-        }
+        tracing::info!(coin = %coin.name, from = open, "volume caught up");
     }
 
     /// `step` bars before `until` into the files, under anything kept there.
@@ -505,7 +524,7 @@ impl Recorder {
         let mut at = from;
         let mut tries = 0;
         while at < until {
-            match self.fetch(market, coin, step, at, until).await {
+            match Self::fetch_on(&self.history, market, coin, step, at, until).await {
                 Ok(page) => {
                     let end = (at + market.page() * step).min(until);
                     // Past its first bar a quiet step is zero; before it, unknown.
@@ -534,6 +553,23 @@ impl Recorder {
     }
 }
 
+/// Rows into the table in one statement a thousand (spec §5.7a: a catch-up writes a day of
+/// them), each market's figure over what was kept, kept where it has none.
+async fn write_rows(pool: &deadpool_postgres::Pool, coin: &str, rows: &[(i64, [f64; WIDTH])]) -> Result<(), String> {
+    if rows.is_empty() {
+        return Ok(());
+    }
+    let client = pool.get().await.map_err(|e| e.to_string())?;
+    let n = Market::ALL.len();
+    for chunk in rows.chunks(1_000) {
+        let times: Vec<i64> = chunk.iter().map(|r| r.0).collect();
+        let base: Vec<f64> = chunk.iter().flat_map(|r| r.1[..n].iter().copied()).collect();
+        let quote: Vec<f64> = chunk.iter().flat_map(|r| r.1[n..].iter().copied()).collect();
+        client.execute(UPSERT, &[&coin, &times, &base, &quote, &(n as i64)]).await.map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
 #[derive(Deserialize)]
 pub struct Params {
     coin: String,
@@ -556,7 +592,7 @@ pub async fn candles(State(state): State<AppState>, Query(p): Query<Params>) -> 
     if !oi::STEPS.contains(&p.step) {
         return Err(ApiError::bad_request("step is one of 60000, 300000, 900000, 1800000, 3600000 or 86400000 ms"));
     }
-    let markets: Vec<Market> = p.venues.split(',').filter(|s| !s.is_empty()).map(|s| Market::parse(s).ok_or_else(|| ApiError::bad_request(format!("unknown market: {s}")))).collect::<Result<_, _>>()?;
+    let mut markets: Vec<Market> = p.venues.split(',').filter(|s| !s.is_empty()).map(|s| Market::parse(s).ok_or_else(|| ApiError::bad_request(format!("unknown market: {s}")))).collect::<Result<_, _>>()?;
     if markets.is_empty() {
         return Err(ApiError::bad_request("venues names at least one market"));
     }
@@ -565,7 +601,11 @@ pub async fn candles(State(state): State<AppState>, Query(p): Query<Params>) -> 
     if to <= from || (to - from) / p.step > oi::MAX_BUCKETS {
         return Err(ApiError::bad_request(format!("from..to must span 1 to {} steps", oi::MAX_BUCKETS)));
     }
-    let key = format!("{}|{}|{from}|{}|{}", coin.name, p.step, p.venues, p.to.is_some());
+    // Each market once, however listed: summed once, and one answer kept for the same set.
+    markets.sort_by_key(|m| m.column());
+    markets.dedup_by_key(|m| m.column());
+    let ids: Vec<&str> = markets.iter().map(|m| m.id()).collect();
+    let key = format!("{}|{}|{from}|{}|{}", coin.name, p.step, ids.join(","), p.to.is_some());
     if let Some(answer) = p.to.is_none().then(|| recent(&key)).flatten() {
         return Ok(Json(answer));
     }
@@ -573,23 +613,20 @@ pub async fn candles(State(state): State<AppState>, Query(p): Query<Params>) -> 
     let mut out: Vec<(i64, Vec<f64>)> = Vec::new();
     if from < open {
         let kept = state.archive.read(&archive::VOLUME, &coin.name, from, to.min(open), p.step);
-        out = steps_of(&kept, p.step);
+        out = rows_for(&kept, p.step);
     }
     if to > open {
         let client = state.pool.get().await?;
         let rows = client.query("SELECT time, base, quote FROM volume_minute WHERE coin = $1 AND time >= $2 AND time < $3 ORDER BY time", &[&coin.name, &from.max(open), &to]).await?;
-        let mut series = Series::empty(MINUTE, &SCALES);
         for r in &rows {
             let (base, quote): (Vec<f64>, Vec<f64>) = (r.get(1), r.get(2));
             let row: Vec<f64> = base.into_iter().chain(quote).collect();
             if row.len() == WIDTH {
-                series.push(r.get(0), &row);
+                out.push((r.get(0), row));
             }
         }
-        let folded = archive::fold(&series, p.step, archive::Fold::Sum);
-        out.extend((0..folded.len()).map(|i| (folded.time[i], folded.row(i))));
     }
-    let summed = sums(&out, &markets);
+    let summed = sums(&out, p.step, &markets);
     // Kept since the files' first row, or the table's while no day is filed yet.
     let first: Option<i64> = state.pool.get().await?.query_one("SELECT MIN(time) FROM volume_minute WHERE coin = $1", &[&coin.name]).await?.get(0);
     let since = [state.archive.since(&archive::VOLUME, &coin.name), first].into_iter().flatten().min();
@@ -629,6 +666,35 @@ fn keep(key: String, answer: Value) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    #[ignore = "needs a Postgres at DATABASE_URL"]
+    async fn minutes_go_in_at_once_and_a_market_without_a_bar_keeps_its_figure() {
+        let url = std::env::var("DATABASE_URL").expect("DATABASE_URL");
+        let pool = deadpool_postgres::Config { url: Some(url), ..Default::default() }.create_pool(Some(deadpool_postgres::Runtime::Tokio1), tokio_postgres::NoTls).unwrap();
+        let client = pool.get().await.unwrap();
+        client.batch_execute(TABLE).await.unwrap();
+        const C: &str = "ZZVOLW";
+        client.execute("DELETE FROM volume_minute WHERE coin = $1", &[&C]).await.unwrap();
+        let row = |v: f64| {
+            let mut r = [f64::NAN; WIDTH];
+            r[0] = v;
+            r[1] = v + 1.0;
+            r[Market::ALL.len()] = v * 100.0;
+            r
+        };
+        write_rows(&pool, C, &[(60_000, row(1.0)), (120_000, row(2.0))]).await.unwrap();
+        // Read again: the first market answered, the second did not.
+        let mut again = row(5.0);
+        again[1] = f64::NAN;
+        write_rows(&pool, C, &[(120_000, again)]).await.unwrap();
+        let got: Vec<(i64, Vec<f64>, Vec<f64>)> = client.query("SELECT time, base, quote FROM volume_minute WHERE coin = $1 ORDER BY time", &[&C]).await.unwrap().iter().map(|r| (r.get(0), r.get(1), r.get(2))).collect();
+        client.execute("DELETE FROM volume_minute WHERE coin = $1", &[&C]).await.unwrap();
+        assert_eq!(got.len(), 2);
+        assert_eq!((got[0].1[0], got[0].1[1], got[0].2[0]), (1.0, 2.0, 100.0));
+        assert_eq!(got[0].1.len(), Market::ALL.len());
+        assert_eq!((got[1].1[0], got[1].1[1], got[1].2[0]), (5.0, 3.0, 500.0), "the second market's figure kept");
+    }
 
     fn v(s: &str) -> Value {
         serde_json::from_str(s).unwrap()
@@ -732,10 +798,11 @@ mod tests {
     #[test]
     fn an_hour_kept_is_never_shown_as_one_fifteen_minute_step() {
         let kept = vec![(0, HOUR, vec![4.0; WIDTH]), (HOUR, MINUTE, vec![1.0; WIDTH]), (HOUR + MINUTE, MINUTE, vec![2.0; WIDTH])];
-        let quarter = steps_of(&kept, 15 * MINUTE);
-        assert_eq!(quarter.iter().map(|r| (r.0, r.1[0])).collect::<Vec<_>>(), vec![(HOUR, 3.0)], "the hour left out: a gap, not four quarters in one");
-        let hours = steps_of(&kept, HOUR);
-        assert_eq!(hours.iter().map(|r| (r.0, r.1[0])).collect::<Vec<_>>(), vec![(0, 4.0), (HOUR, 3.0)]);
+        let one = [Market::ALL[0]];
+        let quarter = sums(&rows_for(&kept, 15 * MINUTE), 15 * MINUTE, &one);
+        assert_eq!(quarter.iter().map(|r| (r.0, r.1)).collect::<Vec<_>>(), vec![(HOUR, 3.0)], "the hour left out: a gap, not four quarters in one");
+        let hours = sums(&rows_for(&kept, HOUR), HOUR, &one);
+        assert_eq!(hours.iter().map(|r| (r.0, r.1)).collect::<Vec<_>>(), vec![(0, 4.0), (HOUR, 3.0)]);
     }
 
     #[test]
@@ -747,10 +814,29 @@ mod tests {
         row[Market::OkxUsd.column()] = 1.0;
         row[Market::OkxUsd.column() + n] = 100.0;
         let rows = vec![(0, row), (60_000, vec![f64::NAN; WIDTH])];
-        let got = sums(&rows, &[Market::BinanceUsdt, Market::BybitUsdt, Market::OkxUsd]);
+        let got = sums(&rows, MINUTE, &[Market::BinanceUsdt, Market::BybitUsdt, Market::OkxUsd]);
         assert_eq!(got, vec![(0, 3.0, 300.0, 2)], "Bybit had no bar: two markets counted, the empty step left out");
-        let spot = sums(&rows, &[Market::BinanceSpot]);
+        let spot = sums(&rows, MINUTE, &[Market::BinanceSpot]);
         assert!(spot.is_empty());
+    }
+
+    #[test]
+    fn a_market_missing_for_some_minutes_of_a_step_counts_the_step_short() {
+        let n = Market::ALL.len();
+        let minute = |okx: bool| {
+            let mut row = vec![f64::NAN; WIDTH];
+            row[Market::BinanceUsdt.column()] = 2.0;
+            row[Market::BinanceUsdt.column() + n] = 200.0;
+            if okx {
+                row[Market::OkxUsdt.column()] = 1.0;
+                row[Market::OkxUsdt.column() + n] = 100.0;
+            }
+            row
+        };
+        // OKX answered the quarter's first minute, then not for the next two.
+        let rows = vec![(0, minute(true)), (MINUTE, minute(false)), (2 * MINUTE, minute(false)), (15 * MINUTE, minute(true))];
+        let got = sums(&rows, 15 * MINUTE, &[Market::BinanceUsdt, Market::OkxUsdt]);
+        assert_eq!(got, vec![(0, 7.0, 700.0, 1), (15 * MINUTE, 3.0, 300.0, 2)], "the quarter with OKX away counts one market, not two");
     }
 
     #[test]

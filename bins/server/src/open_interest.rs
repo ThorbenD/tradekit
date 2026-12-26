@@ -285,16 +285,24 @@ pub fn parse_bybit_marks(v: &Value) -> HashMap<i64, f64> {
 
 pub struct Http {
     client: reqwest::Client,
+    /// History pages: paced to a backfill's share, so live reads keep the rest.
+    history: bool,
 }
 
 impl Http {
     pub fn new(doh: &Arc<crate::dns::Doh>) -> anyhow::Result<Self> {
         let client = reqwest::Client::builder().dns_resolver(doh.resolver()).user_agent(concat!("tradoor/", env!("CARGO_PKG_VERSION"))).timeout(Duration::from_secs(15)).build()?;
-        Ok(Self { client })
+        Ok(Self { client, history: false })
+    }
+
+    /// For backfills and catch-ups: within a backfill's share of each exchange (tradoor_limits::send_history).
+    pub fn history(doh: &Arc<crate::dns::Doh>) -> anyhow::Result<Self> {
+        Ok(Self { history: true, ..Self::new(doh)? })
     }
 
     async fn json(&self, req: reqwest::RequestBuilder) -> Result<Value, String> {
-        let resp = req.send_limited().await.map_err(|e| e.to_string())?;
+        let resp = if self.history { tradoor_limits::send_history(req).await } else { req.send_limited().await };
+        let resp = resp.map_err(|e| e.to_string())?;
         let status = resp.status();
         let body = resp.text().await.map_err(|e| e.to_string())?;
         if !status.is_success() {

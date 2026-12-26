@@ -130,11 +130,37 @@ pub fn fold(rows: &Series, step: i64, how: Fold) -> Series {
 
 pub struct Archive {
     root: PathBuf,
+    /// Kinds whose recorder has not yet caught up the days it was away for:
+    /// none of their days is closed until it has (a restart past midnight).
+    held: std::sync::Mutex<std::collections::HashSet<&'static str>>,
+    released: tokio::sync::Notify,
 }
+
+/// One history read at a time across the fork's recorders (volume, perp
+/// metrics): their catch-ups and backfills take turns, never run side by side.
+pub static HISTORY_LANE: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+/// History reads start this long after the server, once open interest's backfill
+/// (which weighs funding) has had its head start, as funding.rs waits.
+pub const HISTORY_WAIT: std::time::Duration = std::time::Duration::from_secs(120);
 
 impl Archive {
     pub fn new(data_dir: &Path) -> Self {
-        Self { root: data_dir.join("metrics") }
+        Self { root: data_dir.join("metrics"), held: Default::default(), released: tokio::sync::Notify::new() }
+    }
+
+    /// No day of `kind` is closed until [`Archive::release`]: its recorder is still catching up.
+    pub fn hold(&self, kind: &Kind) {
+        self.held.lock().unwrap_or_else(|e| e.into_inner()).insert(kind.name);
+    }
+
+    /// Caught up: `kind`'s days may close, at once rather than at the next hour.
+    pub fn release(&self, kind: &Kind) {
+        self.held.lock().unwrap_or_else(|e| e.into_inner()).remove(kind.name);
+        self.released.notify_one();
+    }
+
+    pub fn is_held(&self, kind: &Kind) -> bool {
+        self.held.lock().unwrap_or_else(|e| e.into_inner()).contains(kind.name)
     }
 
     fn dir(&self, kind: &Kind, coin: &str, step: i64) -> PathBuf {
@@ -391,7 +417,10 @@ pub fn start(pool: deadpool_postgres::Pool, archive: std::sync::Arc<Archive>) {
     tokio::spawn(async move {
         let mut every = tokio::time::interval(std::time::Duration::from_secs(3_600));
         loop {
-            every.tick().await;
+            tokio::select! {
+                _ = every.tick() => {}
+                _ = archive.released.notified() => {}
+            }
             for source in &SOURCES {
                 if let Err(e) = close(&pool, &archive, source).await {
                     tracing::error!(kind = source.kind.name, error = %e, "closing days into the metric files");
@@ -440,6 +469,9 @@ async fn file_old_open_interest(pool: &deadpool_postgres::Pool, archive: &Archiv
 
 async fn close(pool: &deadpool_postgres::Pool, archive: &Archive, source: &Source) -> anyhow::Result<()> {
     let kind = source.kind;
+    if archive.is_held(kind) {
+        return Ok(());
+    }
     let client = pool.get().await?;
     // The perp kinds share one table and drop nothing here: perp_metrics.rs trims it once both have the day.
     let table = source.drop.unwrap_or(if source.venues { "open_interest" } else if kind.name.starts_with("perp-") { "perp_minute" } else { "funding" });
@@ -588,6 +620,49 @@ mod tests {
     }
 
     /// A day of perp minutes into both kinds of files, read from their own table.
+    /// I1: the server stopped at 22:00 and came back the next morning. The day it left
+    /// must not be filed before the recorder has caught up its last two hours.
+    #[tokio::test]
+    #[ignore = "needs a Postgres at DATABASE_URL"]
+    async fn a_day_is_not_closed_before_its_recorder_caught_up() {
+        let url = std::env::var("DATABASE_URL").expect("DATABASE_URL");
+        let pool = deadpool_postgres::Config { url: Some(url), ..Default::default() }.create_pool(Some(deadpool_postgres::Runtime::Tokio1), tokio_postgres::NoTls).unwrap();
+        let client = pool.get().await.unwrap();
+        client.batch_execute(crate::volume::TABLE).await.unwrap();
+        const C: &str = "ZZHOLD";
+        client.execute("DELETE FROM volume_minute WHERE coin = $1", &[&C]).await.unwrap();
+        let day = (crate::liquidations::now_ms() / DAY - 2) * DAY;
+        let put = |t: i64| {
+            let client = &client;
+            async move {
+                let row = vec![1.0; 12];
+                client.execute("INSERT INTO volume_minute (coin, time, base, quote) VALUES ($1, $2, $3, $4) ON CONFLICT DO NOTHING", &[&C, &t, &row, &row]).await.unwrap();
+            }
+        };
+        // Recorded until 22:00, then the server was away.
+        put(day + 21 * HOUR).await;
+        let dir = std::env::temp_dir().join(format!("tradoor-hold-files-{}", std::process::id()));
+        let archive = Archive::new(&dir);
+        archive.mark_closed(&VOLUME, day).unwrap();
+        let source = SOURCES.iter().find(|s| s.kind.name == VOLUME.name).unwrap();
+        // Started again: the recorder holds the kind until it has caught up.
+        archive.hold(&VOLUME);
+        close(&pool, &archive, source).await.unwrap();
+        assert_eq!(archive.closed(&VOLUME), Some(day), "held: the day stays open");
+        // The catch-up writes the minutes it was away for, then lets the day close.
+        put(day + 23 * HOUR).await;
+        archive.release(&VOLUME);
+        close(&pool, &archive, source).await.unwrap();
+        let filed: Vec<i64> = archive.read(&VOLUME, C, day, day + DAY, MINUTE).iter().map(|r| r.0).collect();
+        let left: i64 = client.query_one("SELECT count(*) FROM volume_minute WHERE coin = $1", &[&C]).await.unwrap().get(0);
+        client.execute("DELETE FROM volume_minute WHERE coin = $1", &[&C]).await.unwrap();
+        let closed = archive.closed(&VOLUME);
+        std::fs::remove_dir_all(&dir).ok();
+        assert!(closed.unwrap() > day, "released: the day is closed");
+        assert_eq!(filed, [day + 21 * HOUR, day + 23 * HOUR], "the hour caught up is in the file");
+        assert_eq!(left, 0);
+    }
+
     #[tokio::test]
     #[ignore = "needs a Postgres at DATABASE_URL"]
     async fn a_perp_day_is_filed_as_averages_and_lasts() {

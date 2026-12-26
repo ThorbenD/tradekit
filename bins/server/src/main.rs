@@ -271,7 +271,7 @@ async fn main() -> anyhow::Result<()> {
             // Background work has connections of its own, so a burst of readers and a
             // recorder's writes never wait on each other; its queries may run long.
             let work = self::pool(&database_url, WORK_CONNECTIONS, None)?;
-            let open_interest = if coins.is_empty() { None } else { Some(open_interest::Recorder::start(work.clone(), coins, &doh).await?) };
+            let open_interest = if coins.is_empty() { None } else { Some(open_interest::Recorder::start(work.clone(), coins.clone(), &doh).await?) };
             let funding = match &open_interest {
                 Some(oi) => Some(funding::Recorder::start(work.clone(), oi.clone(), &doh)?),
                 None => None,
@@ -279,15 +279,12 @@ async fn main() -> anyhow::Result<()> {
             let archive = Arc::new(archive::Archive::new(&cli.data_dir));
             // The fork's tables (spec §5.7b), before the archive first closes days in them.
             archive::create_fork_tables(&work).await?;
+            // Volume and perp metrics keep the configured coins only (not those a chart
+            // adds to open interest), so their load on the exchanges stays what the list
+            // makes it; they hold their days open until caught up, so they start first.
+            let volume = if coins.is_empty() { None } else { Some(volume::Recorder::start(work.clone(), coins.clone(), archive.clone(), &doh).await?) };
+            let perp_metrics = if coins.is_empty() { None } else { Some(perp_metrics::Recorder::start(work.clone(), coins.clone(), archive.clone(), &doh).await?) };
             archive::start(work.clone(), archive.clone());
-            let volume = match &open_interest {
-                Some(oi) => Some(volume::Recorder::start(work.clone(), oi.clone(), archive.clone(), &doh).await?),
-                None => None,
-            };
-            let perp_metrics = match &open_interest {
-                Some(oi) => Some(perp_metrics::Recorder::start(work.clone(), oi.clone(), archive.clone(), &doh).await?),
-                None => None,
-            };
             let long_short = match &open_interest {
                 Some(oi) => Some(long_short::Recorder::start(work.clone(), oi.clone(), archive.clone(), &doh)?),
                 None => None,

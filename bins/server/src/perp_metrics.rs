@@ -7,7 +7,7 @@
 //! Hyperliquid's contexts every 15 s anyway, and hands each answer on here
 //! (`seen`). Only Binance's tether premium index and OKX's mark, index and
 //! funding are asked for by this module, per coin, at the same pace (OKX's
-//! funding once a minute: it moves slowly).
+//! marks for every swap in one answer, its funding every two minutes: it moves slowly).
 //!
 //! Each minute keeps, per venue, the minute's average and last premium
 //! (`(mark − index) / index`, percent), the average and last funding rate in
@@ -294,15 +294,17 @@ const UNLISTED_FOR: Duration = Duration::from_secs(3_600);
 pub struct Recorder {
     pool: deadpool_postgres::Pool,
     http: Http,
-    oi: Arc<oi::Recorder>,
+    /// Catch-ups and backfills: within a backfill's share of each exchange.
+    history: Http,
+    /// The coins recorded: the server's configured list, not every coin a chart asked for,
+    /// so the load on the exchanges is what that list makes it.
+    coins: Vec<String>,
     archive: Arc<archive::Archive>,
     /// OKX's funding last read, per coin and venue: rate and period.
     okx_funding: Mutex<HashMap<(String, OiVenue), (f64, f64)>>,
     /// Binance's tether symbols whose funding period is not eight hours.
     binance_periods: Mutex<HashMap<String, f64>>,
     unlisted: Mutex<HashMap<(String, OiVenue), std::time::Instant>>,
-    filled: Mutex<HashSet<String>>,
-    filling: tokio::sync::Mutex<()>,
 }
 
 /// Whether an exchange's refusal says it does not list the coin.
@@ -311,26 +313,29 @@ fn not_listed(error: &str) -> bool {
 }
 
 impl Recorder {
-    pub async fn start(pool: deadpool_postgres::Pool, oi: Arc<oi::Recorder>, archive: Arc<archive::Archive>, doh: &Arc<crate::dns::Doh>) -> anyhow::Result<Arc<Self>> {
+    /// Before the archive starts: it holds the kinds' days open until the catch-up is in.
+    pub async fn start(pool: deadpool_postgres::Pool, coins: Vec<String>, archive: Arc<archive::Archive>, doh: &Arc<crate::dns::Doh>) -> anyhow::Result<Arc<Self>> {
         pool.get().await?.batch_execute(TABLE).await?;
+        archive.hold(&archive::PERP_AVG);
+        archive.hold(&archive::PERP_LAST);
         let recorder = Arc::new(Self {
             pool,
             http: Http::new(doh)?,
-            oi,
+            history: Http::history(doh)?,
+            coins,
             archive,
             okx_funding: Mutex::new(HashMap::new()),
             binance_periods: Mutex::new(HashMap::new()),
             unlisted: Mutex::new(HashMap::new()),
-            filled: Mutex::new(HashSet::new()),
-            filling: tokio::sync::Mutex::new(()),
         });
         tokio::spawn(recorder.clone().poll());
+        tokio::spawn(recorder.clone().fill());
         tokio::spawn(recorder.clone().trim());
         Ok(recorder)
     }
 
     pub fn coins(&self) -> Vec<String> {
-        self.oi.coins()
+        self.coins.clone()
     }
 
     fn skipped(&self, coin: &str, venue: OiVenue) -> bool {
@@ -369,9 +374,6 @@ impl Recorder {
             let mut reads = tokio::task::JoinSet::new();
             for name in &coins {
                 let Some(coin) = Coin::parse(name) else { continue };
-                if self.filled.lock().map(|mut f| f.insert(name.clone())).unwrap_or(false) {
-                    tokio::spawn(self.clone().fill(coin.clone()));
-                }
                 for venue in [OiVenue::BinanceUsdt, OiVenue::OkxUsdt, OiVenue::OkxUsd] {
                     if self.skipped(name, venue) || (venue == OiVenue::OkxUsd && coin.mult != 1.0) {
                         continue;
@@ -621,8 +623,8 @@ async fn steps(state: &AppState, recorder: &Recorder, coin: &str, metric: Metric
     };
     if from < open {
         let end = to.min(open);
-        let mut avg = archive::buckets(&state.archive.read(&archive::PERP_AVG, coin, from, end, step), step, 2 * N, Fold::Mean);
-        let last = archive::buckets(&state.archive.read(&archive::PERP_LAST, coin, from, end, step), step, 3 * N, Fold::Last);
+        let mut avg = archive::buckets(&no_longer(state.archive.read(&archive::PERP_AVG, coin, from, end, step), step), step, 2 * N, Fold::Mean);
+        let last = archive::buckets(&no_longer(state.archive.read(&archive::PERP_LAST, coin, from, end, step), step), step, 3 * N, Fold::Last);
         usd(&mut avg, &last);
         for (t, r) in &avg {
             put(*t, Some(r), None);
@@ -810,7 +812,7 @@ impl Recorder {
     async fn get_patiently(&self, url: &str) -> Result<Value, String> {
         let mut tries = 0;
         loop {
-            match self.http.get(url).await {
+            match self.history.get(url).await {
                 Ok(v) => return Ok(v),
                 Err(e) if not_listed(&e) => return Err(e),
                 Err(e) if tries < PAGE_TRIES => {
@@ -839,21 +841,28 @@ impl Recorder {
         Ok(out)
     }
 
-    /// A venue's rates settled since `from`, per 8 h in percent (funding.rs's terms), oldest first.
-    async fn settled(&self, venue: OiVenue, coin: &Coin, from: i64) -> Result<Vec<(i64, f64)>, String> {
+    /// A venue's rates settled since `from`, per 8 h in percent (funding.rs's terms), oldest
+    /// first, and whether they reach back to `from`: a venue settling every hour can have
+    /// more than the pages asked hold, and its history is then not whole.
+    async fn settled(&self, venue: OiVenue, coin: &Coin, from: i64) -> Result<(Vec<(i64, f64)>, bool), String> {
         let (name, bare) = (&coin.name, &coin.bare);
         let now = now_ms();
         let mut out = Vec::new();
+        let mut reached = false;
         match venue {
             OiVenue::BinanceUsdt | OiVenue::BinanceUsd => {
-                let base = if venue == OiVenue::BinanceUsdt { format!("{}/fapi/v1/fundingRate?symbol={name}USDT", oi::BINANCE) } else if coin.mult == 1.0 { format!("{BINANCE_COIN}/dapi/v1/fundingRate?symbol={bare}USD_PERP") } else { return Ok(out) };
+                let base = if venue == OiVenue::BinanceUsdt { format!("{}/fapi/v1/fundingRate?symbol={name}USDT", oi::BINANCE) } else if coin.mult == 1.0 { format!("{BINANCE_COIN}/dapi/v1/fundingRate?symbol={bare}USD_PERP") } else { return Ok((out, true)) };
                 let mut start = from;
                 for _ in 0..20 {
                     let page = crate::funding::parse_binance_history(&self.get_patiently(&format!("{base}&startTime={start}&limit=1000")).await?);
-                    let Some(newest) = page.iter().map(|p| p.0).max() else { break };
+                    let Some(newest) = page.iter().map(|p| p.0).max() else {
+                        reached = true;
+                        break;
+                    };
                     let full = page.len() >= 1000;
                     out.extend(page);
                     if !full {
+                        reached = true;
                         break;
                     }
                     start = newest + 1;
@@ -861,13 +870,18 @@ impl Recorder {
                 }
             }
             OiVenue::BybitUsdt | OiVenue::BybitUsd => {
-                let (category, symbol) = if venue == OiVenue::BybitUsdt { ("linear", format!("{name}USDT")) } else if coin.mult == 1.0 { ("inverse", format!("{bare}USD")) } else { return Ok(out) };
+                let (category, symbol) = if venue == OiVenue::BybitUsdt { ("linear", format!("{name}USDT")) } else if coin.mult == 1.0 { ("inverse", format!("{bare}USD")) } else { return Ok((out, true)) };
                 let mut end = now;
-                for _ in 0..40 {
+                // Enough for 400 days of a coin settling every hour, 200 a page.
+                for _ in 0..60 {
                     let page = crate::funding::parse_bybit_history(&self.get_patiently(&format!("{}/v5/market/funding/history?category={category}&symbol={symbol}&startTime={from}&endTime={end}&limit=200", oi::BYBIT)).await?);
-                    let Some(oldest) = page.iter().map(|p| p.0).min() else { break };
+                    let Some(oldest) = page.iter().map(|p| p.0).min() else {
+                        reached = true;
+                        break;
+                    };
                     out.extend(page);
                     if oldest <= from {
+                        reached = true;
                         break;
                     }
                     end = oldest - 1;
@@ -875,23 +889,28 @@ impl Recorder {
                 }
             }
             OiVenue::OkxUsdt | OiVenue::OkxUsd => {
-                let quote = if venue == OiVenue::OkxUsdt { "USDT" } else if coin.mult == 1.0 { "USD" } else { return Ok(out) };
+                let quote = if venue == OiVenue::OkxUsdt { "USDT" } else if coin.mult == 1.0 { "USD" } else { return Ok((out, true)) };
                 let mut after: Option<i64> = None;
-                for _ in 0..20 {
+                // OKX keeps three months: reached long before these pages run out.
+                for _ in 0..40 {
                     let url = format!("{}/api/v5/public/funding-rate-history?instId={bare}-{quote}-SWAP&limit=100{}", oi::OKX, after.map(|a| format!("&after={a}")).unwrap_or_default());
                     let page = crate::funding::parse_okx_history(&self.get_patiently(&url).await?);
-                    let Some(oldest) = page.iter().map(|p| p.0).min() else { break };
+                    let Some(oldest) = page.iter().map(|p| p.0).min() else {
+                        reached = true;
+                        break;
+                    };
                     out.extend(page);
                     if oldest <= from {
+                        reached = true;
                         break;
                     }
                     after = Some(oldest);
                     tokio::time::sleep(PAGE_PAUSE).await;
                 }
             }
-            _ => return Ok(out),
+            _ => return Ok((out, true)),
         }
-        Ok(crate::funding::settled(out, false))
+        Ok((crate::funding::settled(out, false), reached))
     }
 
     /// Every venue's figures at `step` over `[from, until)`.
@@ -932,7 +951,7 @@ impl Recorder {
                     let mut start = from - HOUR;
                     let mut hours: HashMap<i64, (f64, f64)> = HashMap::new();
                     for _ in 0..40 {
-                        match self.http.post(oi::HYPERLIQUID, &json!({ "type": "fundingHistory", "coin": hl, "startTime": start })).await {
+                        match self.history.post(oi::HYPERLIQUID, &json!({ "type": "fundingHistory", "coin": hl, "startTime": start })).await {
                             Ok(v) => {
                                 let page = parse_hyperliquid_premiums(&v);
                                 let full = page.len() >= 500;
@@ -978,7 +997,11 @@ impl Recorder {
                         _ => f.whole = false,
                     }
                     match self.settled(venue, coin, from - DAY).await {
-                        Ok(settled) => {
+                        Ok((settled, reached)) => {
+                            if !reached {
+                                tracing::warn!(coin = %coin.name, venue = venue.id(), "settled funding reaches back less far than asked: done again at the next start");
+                                f.whole = false;
+                            }
                             for t in times(step) {
                                 if let Some(r) = running(&settled, t) {
                                     Filled::set(&mut f.funding, t, c, r);
@@ -993,14 +1016,32 @@ impl Recorder {
         f
     }
 
-    /// A coin's history at each start: first the days not yet filed into the table, then
-    /// once per level the hours and minutes before into the files.
-    async fn fill(self: Arc<Self>, coin: Coin) {
-        let _one = self.filling.lock().await;
+    /// The history at each start, one read at a time with volume.rs's: first every
+    /// coin's days not yet filed (the ones the server was away for among them) into
+    /// the table, so no such day is filed with a hole; then once per level the hours
+    /// and minutes before into the files.
+    async fn fill(self: Arc<Self>) {
+        tokio::time::sleep(archive::HISTORY_WAIT).await;
+        let coins: Vec<Coin> = self.coins.iter().filter_map(|c| Coin::parse(c)).collect();
+        {
+            let _lane = archive::HISTORY_LANE.lock().await;
+            for coin in &coins {
+                self.catch_up(coin).await;
+            }
+        }
+        self.archive.release(&archive::PERP_AVG);
+        self.archive.release(&archive::PERP_LAST);
+        for coin in &coins {
+            let _lane = archive::HISTORY_LANE.lock().await;
+            self.backfill(coin).await;
+        }
+    }
+
+    async fn catch_up(&self, coin: &Coin) {
         let name = coin.name.clone();
         let open = self.open_day();
         let now = now_ms();
-        let f = self.gather(&coin, MINUTE, open, now - now.rem_euclid(MINUTE)).await;
+        let f = self.gather(coin, MINUTE, open, now - now.rem_euclid(MINUTE)).await;
         let rows: Vec<(String, i64, [Option<Row>; N])> = f
             .times()
             .into_iter()
@@ -1016,12 +1057,18 @@ impl Recorder {
             }
         }
         tracing::info!(coin = %name, from = open, rows = rows.len(), "perp metrics caught up");
+    }
+
+    /// Each level once, marked only when every venue answered every page.
+    async fn backfill(&self, coin: &Coin) {
+        let name = coin.name.clone();
+        let (now, open) = (now_ms(), self.open_day());
         for (step, back) in [(HOUR, BACKFILL_HOURS_MS), (MINUTE, BACKFILL_MINUTES_MS)] {
             if self.archive.filled(&archive::PERP_LAST, &name, step) {
                 continue;
             }
             let from = (now - back) / DAY * DAY;
-            let f = self.gather(&coin, step, from, open).await;
+            let f = self.gather(coin, step, from, open).await;
             let mut avg = Series::empty(step, &AVG_SCALES);
             let mut last = Series::empty(step, &LAST_SCALES);
             for t in f.times() {
@@ -1091,8 +1138,18 @@ pub async fn funding(State(state): State<AppState>, Query(p): Query<Params>) -> 
 }
 
 /// The venue ids named, as columns; an unknown one or none is refused.
+/// Kept rows longer than the chart's step left out: an hour filed where only hours are kept
+/// (past the minutes' sixteen days) would stand in the first of its quarters and leave
+/// three empty; the chart shows a gap there instead, as volume does.
+pub fn no_longer(rows: Vec<(i64, i64, Vec<f64>)>, step: i64) -> Vec<(i64, i64, Vec<f64>)> {
+    rows.into_iter().filter(|r| r.1 <= step).collect()
+}
+
+/// The columns of the venues named, each once and in Velo's order, however they were listed.
 pub fn venue_columns(list: &str) -> Result<Vec<usize>, String> {
-    let picked: Vec<usize> = list.split(',').filter(|s| !s.is_empty()).map(|s| OiVenue::parse(s).and_then(column).ok_or_else(|| format!("unknown venue: {s}"))).collect::<Result<_, _>>()?;
+    let mut picked: Vec<usize> = list.split(',').filter(|s| !s.is_empty()).map(|s| OiVenue::parse(s).and_then(column).ok_or_else(|| format!("unknown venue: {s}"))).collect::<Result<_, _>>()?;
+    picked.sort_unstable();
+    picked.dedup();
     if picked.is_empty() {
         return Err("venues names at least one of Velo's eight".into());
     }
@@ -1120,7 +1177,7 @@ async fn answer(state: AppState, p: Params, metric: Metric, default: Agg) -> Api
     if to <= from || (to - from) / p.step > oi::MAX_BUCKETS {
         return Err(ApiError::bad_request(format!("from..to must span 1 to {} steps", oi::MAX_BUCKETS)));
     }
-    let key = format!("{metric:?}|{agg:?}|{}|{}|{from}|{}|{}", coin.name, p.step, p.venues, p.to.is_some());
+    let key = format!("{metric:?}|{agg:?}|{}|{}|{from}|{pick:?}|{}", coin.name, p.step, p.to.is_some());
     if let Some(a) = p.to.is_none().then(|| recent(&key)).flatten() {
         return Ok(Json(a));
     }
@@ -1173,6 +1230,13 @@ fn keep(key: String, answer: Value) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_hour_kept_is_left_out_of_a_quarter_hour_chart() {
+        let kept = vec![(0, HOUR, vec![0.1]), (HOUR, MINUTE, vec![0.2])];
+        assert_eq!(no_longer(kept.clone(), 15 * MINUTE).iter().map(|r| r.0).collect::<Vec<_>>(), [HOUR], "a gap, not one quarter of four");
+        assert_eq!(no_longer(kept, HOUR).len(), 2);
+    }
 
     fn v(s: &str) -> Value {
         serde_json::from_str(s).unwrap()
@@ -1371,6 +1435,7 @@ mod tests {
     #[test]
     fn venues_are_velos_eight_by_id() {
         assert_eq!(venue_columns("binance-usdt,okx-usd").unwrap(), vec![0, 7]);
+        assert_eq!(venue_columns("okx-usd,,binance-usdt,okx-usd").unwrap(), vec![0, 7], "the same set however listed: one answer kept for both");
         assert!(venue_columns("kraken-usd").is_err() && venue_columns("nope").is_err() && venue_columns("").is_err());
     }
 }

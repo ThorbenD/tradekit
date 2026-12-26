@@ -1,6 +1,6 @@
 # Aggregated market panes (Velo parity) Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** tradoor shows Velo's five aggregated panes (volume + spot volume, OI, funding, premium, liquidations) with Velo's venue sets, definitions and defaults, with history after reload, each validated against Velo.
 
