@@ -283,15 +283,47 @@ pub(crate) mod trades {
 
 // ---------------------------------------------------------- liquidations
 
-pub use liquidations::LIQUIDATIONS;
+pub use liquidations::{coin_contract_sizes, LIQUIDATIONS, LIQUIDATIONS_COIN};
 
 /// Its public liquidation stream (see feed). Binance pings every three minutes and drops a socket after a day.
 pub(crate) mod liquidations {
+    use std::collections::HashMap;
+
     use serde_json::{json, Value};
 
-    use crate::feed::{Hit, Lookup, LiquidationFeed, number};
+    use crate::feed::{coin_of, Hit, Lookup, LiquidationFeed, Prepare, number};
 
     pub const LIQUIDATIONS: LiquidationFeed = LiquidationFeed::new("binance-perp", "wss://fstream.binance.com/market/ws", subscribe, parse);
+
+    /// The coin-margined perpetuals' (`BTCUSD_PERP`) on their own socket. Its hits are Binance's
+    /// like the rest (`binance-perp`), named `BTCUSD`, counted in coins from contracts of dollars.
+    pub const LIQUIDATIONS_COIN: LiquidationFeed = LiquidationFeed {
+        prepare: Some(Prepare { url: "https://dapi.binance.com/dapi/v1/exchangeInfo", read: |v, lookup| lookup.sizes = coin_contract_sizes(v) }),
+        ..LiquidationFeed::new("binance-coin", "wss://dstream.binance.com/ws", subscribe_coin, parse_coin)
+    };
+
+    fn subscribe_coin(tickers: &[String], _: &Lookup) -> Vec<String> {
+        let params: Vec<String> = tickers.iter().map(|t| format!("{}usd_perp@forceOrder", coin_of(t).to_lowercase())).collect();
+        vec![json!({ "method": "SUBSCRIBE", "params": params, "id": 1 }).to_string()]
+    }
+
+    /// `q` is contracts of `contractSize` dollars: in coins at the fill price. Quarterlies are left out.
+    fn parse_coin(text: &str, lookup: &Lookup) -> Vec<Hit> {
+        force_order(text, "binance-perp")
+            .into_iter()
+            .filter_map(|mut h| {
+                let size = lookup.sizes.get(&h.symbol)?;
+                h.symbol = h.symbol.strip_suffix("_PERP")?.to_string();
+                h.qty = h.qty * size / h.price;
+                Some(h)
+            })
+            .collect()
+    }
+
+    /// The dollars in a contract of each coin-margined perpetual.
+    pub fn coin_contract_sizes(v: &Value) -> HashMap<String, f64> {
+        v["symbols"].as_array().into_iter().flatten().filter(|s| s["contractType"] == "PERPETUAL").filter_map(|s| Some((s["symbol"].as_str()?.to_string(), number(&s["contractSize"])?))).collect()
+    }
 
     pub fn subscribe(tickers: &[String], _: &Lookup) -> Vec<String> {
         let params: Vec<String> = tickers.iter().map(|t| format!("{}@forceOrder", t.to_lowercase())).collect();

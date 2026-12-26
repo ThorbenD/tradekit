@@ -223,9 +223,9 @@ plus a test that a newly added `oi` study serialises as `oi:x255…` (defaults V
 **Files:**
 - Modify: `crates/venues/src/binance.rs` (new `LIQUIDATIONS_COIN`, `wss://dstream.binance.com`), `crates/venues/src/bybit.rs` (inverse topic), `crates/venues/src/okx.rs` (accept `-USD-SWAP`, inverse `ctVal` in USD), `crates/venues/src/feed.rs` (register)
 
-- [ ] **Step 1: Failing tests** with captured frames: Binance dapi `BTCUSD_PERP` 5 contracts × 100 USD at 50 000 → 0.01 BTC, usd 500; Bybit inverse size in USD → coins = size/price; OKX `BTC-USD-SWAP` 3 contracts ctVal 100 at 50 000 → 0.006 BTC. Sides as existing feeds.
-- [ ] **Step 2–4:** implement; subscriptions derived from followed tickers' coins.
-- [ ] **Step 5:** Commit.
+- [x] **Step 1: Failing tests** with captured frames: Binance dapi `BTCUSD_PERP` 5 contracts × 100 USD at 50 000 → 0.01 BTC, usd 500; Bybit inverse size in USD → coins = size/price; OKX `BTC-USD-SWAP` 3 contracts ctVal 100 at 50 000 → 0.006 BTC. Sides as existing feeds.
+- [x] **Step 2–4:** implement; subscriptions derived from followed tickers' coins.
+- [x] **Step 5:** Commit.
 
 ### Task 3.3: Velo liquidation pane on VELO8 + Phase 3 comparison
 

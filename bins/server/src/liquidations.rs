@@ -20,7 +20,7 @@ use tokio::sync::{broadcast, mpsc};
 use tokio::time::{sleep, sleep_until, Instant};
 use tokio_tungstenite::tungstenite::Message;
 
-use tradoor_venues::feed::{LiquidationFeed, Lookup, LIQUIDATION_FEEDS};
+use tradoor_venues::feed::{LiquidationFeed, Lookup, COIN_MARGINED_FEEDS, LIQUIDATION_FEEDS};
 pub use tradoor_venues::feed::{coin_of, now_ms, Hit};
 
 use crate::api::{ApiError, ApiResult, AppState};
@@ -82,7 +82,8 @@ impl Collector {
         let collector = Arc::new(Self { tickers, started, states: Mutex::new(states), doh: Some(doh), http, live: broadcast::channel(1024).0, answers: Default::default() });
         let (tx, rx) = mpsc::channel(8_192);
         tokio::spawn(write(pool, rx));
-        for venue in LIQUIDATION_FEEDS {
+        // The coin-margined sockets count under their exchange: not listed in the states.
+        for venue in LIQUIDATION_FEEDS.into_iter().chain(COIN_MARGINED_FEEDS) {
             tokio::spawn(follow(venue, venue.url.to_string(), collector.clone(), tx.clone()));
         }
         tokio::spawn(crate::hl_liquidations::follow(collector.clone(), tx.clone()));
