@@ -7,6 +7,8 @@
 /** The server's venues, in the order the study's `venues` bits count them. */
 export const OI_VENUES = ['binance-usdt', 'bybit-usdt', 'okx-usdt', 'deribit-usd', 'hyperliquid-usd', 'binance-usd', 'bybit-usd', 'okx-usd', 'blofin-usdt', 'binance-usdc', 'bybit-usdc', 'bitfinex-usdt', 'kraken-usd', 'htx-usdt', 'htx-usd'] as const;
 export const OI_ALL = (1 << OI_VENUES.length) - 1;
+/** Set on venues chosen in the settings since it exists: the bits are then exactly the venues chosen (Velo's eight are 255). As tradoor_core::OI_EXPLICIT. */
+export const OI_EXPLICIT = 1 << 15;
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
@@ -35,8 +37,11 @@ interface Response {
 export function oiVenues(studies: string): number | null {
   for (const token of studies.split(',')) {
     const [kind, venues] = token.trim().split(':');
-    // Every venue there was when it was saved with them all (the first 8, then 9, then 12) is every venue now.
-    if (kind === 'oi') return [255, 511, 4095].includes(Number(venues)) ? OI_ALL : Number(venues ?? OI_ALL) || OI_ALL;
+    if (kind !== 'oi') continue;
+    const bits = Number(venues ?? OI_ALL) || OI_ALL;
+    // An explicit choice is that choice; unflagged, every venue there was when it was saved with them all (the first 8, then 9, then 12) is every venue now.
+    if (bits & OI_EXPLICIT) return bits & OI_ALL || OI_ALL;
+    return [255, 511, 4095].includes(bits) ? OI_ALL : bits & OI_ALL || OI_ALL;
   }
   return null;
 }

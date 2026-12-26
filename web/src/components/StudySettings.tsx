@@ -253,10 +253,11 @@ export function StudySettings(props: { panel: ChartPanelState; target: string; m
                   type="checkbox"
                   checked={(value() & (1 << i())) !== 0}
                   onChange={(e) => {
-                    const next = e.currentTarget.checked ? value() | (1 << i()) : value() & ~(1 << i());
+                    const flag = ui.flag ?? 0;
+                    const next = (e.currentTarget.checked ? value() | (1 << i()) : value() & ~(1 << i())) & ~flag;
                     // At least one: an empty sum is not a study.
                     if (next === 0) e.currentTarget.checked = true;
-                    else set(next);
+                    else set(next | flag);
                   }}
                 />
                 {name}
