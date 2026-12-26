@@ -1,0 +1,24 @@
+[Unit]
+Description=Pocket ID (Passkey-Anmeldung für das Tor der Seite)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=pocket-id
+Group=pocket-id
+WorkingDirectory=/var/lib/pocket-id
+EnvironmentFile=/etc/pocket-id/pocket-id.env
+ExecStart=/usr/local/bin/pocket-id
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ReadWritePaths=/var/lib/pocket-id
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+
+[Install]
+WantedBy=multi-user.target

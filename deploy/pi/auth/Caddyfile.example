@@ -1,0 +1,33 @@
+# Caddy auf dem Pi mit dem Tor. Die heutige Seite wandert ohne basicauth in den
+# inneren Block auf 127.0.0.1:8089; der öffentliche Name geht an oauth2-proxy.
+
+# Pocket ID, die Passkey-Anmeldung.
+auth.example.com {
+	reverse_proxy 127.0.0.1:1411
+}
+
+# Die Seite: alles durch das Tor.
+trading.example.com {
+	reverse_proxy 127.0.0.1:4180 {
+		# Der Besucher, für tradoors Anfrage-Grenzen (bins/server/src/limits.rs).
+		# Hier gesetzt, damit ein Besucher keinen eigenen Wert mitschicken kann.
+		header_up X-Real-IP {remote_host}
+	}
+}
+
+# Die innere Seite: was trading.example.com bisher ausgeliefert hat, ohne basicauth.
+# Als ":8089" mit bind geschrieben, nicht als "http://127.0.0.1:8089": oauth2-proxy
+# reicht den öffentlichen Host-Header weiter, zu dem die Adresse nicht passen würde.
+:8089 {
+	bind 127.0.0.1
+	# Seiten immer neu prüfen lassen, damit jeder Aufruf durch das Tor geht: Ohne
+	# Cache-Control nimmt der Browser die Seite sonst eine Weile aus seinem Cache,
+	# und ein abgemeldetes Gerät sähe die App mit lauter 401 statt der Anmeldung.
+	# Die gehashten Dateien unter /assets/ ändern sich nie und bleiben im Cache.
+	@pages not path /assets/*
+	header @pages ?Cache-Control "no-cache"
+	reverse_proxy 127.0.0.1:8080 {
+		# Von der öffentlichen Seite über oauth2-proxy durchgereicht.
+		header_up X-Real-IP {http.request.header.X-Real-IP}
+	}
+}
