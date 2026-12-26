@@ -50,6 +50,9 @@ export function readServed(name: string): { kind: ServedKind; coin: string | nul
   return venues.length > 0 ? { kind, coin: m[2] ?? null, venues } : { kind, coin: m[2] ?? null };
 }
 
+/** Whether a script's name is one the server keeps, rather than an exchange's market. */
+export const isServed = (name: string): boolean => /^(oi|funding|liq|longshort|volume)/.test(name);
+
 const isVolume = (kind: ServedKind) => kind === 'volume' || kind === 'volume-usd';
 
 /** Steps as long as a bar up to an hour, days for bars of a day or more; the long/short ratio is kept in fives. */

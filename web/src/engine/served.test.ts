@@ -1,6 +1,6 @@
 /// <reference lib="deno.ns" />
 import { assertEquals } from 'jsr:@std/assert@1';
-import { foldSteps, readServed, servedCoin, stepFor, stepsOf } from './served.ts';
+import { foldSteps, isServed, readServed, servedCoin, stepFor, stepsOf } from './served.ts';
 
 const M = 60_000;
 const H = 60 * M;
@@ -69,4 +69,9 @@ Deno.test('volume adds up its steps, in coins or dollars, NaN before it is kept 
   assertEquals(fold('volume-usd', got, [0, M, 3 * M])[4], [NaN_, 300, 400]);
   assertEquals(fold('volume', got, [0, M, 3 * M])[4], [NaN_, 3, 4]);
   assertEquals(fold('volume', { ...got, time: [M], base: [1], quote: [1], venues: [1] }, [M, 2 * M])[4], [1, NaN_], 'a minute with no market trading is not zero');
+});
+
+Deno.test('a chart asks the server, not an exchange, for every kind it keeps', () => {
+  for (const name of ['oi', 'funding:ETH', 'liquidations-usd', 'longshort-okx', 'volume-usd@,binance-usdt', 'volume:BTC@okx-spot']) assertEquals(isServed(name), true, name);
+  for (const name of ['bybit-perp', 'binance-spot:ETHUSDT', 'coinbase-spot@USD']) assertEquals(isServed(name), false, name);
 });

@@ -171,6 +171,24 @@ impl Archive {
         Ok(())
     }
 
+    fn filled_marker(&self, kind: &Kind, coin: &str, step: i64) -> PathBuf {
+        self.dir(kind, coin, step).join("filled")
+    }
+
+    /// Whether a coin's history of `step` was once filled in whole from the exchanges.
+    pub fn filled(&self, kind: &Kind, coin: &str, step: i64) -> bool {
+        self.filled_marker(kind, coin, step).exists()
+    }
+
+    pub fn mark_filled(&self, kind: &Kind, coin: &str, step: i64) -> anyhow::Result<()> {
+        let marker = self.filled_marker(kind, coin, step);
+        if let Some(dir) = marker.parent() {
+            std::fs::create_dir_all(dir)?;
+        }
+        std::fs::write(marker, crate::liquidations::now_ms().to_string())?;
+        Ok(())
+    }
+
     fn read_file(path: &Path) -> Option<Series> {
         let bytes = std::fs::read(path).ok()?;
         match Series::decode_gz(&bytes) {
@@ -546,6 +564,18 @@ mod tests {
         let (binance, bybit) = (0, crate::open_interest::OiVenue::ALL.iter().position(|v| *v == crate::open_interest::OiVenue::BybitUsdt).unwrap());
         assert_eq!((at(hour(60))[binance], at(hour(60))[bybit]), (10.0, 20.0));
         assert_eq!(at(hour(50))[binance], 11.0);
+    }
+
+    #[test]
+    fn a_history_filled_in_whole_is_marked_per_coin_and_step() {
+        let dir = std::env::temp_dir().join(format!("tradoor-archive-filled-{}", std::process::id()));
+        let archive = Archive::new(&dir);
+        assert!(!archive.filled(&VOLUME, "BTC", HOUR));
+        archive.mark_filled(&VOLUME, "BTC", HOUR).unwrap();
+        assert!(archive.filled(&VOLUME, "BTC", HOUR));
+        assert!(!archive.filled(&VOLUME, "BTC", MINUTE) && !archive.filled(&VOLUME, "ETH", HOUR), "a stopped minute fill is done again");
+        assert!(archive.since(&VOLUME, "BTC").is_none(), "the marker is not a file of rows");
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]

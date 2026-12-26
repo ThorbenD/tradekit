@@ -250,6 +250,14 @@ pub fn sums(rows: &[(i64, Vec<f64>)], markets: &[Market]) -> Vec<(i64, f64, f64,
         .collect()
 }
 
+/// Kept rows summed into steps of `step`. A row longer than the step (an hour
+/// filed where only hours are kept) is left out: its sum in one of four
+/// quarters would show a fourfold spike, so the chart shows a gap instead.
+pub fn steps_of(kept: &[(i64, i64, Vec<f64>)], step: i64) -> Vec<(i64, Vec<f64>)> {
+    let fine: Vec<_> = kept.iter().filter(|r| r.1 <= step).cloned().collect();
+    archive::buckets(&fine, step, WIDTH, archive::Fold::Sum)
+}
+
 /// How far back a coin is filled at a minute, and at an hour.
 const BACKFILL_MINUTES_MS: i64 = 16 * DAY;
 const BACKFILL_HOURS_MS: i64 = 400 * DAY;
@@ -376,38 +384,45 @@ impl Recorder {
         })
     }
 
-    /// A coin's history: once, the hours and minutes before it was first kept, into the
-    /// files; and every start, the minutes of the open day the server was away for.
+    /// A coin's history at each start: first the minutes of the days not yet
+    /// filed (the ones the server was away for among them) into the table, so
+    /// today's chart is whole within a minute or two; then, once per level, the
+    /// hours and minutes before into the files.
     async fn fill(self: Arc<Self>, coin: Coin) {
         let _one = self.filling.lock().await;
         let name = coin.name.clone();
-        let now = now_ms();
         let open = self.open_day();
-        if self.archive.since(&archive::VOLUME, &name).is_none() {
-            let hours_from = now - BACKFILL_HOURS_MS;
-            self.backfill(&coin, HOUR, hours_from - hours_from.rem_euclid(HOUR), open).await;
-            self.backfill(&coin, MINUTE, (now - BACKFILL_MINUTES_MS).max(0) / DAY * DAY, open).await;
-        }
-        let last: Option<i64> = match self.pool.get().await {
-            Ok(c) => c.query_one("SELECT MAX(time) FROM volume_minute WHERE coin = $1", &[&name]).await.ok().and_then(|r| r.get(0)),
-            Err(_) => None,
-        };
-        let from = last.unwrap_or(open).max(open);
+        // The whole open stretch, not from the newest row: the poll has written
+        // the last minutes already, and the hole lies before them. Rows already
+        // kept are only overwritten where a market answered.
         let mut per_market = Vec::new();
         for market in Market::ALL {
-            per_market.push((market, self.range(market, &coin, MINUTE, from, now).await));
+            per_market.push((market, self.range(market, &coin, MINUTE, open, now_ms()).await.0));
         }
         if let Err(e) = self.write(&name, &rows(&per_market)).await {
             tracing::error!(coin = %name, error = %e, "catching up volume");
         }
-        tracing::info!(coin = %name, from, "volume caught up");
+        tracing::info!(coin = %name, from = open, "volume caught up");
+        // Each level once, marked only when every market answered every page, so a
+        // fill a restart or an exchange broke off is done again at the next start.
+        let now = now_ms();
+        if !self.archive.filled(&archive::VOLUME, &name, HOUR) {
+            let hours_from = now - BACKFILL_HOURS_MS;
+            self.backfill(&coin, HOUR, hours_from - hours_from.rem_euclid(HOUR), open).await;
+        }
+        if !self.archive.filled(&archive::VOLUME, &name, MINUTE) {
+            self.backfill(&coin, MINUTE, (now - BACKFILL_MINUTES_MS).max(0) / DAY * DAY, open).await;
+        }
     }
 
     /// `step` bars before `until` into the files, under anything kept there.
     async fn backfill(&self, coin: &Coin, step: i64, from: i64, until: i64) {
         let mut per_market = Vec::new();
+        let mut whole = true;
         for market in Market::ALL {
-            per_market.push((market, self.range(market, coin, step, from, until).await));
+            let (bars, complete) = self.range(market, coin, step, from, until).await;
+            whole &= complete;
+            per_market.push((market, bars));
         }
         let mut series = Series::empty(step, &SCALES);
         for (time, row) in rows(&per_market) {
@@ -416,14 +431,21 @@ impl Recorder {
             }
         }
         let points = series.len();
-        if let Err(e) = self.archive.add(&archive::VOLUME, &coin.name, step, &series) {
-            tracing::error!(coin = %coin.name, error = %e, "volume backfill into the files");
+        match self.archive.add(&archive::VOLUME, &coin.name, step, &series) {
+            Ok(()) if whole => {
+                if let Err(e) = self.archive.mark_filled(&archive::VOLUME, &coin.name, step) {
+                    tracing::error!(coin = %coin.name, error = %e, "marking the volume backfill");
+                }
+            }
+            Ok(()) => tracing::warn!(coin = %coin.name, step, "volume backfill incomplete: done again at the next start"),
+            Err(e) => tracing::error!(coin = %coin.name, error = %e, "volume backfill into the files"),
         }
-        tracing::info!(coin = %coin.name, step, points, "volume backfilled");
+        tracing::info!(coin = %coin.name, step, points, whole, "volume backfilled");
     }
 
-    /// Every bar of `step` from `from` until `until`, a page at a time.
-    async fn range(&self, market: Market, coin: &Coin, step: i64, from: i64, until: i64) -> Vec<Bar> {
+    /// Every bar of `step` from `from` until `until`, a page at a time, and
+    /// whether every page was answered.
+    async fn range(&self, market: Market, coin: &Coin, step: i64, from: i64, until: i64) -> (Vec<Bar>, bool) {
         let mut out = Vec::new();
         let mut at = from;
         let mut tries = 0;
@@ -440,14 +462,14 @@ impl Recorder {
                 }
                 Err(e) => {
                     tracing::warn!(coin = %coin.name, market = market.id(), error = %e, "volume history page failed");
-                    break;
+                    return (out, false);
                 }
             }
             tries = 0;
             at += market.page() * step;
             tokio::time::sleep(PAGE_PAUSE).await;
         }
-        out
+        (out, true)
     }
 }
 
@@ -483,16 +505,14 @@ pub async fn candles(State(state): State<AppState>, Query(p): Query<Params>) -> 
         return Err(ApiError::bad_request(format!("from..to must span 1 to {} steps", oi::MAX_BUCKETS)));
     }
     let key = format!("{}|{}|{from}|{}|{}", coin.name, p.step, p.venues, p.to.is_some());
-    if p.to.is_none() {
-        if let Some(answer) = recent(&key) {
-            return Ok(Json(answer));
-        }
+    if let Some(answer) = p.to.is_none().then(|| recent(&key)).flatten() {
+        return Ok(Json(answer));
     }
     let open = recorder.open_day();
     let mut out: Vec<(i64, Vec<f64>)> = Vec::new();
     if from < open {
         let kept = state.archive.read(&archive::VOLUME, &coin.name, from, to.min(open), p.step);
-        out = archive::buckets(&kept, p.step, WIDTH, archive::Fold::Sum);
+        out = steps_of(&kept, p.step);
     }
     if to > open {
         let client = state.pool.get().await?;
@@ -618,6 +638,15 @@ mod tests {
     fn a_request_held_back_waits_as_long_as_the_limits_say() {
         assert_eq!(held_for("hyperliquid held back for 9 s to stay inside its limits"), Some(Duration::from_secs(10)));
         assert_eq!(held_for("429 Too Many Requests: slow down"), None);
+    }
+
+    #[test]
+    fn an_hour_kept_is_never_shown_as_one_fifteen_minute_step() {
+        let kept = vec![(0, HOUR, vec![4.0; WIDTH]), (HOUR, MINUTE, vec![1.0; WIDTH]), (HOUR + MINUTE, MINUTE, vec![2.0; WIDTH])];
+        let quarter = steps_of(&kept, 15 * MINUTE);
+        assert_eq!(quarter.iter().map(|r| (r.0, r.1[0])).collect::<Vec<_>>(), vec![(HOUR, 3.0)], "the hour left out: a gap, not four quarters in one");
+        let hours = steps_of(&kept, HOUR);
+        assert_eq!(hours.iter().map(|r| (r.0, r.1[0])).collect::<Vec<_>>(), vec![(0, 4.0), (HOUR, 3.0)]);
     }
 
     #[test]
