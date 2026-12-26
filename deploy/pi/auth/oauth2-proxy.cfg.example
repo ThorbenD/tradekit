@@ -23,8 +23,10 @@ trusted_proxy_ips = ["127.0.0.1/32", "::1/128"]
 upstreams = ["http://127.0.0.1:8089/"]
 # Gestreamte Antworten ohne Verzögerung weiterreichen.
 flush_interval = "100ms"
-# Skript-Anfragen bekommen 401 statt einer Umleitung auf die Anmeldung.
-api_routes = ["^/api/", "^/data/"]
+# Skript- und Datei-Anfragen bekommen 401 statt einer Umleitung auf die
+# Anmeldung. So startet nur ein Seitenaufruf eine Anmeldung, nicht jede Datei,
+# die eine Seite aus dem Cache nachlädt.
+api_routes = ["^/api/", "^/data/", "^/assets/"]
 skip_provider_button = true
 # Eigene Endpunkte unter /oauth2/, damit sonst nichts ohne Anmeldung antwortet.
 ping_path = "/oauth2/ping"
@@ -41,6 +43,11 @@ cookie_secret_file = "/run/credentials/oauth2-proxy.service/cookie-secret"
 cookie_secure = true
 cookie_samesite = "lax"
 cookie_httponly = true
+# Jede Anmeldung mit eigenem Prüf-Cookie: Starten zwei Anfragen zugleich eine
+# Anmeldung (Home-Bildschirm-App), überschreibt die zweite sonst das der ersten,
+# und der Rücksprung endet mit 500 (PKCE invalid_grant).
+cookie_csrf_per_request = true
+cookie_csrf_expire = "15m"
 # 400 Tage, so lange wie ein Browser ein Cookie höchstens hält.
 cookie_expire = "9600h"
 # Spätestens nach dieser Zeit ist ein Gerät draußen, nachdem in Pocket ID die

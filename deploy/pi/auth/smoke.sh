@@ -23,7 +23,7 @@ check() {  # check <erwartet> <pfad> [curl-Argumente …]
 html=(-H 'Accept: text/html,application/xhtml+xml')
 
 # Seiten: Umleitung auf die Anmeldung.
-for p in / /index.html /assets/smoke.js /manifest.webmanifest /online.html /favicon.ico; do
+for p in / /index.html /manifest.webmanifest /online.html /favicon.ico; do
   check 302 "$p" "${html[@]}"
 done
 # Die Umleitung zeigt auf die Anmeldung und nicht auf die Seite selbst.
@@ -33,8 +33,8 @@ case "$loc" in
   *) printf 'FEHLER Umleitung nach %s\n' "${loc:-<keine>}"; fail=1 ;;
 esac
 
-# Skripte: 401 ohne Umleitung.
-for p in /api/health /api/catalog /api/account/me /data/smoke; do
+# Skripte und Dateien: 401 ohne Umleitung.
+for p in /api/health /api/catalog /api/account/me /data/smoke /assets/smoke.js; do
   check 401 "$p"
 done
 # Der WebSocket der Börsen-Relays.
