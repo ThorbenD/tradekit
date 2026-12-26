@@ -41,6 +41,8 @@ pub struct AppState {
     pub screener: Arc<crate::screener::Screener>,
     /// Absent when open interest is not recorded: funding is weighed by it.
     pub funding: Option<Arc<crate::funding::Recorder>>,
+    /// Velo's aggregated volume; with open interest only, whose coins it keeps.
+    pub volume: Option<Arc<crate::volume::Recorder>>,
     /// Recorded metrics kept for good in files.
     pub archive: Arc<crate::archive::Archive>,
     pub long_short: Option<Arc<crate::long_short::Recorder>>,
@@ -235,6 +237,7 @@ pub fn router(state: AppState, data_dir: PathBuf, web_dir: Option<PathBuf>) -> R
         .route("/liq-map", get(crate::liq_map::ladder))
         .route("/screener", get(crate::screener::rows))
         .route("/funding", get(crate::funding::candles))
+        .route("/volume", get(crate::volume::candles))
         .route("/liquidation-history", get(liquidations::history))
         .route("/long-short", get(crate::long_short::history))
         .route("/index/candles", get(indices::candles))

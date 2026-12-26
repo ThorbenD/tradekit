@@ -1,11 +1,12 @@
 // Velo · Aggregated Volume
 // Velo's Aggregated Volume and Aggregated Spot Volume in one pane, two lines:
 // the chart coin's volume on Velo's eight perpetuals, and on its four spot
-// markets (Binance and Bybit tether, OKX tether, Coinbase dollar). The three
-// coin-margined perpetuals (Binance, Bybit and OKX USD) are not readable yet:
-// their boxes read nothing and the title says how many perpetuals count.
-// Dollars are each bar's volume times its close for now, marked (≈). Each
-// market is volume("bybit-perp") and the like.
+// markets (Binance, Bybit and OKX tether, Coinbase dollar), in dollars or coins.
+// Kept by the tradoor server a minute at a time from the exchanges' own bars and
+// summed there, so the chart loads one answer per line, not a dozen markets.
+// Dollars are each exchange's quote volume or contracts at face value
+// (Coinbase and Hyperliquid: coins at the bar's typical price). As a script:
+// volume("volume-usd@binance-usdt,okx-usd") sums any of the server's markets.
 pane own
 input binance = true "Binance USDT Perp"
 input bybit = true "Bybit USDT Perp"
@@ -21,22 +22,12 @@ input sbybit = true "Bybit USDT"
 input sokx = true "OKX USDT"
 input measure = "Dollars" from "Dollars", "Coins" "Measure"
 
-// The title counts the perpetuals this script can read out of the eight ticked.
-title("Velo · Aggregated Volume · " + (measure == "Dollars" ? "USD (≈)" : "Coin") + " · " + str((binance ? 1 : 0) + (bybit ? 1 : 0) + (okx ? 1 : 0) + (deribit ? 1 : 0) + (hyperliquid ? 1 : 0)) + " of 8 perps")
+title("Velo · Aggregated Volume · " + (measure == "Dollars" ? "USD" : "Coin"))
 
-// One market's volume on this bar, in coins or dollars; na where it had no bar.
-fn size(on, market) {
-  v = on ? volume(market) : na
-  return measure == "Dollars" ? v * close(market) : v
-}
+// The markets ticked, as the server names them; a leading comma is read past.
+kind = measure == "Dollars" ? "volume-usd@" : "volume@"
+perps = kind + (binance ? ",binance-usdt" : "") + (bybit ? ",bybit-usdt" : "") + (okx ? ",okx-usdt" : "") + (deribit ? ",deribit-usd" : "") + (hyperliquid ? ",hyperliquid-usd" : "") + (binanceusd ? ",binance-usd" : "") + (bybitusd ? ",bybit-usd" : "") + (okxusd ? ",okx-usd" : "")
+spots = kind + (sbinance ? ",binance-spot" : "") + (scoinbase ? ",coinbase-spot" : "") + (sbybit ? ",bybit-spot" : "") + (sokx ? ",okx-spot" : "")
 
-// Markets added up; na only when none of them had a bar.
-fn add(a, b) {
-  return isna(a) and isna(b) ? na : nz(a) + nz(b)
-}
-
-perp = add(add(add(add(size(binance, "binance-perp"), size(bybit, "bybit-perp")), size(okx, "okx-perp")), size(deribit, "deribit-perp")), size(hyperliquid, "hyperliquid-perp"))
-spot = add(add(add(size(sbinance, "binance-spot"), size(scoinbase, "coinbase-spot@USD")), size(sbybit, "bybit-spot")), size(sokx, "okx-spot"))
-
-plot(perp, "Volume", #2962ff)
-plot(spot, "Spot Volume", #f0b90b)
+plot(volume(perps), "Volume", #2962ff)
+plot(volume(spots), "Spot Volume", #f0b90b)

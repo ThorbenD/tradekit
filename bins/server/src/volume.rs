@@ -1,0 +1,646 @@
+//! Aggregated volume, as Velo adds it up: one coin's traded volume on Velo's
+//! eight perpetuals and its four spot markets, a minute at a time, in coins of
+//! the chart's base and in dollars.
+//!
+//! The exchanges keep their one-minute bars for years, so nothing here is
+//! measured from trades: every minute the server reads the last three bars of
+//! each market (the closed ones as the exchange settled them, the forming one
+//! overwritten) and keeps one row per coin and minute. A chart then asks for
+//! the sum over the markets it wants in steps of a minute to a day, and gets
+//! one small answer instead of loading a dozen markets of its own.
+//!
+//! Dollars are the exchange's own quote volume, or contracts times their face
+//! value; Coinbase and Hyperliquid report coins only, and their dollars are the
+//! coins at each bar's typical price. The coins the open interest recorder
+//! follows are the coins kept. Closed days go to the metric files (archive.rs);
+//! the table holds the open ones. The table is the fork's own and is made here,
+//! not in `migrations/`, so upstream's migrations stay in their order.
+
+use std::collections::HashSet;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use axum::extract::{Query, State};
+use axum::Json;
+use serde::Deserialize;
+use serde_json::{json, Value};
+use tokio::task::JoinSet;
+
+use tradoor_codec::Series;
+
+use crate::api::{ApiError, ApiResult, AppState};
+use crate::archive::{self, DAY, HOUR, MINUTE};
+use crate::liquidations::now_ms;
+use crate::open_interest::{self as oi, Coin, Http};
+
+/// Velo's eight perpetuals (named as open interest names them), then its four spot markets.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Market {
+    BinanceUsdt,
+    BybitUsdt,
+    OkxUsdt,
+    DeribitUsd,
+    HyperliquidUsd,
+    BinanceUsd,
+    BybitUsd,
+    OkxUsd,
+    BinanceSpot,
+    CoinbaseSpot,
+    BybitSpot,
+    OkxSpot,
+}
+
+impl Market {
+    /// In the order of the stored columns: never reordered, only added to at the end.
+    pub const ALL: [Market; 12] = [Self::BinanceUsdt, Self::BybitUsdt, Self::OkxUsdt, Self::DeribitUsd, Self::HyperliquidUsd, Self::BinanceUsd, Self::BybitUsd, Self::OkxUsd, Self::BinanceSpot, Self::CoinbaseSpot, Self::BybitSpot, Self::OkxSpot];
+
+    pub fn id(self) -> &'static str {
+        match self {
+            Self::BinanceUsdt => "binance-usdt",
+            Self::BybitUsdt => "bybit-usdt",
+            Self::OkxUsdt => "okx-usdt",
+            Self::DeribitUsd => "deribit-usd",
+            Self::HyperliquidUsd => "hyperliquid-usd",
+            Self::BinanceUsd => "binance-usd",
+            Self::BybitUsd => "bybit-usd",
+            Self::OkxUsd => "okx-usd",
+            Self::BinanceSpot => "binance-spot",
+            Self::CoinbaseSpot => "coinbase-spot",
+            Self::BybitSpot => "bybit-spot",
+            Self::OkxSpot => "okx-spot",
+        }
+    }
+
+    pub fn parse(id: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|m| m.id() == id)
+    }
+
+    fn column(self) -> usize {
+        Self::ALL.iter().position(|&m| m == self).expect("every market is in ALL")
+    }
+
+    /// The most bars one request returns.
+    fn page(self) -> i64 {
+        match self {
+            Self::BinanceUsdt | Self::BinanceUsd => 1500,
+            Self::BinanceSpot | Self::BybitUsdt | Self::BybitUsd | Self::BybitSpot => 1000,
+            Self::OkxUsdt | Self::OkxUsd | Self::OkxSpot => 100,
+            Self::CoinbaseSpot => 300,
+            Self::DeribitUsd | Self::HyperliquidUsd => 5000,
+        }
+    }
+}
+
+const BINANCE_SPOT: &str = "https://api.binance.com";
+const BINANCE_COIN: &str = "https://dapi.binance.com";
+const COINBASE: &str = "https://api.exchange.coinbase.com";
+
+/// Columns kept per minute: each market's coins, then each market's dollars.
+pub const WIDTH: usize = 2 * Market::ALL.len();
+/// Four decimals of a coin, whole dollars.
+pub const SCALES: [u8; WIDTH] = [4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+
+/// One market's bar: its open time, coins and dollars traded.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Bar {
+    pub time: i64,
+    pub base: f64,
+    pub quote: f64,
+}
+
+/// One request: a GET, or Hyperliquid's POST.
+#[derive(Debug, PartialEq)]
+pub enum Ask {
+    Get(String),
+    Post(Value),
+}
+
+/// The bars of `step` (a minute or an hour) from `from` on, at most a page of
+/// them; None where the market does not list the coin.
+pub fn ask(market: Market, coin: &Coin, step: i64, from: i64) -> Option<Ask> {
+    let (name, bare) = (&coin.name, &coin.bare);
+    let hourly = step == HOUR;
+    let end = from + market.page() * step - 1;
+    let coin_margined = coin.mult == 1.0;
+    Some(Ask::Get(match market {
+        Market::BinanceUsdt => format!("{}/fapi/v1/klines?symbol={name}USDT&interval={}&startTime={from}&endTime={end}&limit=1500", oi::BINANCE, if hourly { "1h" } else { "1m" }),
+        Market::BinanceUsd if coin_margined => format!("{BINANCE_COIN}/dapi/v1/klines?symbol={bare}USD_PERP&interval={}&startTime={from}&endTime={end}&limit=1500", if hourly { "1h" } else { "1m" }),
+        Market::BinanceSpot => format!("{BINANCE_SPOT}/api/v3/klines?symbol={bare}USDT&interval={}&startTime={from}&endTime={end}&limit=1000", if hourly { "1h" } else { "1m" }),
+        Market::BybitUsdt => format!("{}/v5/market/kline?category=linear&symbol={name}USDT&interval={}&start={from}&end={end}&limit=1000", oi::BYBIT, if hourly { "60" } else { "1" }),
+        Market::BybitUsd if coin_margined => format!("{}/v5/market/kline?category=inverse&symbol={bare}USD&interval={}&start={from}&end={end}&limit=1000", oi::BYBIT, if hourly { "60" } else { "1" }),
+        Market::BybitSpot => format!("{}/v5/market/kline?category=spot&symbol={bare}USDT&interval={}&start={from}&end={end}&limit=1000", oi::BYBIT, if hourly { "60" } else { "1" }),
+        // OKX answers bars older than `after` and newer than `before`.
+        Market::OkxUsdt => format!("{}/api/v5/market/history-candles?instId={bare}-USDT-SWAP&bar={}&after={}&before={}&limit=100", oi::OKX, if hourly { "1H" } else { "1m" }, end + 1, from - 1),
+        Market::OkxUsd if coin_margined => format!("{}/api/v5/market/history-candles?instId={bare}-USD-SWAP&bar={}&after={}&before={}&limit=100", oi::OKX, if hourly { "1H" } else { "1m" }, end + 1, from - 1),
+        Market::OkxSpot => format!("{}/api/v5/market/history-candles?instId={bare}-USDT&bar={}&after={}&before={}&limit=100", oi::OKX, if hourly { "1H" } else { "1m" }, end + 1, from - 1),
+        Market::DeribitUsd if coin_margined && matches!(bare.as_str(), "BTC" | "ETH") => {
+            format!("{}/api/v2/public/get_tradingview_chart_data?instrument_name={bare}-PERPETUAL&resolution={}&start_timestamp={from}&end_timestamp={end}", oi::DERIBIT, if hourly { "60" } else { "1" })
+        }
+        Market::CoinbaseSpot if coin_margined => format!("{COINBASE}/products/{bare}-USD/candles?granularity={}&start={}&end={}", step / 1000, from / 1000, end / 1000),
+        Market::HyperliquidUsd => {
+            let hl = coin.hyperliquid()?;
+            return Some(Ask::Post(json!({ "type": "candleSnapshot", "req": { "coin": hl, "interval": if hourly { "1h" } else { "1m" }, "startTime": from, "endTime": end } })));
+        }
+        _ => return None,
+    }))
+}
+
+fn num(v: &Value) -> f64 {
+    v.as_str().and_then(|s| s.parse().ok()).or_else(|| v.as_f64()).filter(|n: &f64| n.is_finite()).unwrap_or(f64::NAN)
+}
+
+fn int(v: &Value) -> Option<i64> {
+    v.as_i64().or_else(|| v.as_str()?.parse().ok())
+}
+
+/// A coin-margined Binance contract's face value in dollars.
+fn binance_face(bare: &str) -> f64 {
+    if bare == "BTC" { 100.0 } else { 10.0 }
+}
+
+/// One answer's bars, oldest first, in coins of `coin` (a `1000PEPE` chart
+/// counts thousands) and dollars.
+pub fn parse(market: Market, coin: &Coin, v: &Value) -> Vec<Bar> {
+    let rows = |v: &Value| v.as_array().cloned().unwrap_or_default();
+    let typical = |h: f64, l: f64, c: f64| (h + l + c) / 3.0;
+    let mut out: Vec<Bar> = match market {
+        // [open time, o, h, l, c, base, close time, quote, …]
+        Market::BinanceUsdt | Market::BinanceSpot => rows(v).iter().filter_map(|r| Some(Bar { time: int(&r[0])?, base: num(&r[5]), quote: num(&r[7]) })).collect(),
+        // [open time, o, h, l, c, contracts, close time, base, …]
+        Market::BinanceUsd => rows(v).iter().filter_map(|r| Some(Bar { time: int(&r[0])?, base: num(&r[7]), quote: num(&r[5]) * binance_face(&coin.bare) })).collect(),
+        // [start, o, h, l, c, volume, turnover], newest first: linear and spot count
+        // coins then the quote, inverse dollars then coins.
+        Market::BybitUsdt | Market::BybitSpot | Market::BybitUsd => {
+            if v["retCode"] != 0 {
+                return Vec::new();
+            }
+            let (b, q) = if market == Market::BybitUsd { (6, 5) } else { (5, 6) };
+            rows(&v["result"]["list"]).iter().filter_map(|r| Some(Bar { time: int(&r[0])?, base: num(&r[b]), quote: num(&r[q]) })).collect()
+        }
+        // [ts, o, h, l, c, vol, volCcy, volCcyQuote, confirm]: swaps count contracts,
+        // their coins and their quote; spot its coins, then its quote twice.
+        Market::OkxUsdt | Market::OkxUsd | Market::OkxSpot => {
+            let b = if market == Market::OkxSpot { 5 } else { 6 };
+            rows(&v["data"]).iter().filter_map(|r| Some(Bar { time: int(&r[0])?, base: num(&r[b]), quote: num(&r[7]) })).collect()
+        }
+        Market::DeribitUsd => {
+            let r = &v["result"];
+            let ticks = rows(&r["ticks"]);
+            ticks.iter().enumerate().filter_map(|(i, t)| Some(Bar { time: int(t)?, base: num(&r["volume"][i]), quote: num(&r["cost"][i]) })).collect()
+        }
+        Market::HyperliquidUsd => rows(v)
+            .iter()
+            .filter_map(|r| {
+                let base = num(&r["v"]);
+                Some(Bar { time: int(&r["t"])?, base, quote: base * typical(num(&r["h"]), num(&r["l"]), num(&r["c"])) })
+            })
+            .collect(),
+        // [time in seconds, low, high, open, close, volume], newest first.
+        Market::CoinbaseSpot => rows(v)
+            .iter()
+            .filter_map(|r| {
+                let base = num(&r[5]);
+                Some(Bar { time: int(&r[0])? * 1000, base, quote: base * typical(num(&r[2]), num(&r[1]), num(&r[4])) })
+            })
+            .collect(),
+    };
+    // Markets spelling the bare coin count single coins: a thousand-coin chart counts thousands.
+    let per_coin = matches!(market, Market::OkxUsdt | Market::BinanceSpot | Market::BybitSpot | Market::OkxSpot | Market::CoinbaseSpot);
+    if per_coin && coin.mult != 1.0 {
+        for bar in &mut out {
+            bar.base /= coin.mult;
+        }
+    }
+    out.retain(|b| b.base.is_finite() && b.quote.is_finite() && b.base >= 0.0 && b.quote >= 0.0);
+    out.sort_by_key(|b| b.time);
+    out.dedup_by_key(|b| b.time);
+    out
+}
+
+/// Markets' bars as rows of every column, NaN where a market had none, oldest first.
+pub fn rows(bars: &[(Market, Vec<Bar>)]) -> Vec<(i64, [f64; WIDTH])> {
+    let mut out: std::collections::BTreeMap<i64, [f64; WIDTH]> = Default::default();
+    for (market, list) in bars {
+        let c = market.column();
+        for bar in list {
+            let row = out.entry(bar.time).or_insert([f64::NAN; WIDTH]);
+            row[c] = bar.base;
+            row[c + Market::ALL.len()] = bar.quote;
+        }
+    }
+    out.into_iter().collect()
+}
+
+/// Each step's coins and dollars summed over `markets`, and how many of them
+/// had a bar in it; a step none of them traded in is left out.
+pub fn sums(rows: &[(i64, Vec<f64>)], markets: &[Market]) -> Vec<(i64, f64, f64, u32)> {
+    rows.iter()
+        .filter_map(|(t, row)| {
+            let (mut base, mut quote, mut n) = (0.0, 0.0, 0);
+            for m in markets {
+                let (b, q) = (row[m.column()], row[m.column() + Market::ALL.len()]);
+                if b.is_finite() && q.is_finite() {
+                    base += b;
+                    quote += q;
+                    n += 1;
+                }
+            }
+            (n > 0).then_some((*t, base, quote, n))
+        })
+        .collect()
+}
+
+/// How far back a coin is filled at a minute, and at an hour.
+const BACKFILL_MINUTES_MS: i64 = 16 * DAY;
+const BACKFILL_HOURS_MS: i64 = 400 * DAY;
+/// Between the pages of a backfill, to stay well under every exchange's rate.
+const PAGE_PAUSE: Duration = Duration::from_millis(250);
+/// A page refused is asked again this often, this long apart unless the limits say how long.
+const PAGE_TRIES: u32 = 5;
+const PAGE_RETRY: Duration = Duration::from_secs(5);
+
+/// How long the server's own limits held a request back, from their error.
+fn held_for(error: &str) -> Option<Duration> {
+    let secs: u64 = error.split(" held back for ").nth(1)?.split(' ').next()?.parse().ok()?;
+    Some(Duration::from_secs(secs + 1))
+}
+
+/// A minute's bars are read this long after it starts, so the exchange has closed it.
+const SETTLE: Duration = Duration::from_secs(5);
+/// Minutes read each time: the forming one and the two before, corrected as the exchange settles them.
+const RECENT: i64 = 3;
+
+const TABLE: &str = "CREATE TABLE IF NOT EXISTS volume_minute (
+    coin  TEXT             NOT NULL CHECK (coin ~ '^[A-Z0-9]{1,20}$'),
+    time  BIGINT           NOT NULL,
+    base  DOUBLE PRECISION[] NOT NULL,
+    quote DOUBLE PRECISION[] NOT NULL,
+    PRIMARY KEY (coin, time)
+);
+CREATE INDEX IF NOT EXISTS volume_minute_time_idx ON volume_minute (time);";
+
+/// The day of rows archive.rs closes into the files: each market's coins, then its dollars.
+pub const DAY_QUERY: &str = "SELECT coin, time, base[1], base[2], base[3], base[4], base[5], base[6], base[7], base[8], base[9], base[10], base[11], base[12], quote[1], quote[2], quote[3], quote[4], quote[5], quote[6], quote[7], quote[8], quote[9], quote[10], quote[11], quote[12] FROM volume_minute WHERE time >= $1 AND time < $2 ORDER BY coin, time";
+
+pub struct Recorder {
+    pool: deadpool_postgres::Pool,
+    http: Http,
+    oi: Arc<oi::Recorder>,
+    archive: Arc<archive::Archive>,
+    /// Coins caught up since the server started.
+    filled: Mutex<HashSet<String>>,
+    /// One coin's history at a time, so a dozen coins starting do not crowd the exchanges.
+    filling: tokio::sync::Mutex<()>,
+}
+
+impl Recorder {
+    pub async fn start(pool: deadpool_postgres::Pool, oi: Arc<oi::Recorder>, archive: Arc<archive::Archive>, doh: &Arc<crate::dns::Doh>) -> anyhow::Result<Arc<Self>> {
+        pool.get().await?.batch_execute(TABLE).await?;
+        let recorder = Arc::new(Self { pool, http: Http::new(doh)?, oi, archive, filled: Mutex::new(HashSet::new()), filling: tokio::sync::Mutex::new(()) });
+        tokio::spawn(recorder.clone().poll());
+        Ok(recorder)
+    }
+
+    pub fn coins(&self) -> Vec<String> {
+        self.oi.coins()
+    }
+
+    async fn fetch(&self, market: Market, coin: &Coin, step: i64, from: i64) -> Result<Vec<Bar>, String> {
+        let Some(ask) = ask(market, coin, step, from) else { return Ok(Vec::new()) };
+        let v = match ask {
+            Ask::Get(url) => self.http.get(&url).await?,
+            Ask::Post(body) => self.http.post(oi::HYPERLIQUID, &body).await?,
+        };
+        Ok(parse(market, coin, &v))
+    }
+
+    async fn poll(self: Arc<Self>) {
+        loop {
+            // Just past each minute, once the exchanges have closed the one before.
+            let now = now_ms();
+            let wait = MINUTE - now.rem_euclid(MINUTE);
+            tokio::time::sleep(Duration::from_millis(wait as u64) + SETTLE).await;
+            let minute = now_ms() - now_ms().rem_euclid(MINUTE);
+            for name in self.coins() {
+                let Some(coin) = Coin::parse(&name) else { continue };
+                if self.filled.lock().map(|mut f| f.insert(name.clone())).unwrap_or(false) {
+                    tokio::spawn(self.clone().fill(coin.clone()));
+                }
+                let mut reads = JoinSet::new();
+                for market in Market::ALL {
+                    let (me, coin) = (self.clone(), coin.clone());
+                    reads.spawn(async move { (market, me.fetch(market, &coin, MINUTE, minute - (RECENT - 1) * MINUTE).await) });
+                }
+                let mut bars = Vec::new();
+                while let Some(Ok((market, read))) = reads.join_next().await {
+                    match read {
+                        Ok(list) => bars.push((market, list)),
+                        Err(e) => tracing::debug!(coin = %name, market = market.id(), error = %e, "volume read failed"),
+                    }
+                }
+                if let Err(e) = self.write(&name, &rows(&bars)).await {
+                    tracing::error!(coin = %name, error = %e, "writing volume");
+                }
+            }
+        }
+    }
+
+    /// Rows into the table, each market's figure over what was kept, kept where it has none.
+    async fn write(&self, coin: &str, rows: &[(i64, [f64; WIDTH])]) -> Result<(), String> {
+        if rows.is_empty() {
+            return Ok(());
+        }
+        let client = self.pool.get().await.map_err(|e| e.to_string())?;
+        let n = Market::ALL.len();
+        for (time, row) in rows {
+            let (base, quote) = (row[..n].to_vec(), row[n..].to_vec());
+            client
+                .execute(
+                    "INSERT INTO volume_minute (coin, time, base, quote) VALUES ($1, $2, $3, $4)
+                     ON CONFLICT (coin, time) DO UPDATE SET
+                       base = ARRAY(SELECT CASE WHEN n = 'NaN' THEN o ELSE n END FROM UNNEST(EXCLUDED.base, volume_minute.base) AS x(n, o)),
+                       quote = ARRAY(SELECT CASE WHEN n = 'NaN' THEN o ELSE n END FROM UNNEST(EXCLUDED.quote, volume_minute.quote) AS x(n, o))",
+                    &[&coin, time, &base, &quote],
+                )
+                .await
+                .map_err(|e| e.to_string())?;
+        }
+        Ok(())
+    }
+
+    /// The day not yet closed into the files starts here.
+    fn open_day(&self) -> i64 {
+        self.archive.closed(&archive::VOLUME).unwrap_or_else(|| {
+            let now = now_ms();
+            now - now.rem_euclid(DAY)
+        })
+    }
+
+    /// A coin's history: once, the hours and minutes before it was first kept, into the
+    /// files; and every start, the minutes of the open day the server was away for.
+    async fn fill(self: Arc<Self>, coin: Coin) {
+        let _one = self.filling.lock().await;
+        let name = coin.name.clone();
+        let now = now_ms();
+        let open = self.open_day();
+        if self.archive.since(&archive::VOLUME, &name).is_none() {
+            let hours_from = now - BACKFILL_HOURS_MS;
+            self.backfill(&coin, HOUR, hours_from - hours_from.rem_euclid(HOUR), open).await;
+            self.backfill(&coin, MINUTE, (now - BACKFILL_MINUTES_MS).max(0) / DAY * DAY, open).await;
+        }
+        let last: Option<i64> = match self.pool.get().await {
+            Ok(c) => c.query_one("SELECT MAX(time) FROM volume_minute WHERE coin = $1", &[&name]).await.ok().and_then(|r| r.get(0)),
+            Err(_) => None,
+        };
+        let from = last.unwrap_or(open).max(open);
+        let mut per_market = Vec::new();
+        for market in Market::ALL {
+            per_market.push((market, self.range(market, &coin, MINUTE, from, now).await));
+        }
+        if let Err(e) = self.write(&name, &rows(&per_market)).await {
+            tracing::error!(coin = %name, error = %e, "catching up volume");
+        }
+        tracing::info!(coin = %name, from, "volume caught up");
+    }
+
+    /// `step` bars before `until` into the files, under anything kept there.
+    async fn backfill(&self, coin: &Coin, step: i64, from: i64, until: i64) {
+        let mut per_market = Vec::new();
+        for market in Market::ALL {
+            per_market.push((market, self.range(market, coin, step, from, until).await));
+        }
+        let mut series = Series::empty(step, &SCALES);
+        for (time, row) in rows(&per_market) {
+            if time < until {
+                series.push(time, &row);
+            }
+        }
+        let points = series.len();
+        if let Err(e) = self.archive.add(&archive::VOLUME, &coin.name, step, &series) {
+            tracing::error!(coin = %coin.name, error = %e, "volume backfill into the files");
+        }
+        tracing::info!(coin = %coin.name, step, points, "volume backfilled");
+    }
+
+    /// Every bar of `step` from `from` until `until`, a page at a time.
+    async fn range(&self, market: Market, coin: &Coin, step: i64, from: i64, until: i64) -> Vec<Bar> {
+        let mut out = Vec::new();
+        let mut at = from;
+        let mut tries = 0;
+        while at < until {
+            match self.fetch(market, coin, step, at).await {
+                Ok(page) => out.extend(page.into_iter().filter(|b| b.time >= at && b.time < until)),
+                // Held back by the server's own limits, or refused once: the same page
+                // again a little later, so a busy exchange leaves no hole in the history.
+                Err(e) if tries < PAGE_TRIES => {
+                    tries += 1;
+                    tracing::debug!(coin = %coin.name, market = market.id(), error = %e, "volume history page again");
+                    tokio::time::sleep(held_for(&e).unwrap_or(PAGE_RETRY)).await;
+                    continue;
+                }
+                Err(e) => {
+                    tracing::warn!(coin = %coin.name, market = market.id(), error = %e, "volume history page failed");
+                    break;
+                }
+            }
+            tries = 0;
+            at += market.page() * step;
+            tokio::time::sleep(PAGE_PAUSE).await;
+        }
+        out
+    }
+}
+
+#[derive(Deserialize)]
+pub struct Params {
+    coin: String,
+    step: i64,
+    from: i64,
+    to: Option<i64>,
+    /// Market ids, comma separated.
+    venues: String,
+}
+
+/// `GET /api/volume?coin=BTC&step=900000&from=…&venues=binance-usdt,…`: the coins
+/// and dollars traded on those markets, summed in steps, oldest first, with how
+/// many of them had a bar in each step. `since` is when the kept history begins.
+pub async fn candles(State(state): State<AppState>, Query(p): Query<Params>) -> ApiResult<Json<Value>> {
+    let recorder = state.volume.as_ref().ok_or_else(|| ApiError::not_found("volume is not being kept on this server"))?;
+    let coin = Coin::parse(&p.coin).ok_or_else(|| ApiError::bad_request("a coin is capital letters and digits, like BTC or 1000PEPE"))?;
+    if !recorder.coins().contains(&coin.name) {
+        return Err(ApiError::not_found(format!("volume is kept for {} only", recorder.coins().join(", "))));
+    }
+    if !oi::STEPS.contains(&p.step) {
+        return Err(ApiError::bad_request("step is one of 60000, 300000, 900000, 1800000, 3600000 or 86400000 ms"));
+    }
+    let markets: Vec<Market> = p.venues.split(',').filter(|s| !s.is_empty()).map(|s| Market::parse(s).ok_or_else(|| ApiError::bad_request(format!("unknown market: {s}")))).collect::<Result<_, _>>()?;
+    if markets.is_empty() {
+        return Err(ApiError::bad_request("venues names at least one market"));
+    }
+    let to = p.to.unwrap_or_else(now_ms);
+    let from = p.from - p.from.rem_euclid(p.step);
+    if to <= from || (to - from) / p.step > oi::MAX_BUCKETS {
+        return Err(ApiError::bad_request(format!("from..to must span 1 to {} steps", oi::MAX_BUCKETS)));
+    }
+    let key = format!("{}|{}|{from}|{}|{}", coin.name, p.step, p.venues, p.to.is_some());
+    if p.to.is_none() {
+        if let Some(answer) = recent(&key) {
+            return Ok(Json(answer));
+        }
+    }
+    let open = recorder.open_day();
+    let mut out: Vec<(i64, Vec<f64>)> = Vec::new();
+    if from < open {
+        let kept = state.archive.read(&archive::VOLUME, &coin.name, from, to.min(open), p.step);
+        out = archive::buckets(&kept, p.step, WIDTH, archive::Fold::Sum);
+    }
+    if to > open {
+        let client = state.pool.get().await?;
+        let rows = client.query("SELECT time, base, quote FROM volume_minute WHERE coin = $1 AND time >= $2 AND time < $3 ORDER BY time", &[&coin.name, &from.max(open), &to]).await?;
+        let mut series = Series::empty(MINUTE, &SCALES);
+        for r in &rows {
+            let (base, quote): (Vec<f64>, Vec<f64>) = (r.get(1), r.get(2));
+            let row: Vec<f64> = base.into_iter().chain(quote).collect();
+            if row.len() == WIDTH {
+                series.push(r.get(0), &row);
+            }
+        }
+        let folded = archive::fold(&series, p.step, archive::Fold::Sum);
+        out.extend((0..folded.len()).map(|i| (folded.time[i], folded.row(i))));
+    }
+    let summed = sums(&out, &markets);
+    // Kept since the files' first row, or the table's while no day is filed yet.
+    let first: Option<i64> = state.pool.get().await?.query_one("SELECT MIN(time) FROM volume_minute WHERE coin = $1", &[&coin.name]).await?.get(0);
+    let since = [state.archive.since(&archive::VOLUME, &coin.name), first].into_iter().flatten().min();
+    let answer = json!({
+        "coin": coin.name,
+        "step": p.step,
+        "since": since,
+        "time": summed.iter().map(|s| s.0).collect::<Vec<_>>(),
+        "base": summed.iter().map(|s| s.1).collect::<Vec<_>>(),
+        "quote": summed.iter().map(|s| s.2).collect::<Vec<_>>(),
+        "venues": summed.iter().map(|s| s.3).collect::<Vec<_>>(),
+    });
+    if p.to.is_none() {
+        keep(key, answer.clone());
+    }
+    Ok(Json(answer))
+}
+
+/// How long an answer to "from … until now" is handed out again, to every chart that asks.
+const ANSWER_FOR: Duration = Duration::from_secs(15);
+static ANSWERS: Mutex<Option<std::collections::HashMap<String, (std::time::Instant, Value)>>> = Mutex::new(None);
+
+fn recent(key: &str) -> Option<Value> {
+    let answers = ANSWERS.lock().ok()?;
+    let (at, v) = answers.as_ref()?.get(key)?;
+    (at.elapsed() < ANSWER_FOR).then(|| v.clone())
+}
+
+fn keep(key: String, answer: Value) {
+    if let Ok(mut answers) = ANSWERS.lock() {
+        let map = answers.get_or_insert_with(Default::default);
+        map.retain(|_, (at, _)| at.elapsed() < ANSWER_FOR);
+        map.insert(key, (std::time::Instant::now(), answer));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn v(s: &str) -> Value {
+        serde_json::from_str(s).unwrap()
+    }
+
+    fn btc() -> Coin {
+        Coin::parse("BTC").unwrap()
+    }
+
+    fn close(a: f64, b: f64) -> bool {
+        (a - b).abs() < 1e-6 * b.abs().max(1.0)
+    }
+
+    // Captured 2026-12-26, two bars each.
+    #[test]
+    fn each_market_reads_coins_and_dollars() {
+        let cases: [(Market, &str, i64, f64, f64); 12] = [
+            (Market::BinanceUsdt, r#"[[1798273920000,"49139.60","49139.60","49133.00","49135.30","28.145",1798273979999,"1382946.79720",785,"12.390","608793.31880","0"]]"#, 1798273920000, 28.145, 1382946.7972),
+            (Market::BinanceUsd, r#"[[1798273980000,"49097.0","49097.0","49063.7","49077.6","1081",1798274039999,"2.20242361",52,"207","0.42179348","0"]]"#, 1798273980000, 2.20242361, 108_100.0),
+            (Market::BybitUsdt, r#"{"retCode":0,"result":{"list":[["1798273980000","49130.3","49130.3","49100.5","49106.9","15.138","743495.022"],["1798273920000","49131.9","49135.6","49127.9","49130.3","10.548","518239.1782"]]}}"#, 1798273920000, 10.548, 518239.1782),
+            (Market::BybitUsd, r#"{"retCode":0,"result":{"list":[["1798273980000","49096.5","49096.5","49062.2","49075.5","9373","0.19102286"]]}}"#, 1798273980000, 0.19102286, 9373.0),
+            (Market::OkxUsdt, r#"{"code":"0","data":[["1798274040000","49108.5","49108.6","49083","49083","2592.86","25.9286","1272993.80462","1"]]}"#, 1798274040000, 25.9286, 1272993.80462),
+            (Market::OkxUsd, r#"{"code":"0","data":[["1798274040000","49071.6","49071.6","49048.7","49048.7","60.1","0.1222","6010","1"]]}"#, 1798274040000, 0.1222, 6010.0),
+            (Market::DeribitUsd, r#"{"result":{"volume":[16.58546303,21.3347354],"ticks":[1798273920000,1798273980000],"status":"ok","cost":[814890.0,1047800.0]}}"#, 1798273920000, 16.58546303, 814890.0),
+            (Market::HyperliquidUsd, r#"[{"t":1798273920000,"T":1798273979999,"s":"BTC","i":"1m","o":"49140.0","c":"49140.0","h":"49145.0","l":"49140.0","v":"4.19175","n":111}]"#, 1798273920000, 4.19175, 4.19175 * (49145.0 + 49140.0 + 49140.0) / 3.0),
+            (Market::BinanceSpot, r#"[[1798273920000,"49160.80000000","49165.72000000","49160.80000000","49160.80000000","1.98490000",1798273979999,"97585.91951750",472,"0.62475000","30715.60329630","0"]]"#, 1798273920000, 1.9849, 97585.9195175),
+            (Market::CoinbaseSpot, r#"[[1798274040,49078.3,49096.16,49096.15,49082.13,0.21241952],[1798273980,49087.43,49118.7,49118.7,49096.16,1.93461575]]"#, 1798273980000, 1.93461575, 1.93461575 * (49118.7 + 49087.43 + 49096.16) / 3.0),
+            (Market::BybitSpot, r#"{"retCode":0,"result":{"list":[["1798273980000","49155.6","49155.6","49125.4","49133.8","8.41435","413461.4848881"]]}}"#, 1798273980000, 8.41435, 413461.4848881),
+            (Market::OkxSpot, r#"{"code":"0","data":[["1798274040000","49136.4","49136.5","49112.5","49112.5","0.20162934","9904.387101575","9904.387101575","1"]]}"#, 1798274040000, 0.20162934, 9904.387101575),
+        ];
+        for (market, body, time, base, quote) in cases {
+            let bars = parse(market, &btc(), &v(body));
+            let first = bars.first().unwrap_or_else(|| panic!("{market:?}: no bar"));
+            assert_eq!(first.time, time, "{market:?}: oldest first");
+            assert!(close(first.base, base) && close(first.quote, quote), "{market:?}: {first:?}");
+        }
+    }
+
+    #[test]
+    fn a_thousand_coin_chart_counts_thousands_where_the_market_counts_single_coins() {
+        let pepe = Coin::parse("1000PEPE").unwrap();
+        let spot = parse(Market::BinanceSpot, &pepe, &v(r#"[[1,"0","0","0","0","5000000",2,"60",0,"0","0","0"]]"#));
+        assert!(close(spot[0].base, 5000.0) && close(spot[0].quote, 60.0));
+        let perp = parse(Market::BinanceUsdt, &pepe, &v(r#"[[1,"0","0","0","0","5000",2,"60",0,"0","0","0"]]"#));
+        assert!(close(perp[0].base, 5000.0), "1000PEPEUSDT counts thousands already");
+        assert_eq!(ask(Market::BinanceUsd, &pepe, MINUTE, 0), None, "no coin-margined thousand-coin contract");
+        assert_eq!(ask(Market::DeribitUsd, &Coin::parse("SOL").unwrap(), MINUTE, 0), None, "Deribit's dollar perpetuals are BTC and ETH");
+    }
+
+    #[test]
+    fn a_refused_or_broken_answer_is_no_bars() {
+        assert!(parse(Market::BybitUsdt, &btc(), &v(r#"{"retCode":10001,"retMsg":"params error"}"#)).is_empty());
+        assert!(parse(Market::BinanceUsdt, &btc(), &v(r#"{"code":-1121,"msg":"Invalid symbol."}"#)).is_empty());
+        assert!(parse(Market::BinanceUsdt, &btc(), &v(r#"[[1,"0","0","0","0","NaN",2,"5",0]]"#)).is_empty(), "a bar without a finite figure is left out");
+    }
+
+    #[test]
+    fn requests_ask_for_a_page_from_the_start() {
+        let Some(Ask::Get(url)) = ask(Market::OkxUsd, &btc(), MINUTE, 60_000) else { panic!() };
+        assert!(url.ends_with("instId=BTC-USD-SWAP&bar=1m&after=6060000&before=59999&limit=100"), "{url}");
+        let Some(Ask::Get(url)) = ask(Market::CoinbaseSpot, &btc(), HOUR, 3_600_000) else { panic!() };
+        assert!(url.ends_with("BTC-USD/candles?granularity=3600&start=3600&end=1083599"), "{url}");
+        let Some(Ask::Post(body)) = ask(Market::HyperliquidUsd, &btc(), MINUTE, 0) else { panic!() };
+        assert_eq!(body["req"]["endTime"], 5000 * MINUTE - 1);
+    }
+
+    #[test]
+    fn a_request_held_back_waits_as_long_as_the_limits_say() {
+        assert_eq!(held_for("hyperliquid held back for 9 s to stay inside its limits"), Some(Duration::from_secs(10)));
+        assert_eq!(held_for("429 Too Many Requests: slow down"), None);
+    }
+
+    #[test]
+    fn steps_sum_the_chosen_markets_and_count_them_never_a_missing_one_as_zero() {
+        let n = Market::ALL.len();
+        let mut row = vec![f64::NAN; WIDTH];
+        row[Market::BinanceUsdt.column()] = 2.0;
+        row[Market::BinanceUsdt.column() + n] = 200.0;
+        row[Market::OkxUsd.column()] = 1.0;
+        row[Market::OkxUsd.column() + n] = 100.0;
+        let rows = vec![(0, row), (60_000, vec![f64::NAN; WIDTH])];
+        let got = sums(&rows, &[Market::BinanceUsdt, Market::BybitUsdt, Market::OkxUsd]);
+        assert_eq!(got, vec![(0, 3.0, 300.0, 2)], "Bybit had no bar: two markets counted, the empty step left out");
+        let spot = sums(&rows, &[Market::BinanceSpot]);
+        assert!(spot.is_empty());
+    }
+
+    #[test]
+    fn bars_of_several_markets_become_rows_of_every_column() {
+        let r = rows(&[(Market::BybitUsd, vec![Bar { time: 60_000, base: 1.0, quote: 50.0 }]), (Market::OkxSpot, vec![Bar { time: 0, base: 2.0, quote: 9.0 }, Bar { time: 60_000, base: 3.0, quote: 7.0 }])]);
+        assert_eq!(r.len(), 2);
+        assert_eq!(r[0].0, 0);
+        assert!(r[0].1[Market::BybitUsd.column()].is_nan());
+        assert_eq!((r[1].1[Market::BybitUsd.column()], r[1].1[Market::OkxSpot.column() + Market::ALL.len()]), (1.0, 7.0));
+    }
+}

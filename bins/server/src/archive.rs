@@ -38,6 +38,8 @@ pub const LONG_SHORT: Kind = Kind { name: "long-short", step: 5 * MINUTE, scales
 pub const FUNDING: Kind = Kind { name: "funding", step: HOUR, scales: &[6], fold: Fold::Mean };
 /// Each venue's open interest in coins, in `open_interest::OiVenue::ALL` order.
 pub const OPEN_INTEREST: Kind = Kind { name: "open-interest", step: HOUR, scales: &[4; 15], fold: Fold::Last };
+/// Coins then dollars traded on each of `volume::Market::ALL`, summed.
+pub const VOLUME: Kind = Kind { name: "volume", step: MINUTE, scales: &crate::volume::SCALES, fold: Fold::Sum };
 
 pub fn step_name(step: i64) -> String {
     match step {
@@ -315,7 +317,7 @@ pub struct Source {
     pub drop: Option<&'static str>,
 }
 
-pub const SOURCES: [Source; 4] = [
+pub const SOURCES: [Source; 5] = [
     Source {
         kind: &LIQUIDATIONS,
         day: "SELECT coin, time, long_qty, short_qty, long_usd, short_usd FROM liquidation_minute WHERE time >= $1 AND time < $2 ORDER BY coin, time",
@@ -340,6 +342,7 @@ pub const SOURCES: [Source; 4] = [
         venues: true,
         drop: None,
     },
+    Source { kind: &VOLUME, day: crate::volume::DAY_QUERY, venues: false, drop: Some("volume_minute") },
 ];
 
 /// Late hits are still being added this long after a minute ends.

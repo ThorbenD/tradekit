@@ -56,3 +56,17 @@ Deno.test('the long/short ratio averages the exchanges it has, one alone when na
 Deno.test('steps: days for daily bars, never under five minutes for long/short', () => {
   assertEquals([stepFor(M), stepFor(M, 'longshort'), stepFor(4 * H), stepFor(24 * H), stepFor(7 * 24 * H)], [M, 5 * M, H, 24 * H, 24 * H]);
 });
+
+Deno.test('volume names the markets it adds up', () => {
+  assertEquals(readServed('volume-usd:BTC@binance-usdt,okx-usd'), { kind: 'volume-usd', coin: 'BTC', venues: ['binance-usdt', 'okx-usd'] });
+  assertEquals(readServed('volume@binance-spot'), { kind: 'volume', coin: null, venues: ['binance-spot'] });
+  assertEquals(readServed('volume@,bybit-usd,,okx-spot'), { kind: 'volume', coin: null, venues: ['bybit-usd', 'okx-spot'] }, 'a list built from boxes');
+  assertEquals([readServed('volume-usd@Binance'), readServed('volume-usd@'), readServed('volume-usd@,'), readServed('volume'), readServed('oi@binance-usdt')], [null, null, null, null, null]);
+});
+
+Deno.test('volume adds up its steps, in coins or dollars, NaN before it is kept and where none traded', () => {
+  const got = { since: M, time: [M, 2 * M, 3 * M], base: [1, 2, 4], quote: [100, 200, 400], venues: [2, 2, 1] };
+  assertEquals(fold('volume-usd', got, [0, M, 3 * M])[4], [NaN_, 300, 400]);
+  assertEquals(fold('volume', got, [0, M, 3 * M])[4], [NaN_, 3, 4]);
+  assertEquals(fold('volume', { ...got, time: [M], base: [1], quote: [1], venues: [1] }, [M, 2 * M])[4], [1, NaN_], 'a minute with no market trading is not zero');
+});

@@ -94,7 +94,7 @@ export const BUILT_IN: Record<string, { name: string; about: string; keywords: s
   'tradoor.velovolume': {
     name: 'Velo · Aggregated Volume',
     where: 'own pane',
-    about: 'Velo’s Aggregated Volume and Aggregated Spot Volume as two lines: the coin’s volume on Velo’s eight perpetuals and on Binance, Coinbase, Bybit and OKX spot, in dollars or coins. The coin-margined perpetuals are not read yet; the title counts the perpetuals that are. A Frost Script: each market is volume("bybit-perp").',
+    about: 'Velo’s Aggregated Volume and Aggregated Spot Volume as two lines: the coin’s volume on Velo’s eight perpetuals and on Binance, Coinbase, Bybit and OKX spot, in dollars or coins. Kept by the tradoor server from the exchanges’ own minute bars and summed there, so a chart loads one answer per line. A Frost Script: volume("volume-usd@binance-usdt,okx-usd").',
     keywords: 'velo aggregated volume spot volume perp perpetual exchanges combined total dollars coins binance bybit okx deribit hyperliquid coinbase frost script',
   },
   'tradoor.velofunding': {

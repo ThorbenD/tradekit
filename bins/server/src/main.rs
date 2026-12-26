@@ -48,6 +48,7 @@ mod long_short;
 mod open_interest;
 mod archive;
 mod funding;
+mod volume;
 mod history_import;
 mod presence;
 mod push;
@@ -276,6 +277,10 @@ async fn main() -> anyhow::Result<()> {
             };
             let archive = Arc::new(archive::Archive::new(&cli.data_dir));
             archive::start(work.clone(), archive.clone());
+            let volume = match &open_interest {
+                Some(oi) => Some(volume::Recorder::start(work.clone(), oi.clone(), archive.clone(), &doh).await?),
+                None => None,
+            };
             let long_short = match &open_interest {
                 Some(oi) => Some(long_short::Recorder::start(work.clone(), oi.clone(), archive.clone(), &doh)?),
                 None => None,
@@ -356,6 +361,7 @@ async fn main() -> anyhow::Result<()> {
                 econ,
                 open_interest,
                 funding,
+                volume,
                 archive,
                 long_short,
                 flow,
