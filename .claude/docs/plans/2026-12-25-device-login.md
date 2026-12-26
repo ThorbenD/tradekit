@@ -76,6 +76,15 @@ Basic Auth auf `trading.dreier.world` bleibt in dieser Phase unverändert aktiv.
 - „Alle Geräte abmelden“ einmal ausprobiert: Nach höchstens 1 Stunde verlangt jedes Gerät Face ID.
 - Basic Auth ist entfernt, die Sicherungsdatei bleibt für den Rückbau liegen.
 
+**Stand Phasen 2 und 3 (2026-12-26, live auf dem Pi):**
+- Pocket ID v3.4.0 und oauth2-proxy v7.15.6 sind mit geprüften Prüfsummen unter `/usr/local/bin` installiert und laufen als systemd-Dienste. `auth.dreier.world` ist ein CNAME auf `trading.dreier.world` und hat ein Let's-Encrypt-Zertifikat.
+- In Pocket ID gibt es das Admin-Konto `admin`, das Alltagskonto `thorben` in der Gruppe `tradoor` und den Client `tradoor-gate` (nur Gruppe `tradoor`, PKCE, Geräte-Code aus, Refresh-Token 365 Tage). Die Registrierung ist aus, ein Versuch von außen bekommt 403. Der API-Schlüssel für die Einrichtung ist wieder entfernt.
+- Die Basic Auth ist entfernt. Die alte Konfiguration liegt als `/etc/caddy/Caddyfile.basic-auth.bak`.
+- `smoke.sh https://trading.dreier.world` ist grün (14/14). Der Updater prüft über `127.0.0.1:8080`.
+- Von Thorben bestätigt: iPhone-Safari mit Face ID, Kaltstart ohne Abfrage, Home-Bildschirm-App ohne Abfrage nach dem Kaltstart. Der Einmal-Link per `systemd-run` (README) funktionierte auf dem Pi für den Passkey des Alltagskontos.
+- Behoben während der Umstellung: Die Home-Bildschirm-App startete zwei Anmeldungen zugleich, und der Rücksprung endete mit 500 (PKCE `invalid_grant`). Seitdem gilt `cookie_csrf_per_request`, und `/assets/` antwortet mit 401.
+- Nicht zurückgemeldet: Mac-Safari mit Touch ID, ein Probelauf von „alle Geräte abmelden“, Thorbens ausdrückliche Bestätigung des Widerruf-Kompromisses.
+
 ## Phase 4: Betrieb
 
 **Aufgaben**
