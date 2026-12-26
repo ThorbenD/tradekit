@@ -324,11 +324,6 @@ pub const VENUE_TABLE: &str = "CREATE TABLE IF NOT EXISTS liquidation_venue_minu
     PRIMARY KEY (coin, venue, time));
 CREATE INDEX IF NOT EXISTS liquidation_venue_minute_time_idx ON liquidation_venue_minute (time);";
 
-pub async fn create_tables(pool: &deadpool_postgres::Pool) -> anyhow::Result<()> {
-    pool.get().await?.batch_execute(VENUE_TABLE).await?;
-    Ok(())
-}
-
 /// The hits of Velo's eight summed by coin, venue and minute, all but those that arrive late.
 pub fn minutes_by_venue(rows: &[(String, Hit)], now: i64) -> Vec<((String, &'static str, i64), Minute)> {
     let mut sums: HashMap<(String, &'static str, i64), Minute> = HashMap::new();
@@ -874,7 +869,7 @@ mod tests {
     async fn venue_minutes_are_written_and_filed_by_venue() {
         let url = std::env::var("DATABASE_URL").expect("DATABASE_URL");
         let pool = deadpool_postgres::Config { url: Some(url), ..Default::default() }.create_pool(Some(deadpool_postgres::Runtime::Tokio1), tokio_postgres::NoTls).unwrap();
-        create_tables(&pool).await.unwrap();
+        pool.get().await.unwrap().batch_execute(VENUE_TABLE).await.unwrap();
         let client = pool.get().await.unwrap();
         const T: &str = "ZZVENUSDT";
         client.execute("DELETE FROM liquidation_venue_minute WHERE coin = 'ZZVEN'", &[]).await.unwrap();

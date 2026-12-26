@@ -277,13 +277,13 @@ async fn main() -> anyhow::Result<()> {
                 None => None,
             };
             let archive = Arc::new(archive::Archive::new(&cli.data_dir));
+            // The fork's tables (spec §5.7b), before the archive first closes days in them.
+            archive::create_fork_tables(&work).await?;
             archive::start(work.clone(), archive.clone());
             let volume = match &open_interest {
                 Some(oi) => Some(volume::Recorder::start(work.clone(), oi.clone(), archive.clone(), &doh).await?),
                 None => None,
             };
-            // Its per-venue minutes, created before the collector writes them (spec §5.7b).
-            liquidations::create_tables(&work).await?;
             let perp_metrics = match &open_interest {
                 Some(oi) => Some(perp_metrics::Recorder::start(work.clone(), oi.clone(), archive.clone(), &doh).await?),
                 None => None,

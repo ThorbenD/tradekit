@@ -310,7 +310,7 @@ const SETTLE: Duration = Duration::from_secs(5);
 /// Minutes read each time: the forming one and the two before, corrected as the exchange settles them.
 const RECENT: i64 = 3;
 
-const TABLE: &str = "CREATE TABLE IF NOT EXISTS volume_minute (
+pub(crate) const TABLE: &str = "CREATE TABLE IF NOT EXISTS volume_minute (
     coin  TEXT             NOT NULL CHECK (coin ~ '^[A-Z0-9]{1,20}$'),
     time  BIGINT           NOT NULL,
     base  DOUBLE PRECISION[] NOT NULL,

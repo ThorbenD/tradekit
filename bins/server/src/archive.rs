@@ -373,6 +373,16 @@ pub const SOURCES: [Source; 8] = [
     Source { kind: &PERP_LAST, day: crate::perp_metrics::DAY_QUERY_LAST, venues: false, drop: None },
 ];
 
+/// The tables the fork's kinds are filed from, made by their modules rather than by
+/// migrations (spec §5.7b): all of them, so a day is never closed against a missing one.
+pub async fn create_fork_tables(pool: &deadpool_postgres::Pool) -> anyhow::Result<()> {
+    let client = pool.get().await?;
+    for table in [crate::volume::TABLE, crate::perp_metrics::TABLE, crate::liquidations::VENUE_TABLE] {
+        client.batch_execute(table).await?;
+    }
+    Ok(())
+}
+
 /// Late hits are still being added this long after a minute ends.
 const SETTLE_MS: i64 = 20 * MINUTE;
 
