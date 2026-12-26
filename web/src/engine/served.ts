@@ -16,16 +16,19 @@
  *   the percentage long, the bar's average.
  * - `volume`, `volume-usd`, with the markets after an `@` (`volume-usd:BTC@binance-usdt,okx-usd`,
  *   ids as bins/server/src/volume.rs names them): the coins or dollars traded on
- *   them, summed: the volume. A bar after the server began keeping them where
- *   none of them traded is NaN, not 0.
+ *   them, summed: the volume, low and close. A bar after the server began keeping
+ *   them where none of them traded is NaN, not 0. Open and high count markets as
+ *   premium's do.
  * - `premium`, `premium-usd`, and `funding` with venues after an `@`, ids as
  *   open interest names them, and `~avg` or `~oi` for how they are put
  *   together (equal or by open interest; premium defaults to equal, funding to
  *   open interest): the premium of mark over index in percent or dollars, or
- *   the funding rate in percent per hour. Close is the step's last minute,
- *   volume the average of its minutes, open the fewest venues counted in a
- *   step of the bar (a script dims a bar with fewer than it asked for). A bar
- *   without a figure is NaN: nothing is carried over.
+ *   the funding rate in percent per hour. Close and low are the step's last
+ *   minute, volume the average of its minutes. Open is the fewest venues counted
+ *   in a minute of the bar, high the most counted in any step loaded: the venues
+ *   that list the coin, so a script dims a bar with open below high (one of them
+ *   missing) and not one where a venue never had the coin. A bar without a
+ *   figure is NaN: nothing is carried over.
  *
  * Bars a day or longer are read in days, which reach back as far as the
  * server keeps.
@@ -88,6 +91,8 @@ interface Steps {
   since: number;
   /** Premium or funding per venue: venues counted, close, average. */
   perVenue?: boolean;
+  /** Its first column is the venues counted (per venue, and volume). */
+  counted?: boolean;
 }
 
 /** One answer as columns. */
@@ -101,11 +106,11 @@ export function stepsOf(kind: ServedKind, got: Record<string, (number | null)[] 
   }
   if ('avg' in got) {
     const [count, close, avg] = [col('venues'), col('close').map((v) => v ?? Number.NaN), col('avg').map((v) => v ?? Number.NaN)];
-    return { time, cols: [count, close, close, close, avg, none], since: (got.since as number | null) ?? Infinity, perVenue: true };
+    return { time, cols: [count, close, close, close, avg, none], since: (got.since as number | null) ?? Infinity, perVenue: true, counted: true };
   }
   if (isVolume(kind)) {
     const v = col(kind === 'volume' ? 'base' : 'quote');
-    return { time, cols: [v, v, v, v, v, none], since: (got.since as number | null) ?? Infinity };
+    return { time, cols: [col('venues'), v, v, v, v, none], since: (got.since as number | null) ?? Infinity, counted: true };
   }
   if (kind.startsWith('longshort')) {
     const one = kind.split('-')[1];
@@ -125,7 +130,7 @@ function merge(older: Steps, newer: Steps): Steps {
   if (newer.time.length === 0) return { ...older, since: Math.min(older.since, newer.since) };
   let keep = older.time.findIndex((t) => t >= newer.time[0]!);
   if (keep < 0) keep = older.time.length;
-  return { time: [...older.time.slice(0, keep), ...newer.time], cols: older.cols.map((c, f) => [...c.slice(0, keep), ...newer.cols[f]!]), since: Math.min(older.since, newer.since), perVenue: newer.perVenue ?? older.perVenue };
+  return { ...older, time: [...older.time.slice(0, keep), ...newer.time], cols: older.cols.map((c, f) => [...c.slice(0, keep), ...newer.cols[f]!]), since: Math.min(older.since, newer.since) };
 }
 
 /**
@@ -135,6 +140,8 @@ function merge(older: Steps, newer: Steps): Steps {
 export function foldSteps(kind: ServedKind, steps: Steps, time: Float64Array, out: Float64Array, at: number): void {
   const n = time.length;
   const sums = kind === 'liquidations' || kind === 'liquidations-usd';
+  // The venues that list the coin: the most counted in any step held.
+  const listed = steps.counted ? steps.cols[0]!.reduce((m, x) => (x > m ? x : m), 0) : 0;
   let j = 0;
   let last = Number.NaN;
   let lastAt = -Infinity;
@@ -156,9 +163,10 @@ export function foldSteps(kind: ServedKind, steps: Steps, time: Float64Array, ou
     }
     j = k;
     const put = (f: number, value: number) => (out[at + f * n + i] = value);
-    if (steps.perVenue) {
+    if (steps.counted) {
       if (count === 0 || start < steps.since) continue;
-      // The fewest venues counted, the last close, the average of the averages.
+      // The fewest venues counted, those listing the coin; then the last close and the
+      // average of the averages, or the volume summed.
       let fewest = Infinity;
       let sum = 0;
       for (let q = k - count; q < k; q += 1) {
@@ -166,12 +174,10 @@ export function foldSteps(kind: ServedKind, steps: Steps, time: Float64Array, ou
         sum += steps.cols[4]![q]!;
       }
       put(0, fewest);
-      [1, 2, 3].forEach((f) => put(f, c));
-      put(4, sum / count);
-      continue;
-    }
-    if (isVolume(kind)) {
-      if (count > 0 && start >= steps.since) for (let f = 0; f < 5; f += 1) put(f, v);
+      put(1, listed);
+      const per = steps.perVenue;
+      [2, 3].forEach((f) => put(f, per ? c : v));
+      put(4, per ? sum / count : v);
       continue;
     }
     if (sums) {

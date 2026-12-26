@@ -29,5 +29,6 @@ kind = measure == "Dollars" ? "volume-usd@" : "volume@"
 perps = kind + (binance ? ",binance-usdt" : "") + (bybit ? ",bybit-usdt" : "") + (okx ? ",okx-usdt" : "") + (deribit ? ",deribit-usd" : "") + (hyperliquid ? ",hyperliquid-usd" : "") + (binanceusd ? ",binance-usd" : "") + (bybitusd ? ",bybit-usd" : "") + (okxusd ? ",okx-usd" : "")
 spots = kind + (sbinance ? ",binance-spot" : "") + (scoinbase ? ",coinbase-spot" : "") + (sbybit ? ",bybit-spot" : "") + (sokx ? ",okx-spot" : "")
 
-plot(volume(perps), "Volume", #2962ff)
-plot(volume(spots), "Spot Volume", #f0b90b)
+// A bar where one of the markets that list the coin had no figure is drawn faint.
+plot(volume(perps), "Volume", open(perps) < high(perps) ? alpha(#2962ff, 0.35) : #2962ff)
+plot(volume(spots), "Spot Volume", open(spots) < high(spots) ? alpha(#f0b90b, 0.35) : #f0b90b)

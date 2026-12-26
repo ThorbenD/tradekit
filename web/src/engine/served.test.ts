@@ -92,12 +92,22 @@ Deno.test('liquidations may name Velo venues, but are never averaged', () => {
   assertEquals([readServed('liquidations@binance-usdt~oi'), readServed('liquidations@')], [null, null]);
 });
 
+Deno.test('volume counts its markets as premium does: a market away for part of a bar marks it, one never listed does not', () => {
+  // Deribit never lists the coin: six of seven counted at most; one away in the second minute.
+  const got = { since: M, time: [M, 2 * M, 3 * M], base: [1, 2, 4], quote: [100, 200, 400], venues: [6, 5, 6] };
+  const [open, high, low, close, volume] = fold('volume-usd', got, [M, 3 * M]);
+  assertEquals(volume, [300, 400]);
+  assertEquals([low, close], [volume, volume]);
+  assertEquals(open, [5, 6], 'the fewest counted in the bar');
+  assertEquals(high, [6, 6], 'those that list the coin');
+});
+
 Deno.test('premium per venue: close is the last step, volume the average, open the fewest venues counted', () => {
   const got = { since: M, time: [M, 2 * M, 3 * M], avg: [0.1, 0.3, null], close: [0.2, 0.4, 0.5], venues: [8, 7, 8] };
   const [open, high, , close, volume] = fold('premium', got, [0, M, 3 * M]);
   assertEquals(close, [NaN_, 0.4, 0.5]);
   assertEquals(volume.map((v) => Math.round(v * 1e9) / 1e9), [NaN_, 0.2, NaN_], 'a step without an average leaves the bar without one');
   assertEquals(open, [NaN_, 7, 8]);
-  assertEquals(high, close);
+  assertEquals(high, [NaN_, 8, 8], 'high: the venues that list the coin, the most counted in a step');
   assertEquals(fold('funding', { ...got, time: [M], avg: [1], close: [2], venues: [3] }, [M, 2 * M])[3], [2, NaN_], 'no carrying over: a quiet bar is empty');
 });

@@ -980,12 +980,13 @@ fn bars_with_fewer_venues_are_dimmed() {
     let (time, [open, high, low, close, volume], _) = two_markets();
     let bare = Bars { time: &time, open: &open, high: &high, low: &low, close: &close, volume: &volume, buy: &[], others: &[] };
     let n = time.len();
-    let given = |_: &str| [(0..n).map(|i| if i == 2 { 7.0 } else { 8.0 }).collect(), vec![f64::NAN; n], vec![f64::NAN; n], vec![0.04; n], vec![0.02; n], vec![f64::NAN; n]];
-    for script in ["velopremium", "velofunding"] {
+    // Open the venues counted, high those that list the coin: six of the eight (no Deribit, say).
+    let given = |_: &str| [(0..n).map(|i| if i == 2 { 5.0 } else { 6.0 }).collect(), vec![6.0; n], vec![0.04; n], vec![0.04; n], vec![0.02; n], vec![f64::NAN; n]];
+    for script in ["velopremium", "velofunding", "velovolume"] {
         let out = run_given(script, &[], &bare, given);
         let colors = out.plots[0].colors.clone().unwrap_or_else(|| panic!("{script}: coloured bar by bar"));
-        assert_ne!(colors[2], colors[1], "{script}: 7 of 8 venues is drawn dimmed");
-        assert_eq!(colors[1], colors[3]);
+        assert_ne!(colors[2], colors[1], "{script}: 5 of the 6 listing the coin is drawn dimmed");
+        assert_eq!(colors[1], colors[3], "{script}: 6 of 6 is not, though 8 are ticked");
     }
 }
 
