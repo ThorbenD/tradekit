@@ -355,6 +355,7 @@ async fn current(http: &Http, venue: OiVenue, coin: &Coin, hyperliquid: &Option<
                 if v["retCode"] != 0 {
                     return Ok(None);
                 }
+                crate::perp_metrics::seen(name, venue, crate::perp_metrics::parse_bybit(&v));
                 parse_bybit_ticker(&v).map(|(oi, _)| oi)
             }
             OiVenue::OkxUsdt => parse_okx_current(&http.get(&format!("{OKX}/api/v5/public/open-interest?instType=SWAP&instId={bare}-USDT-SWAP")).await?).map(|c| c / coin.mult),
@@ -362,7 +363,9 @@ async fn current(http: &Http, venue: OiVenue, coin: &Coin, hyperliquid: &Option<
                 if coin.mult != 1.0 || !matches!(bare.as_str(), "BTC" | "ETH") {
                     return Ok(None);
                 }
-                parse_deribit(&http.get(&format!("{DERIBIT}/api/v2/public/get_book_summary_by_instrument?instrument_name={bare}-PERPETUAL")).await?)
+                let v = http.get(&format!("{DERIBIT}/api/v2/public/get_book_summary_by_instrument?instrument_name={bare}-PERPETUAL")).await?;
+                crate::perp_metrics::seen(name, venue, crate::perp_metrics::parse_deribit(&v));
+                parse_deribit(&v)
             }
             OiVenue::Hyperliquid => match (coin.hyperliquid(), hyperliquid) {
                 (Some(n), Some(v)) => parse_hyperliquid(v, &n),
@@ -375,7 +378,9 @@ async fn current(http: &Http, venue: OiVenue, coin: &Coin, hyperliquid: &Option<
                 }
                 let (oi_url, premium_url) = (format!("{BINANCE_COIN}/dapi/v1/openInterest?symbol={bare}USD_PERP"), format!("{BINANCE_COIN}/dapi/v1/premiumIndex?symbol={bare}USD_PERP"));
                 let (oi, premium) = tokio::join!(http.get(&oi_url), http.get(&premium_url));
-                parse_binance_coin(&oi?, &premium?, bare)
+                let premium = premium?;
+                crate::perp_metrics::seen(name, venue, crate::perp_metrics::parse_binance(&premium, 8.0));
+                parse_binance_coin(&oi?, &premium, bare)
             }
             OiVenue::BybitUsd => {
                 if coin.mult != 1.0 {
@@ -385,6 +390,7 @@ async fn current(http: &Http, venue: OiVenue, coin: &Coin, hyperliquid: &Option<
                 if v["retCode"] != 0 {
                     return Ok(None);
                 }
+                crate::perp_metrics::seen(name, venue, crate::perp_metrics::parse_bybit(&v));
                 parse_bybit_ticker(&v).and_then(|(usd, mark)| (mark > 0.0).then(|| usd / mark))
             }
             // Not in its documentation, but public: it answers without a key.
@@ -531,6 +537,9 @@ impl Recorder {
             let now = now_ms();
             // One Hyperliquid call covers every coin.
             let hyperliquid = self.http.post(HYPERLIQUID, &json!({ "type": "metaAndAssetCtxs" })).await.ok();
+            if let Some(v) = &hyperliquid {
+                crate::perp_metrics::seen_hyperliquid(&self.coins(), v);
+            }
             let hyperliquid = Arc::new(hyperliquid);
             let mut rows: Vec<(String, &'static str, f64)> = Vec::new();
             for name in self.coins() {

@@ -49,6 +49,7 @@ mod open_interest;
 mod archive;
 mod funding;
 mod volume;
+mod perp_metrics;
 mod history_import;
 mod presence;
 mod push;
@@ -281,6 +282,10 @@ async fn main() -> anyhow::Result<()> {
                 Some(oi) => Some(volume::Recorder::start(work.clone(), oi.clone(), archive.clone(), &doh).await?),
                 None => None,
             };
+            let perp_metrics = match &open_interest {
+                Some(oi) => Some(perp_metrics::Recorder::start(work.clone(), oi.clone(), archive.clone(), &doh).await?),
+                None => None,
+            };
             let long_short = match &open_interest {
                 Some(oi) => Some(long_short::Recorder::start(work.clone(), oi.clone(), archive.clone(), &doh)?),
                 None => None,
@@ -362,6 +367,7 @@ async fn main() -> anyhow::Result<()> {
                 open_interest,
                 funding,
                 volume,
+                perp_metrics,
                 archive,
                 long_short,
                 flow,

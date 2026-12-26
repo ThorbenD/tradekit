@@ -133,8 +133,8 @@ plus a test that a newly added `oi` study serialises as `oi:x255…` (defaults V
 - Produces: `pub struct Reading { pub mark: f64, pub index: f64, pub funding: f64, pub interval_h: f64 }` and per family `pub fn parse_<family>(v: &Value) -> HashMap<String /*native symbol*/, Reading>` for `binance_fapi, binance_dapi, bybit_linear, bybit_inverse, okx (mark+index+funding joined), deribit, hyperliquid`.
 - Produces: `pub fn per_hours(rate: f64, interval_h: f64, hours: f64) -> Option<f64>` (percent).
 
-- [ ] **Step 1: Failing tests** `parses_each_family_from_captured_responses` (one assertion per family on BTC mark/index/funding/interval) and `scales_funding_by_interval` — `per_hours(0.0001, 8.0, 1.0) == Some(0.00125)`, `per_hours(0.0000125, 1.0, 1.0) == Some(0.00125)`, `per_hours(0.0001, 4.0, 8.0) == Some(0.02)`; a reading with `index <= 0` or non-finite is dropped by the parser.
-- [ ] **Step 2:** `cargo test -p tradoor-server perp_metrics` → FAIL. **Step 3:** Implement. **Step 4:** Pass. **Step 5:** Commit.
+- [x] **Step 1: Failing tests** `parses_each_family_from_captured_responses` (one assertion per family on BTC mark/index/funding/interval) and `scales_funding_by_interval` — `per_hours(0.0001, 8.0, 1.0) == Some(0.00125)`, `per_hours(0.0000125, 1.0, 1.0) == Some(0.00125)`, `per_hours(0.0001, 4.0, 8.0) == Some(0.02)`; a reading with `index <= 0` or non-finite is dropped by the parser.
+- [x] **Step 2:** `cargo test -p tradoor-server perp_metrics` → FAIL. **Step 3:** Implement. **Step 4:** Pass. **Step 5:** Commit.
 
 ### Task 2.2: Minute accumulator, poller, writer, retention, archive
 
@@ -144,8 +144,8 @@ plus a test that a newly added `oi` study serialises as `oi:x255…` (defaults V
 **Interfaces:**
 - Produces: `pub struct MinuteAcc` with `fn add(&mut self, r: &Reading)` and `fn row(&self) -> Option<Row>` (avg = mean of samples, last = latest, `samples`); `pub fn start(pool, coins: Arc<…open_interest coins…>, doh)`.
 
-- [ ] **Step 1: Failing test** `minute_keeps_average_and_last` — readings mark 100, 102, 101 → `mark_avg 101`, `mark_last 101`, `samples 3`; an empty minute yields `None`.
-- [ ] **Step 2:** FAIL → **Step 3:** implement accumulator; poll every 15 s one request per family (all symbols), map native symbols to coins via existing `open_interest::Coin`; upsert the current minute; thin 7 d minutes → 5-min to 35 d → hourly and file closed days, mirroring `open_interest.rs` retention. → **Step 4:** pass; run server locally ≥ 10 min and check rows for BTC on all 8 venues with `samples ≈ 4`. → **Step 5:** Commit.
+- [x] **Step 1: Failing test** `minute_keeps_average_and_last` — readings mark 100, 102, 101 → `mark_avg 101`, `mark_last 101`, `samples 3`; an empty minute yields `None`.
+- [x] **Step 2:** FAIL → **Step 3:** implement accumulator; poll every 15 s one request per family (all symbols), map native symbols to coins via existing `open_interest::Coin`; upsert the current minute; thin 7 d minutes → 5-min to 35 d → hourly and file closed days, mirroring `open_interest.rs` retention. → **Step 4:** pass; run server locally ≥ 10 min and check rows for BTC on all 8 venues with `samples ≈ 4`. → **Step 5:** Commit.
 
 ### Task 2.3: Query-time aggregation
 
@@ -157,20 +157,20 @@ plus a test that a newly added `oi` study serialises as `oi:x255…` (defaults V
   `pub fn premium(rows: &[VenueRow], venues: u16, agg: Agg, view: View, oi_usd: &HashMap<&str, f64>) -> Option<(f64, u8)>` and
   `pub fn funding(rows: &[VenueRow], venues: u16, hours: f64, view: View, oi_usd: &HashMap<&str, f64>) -> Option<(f64, u8)>` — value and number of venues that contributed.
 
-- [ ] **Step 1: Failing tests:**
+- [x] **Step 1: Failing tests:**
   - `premium_average_is_equal_weight_over_present_venues` — venues A (mark 101, index 100 → 1 %) and B (99/100 → −1 %), C absent → `(0.0, 2)`.
   - `premium_oi_weighted` — same with OI A 3, B 1 → `(0.5, 2)`.
   - `funding_weighted_by_oi_usd_scaled_to_hours` — A 0.0001/8h OI 3, B 0.0003/8h OI 1, hours 1 → `((0.0001×3+0.0003×1)/4 /8×100, 2)` = `(0.0075, 2)`.
   - `stale_or_bad_venue_does_not_count` — reading older than `STALE_MS` or index 0 → excluded, count drops; no venue → `None`.
-- [ ] **Step 2:** FAIL → **Step 3:** implement (bucketing: Average view = mean of minute values in the step, Close = last minute) → **Step 4:** pass → **Step 5:** Commit.
+- [x] **Step 2:** FAIL → **Step 3:** implement (bucketing: Average view = mean of minute values in the step, Close = last minute) → **Step 4:** pass → **Step 5:** Commit.
 
 ### Task 2.4: Backfill
 
 **Files:** Modify `bins/server/src/perp_metrics.rs`
 
-- [ ] **Step 1: Failing test** `backfill_rows_from_mark_and_index_klines` — parse captured Binance `markPriceKlines` + `indexPriceKlines` pairs into rows where `_avg` and `_last` both take the kline close and `samples = 0` (a kline holds no true minute average); assert the values, and that a time present in only one of the two series is skipped.
-- [ ] **Step 2–4:** implement per venue family that `endpoints.md` shows has history (depth from Task 0.1), throttled after OI backfill like `funding.rs` (`BACKFILL_WAIT`); never overwrite recorded rows (`samples > 0`).
-- [ ] **Step 5:** Commit.
+- [x] **Step 1: Failing test** `backfill_rows_from_mark_and_index_klines` — parse captured Binance `markPriceKlines` + `indexPriceKlines` pairs into rows where `_avg` and `_last` both take the kline close and `samples = 0` (a kline holds no true minute average); assert the values, and that a time present in only one of the two series is skipped.
+- [x] **Step 2–4:** implement per venue family that `endpoints.md` shows has history (depth from Task 0.1), throttled after OI backfill like `funding.rs` (`BACKFILL_WAIT`); never overwrite recorded rows (`samples > 0`).
+- [x] **Step 5:** Commit.
 
 ### Task 2.5: API, response cache and served kinds with venue list
 
@@ -184,18 +184,18 @@ plus a test that a newly added `oi` study serialises as `oi:x255…` (defaults V
 
 - Server: in-memory cache keyed `(kind, coin, step, venues, view, hours)`, 15 s freshness, shared by all clients; ranges older than the DB's open days read from the archive files. Rust test `second_request_within_15s_is_served_from_cache` (handler called twice → one DB read, counted via a test hook).
 
-- [ ] **Step 1: Failing tests** in `served.test.ts`: `readServed('premium:BTC@binance-usdt,okx-usd')` → `{ kind: 'premium', coin: 'BTC', venues: ['binance-usdt','okx-usd'] }`; `readServed('funding')` → venues `null`; unknown venue id → `null`. Rust: handler test that an unknown venue id is a 400.
-- [ ] **Step 2–4:** implement; `npm run check` clean.
-- [ ] **Step 5:** Commit.
+- [x] **Step 1: Failing tests** in `served.test.ts`: `readServed('premium:BTC@binance-usdt,okx-usd')` → `{ kind: 'premium', coin: 'BTC', venues: ['binance-usdt','okx-usd'] }`; `readServed('funding')` → venues `null`; unknown venue id → `null`. Rust: handler test that an unknown venue id is a 400.
+- [x] **Step 2–4:** implement; `npm run check` clean.
+- [x] **Step 5:** Commit.
 
 ### Task 2.6: Velo premium pane; funding pane on per-venue data
 
 **Files:**
 - Create: `crates/frost-script/sources/velopremium.frost`; Modify: `velofunding.frost`, `formula-sources.ts`, `crates/frost-script/src/tests.rs`
 
-- [ ] **Step 1: Failing tests** `velo_premium_reads_selected_venues` (all 8 ticked → wants `premium@binance-usdt,…,okx-usd`; one unticked → that id absent) and `bars_with_fewer_venues_are_dimmed` (buy column 7 of 8 → plot colour is the dim variant).
-- [ ] **Step 2–4:** implement: Measure %/USD, Aggregation Average/OI-weighted, View Average/Close, MA window (sma); funding uses `funding@…` with hours; the legend shows `n/8 venues` for the hovered bar (spec §5.4).
-- [ ] **Step 5:** Commit.
+- [x] **Step 1: Failing tests** `velo_premium_reads_selected_venues` (all 8 ticked → wants `premium@binance-usdt,…,okx-usd`; one unticked → that id absent) and `bars_with_fewer_venues_are_dimmed` (buy column 7 of 8 → plot colour is the dim variant).
+- [x] **Step 2–4:** implement: Measure %/USD, Aggregation Average/OI-weighted, View Average/Close, MA window (sma); funding uses `funding@…` with hours; the legend shows `n/8 venues` for the hovered bar (spec §5.4).
+- [x] **Step 5:** Commit.
 
 ### Task 2.7: Phase 2 comparison, Pi cost and funding switch
 

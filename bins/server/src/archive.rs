@@ -40,6 +40,10 @@ pub const FUNDING: Kind = Kind { name: "funding", step: HOUR, scales: &[6], fold
 pub const OPEN_INTEREST: Kind = Kind { name: "open-interest", step: HOUR, scales: &[4; 15], fold: Fold::Last };
 /// Coins then dollars traded on each of `volume::Market::ALL`, summed.
 pub const VOLUME: Kind = Kind { name: "volume", step: MINUTE, scales: &crate::volume::SCALES, fold: Fold::Sum };
+/// Each of Velo's eight perpetuals' premium (percent) and funding (percent an hour), the minute's average.
+pub const PERP_AVG: Kind = Kind { name: "perp-avg", step: MINUTE, scales: &crate::perp_metrics::AVG_SCALES, fold: Fold::Mean };
+/// The same as the minute ended, and each one's index price.
+pub const PERP_LAST: Kind = Kind { name: "perp-last", step: MINUTE, scales: &crate::perp_metrics::LAST_SCALES, fold: Fold::Last };
 
 pub fn step_name(step: i64) -> String {
     match step {
@@ -335,7 +339,7 @@ pub struct Source {
     pub drop: Option<&'static str>,
 }
 
-pub const SOURCES: [Source; 5] = [
+pub const SOURCES: [Source; 7] = [
     Source {
         kind: &LIQUIDATIONS,
         day: "SELECT coin, time, long_qty, short_qty, long_usd, short_usd FROM liquidation_minute WHERE time >= $1 AND time < $2 ORDER BY coin, time",
@@ -361,6 +365,9 @@ pub const SOURCES: [Source; 5] = [
         drop: None,
     },
     Source { kind: &VOLUME, day: crate::volume::DAY_QUERY, venues: false, drop: Some("volume_minute") },
+    // Both kinds come from one table: perp_metrics.rs drops its rows once both have the day.
+    Source { kind: &PERP_AVG, day: crate::perp_metrics::DAY_QUERY_AVG, venues: false, drop: None },
+    Source { kind: &PERP_LAST, day: crate::perp_metrics::DAY_QUERY_LAST, venues: false, drop: None },
 ];
 
 /// Late hits are still being added this long after a minute ends.
@@ -421,7 +428,8 @@ async fn file_old_open_interest(pool: &deadpool_postgres::Pool, archive: &Archiv
 async fn close(pool: &deadpool_postgres::Pool, archive: &Archive, source: &Source) -> anyhow::Result<()> {
     let kind = source.kind;
     let client = pool.get().await?;
-    let table = source.drop.unwrap_or(if source.venues { "open_interest" } else { "funding" });
+    // The perp kinds share one table and drop nothing here: perp_metrics.rs trims it once both have the day.
+    let table = source.drop.unwrap_or(if source.venues { "open_interest" } else if kind.name.starts_with("perp-") { "perp_minute" } else { "funding" });
     let mut day = match archive.closed(kind) {
         Some(end) => end,
         None => match client.query_one(&format!("SELECT MIN(time) FROM {table}"), &[]).await?.get::<_, Option<i64>>(0) {
@@ -564,6 +572,45 @@ mod tests {
         let (binance, bybit) = (0, crate::open_interest::OiVenue::ALL.iter().position(|v| *v == crate::open_interest::OiVenue::BybitUsdt).unwrap());
         assert_eq!((at(hour(60))[binance], at(hour(60))[bybit]), (10.0, 20.0));
         assert_eq!(at(hour(50))[binance], 11.0);
+    }
+
+    /// A day of perp minutes into both kinds of files, read from their own table.
+    #[tokio::test]
+    #[ignore = "needs a Postgres at DATABASE_URL"]
+    async fn a_perp_day_is_filed_as_averages_and_lasts() {
+        let url = std::env::var("DATABASE_URL").expect("DATABASE_URL");
+        let pool = deadpool_postgres::Config { url: Some(url), ..Default::default() }.create_pool(Some(deadpool_postgres::Runtime::Tokio1), tokio_postgres::NoTls).unwrap();
+        let client = pool.get().await.unwrap();
+        client.batch_execute(crate::perp_metrics::TABLE).await.unwrap();
+        const C: &str = "ZZPDAY";
+        client.execute("DELETE FROM perp_minute WHERE coin = $1", &[&C]).await.unwrap();
+        let day = (crate::liquidations::now_ms() / DAY - 3) * DAY;
+        let eight = |v: f64| vec![v; 8];
+        for (i, p) in [0.1, 0.3].into_iter().enumerate() {
+            client
+                .execute(
+                    "INSERT INTO perp_minute (coin, time, premium_avg, premium_last, funding_avg, funding_last, index_last, samples) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
+                    &[&C, &(day + i as i64 * MINUTE), &eight(p), &eight(p + 1.0), &eight(0.001), &eight(0.002), &eight(100.0), &eight(4.0)],
+                )
+                .await
+                .unwrap();
+        }
+        let dir = std::env::temp_dir().join(format!("tradoor-perp-files-{}", std::process::id()));
+        let archive = Archive::new(&dir);
+        for source in SOURCES.iter().filter(|s| s.kind.name.starts_with("perp-")) {
+            close(&pool, &archive, source).await.unwrap();
+        }
+        let left: i64 = client.query_one("SELECT count(*) FROM perp_minute WHERE coin = $1", &[&C]).await.unwrap().get(0);
+        client.execute("DELETE FROM perp_minute WHERE coin = $1", &[&C]).await.unwrap();
+        let avg = archive.read(&PERP_AVG, C, day, day + DAY, HOUR);
+        let last = archive.read(&PERP_LAST, C, day, day + DAY, HOUR);
+        let closed = (archive.closed(&PERP_AVG), archive.closed(&PERP_LAST));
+        std::fs::remove_dir_all(&dir).ok();
+        assert_eq!(left, 2, "the table is trimmed by perp_metrics.rs, not here");
+        let hour = |rows: &[(i64, i64, Vec<f64>)]| rows.iter().find(|r| r.1 == HOUR).map(|r| r.2.clone()).expect("an hour filed");
+        assert!((hour(&avg)[0] - 0.2).abs() < 1e-6 && (hour(&avg)[8] - 0.001).abs() < 1e-8, "averages averaged: {:?}", hour(&avg));
+        assert!((hour(&last)[0] - 1.3).abs() < 1e-6 && (hour(&last)[16] - 100.0).abs() < 1e-6, "lasts kept: {:?}", hour(&last));
+        assert!(closed.0.is_some_and(|c| c > day) && closed.1.is_some_and(|c| c > day));
     }
 
     #[test]

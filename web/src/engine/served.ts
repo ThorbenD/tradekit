@@ -18,15 +18,23 @@
  *   ids as bins/server/src/volume.rs names them): the coins or dollars traded on
  *   them, summed: the volume. A bar after the server began keeping them where
  *   none of them traded is NaN, not 0.
+ * - `premium`, `premium-usd`, and `funding` with venues after an `@`, ids as
+ *   open interest names them, and `~avg` or `~oi` for how they are put
+ *   together (equal or by open interest; premium defaults to equal, funding to
+ *   open interest): the premium of mark over index in percent or dollars, or
+ *   the funding rate in percent per hour. Close is the step's last minute,
+ *   volume the average of its minutes, open the fewest venues counted in a
+ *   step of the bar (a script dims a bar with fewer than it asked for). A bar
+ *   without a figure is NaN: nothing is carried over.
  *
  * Bars a day or longer are read in days, which reach back as far as the
  * server keeps.
  */
 import { coinOf } from './open-interest';
 
-export type ServedKind = 'oi' | 'funding' | 'liquidations' | 'liquidations-usd' | 'longshort' | 'longshort-binance' | 'longshort-bybit' | 'longshort-okx' | 'volume' | 'volume-usd';
+export type ServedKind = 'oi' | 'funding' | 'liquidations' | 'liquidations-usd' | 'longshort' | 'longshort-binance' | 'longshort-bybit' | 'longshort-okx' | 'volume' | 'volume-usd' | 'premium' | 'premium-usd';
 
-const NAME = /^(oi|funding|liquidations|liquidations-usd|longshort(?:-binance|-bybit|-okx)?|volume|volume-usd)(?::([A-Z0-9]+))?(?:@([a-z,-]+))?$/;
+const NAME = /^(oi|funding|liquidations|liquidations-usd|longshort(?:-binance|-bybit|-okx)?|volume|volume-usd|premium|premium-usd)(?::([A-Z0-9]+))?(?:@([a-z,-]+))?(?:~(avg|oi))?$/;
 const MARKET_ID = /^[a-z]+-[a-z]+$/;
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
@@ -39,21 +47,27 @@ const MAX_STEPS = 19_000;
 const CARRY_MS = 2 * HOUR;
 
 /** A script's name for something the server records, and the coin named after it, if any. */
-export function readServed(name: string): { kind: ServedKind; coin: string | null; venues?: string[] } | null {
+export function readServed(name: string): { kind: ServedKind; coin: string | null; venues?: string[]; agg?: 'avg' | 'oi' } | null {
   const m = NAME.exec(name);
   if (!m) return null;
   const kind = m[1] as ServedKind;
-  // Volume is summed over the markets named, and only volume names them.
   // A script builds the list from its boxes, so an empty entry is left out.
   const venues = m[3]?.split(',').filter(Boolean) ?? [];
-  if (kind.startsWith('volume') !== venues.length > 0 || !venues.every((v) => MARKET_ID.test(v))) return null;
-  return venues.length > 0 ? { kind, coin: m[2] ?? null, venues } : { kind, coin: m[2] ?? null };
+  const agg = m[4] as 'avg' | 'oi' | undefined;
+  // Volume and premium are put together over the venues named; funding may name them; nothing else does.
+  const must = isVolume(kind) || isPremium(kind);
+  const named = m[3] !== undefined;
+  if (must !== named && !(named && kind === 'funding')) return null;
+  if ((named && venues.length === 0) || !venues.every((v) => MARKET_ID.test(v)) || (agg && (!named || isVolume(kind)))) return null;
+  const read = { kind, coin: m[2] ?? null };
+  return named ? (agg ? { ...read, venues, agg } : { ...read, venues }) : read;
 }
 
 /** Whether a script's name is one the server keeps, rather than an exchange's market. */
-export const isServed = (name: string): boolean => /^(oi|funding|liq|longshort|volume)/.test(name);
+export const isServed = (name: string): boolean => /^(oi|funding|liq|longshort|volume|premium)/.test(name);
 
-const isVolume = (kind: ServedKind) => kind === 'volume' || kind === 'volume-usd';
+const isVolume = (kind: ServedKind) => kind.startsWith('volume');
+const isPremium = (kind: ServedKind) => kind.startsWith('premium');
 
 /** Steps as long as a bar up to an hour, days for bars of a day or more; the long/short ratio is kept in fives. */
 export function stepFor(barMs: number, kind?: ServedKind): number {
@@ -71,6 +85,8 @@ interface Steps {
   time: number[];
   cols: number[][];
   since: number;
+  /** Premium or funding per venue: venues counted, close, average. */
+  perVenue?: boolean;
 }
 
 /** One answer as columns. */
@@ -81,6 +97,10 @@ export function stepsOf(kind: ServedKind, got: Record<string, (number | null)[] 
   if (kind === 'liquidations' || kind === 'liquidations-usd') {
     const [long, short] = kind === 'liquidations' ? [col('long'), col('short')] : [col('longUsd'), col('shortUsd')];
     return { time, cols: [none, none, none, none, long.map((l, i) => l + short[i]!), short], since: (got.since as number | null) ?? Infinity };
+  }
+  if ('avg' in got) {
+    const [count, close, avg] = [col('venues'), col('close').map((v) => v ?? Number.NaN), col('avg').map((v) => v ?? Number.NaN)];
+    return { time, cols: [count, close, close, close, avg, none], since: (got.since as number | null) ?? Infinity, perVenue: true };
   }
   if (isVolume(kind)) {
     const v = col(kind === 'volume' ? 'base' : 'quote');
@@ -104,7 +124,7 @@ function merge(older: Steps, newer: Steps): Steps {
   if (newer.time.length === 0) return { ...older, since: Math.min(older.since, newer.since) };
   let keep = older.time.findIndex((t) => t >= newer.time[0]!);
   if (keep < 0) keep = older.time.length;
-  return { time: [...older.time.slice(0, keep), ...newer.time], cols: older.cols.map((c, f) => [...c.slice(0, keep), ...newer.cols[f]!]), since: Math.min(older.since, newer.since) };
+  return { time: [...older.time.slice(0, keep), ...newer.time], cols: older.cols.map((c, f) => [...c.slice(0, keep), ...newer.cols[f]!]), since: Math.min(older.since, newer.since), perVenue: newer.perVenue ?? older.perVenue };
 }
 
 /**
@@ -135,6 +155,20 @@ export function foldSteps(kind: ServedKind, steps: Steps, time: Float64Array, ou
     }
     j = k;
     const put = (f: number, value: number) => (out[at + f * n + i] = value);
+    if (steps.perVenue) {
+      if (count === 0 || start < steps.since) continue;
+      // The fewest venues counted, the last close, the average of the averages.
+      let fewest = Infinity;
+      let sum = 0;
+      for (let q = k - count; q < k; q += 1) {
+        fewest = Math.min(fewest, steps.cols[0]![q]!);
+        sum += steps.cols[4]![q]!;
+      }
+      put(0, fewest);
+      [1, 2, 3].forEach((f) => put(f, c));
+      put(4, sum / count);
+      continue;
+    }
     if (isVolume(kind)) {
       if (count > 0 && start >= steps.since) for (let f = 0; f < 5; f += 1) put(f, v);
       continue;
@@ -169,6 +203,7 @@ export class Served {
     private readonly coin: string,
     private readonly due: () => void,
     private readonly venues: string[] = [],
+    private readonly agg?: 'avg' | 'oi',
   ) {}
 
   /** Its bars at `time`, into `out` at `at`: loaded first, when they are not what it follows already. */
@@ -187,8 +222,9 @@ export class Served {
     if (key === this.key) return;
     this.stop();
     this.key = key;
-    const path = this.kind === 'oi' ? 'open-interest' : this.kind === 'funding' ? 'funding' : this.kind.startsWith('longshort') ? 'long-short' : isVolume(this.kind) ? 'volume' : 'liquidation-history';
-    const markets = this.venues.length > 0 ? `&venues=${this.venues.join(',')}` : '';
+    const perVenue = this.venues.length > 0;
+    const path = isPremium(this.kind) ? 'premium' : this.kind === 'funding' ? (perVenue ? 'funding-venues' : 'funding') : this.kind === 'oi' ? 'open-interest' : this.kind.startsWith('longshort') ? 'long-short' : isVolume(this.kind) ? 'volume' : 'liquidation-history';
+    const markets = (perVenue ? `&venues=${this.venues.join(',')}` : '') + (this.agg ? `&agg=${this.agg}` : '') + (this.kind === 'premium-usd' ? '&measure=usd' : '');
     const load = async (since: number, tail: boolean) => {
       const req = ++this.request;
       try {
@@ -225,5 +261,5 @@ export function servedCoin(base: string | undefined, symbol: string): string {
 export function serve(name: string, chartCoin: string | null, due: () => void): Served | null {
   const read = readServed(name);
   const coin = read?.coin ?? chartCoin;
-  return read && coin ? new Served(read.kind, coin, due, read.venues) : null;
+  return read && coin ? new Served(read.kind, coin, due, read.venues, read.agg) : null;
 }

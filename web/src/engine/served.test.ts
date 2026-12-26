@@ -75,3 +75,22 @@ Deno.test('a chart asks the server, not an exchange, for every kind it keeps', (
   for (const name of ['oi', 'funding:ETH', 'liquidations-usd', 'longshort-okx', 'volume-usd@,binance-usdt', 'volume:BTC@okx-spot']) assertEquals(isServed(name), true, name);
   for (const name of ['bybit-perp', 'binance-spot:ETHUSDT', 'coinbase-spot@USD']) assertEquals(isServed(name), false, name);
 });
+
+Deno.test('premium and funding per venue name the venues, and how they are put together', () => {
+  assertEquals(readServed('premium:BTC@binance-usdt,okx-usd'), { kind: 'premium', coin: 'BTC', venues: ['binance-usdt', 'okx-usd'] });
+  assertEquals(readServed('premium-usd@,bybit-usd~oi'), { kind: 'premium-usd', coin: null, venues: ['bybit-usd'], agg: 'oi' });
+  assertEquals(readServed('funding@binance-usdt~avg'), { kind: 'funding', coin: null, venues: ['binance-usdt'], agg: 'avg' });
+  assertEquals(readServed('funding'), { kind: 'funding', coin: null }, 'the old aggregated funding stays');
+  assertEquals([readServed('premium'), readServed('premium@binance-usdt~max'), readServed('oi@binance-usdt'), readServed('volume@binance-spot~oi')], [null, null, null, null]);
+  assertEquals(isServed('premium-usd@,okx-usd'), true);
+});
+
+Deno.test('premium per venue: close is the last step, volume the average, open the fewest venues counted', () => {
+  const got = { since: M, time: [M, 2 * M, 3 * M], avg: [0.1, 0.3, null], close: [0.2, 0.4, 0.5], venues: [8, 7, 8] };
+  const [open, high, , close, volume] = fold('premium', got, [0, M, 3 * M]);
+  assertEquals(close, [NaN_, 0.4, 0.5]);
+  assertEquals(volume.map((v) => Math.round(v * 1e9) / 1e9), [NaN_, 0.2, NaN_], 'a step without an average leaves the bar without one');
+  assertEquals(open, [NaN_, 7, 8]);
+  assertEquals(high, close);
+  assertEquals(fold('funding', { ...got, time: [M], avg: [1], close: [2], venues: [3] }, [M, 2 * M])[3], [2, NaN_], 'no carrying over: a quiet bar is empty');
+});

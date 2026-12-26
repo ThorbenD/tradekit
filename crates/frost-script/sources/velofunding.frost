@@ -1,10 +1,11 @@
 // Velo · Aggregated Funding
-// Velo's Aggregated Funding: the chart coin's running funding rate on its
-// perpetuals, each weighted by its open interest, in percent per one hour,
-// eight, a day or a year; each bar the rate where it closed, or its average.
-// Recorded by the tradoor server, for now on five of Velo's eight perpetuals
-// (Binance, Bybit and OKX tether, Deribit, Hyperliquid): the boxes take effect
-// once the server keeps each venue apart. As a script: close("funding").
+// Velo's Aggregated Funding: the chart coin's running funding rate on Velo's
+// eight perpetuals, each weighted by its open interest (or all alike), in
+// percent per one hour, eight, a day or a year; each bar the rate where it
+// closed, or its average. Kept per venue by the tradoor server and put
+// together there over the venues ticked; a bar where one of them had no rate
+// is drawn faint. As a script: close("funding@binance-usdt,okx-usd~oi") is
+// percent an hour, its volume the bar's average, its open the venues counted.
 pane own
 input binance = true "Binance USDT Perp"
 input bybit = true "Bybit USDT Perp"
@@ -16,12 +17,16 @@ input bybitusd = true "Bybit USD Perp"
 input okxusd = true "OKX USD Perp"
 input scaled = "1 Hour" from "1 Hour", "8 Hours", "24 Hours", "1 Year" "Scaled Per"
 input view = "Close" from "Close", "Average" "View"
+input aggregation = "OI-weighted" from "OI-weighted", "Average" "Aggregation"
 
+picked = (binance ? 1 : 0) + (bybit ? 1 : 0) + (okx ? 1 : 0) + (deribit ? 1 : 0) + (hyperliquid ? 1 : 0) + (binanceusd ? 1 : 0) + (bybitusd ? 1 : 0) + (okxusd ? 1 : 0)
+title("Velo · Aggregated Funding · " + (scaled == "1 Hour" ? "1h" : scaled == "8 Hours" ? "8h" : scaled == "24 Hours" ? "24h" : "1y") + " · " + view + " · " + aggregation + " · " + str((binance ? 1 : 0) + (bybit ? 1 : 0) + (okx ? 1 : 0) + (deribit ? 1 : 0) + (hyperliquid ? 1 : 0) + (binanceusd ? 1 : 0) + (bybitusd ? 1 : 0) + (okxusd ? 1 : 0)) + " venues")
+
+// The venues ticked, as the server names them; a leading comma is read past.
+name = "funding@" + (binance ? ",binance-usdt" : "") + (bybit ? ",bybit-usdt" : "") + (okx ? ",okx-usdt" : "") + (deribit ? ",deribit-usd" : "") + (hyperliquid ? ",hyperliquid-usd" : "") + (binanceusd ? ",binance-usd" : "") + (bybitusd ? ",bybit-usd" : "") + (okxusd ? ",okx-usd" : "") + (aggregation == "OI-weighted" ? "~oi" : "~avg")
 hours = scaled == "1 Hour" ? 1 : scaled == "8 Hours" ? 8 : scaled == "24 Hours" ? 24 : 8760
-title("Velo · Aggregated Funding · " + (scaled == "1 Hour" ? "1h" : scaled == "8 Hours" ? "8h" : scaled == "24 Hours" ? "24h" : "1y") + " · " + view + " · 5 of 8 venues")
 
-// The server keeps percent per eight hours; its volume is the bar's average.
-rate = (view == "Close" ? close("funding") : volume("funding")) * hours / 8
-
-// No colour named: above zero in the theme's up colour, below in its down colour.
-histogram(rate, "Funding")
+// The server keeps percent an hour: its close the rate where the bar closed, its volume the bar's average.
+rate = (view == "Close" ? close(name) : volume(name)) * hours
+shade = rate >= 0 ? #26a69a : #ef5350
+histogram(rate, "Funding", open(name) < picked ? alpha(shade, 0.35) : shade)
