@@ -199,8 +199,8 @@ plus a test that a newly added `oi` study serialises as `oi:x255…` (defaults V
 
 ### Task 2.7: Phase 2 comparison, Pi cost and funding switch
 
-- [ ] Run the server `--release` locally with the full coin list ≥ 1 h; record average CPU, RSS delta and DB growth in `results.md` against §5.7a.
-- [ ] Compare premium and funding (VELO8) against `reference.csv`; record in `results.md`. Within tolerance → ask Thorben whether the legacy aggregated `funding` recorder may be retired (separate commit, `funding.rs` reads `perp_minute`); out of tolerance → stop and report.
+- [x] Run the server `--release` locally with the full coin list ≥ 1 h; record average CPU, RSS delta and DB growth in `results.md` against §5.7a. *(2026-12-26: A/B against c7d5f25, 57 min steady; spec §5.6a.)*
+- [ ] *(open: Thorben's Velo readings outstanding; independent per-venue check done, see results.md)* Compare premium and funding (VELO8) against `reference.csv`; record in `results.md`. Within tolerance → ask Thorben whether the legacy aggregated `funding` recorder may be retired (separate commit, `funding.rs` reads `perp_minute`); out of tolerance → stop and report.
 
 ## Phase 3 — Liquidations per venue, coin-margined feeds
 

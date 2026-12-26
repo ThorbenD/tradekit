@@ -222,6 +222,17 @@ Assumptions: 10 coins, VELO8, row ≈ 130 B incl. PK index.
   pool unchanged.
 - Client: hidden inverse markets add up to 3 kline series per chart using the volume pane.
 
+### 5.6a Pi cost, measured (2026-12-26, details in `.claude/docs/velo-reference/results.md`)
+Branch (e1961fc) against the baseline before the new recorders (c7d5f25), both `--release`,
+10 coins, same database contents, 57 min steady state on an Apple M5 Pro:
+- CPU **+0.18 % of a core** (≈ +0.8 % of a Pi 5 core at a 4.5× single-core ratio; budget < 2 %).
+- RSS **+2 MB** (noise; budget < 40 MB). Postgres connections unchanged; +8 TCP sockets.
+- DB: `perp_minute` ≈ 16 MB/day, `volume_minute` ≈ 7 MB/day, `liquidation_venue_minute` sparse;
+  open days only (≈ 25 MB steady); metric files ≈ 1.7 MB/day for 10 coins.
+- Requests: one small request a coin per venue family the OI recorder does not already read
+  (Binance USDT premium, OKX index), OKX marks for every swap in one; all-symbol answers were
+  measured and rejected for bandwidth (≈ 800 MB/day vs ≈ 130 MB/day).
+
 ### 5.7a Efficiency budgets (Thorben, 2026-12-26: as efficient as possible on mobile and on the Pi)
 Binding for every phase; each phase's acceptance measures them.
 
