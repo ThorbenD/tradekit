@@ -1004,11 +1004,20 @@ function ChartPanelMount(props: ChartPanelProps & { lost: () => void }) {
       setGrabbing(true);
       void m.dragOrder({ style: ls, from: lh.y, press: at.y, touch: true, cancel: callOff, top: box.getBoundingClientRect().top, priceAt, show: setExitDrag });
     });
+  const activeAlert = (id: number) => alertState.alerts.find((x) => x.id === id && x.active);
   const hoveredAlert = () => {
     const h = overAlert() ?? legend()?.alert ?? null;
-    const a = h && alertState.alerts.find((x) => x.id === h.id && x.active);
+    const a = h && activeAlert(h.id);
     return a && h ? { alert: a, y: h.y } : null;
   };
+  /** Gone from under the pointer (an order cancelled by its own ✕, a position closed, an alert that fired), a line takes
+   *  its buttons with it, and a button removed says no leave: it stayed the one pointed at, and no other had its own. */
+  createEffect(() => {
+    const [line, near, alert] = [overEntry(), nearEntry(), overAlert()];
+    if (line && !isLine(line.id)) setOverEntry(null);
+    if (near && !isLine(near.id)) setNearEntry(null);
+    if (alert && !activeAlert(alert.id)) setOverAlert(null);
+  });
   const addAlertAt = (level: number) => {
     const digits = digitsFor(market(), level);
     const rounded = Number(level.toFixed(digits));
