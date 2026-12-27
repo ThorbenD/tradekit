@@ -284,6 +284,14 @@ studies into another pane. The boards build no scale or pane-merging logic of th
 Each is a change to the board definitions in `boards.ts` (pane weights and phone folds with it), tested as in
 Phase 1.
 
+## Follow-up — velo* scripts folded into the standard indicators
+
+Decided by Thorben: once the multi-scale overlay and the market boards are merged, the `velo*.frost` scripts
+become the standard indicators (`aggregatedfunding`, `aggregatedliquidations`, `aggregatedvolume` with a
+"Velo 8" preset; `velopremium` becomes `tradoor.aggregatedpremium`), with a layout token migration and
+aliases. Until then `boards.ts` keeps the current `fx-tradoor.velo*` ids. The Velo worker changes `boards.ts`
+together with the boards' owner then; the boards' tests (study tokens, phone folds by `fx` place) move with it.
+
 ## Phase 6 — Options data (not part of this plan; needs a separate approval)
 
 ATM IV, 25-delta skew and options OI by strike from Deribit `get_book_summary_by_currency?kind=option` (1 call / 5 min, ≈ 300 KB). This phase needs its own spec section and Pi measurement before any code.
