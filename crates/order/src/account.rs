@@ -510,7 +510,8 @@ impl Account {
         }
     }
 
-    fn third(&self) {
+    /// Two lists say other things of one: a third, in a moment, says which was late.
+    pub fn third(&self) {
         if !self.third.replace(true) {
             self.later(THIRD_MS, |a| {
                 a.third.set(false);

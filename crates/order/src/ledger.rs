@@ -280,6 +280,11 @@ impl Ledger {
         self.changed();
     }
 
+    /// Whether an order was open once and is no more.
+    pub fn is_over(&self, id: &str) -> bool {
+        self.ended.has(id)
+    }
+
     /// An open order by the client id it has there.
     pub fn by_cid(&self, cid: &str) -> Option<(&Name, &Order)> {
         self.open.iter().find(|(_, o)| o.cloid.as_deref() == Some(cid))
@@ -473,12 +478,16 @@ impl Ledger {
 
     // ---- fills ----
 
+    /// Whether a fill was told of already.
+    pub fn has_fill(&self, f: &Fill) -> bool {
+        self.ids.has(&trade(f))
+    }
+
     /// Fills told of, the oldest first, once each however often they are.
     pub fn filled(&mut self, list: Vec<Fill>) {
         let mut fresh: Vec<Fill> = Vec::new();
         for mut f in list {
-            // Numbered apart: spot's trades and the perpetuals' may share their numbers.
-            f.tid = self.id_of(&format!("x{}{}", if is_spot(&f.coin) { "s" } else { "" }, f.xid));
+            f.tid = self.id_of(&trade(&f));
             if self.fills.iter().chain(&fresh).any(|have| have.tid == f.tid) {
                 continue;
             }
@@ -733,6 +742,11 @@ impl Ledger {
         }
         row.num("at", self.now).end()
     }
+}
+
+/// A fill's number here, apart from an order's: spot's trades and the perpetuals' may share theirs.
+fn trade(f: &Fill) -> String {
+    format!("x{}{}", if is_spot(&f.coin) { "s" } else { "" }, f.xid)
 }
 
 /// An order in the activity list's words.

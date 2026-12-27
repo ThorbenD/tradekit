@@ -145,3 +145,36 @@ if (rust) {
     assertEquals([sent.length, state().orders.map((o) => o.trigger)], [1, [44_500]]);
   });
 }
+
+/** What it reads over REST, a path's last word at a time; the rest as the harness has it. */
+const reads = (c: any, of: Record<string, () => object>) => {
+  const signed = c.hub.reach.signed;
+  c.hub.reach.signed = async (env: unknown, host: string, req: { path: string }) => {
+    const is = of[req.path.split('/').pop()!];
+    return is ? { json: { code: 200, ...is() }, status: 200, refused: null } : signed(env, host, req);
+  };
+};
+
+if (rust) test('trades made between the last few the line begins with and the latest read are not lost', async () => {
+  const { c, state } = lt();
+  const made = (n: number) => trade({ trade_id: n, trade_id_str: String(n), timestamp: n });
+  // The first read is of before them all.
+  const lists = [[1], [1, 2, 3, 4]];
+  reads(c, { trades: () => ({ trades: (lists.length > 1 ? lists.shift()! : lists[0]!).map(made) }) });
+  c.line(0).hear(JSON.stringify({ type: 'subscribed/account_all', channel: 'account_all:7', trades: { 1: [made(3), made(4)] } }));
+  await new Promise((ok) => setTimeout(ok, 2_500));
+  assertEquals(state().fills.map((f) => f.time / 1000), [4, 3, 2, 1]);
+});
+
+if (rust) test('an answer from before does not bring back an order that is off', async () => {
+  const { c, orders, state } = lt();
+  const row = order('5', { client_order_index: 77, client_order_id: '77' });
+  orders([row]);
+  await c.readAll();
+  // Nothing tells of the cancel, and as it is asked about, the list without the order comes first.
+  c.does = (txs: object[]) => txs.map(() => () => {});
+  let asked = 0;
+  reads(c, { accountOrders: () => (asked++ ? { orders: [] } : (orders([]), { orders: [row] })) });
+  assertEquals(await c.cancel(state().orders), null);
+  assertEquals(state().orders, []);
+});

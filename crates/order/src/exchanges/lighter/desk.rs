@@ -137,6 +137,9 @@ struct State {
     followed: Cell<f64>,
     /// The latest fills are to be read: the line may not have been there for some.
     fills_due: Cell<bool>,
+    /// They are asked for; and the oldest trade the line began with, where it was news: older ones since are in neither.
+    fills_asked: Cell<bool>,
+    joins: RefCell<Option<Name>>,
     reads: RefCell<Vec<f64>>,
 }
 
@@ -236,6 +239,8 @@ fn order(o: &Json) -> Option<Is> {
     Some(Is { told, guards: !first(o, &["to_trigger_order_id_0"]).is_empty(), waits: open && text(o, "trigger_status") == "parent-order" })
 }
 
+const TRADE: &[&str] = &["trade_id_str", "trade_id"];
+
 /// A trade as the account `me` made it.
 fn fill(t: &Json, me: &str) -> Option<Fill> {
     let coin = coin(t)?;
@@ -267,7 +272,7 @@ fn fill(t: &Json, me: &str) -> Option<Fill> {
         fee: num(t, "usd_amount") * own("fee") / 1e6,
         oid: 0,
         tid: 0,
-        xid: first(t, &["trade_id_str", "trade_id"]).into(),
+        xid: first(t, TRADE).into(),
         crossed: !maker,
         cloid: Some(named("client_id")).filter(|c| !c.is_empty()),
         order: named("id"),
@@ -501,8 +506,14 @@ impl LighterDesk {
                 if let Ok(Some(is)) = self.stands(a, cid).await {
                     // It may be behind what was told since: of an order that is known it says only that it is over, or
                     // that it was moved.
-                    let known = a.ledger.borrow().open.has(&is.told.id);
-                    if !known || !is.told.open || of.made(&is.told.past.order) {
+                    let (known, over) = {
+                        let l = a.ledger.borrow();
+                        (l.open.has(&is.told.id), l.is_over(&is.told.id))
+                    };
+                    if is.told.open && over {
+                        // Gone from a list since.
+                        a.third();
+                    } else if !known || !is.told.open || of.made(&is.told.past.order) {
                         self.takes(a, vec![is], None);
                     }
                 }
@@ -625,6 +636,26 @@ impl LighterDesk {
             list.iter().for_each(|f| self.0.moving.borrow_mut().set(&f.coin, ()));
         }
         a.keep(|l, _| l.filled(list));
+    }
+
+    /// The line begins with the last few trades. Where the oldest of them is news, more may have come before it, and a
+    /// list of the latest has to have it too.
+    fn begun(&self, a: &Account, list: &Json) {
+        let list = fills(list, number(&a.user));
+        let Some(oldest) = list.first().filter(|f| !a.ledger.borrow().has_fill(f)) else { return };
+        *self.0.joins.borrow_mut() = Some(oldest.xid.clone());
+        self.0.fills_due.set(true);
+        if !self.0.fills_asked.get() {
+            self.fills_again(a, 0.0);
+        }
+    }
+
+    fn fills_again(&self, a: &Account, ms: f64) {
+        let me = self.clone();
+        a.go(|a| async move {
+            a.hub.run.sleep(ms).await;
+            me.read_fills(&a).await;
+        });
     }
 
     /// What it is worth with its positions at the mark, what is free of that, and so what is held.
@@ -767,17 +798,26 @@ impl LighterDesk {
             return None;
         }
         let opening = self.0.opening.get();
+        self.0.fills_asked.set(true);
         let latest = Query::default().with("sort_by", "timestamp").with("limit", &crate::figures::print(FILLS));
         let said = if a.trades() { self.get(a, "/api/v1/trades", latest).await } else { a.hub.read(format!("/api/v1/trades?{}", latest.with("account_index", number(&a.user)).end())).await };
+        self.0.fills_asked.set(false);
         let said = match said {
             Ok(said) => said,
             Err(no) => return Some(no),
         };
-        match read(&said) {
-            Ok(j) => self.fell(a, at(&j, "trades"), true),
+        let j = match read(&said) {
+            Ok(j) => j,
             Err(no) => return Some(no),
+        };
+        let list = at(&j, "trades");
+        self.fell(a, list, true);
+        // Made before the trade the line began with.
+        let short = self.0.joins.take().is_some_and(|id| !each(list).into_iter().any(|t| first(t, TRADE) == &*id));
+        self.0.fills_due.set(short || opening != self.0.opening.get());
+        if short {
+            self.fills_again(a, SURE_MS);
         }
-        self.0.fills_due.set(opening != self.0.opening.get());
         None
     }
 
@@ -920,6 +960,9 @@ impl Desk for LighterDesk {
         let asked = || whole.then(|| a.keep(|l, _| l.asking()));
         match text(m, "channel").split(':').next().unwrap_or("") {
             "account_all" => {
+                if whole {
+                    self.begun(a, at(m, "trades"));
+                }
                 self.fell(a, at(m, "trades"), whole);
                 if let Some(list) = m.get("positions") {
                     self.holds(a, list, asked());
