@@ -38,6 +38,10 @@ pub struct Rate {
 pub const API: Rate = Rate { name: "api", per_min: 1200.0, burst: 300.0 };
 /// Creating, changing and deleting drawings and layouts.
 pub const WRITES: Rate = Rate { name: "writes", per_min: 120.0, burst: 60.0 };
+/// Signed requests carried to the exchanges from one address, all its accounts and tabs together: reads of an account
+/// as well as orders, every one a POST. By itself, so that no chart, drawing or reload is ever why an order is refused;
+/// each account's and each exchange's own allowance is in `trade_relay`.
+pub const TRADE: Rate = Rate { name: "trading requests", per_min: 2400.0, burst: 600.0 };
 /// A browser id's first drawing or layout: ids are free to make, rows are not.
 pub const NEW_OWNERS: Rate = Rate { name: "new-owners", per_min: 0.5, burst: 20.0 };
 /// Open interest a chart polls, which may start a coin recording.
@@ -195,28 +199,43 @@ pub fn too_many(what: &str) -> Response {
     res
 }
 
-/// Every API request passes here: the address's overall rate, and the rate of
-/// the kind of request it is.
+/// Whether a request is one for an exchange, carried by `trade_relay::carry` or the ticket for its stream.
+fn trading(method: &Method, path: &str) -> bool {
+    let Some(rest) = path.strip_prefix("/trade/") else { return false };
+    let exchange = rest.strip_suffix("/ticket").unwrap_or(rest);
+    *method == Method::POST && crate::trade_relay::EXCHANGES.iter().any(|x| x.name == exchange)
+}
+
+/// What a request counts against, all of it needed: the address's overall rate and that of the kind of request it is,
+/// or, of a request for an exchange, trading's alone.
+fn rates(method: &Method, path: &str) -> (Rate, Option<Rate>) {
+    if trading(method, path) {
+        return (TRADE, None);
+    }
+    let kind = if path.starts_with("/relay/rest") {
+        Some(RELAY_REST)
+    } else if path.starts_with("/relay/ws") {
+        Some(RELAY_OPENS)
+    } else if path.starts_with("/open-interest") || path.starts_with("/liq-map") {
+        Some(OPEN_INTEREST)
+    } else if matches!(*method, Method::POST | Method::PUT | Method::PATCH | Method::DELETE) {
+        Some(WRITES)
+    } else {
+        None
+    };
+    (API, kind)
+}
+
+/// Every API request passes here (see `rates`).
 pub async fn middleware(State(state): State<AppState>, req: Request, next: Next) -> Response {
     if let Some(ip) = client(req.headers()) {
-        let path = req.uri().path();
-        let rate = if path.starts_with("/relay/rest") {
-            Some(RELAY_REST)
-        } else if path.starts_with("/relay/ws") {
-            Some(RELAY_OPENS)
-        } else if path.starts_with("/open-interest") || path.starts_with("/liq-map") {
-            Some(OPEN_INTEREST)
-        } else if matches!(*req.method(), Method::POST | Method::PUT | Method::PATCH | Method::DELETE) {
-            Some(WRITES)
-        } else {
-            None
-        };
-        if !state.limits.take(API, &ip) {
-            return too_many("requests");
+        let (all, kind) = rates(req.method(), req.uri().path());
+        if !state.limits.take(all, &ip) {
+            return too_many(if all.name == API.name { "requests" } else { all.name });
         }
-        if let Some(rate) = rate {
-            if !state.limits.take(rate, &ip) {
-                return too_many(rate.name);
+        if let Some(kind) = kind {
+            if !state.limits.take(kind, &ip) {
+                return too_many(kind.name);
             }
         }
     }
@@ -252,6 +271,28 @@ mod tests {
         assert_eq!(took(Some("b")), 16, "what is left, none of it spent on the first one's refusals");
         assert!(limits.take_shared_at(RELAY_HOST_OPENS, "wss://y", Some("a"), now), "another exchange is its own");
         assert_eq!(took(None), 0, "with no address known, the shared rate alone");
+    }
+
+    #[test]
+    fn an_order_never_waits_on_charts_drawings_or_reloads() {
+        let limits = Limits::default();
+        let now = Instant::now();
+        let ask = |method: Method, path: &str| {
+            let (all, kind) = rates(&method, path);
+            limits.take_at(all, "a", now) && kind.is_none_or(|k| limits.take_at(k, "a", now))
+        };
+        while ask(Method::POST, "/drawings") {}
+        while ask(Method::GET, "/footprint") {}
+        // Every account read again and again, as after a restart of this server, and still room for orders.
+        for x in crate::trade_relay::EXCHANGES.iter() {
+            for _ in 0..40 {
+                assert!(ask(Method::POST, &format!("/trade/{}", x.name)), "{}", x.name);
+            }
+            assert!(ask(Method::POST, &format!("/trade/{}/ticket", x.name)), "{}", x.name);
+        }
+        assert!(!ask(Method::POST, "/trade/counts"), "what is only told to this server is a write like any other");
+        assert!(!ask(Method::POST, "/trade/nowhere"), "and so is what no exchange is named by");
+        assert!((0..2000).any(|_| !ask(Method::POST, "/trade/gate")), "it has an end too");
     }
 
     #[test]
