@@ -570,12 +570,13 @@ impl Weights {
                     any = true;
                 }
         }
-        // Where others weigh, a venue with no figure before `t` at all, one whose open interest
-        // was recorded only from later on (Deribit, Hyperliquid: no history to fill from),
-        // weighs with its first hour rather than drop out.
+        // Where others weigh, a venue whose open interest is recorded only live (Deribit,
+        // Hyperliquid: no history to fill from) weighs over a gap in it, before its first hour or
+        // while the server was away, with the next hour it was recorded. What is read reaches
+        // from before the hours asked on to now, so this is the same whatever was asked.
         if any {
             for (c, slot) in out.iter_mut().enumerate() {
-                if slot.is_nan() && !self.0[..i].iter().any(|(_, r)| r[c].is_finite())
+                if slot.is_nan() && matches!(VENUES[c], OiVenue::Deribit | OiVenue::Hyperliquid)
                     && let Some((_, row)) = self.0[i..].iter().find(|(_, r)| r[c].is_finite()) {
                         *slot = row[c];
                     }
@@ -1539,6 +1540,20 @@ mod tests {
         let got = aggregate(&s, &[0, 1], |_| Some([3.0, 1.0, X, X, X, X, X, X]), Agg::OiWeighted);
         assert!(close(got[0].2, (0.0001 * 3.0 + 0.0003) / 4.0 / 8.0 * 100.0) && got[0].3 == 2);
         assert!(close(got[0].2, 0.001875), "the plan's 0.0075 was mis-added: (0.0003 + 0.0003) / 4 / 8 × 100");
+    }
+
+    #[test]
+    fn a_venue_without_history_weighs_the_same_whatever_was_loaded() {
+        // Deribit (column 3) live from 0 to 2 h, the server away until 30 h, then live again; the
+        // others from the backfill throughout. The hour 20 h weighs alike from a load at 0 and at 18 h.
+        let rows = |from: i64| -> Weights {
+            Weights((0..40).map(|h| h * HOUR).filter(|t| *t >= from).map(|t| (t, [3.0, 1.0, X, if t < 2 * HOUR || t >= 30 * HOUR { 4.0 } else { X }, X, X, X, X])).collect())
+        };
+        let (early, late) = (rows(0).at(20 * HOUR).unwrap(), rows(16 * HOUR).at(20 * HOUR).unwrap());
+        assert_eq!((early[3], late[3]), (4.0, 4.0), "the next hour it was recorded, either way");
+        // A venue with backfilled history is not carried over a gap.
+        let gap = Weights(vec![(0, [3.0, 1.0, X, X, X, X, X, X]), (10 * HOUR, [3.0, 1.0, X, X, X, X, X, X]), (20 * HOUR, [X, 1.0, X, X, X, X, X, X]), (30 * HOUR, [3.0, 1.0, X, X, X, X, X, X])]);
+        assert!(gap.at(21 * HOUR).unwrap()[0].is_nan(), "Binance not carried back over its gap");
     }
 
     #[test]
