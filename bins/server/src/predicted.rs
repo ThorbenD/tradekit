@@ -105,19 +105,53 @@ pub fn carried(settled: &[(i64, f64)], t: i64) -> Option<f64> {
     settled.get(i).or_else(|| i.checked_sub(1).and_then(|j| settled.get(j))).map(|p| p.1 / 8.0)
 }
 
+/// How far a period put together may lie from what it settled at, in percent an hour, before
+/// it is taken as not put together right: a quarter of the rate, and never less than this.
+/// A contract without interest (Binance's, Bybit's and OKX's gold) settles at 0 while the
+/// formula's 0.01 % gives 0.00125; a cap or floor, a changed interval or a premium at the
+/// pull's knee miss by as much. The premium read right misses by a twentieth at most.
+const MISS_FLOOR: f64 = 0.0002;
+const MISS_SHARE: f64 = 0.25;
+
+/// For each settlement past the first, whether the period it ends was put together unlike
+/// what it settled at: its last minute against the rate settled. `None` where the premium
+/// does not cover that minute.
+fn missed(settled: &[(i64, f64)], minutes: &[(i64, f64)], window: Window) -> Vec<Option<bool>> {
+    let settlements: Vec<i64> = settled.iter().map(|p| p.0).collect();
+    let last: std::collections::HashMap<i64, f64> = rates(minutes, &settlements, window, settlements.iter().skip(1).map(|s| s - MINUTE)).into_iter().collect();
+    settled
+        .iter()
+        .enumerate()
+        .map(|(k, (s, rate))| {
+            let paid = rate / 8.0;
+            (k > 0).then(|| last.get(&(s - MINUTE)).map(|r| (r - paid).abs() > (MISS_SHARE * paid.abs()).max(MISS_FLOOR))).flatten()
+        })
+        .collect()
+}
+
 /// Each of `times` with its running rate in percent an hour: put together from the premium
 /// minutes where they cover the window, else `carried` from the rates settled (percent per
-/// eight hours, oldest first).
+/// eight hours, oldest first). A period put together unlike what it settled at is `carried`
+/// throughout, and the open one past the last settlement goes as the last period checked.
 pub fn funding(settled: &[(i64, f64)], premium: Option<(&[(i64, f64)], Window)>, times: impl IntoIterator<Item = i64>) -> Vec<(i64, f64)> {
     let times: Vec<i64> = times.into_iter().collect();
-    let put: std::collections::HashMap<i64, f64> = match premium {
+    let (put, missed): (std::collections::HashMap<i64, f64>, Vec<Option<bool>>) = match premium {
         Some((minutes, window)) => {
             let settlements: Vec<i64> = settled.iter().map(|p| p.0).collect();
-            rates(minutes, &settlements, window, times.iter().copied()).into_iter().collect()
+            (rates(minutes, &settlements, window, times.iter().copied()).into_iter().collect(), missed(settled, minutes, window))
         }
         None => Default::default(),
     };
-    times.into_iter().filter_map(|t| put.get(&t).copied().or_else(|| carried(settled, t)).map(|r| (t, r))).collect()
+    let open = missed.iter().rev().flatten().next().copied().unwrap_or(false);
+    let trusted = |t: i64| {
+        let i = settled.partition_point(|p| p.0 <= t);
+        if i < settled.len() { missed.get(i).copied().flatten() != Some(true) } else { !open }
+    };
+    let n = missed.iter().filter(|m| **m == Some(true)).count();
+    if n > 0 {
+        tracing::debug!(periods = n, "funding put together unlike its settlement: the settled rate stands for those periods");
+    }
+    times.into_iter().filter_map(|t| put.get(&t).copied().filter(|_| trusted(t)).or_else(|| carried(settled, t)).map(|r| (t, r))).collect()
 }
 
 /// Minutes (Binance, Bybit) or readings (OKX, about one a minute) a page holds.
@@ -290,7 +324,9 @@ mod tests {
     #[test]
     fn put_together_where_the_premium_reaches_else_carried() {
         // Settled every eight hours (percent per eight hours); the premium only from 8 h on.
-        let settled = [(0, 0.008), (P8, 0.016), (2 * P8, 0.024)];
+        // The period the premium covers settled as put together (−0.00375 %/h); a period put
+        // together unlike its settlement is not (a_period_rebuilt_unlike_its_settlement_…).
+        let settled = [(0, 0.008), (P8, 0.016), (2 * P8, -0.03)];
         let m = minutes(P8, 480 + 120, |_| -0.0008);
         let times = [HOUR, P8 + 30 * MINUTE, 2 * P8 + 60 * MINUTE];
         let r = funding(&settled, Some((&m, Window::SincePeriod)), times);
@@ -302,7 +338,7 @@ mod tests {
         assert!((r[2].1 - -0.00375).abs() < 1e-12, "{r:?}");
         // No premium at all: settled, and past the last settlement the last one.
         let r = funding(&settled, None, [HOUR, 2 * P8 + HOUR]);
-        assert_eq!(r, vec![(HOUR, 0.002), (2 * P8 + HOUR, 0.003)]);
+        assert_eq!(r, vec![(HOUR, 0.002), (2 * P8 + HOUR, -0.00375)]);
     }
 
     #[test]
@@ -332,6 +368,27 @@ mod tests {
         assert_eq!(hourly(&hours, 3 * HOUR), None);
         let gap = std::collections::BTreeMap::from([(0, 0.1), (2 * HOUR, 0.2)]);
         assert_eq!(hourly(&gap, HOUR + MINUTE), None);
+    }
+
+    #[test]
+    fn a_period_rebuilt_unlike_its_settlement_takes_the_settlement() {
+        // A contract without interest (XAU): every period settles at 0, while the formula with
+        // its 0.01 % gives 0.00125 %/h for a premium within the pull. Each period is checked at its
+        // last minute against what it settled at; the open period goes as the last one checked.
+        let settled = [(0, 0.0), (P8, 0.0), (2 * P8, 0.0)];
+        let m = minutes(0, 2 * 480 + 120, |_| 0.0001);
+        let r = funding(&settled, Some((&m, Window::Rolling)), [P8 + 30 * MINUTE, 2 * P8 + 60 * MINUTE]);
+        assert_eq!(r, vec![(P8 + 30 * MINUTE, 0.0), (2 * P8 + 60 * MINUTE, 0.0)], "the settled 0, not the formula's interest");
+        // A period that meets its settlement keeps the rebuilt rate, the open one after it too.
+        let settled = [(0, 0.01), (P8, 0.01), (2 * P8, 0.01)];
+        let m = minutes(0, 2 * 480 + 120, |_| 0.0002);
+        let r = funding(&settled, Some((&m, Window::Rolling)), [P8 + 30 * MINUTE, 2 * P8 + 60 * MINUTE]);
+        assert!(r.iter().all(|(_, v)| (v - 0.00125).abs() < 1e-12), "{r:?}");
+        // Past a period that failed, the open period falls back as well.
+        let settled = [(0, 0.01), (P8, 0.01), (2 * P8, 0.002)];
+        let r = funding(&settled, Some((&m, Window::Rolling)), [P8 + 30 * MINUTE, 2 * P8 + 60 * MINUTE]);
+        assert_eq!(r[1], (2 * P8 + 60 * MINUTE, 0.002 / 8.0), "the last settled, as it missed: {r:?}");
+        assert_eq!(r[0], (P8 + 30 * MINUTE, 0.002 / 8.0), "and the period it missed: {r:?}");
     }
 
     #[test]
