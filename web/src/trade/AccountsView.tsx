@@ -360,12 +360,12 @@ const KEY_PAGE: Partial<Record<Venue, { url: string; /** Said where there are no
     url: 'https://www.bybit.com/app/user/api-management',
     steps: [
       'Your Bybit account must be a unified trading account (UTA). Upgrade a classic one on Bybit first.',
-      'Click Create New Key and choose System-generated API Keys. Do not pick a third-party application: tradoor is not on that list.',
+      'Click Create New Key and choose System-generated API Keys. Under API Key Usage choose Connect to Third-Party Applications, then Tradoor Terminal.',
       'Permissions: read-write. Under Unified Trading, tick Orders and Positions, and Spot trade if you trade spot.',
       'Leave Withdrawal off. tradoor never needs it, and refuses a key that has it.',
       'Confirm with your 2FA code, then copy the API key and its secret into the fields below. The secret is shown only once.',
     ],
-    note: 'Bound to no IP address, the key lasts 90 days. Renew it on Bybit before then and it keeps working here.',
+    note: 'A key made for Tradoor Terminal does not expire.',
   },
   okx: {
     url: 'https://www.okx.com/account/my-api',
@@ -552,12 +552,13 @@ function ApiKeyAccount(props: { venue: Venue; onNetwork?: (n: NetTag) => void; o
       <button class="om-primary" disabled={busy() || !apiKey().trim() || (!secret().trim() && !shared()) || (!!info().passphrase && !passphrase())} onClick={() => void connect()}>
         {busy() ? tl('Checking the key…') : tl('Connect the key')}
       </button>
-      <Show when={info().direct}>
+      {/* A Bybit key made for tradoor goes through its server always: said as for the exchanges that take nothing from a page. */}
+      <Show when={info().direct && props.venue !== 'bybit'}>
         <p class="dim om-note">
           {tlf("The secret key stays sealed in this browser and is never sent to tradoor. Requests go from this browser straight to {0}. Only where a network blocks {0} do they pass through tradoor's server, which then sees the {1} and keeps nothing. tradoor places, changes and cancels orders with the key, and has no way to withdraw.", info().name, info().passphrase ? tl('API key and its passphrase') : tlx('sent', 'API key'))}
         </p>
       </Show>
-      <Show when={!info().direct}>
+      <Show when={!info().direct || props.venue === 'bybit'}>
       <p class="dim om-note">{tl("The secret key stays sealed in this browser and is never sent to tradoor. The API key (for Bitget, its passphrase too) goes with each request through tradoor's server, which keeps neither. tradoor places, changes and cancels orders with the key, and has no way to move funds.")}</p>
       </Show>
       <Show when={error()}>
@@ -586,7 +587,7 @@ export function Vault() {
   return (
     <div class="om-set">
       <Group title="How the keys are kept">
-      <Line title="In this browser only" desc={trying() ? "Every secret key and wallet key stays in this browser; tradoor's server never receives one. Requests signed here go straight to the exchange, except to Bitget, Gate, BingX and Bitunix, which take none from a web page, and to Binance, Bybit or OKX where a network blocks them: those pass through tradoor's server with the API key and, for Bitget and OKX, its passphrase, and it keeps neither. Each key is kept here under layers of encryption:" : "Every secret key and wallet key stays in this browser; tradoor's server never receives one. Bitget and Gate take no orders straight from a web page, so requests signed here pass through tradoor's server with the API key and, for Bitget, its passphrase; it keeps neither. Each key is kept here under layers of encryption:"} stack>
+      <Line title="In this browser only" desc={trying() ? "Every secret key and wallet key stays in this browser; tradoor's server never receives one. Requests signed here go straight to the exchange, except to Bitget, Gate, BingX and Bitunix, which take none from a web page, and to Binance, Bybit or OKX where a network blocks them: those pass through tradoor's server with the API key and, for Bitget and OKX, its passphrase, and it keeps neither. Each key is kept here under layers of encryption:" : "Every secret key and wallet key stays in this browser; tradoor's server never receives one. Bitget and Gate take no orders straight from a web page, and a Bybit key made for tradoor works from its server alone, so requests signed here pass through tradoor's server with the API key and, for Bitget, its passphrase; it keeps neither. Each key is kept here under layers of encryption:"} stack>
       <ol class="om-layers">
         <li class="on">
           <b>{tl('Its own key')}</b> — {tl('AES-256-GCM, made for that key alone')}

@@ -104,7 +104,7 @@ export default function TradingSettings() {
                 </Show>
                 <Show
                   when={trade.accounts().length || !trade.ready()}
-                  fallback={<Line title="No trading account yet" desc={everyExchange() ? 'Add one to trade from a Trade panel: Hyperliquid and Lighter by your wallet, the others by an API key.' : 'Add one to trade from a Trade panel: Bitget by an API key. Or learn the order system in Training first, on paper money.'} />}
+                  fallback={<Line title="No trading account yet" desc={everyExchange() ? 'Add one to trade from a Trade panel: Hyperliquid and Lighter by your wallet, the others by an API key.' : 'Add one to trade from a Trade panel: Bybit, Gate or Bitget by an API key. Or learn the order system in Training first, on paper money.'} />}
                 >
                   <For each={trade.accounts()}>{(a) => <AccountRow a={a} />}</For>
                 </Show>

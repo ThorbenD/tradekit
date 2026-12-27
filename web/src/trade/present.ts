@@ -4,7 +4,7 @@
  * Help) without loading the order system to find out. The client sets the
  * latter as accounts come and go.
  *
- * The order system is open to everyone, but not all its exchanges: Bitget to
+ * The order system is open to everyone, but not all its exchanges: Bybit, Gate and Bitget to
  * every account, the others to the admin's alone for now, as the server says
  * in `/api/account` (`trader`), and those still being tried out to the admin
  * on tradoor's own site only (`trying`); a dev build signed out has them all. The last
@@ -33,7 +33,7 @@ if (session()) {
     () => {},
   );
 }
-/** Every exchange offered to this account, not Bitget alone. */
+/** Every exchange offered to this account, not the open ones alone. */
 export { everyExchange };
 /** The exchanges still being tried out are offered too: to tradoor's own admin alone. */
 export { trying };

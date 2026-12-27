@@ -63,12 +63,12 @@ export const VENUE_INFO: Record<Venue, VenueInfo> = {
   paper: { name: 'Training', chart: 'binance-perp', networks: ['testnet'], test: 'Training', connect: 'none', fee: { maker: 0.0002, taker: 0.0005 }, uncapped: true },
 };
 
-/** The exchanges an account can be added for: training's is there for every signed-in browser on its own. */
-export const ADDABLE = (Object.keys(VENUE_INFO) as Venue[]).filter((v) => VENUE_INFO[v].connect !== 'none');
-/** The exchanges open to every account; the others are the admin's alone for now (the server's `OPEN_EXCHANGES`). */
-export const OPEN_VENUES: readonly Venue[] = ['bitget'];
+/** The exchanges open to every account, in the order they are offered; the others are the admin's alone for now (the server's `OPEN_EXCHANGES`). */
+export const OPEN_VENUES: readonly Venue[] = ['bybit', 'gate', 'bitget'];
+/** The exchanges an account can be added for, the open ones first: training's is there for every signed-in browser on its own. */
+export const ADDABLE = [...new Set([...OPEN_VENUES, ...(Object.keys(VENUE_INFO) as Venue[])])].filter((v) => VENUE_INFO[v].connect !== 'none');
 /** Those still being tried out: the admin's on tradoor's own site, and nobody else's, a self-run server's owner included (the server's `TRIED_EXCHANGES`). */
-export const TRIED_VENUES: readonly Venue[] = ['binance', 'bybit', 'okx', 'bingx', 'bitunix'];
+export const TRIED_VENUES: readonly Venue[] = ['binance', 'okx', 'bingx', 'bitunix'];
 /** The exchanges an account may be added on here: the open ones, with `every` the others too, and with `trying` those being tried out. */
 export const addable = (every: boolean, trying: boolean): Venue[] => ADDABLE.filter((v) => (TRIED_VENUES.includes(v) ? trying : every || OPEN_VENUES.includes(v)));
 

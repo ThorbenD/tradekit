@@ -100,27 +100,22 @@
       <div class="toc c-connect">
         <p class="group">Start</p>
         <ol>
-          <li><a href="#connect">Connecting an exchange</a></li>
-          <li><a href="#which">Which exchanges</a></li>
-          <li><a href="#before">Before you make a key</a></li>
+          <li><a href="#connect">Choose your exchange</a></li>
+          <li><a href="#before">Before you start</a></li>
         </ol>
         <p class="group">Step by step</p>
         <ol>
-          <li><a href="#bitget">Bitget</a></li>
+          <li><a href="#bybit">Bybit</a></li>
           <li><a href="#gate">Gate</a></li>
-          <li><a href="#hyperliquid">Hyperliquid</a></li>
-          <li><a href="#lighter">Lighter</a></li>
-          <li><a href="#watch">Watch an address</a></li>
-        </ol>
-        <p class="group">Your key</p>
-        <ol>
-          <li><a href="#key-safety">Where the key is kept</a></li>
-          <li><a href="#lock">The lock password</a></li>
-          <li><a href="#remove">Removing a key</a></li>
+          <li><a href="#bitget">Bitget</a></li>
+          <li><a href="#connected">Once it is connected</a></li>
         </ol>
         <p class="group">Help</p>
         <ol>
+          <li><a href="#key-safety">Is my key safe?</a></li>
+          <li><a href="#remove">Removing a key</a></li>
           <li><a href="#key-problems">When it does not connect</a></li>
+          <li><a href="#wallets">Hyperliquid and Lighter</a></li>
         </ol>
       </div>
       <div class="toc c-frost">
@@ -439,7 +434,7 @@
       </table></div>
 
       <h2 id="spot">Spot</h2>
-      <p>On Bitget and Gate the ticket switches between <b>Perp</b> and <b>Spot</b>. Spot buys the coin itself: no leverage and no liquidation. A buy uses your free USDT, a sell the coins you own. Spot takes Market, Limit, Chase, TWAP, Scale and Swarm. Stop, Basket and TP / SL are for perpetuals.</p>
+      <p>On Bybit, Gate and Bitget the ticket switches between <b>Perp</b> and <b>Spot</b>. Spot buys the coin itself: no leverage and no liquidation. A buy uses your free USDT, a sell the coins you own. Spot takes Market, Limit, Chase, TWAP, Scale and Swarm. Stop, Basket and TP / SL are for perpetuals.</p>
 
       <h2 id="ways">Chart, DOM and typed orders</h2>
       <ul>
@@ -494,108 +489,176 @@ bind alt+b = buy $500 btc          <span class="c">put a line on a key</span></c
 
     <section class="chapter" id="connect" data-name="Connect an exchange">
       <h1>Connect an exchange</h1>
-      <p class="lede">Trade from tradoor with your own exchange account, using an API key that can place orders and cannot withdraw.</p>
-      <p>You only need this to trade. Charts, alerts and <a href="#practice">Training</a> work without it.</p>
+      <p class="lede">Trade from tradoor with your own exchange account. It takes a few minutes, and tradoor never needs a key that can withdraw.</p>
 
-      <h2 id="which">Which exchanges</h2>
-      <div class="scroll"><table>
-        <tr><th>Exchange</th><th>Trades</th><th>Connects with</th><th>On tradoorterminal.com</th></tr>
-        <tr><td><a href="#bitget">Bitget</a></td><td>USDT perpetuals and spot</td><td>API key, secret and passphrase</td><td><b>Open to everyone signed in</b></td></tr>
-        <tr><td><a href="#gate">Gate</a></td><td>USDT perpetuals and spot</td><td>API key and secret</td><td>Your own server only</td></tr>
-        <tr><td><a href="#hyperliquid">Hyperliquid</a></td><td>Perpetuals</td><td>Your wallet, one signature</td><td>Your own server only</td></tr>
-        <tr><td><a href="#lighter">Lighter</a></td><td>Perpetuals</td><td>Your wallet, one signature</td><td>Your own server only</td></tr>
-      </table></div>
-      <p>The last three work on a tradoor you <a href="#own-server">run yourself</a>. Charts and market data cover all twenty-six exchanges for everyone.</p>
+      <div class="picks" id="which">
+        <a href="#bybit"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M0 16a16 16 0 1 0 32 0a16 16 0 1 0-32 0" fill="#000"/><path d="M15.4033 13.445V9.33372H16.23V13.445H15.4033Z" fill="#F6A500" transform="translate(-5 -5) scale(1.75)"/><path d="M5.77161 14.6663H4V10.555H5.70075C6.5275 10.555 7.00819 11.0049 7.00819 11.71C7.00819 12.1659 6.69875 12.4612 6.48498 12.5592C6.74009 12.675 7.06725 12.9348 7.06725 13.4828C7.06725 14.2505 6.52632 14.6663 5.77161 14.6663ZM5.63461 11.2707H4.82557V12.2179H5.63461C5.98538 12.2179 6.18144 12.0278 6.18144 11.7443C6.18144 11.462 5.98538 11.2707 5.63461 11.2707ZM5.68775 12.9395H4.82557V13.9505H5.68775C6.06215 13.9505 6.2405 13.7202 6.2405 13.4427C6.2405 13.1651 6.06215 12.9407 5.68775 12.9407V12.9395Z" fill="#FFF" transform="translate(-5 -5) scale(1.75)"/><path d="M9.58884 12.9797V14.6663H8.76799V12.9797L7.49598 10.555H8.39359L9.18373 12.212L9.96324 10.555H10.8609L9.58884 12.9797Z" fill="#FFF" transform="translate(-5 -5) scale(1.75)"/><path d="M13.2041 14.6663H11.4325V10.555H13.1332C13.96 10.555 14.4407 11.0049 14.4407 11.71C14.4407 12.1659 14.1312 12.4612 13.9175 12.5592C14.1726 12.675 14.4997 12.9348 14.4997 13.4828C14.4997 14.2505 13.9588 14.6663 13.2041 14.6663ZM13.0671 11.2707H12.2581V12.2179H13.0671C13.4179 12.2179 13.6139 12.0278 13.6139 11.7443C13.6139 11.462 13.4179 11.2707 13.0671 11.2707ZM13.1202 12.9395H12.2581V13.9505H13.1202C13.4946 13.9505 13.673 13.7202 13.673 13.4427C13.673 13.1651 13.4946 12.9407 13.1202 12.9407V12.9395Z" fill="#FFF" transform="translate(-5 -5) scale(1.75)"/><path d="M18.8933 11.2707V14.6663H18.0678V11.2707H16.9611V10.555H20V11.2707H18.8933Z" fill="#FFF" transform="translate(-5 -5) scale(1.75)"/></svg><b>Bybit</b><span>One button, no key to copy</span></a>
+        <a href="#gate"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M0 16a16 16 0 1 0 32 0a16 16 0 1 0-32 0" fill="#000"/><path d="M300 465a165 165 0 0 1 0-330V0a300 300 0 1 0 300 300H465a165 165 0 0 1-165 165" fill="#2354E6" transform="translate(5 5) scale(0.036667)"/><path d="M300 300h165V135H300z" fill="#17E6A1" transform="translate(5 5) scale(0.036667)"/></svg><b>Gate</b><span>API key and secret</span></a>
+        <a href="#bitget"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M0 16a16 16 0 1 0 32 0a16 16 0 1 0-32 0" fill="#000"/><path d="M11.121 9.46h4.283l4.381 4.555a.785.785 0 0 1 .003 1.076L14.17 21H9.757l1.334-1.357l4.898-5.092l-4.836-5.092" fill="#00F0FF" transform="translate(2 2) scale(1.16667)"/><path d="M12.879 14.54H8.596L4.215 9.986a.785.785 0 0 1-.003-1.076L9.83 3h4.412l-1.334 1.357L8.01 9.449l4.836 5.092" fill="#00F0FF" transform="translate(2 2) scale(1.16667)"/></svg><b>Bitget</b><span>API key, secret and passphrase</span></a>
+      </div>
 
-      <h2 id="before">Before you make a key</h2>
+      <h2 id="before">Before you start</h2>
       <ul>
-        <li><b>Check the address</b> is <code>tradoorterminal.com</code>, and that you are <a href="#sign-in">signed in</a>.</li>
-        <li><b>Make a new key for tradoor only.</b> Do not reuse one another app has.</li>
-        <li><b>Leave withdrawals and transfers off.</b> tradoor never needs them.</li>
-        <li><b>Use a sub-account</b> if you can, holding only the money you are ready to trade.</li>
+        <li>Check the address is <code>tradoorterminal.com</code>, and <a href="#sign-in">sign in</a>.</li>
+        <li>In tradoor, open <b>Settings → Trading accounts</b>, press <b>Add account</b> and choose your exchange.</li>
+        <li>Make a new key for tradoor only, and <b>never turn on withdrawals</b>.</li>
       </ul>
+      <div class="note"><b>These are live accounts, with real money.</b> To practise first, use <a href="#practice">Training</a>.</div>
 
-      <h2 id="bitget">Bitget</h2>
-      <h3>On Bitget: make the key</h3>
-      <ol>
-        <li>Your account must be a <b>unified trading account (UTA)</b>. If it is a classic one, upgrade it on Bitget first.</li>
-        <li>Signed in, open <a href="https://www.bitget.com/account/newapi" target="_blank" rel="noopener">Bitget's API page</a>. Click <b>Create API key</b> and choose the system-generated key.</li>
-        <li>Give it a note and a <b>passphrase</b>. Keep the passphrase: Bitget cannot show it again.</li>
-        <li>Set the permissions to read-write, then tick the ones in the table below.</li>
-        <li>Confirm with your 2FA code and copy the API key and the secret key. <b>The secret is shown only once.</b></li>
+      <h2 class="ex" id="bybit"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M0 16a16 16 0 1 0 32 0a16 16 0 1 0-32 0" fill="#000"/><path d="M15.4033 13.445V9.33372H16.23V13.445H15.4033Z" fill="#F6A500" transform="translate(-5 -5) scale(1.75)"/><path d="M5.77161 14.6663H4V10.555H5.70075C6.5275 10.555 7.00819 11.0049 7.00819 11.71C7.00819 12.1659 6.69875 12.4612 6.48498 12.5592C6.74009 12.675 7.06725 12.9348 7.06725 13.4828C7.06725 14.2505 6.52632 14.6663 5.77161 14.6663ZM5.63461 11.2707H4.82557V12.2179H5.63461C5.98538 12.2179 6.18144 12.0278 6.18144 11.7443C6.18144 11.462 5.98538 11.2707 5.63461 11.2707ZM5.68775 12.9395H4.82557V13.9505H5.68775C6.06215 13.9505 6.2405 13.7202 6.2405 13.4427C6.2405 13.1651 6.06215 12.9407 5.68775 12.9407V12.9395Z" fill="#FFF" transform="translate(-5 -5) scale(1.75)"/><path d="M9.58884 12.9797V14.6663H8.76799V12.9797L7.49598 10.555H8.39359L9.18373 12.212L9.96324 10.555H10.8609L9.58884 12.9797Z" fill="#FFF" transform="translate(-5 -5) scale(1.75)"/><path d="M13.2041 14.6663H11.4325V10.555H13.1332C13.96 10.555 14.4407 11.0049 14.4407 11.71C14.4407 12.1659 14.1312 12.4612 13.9175 12.5592C14.1726 12.675 14.4997 12.9348 14.4997 13.4828C14.4997 14.2505 13.9588 14.6663 13.2041 14.6663ZM13.0671 11.2707H12.2581V12.2179H13.0671C13.4179 12.2179 13.6139 12.0278 13.6139 11.7443C13.6139 11.462 13.4179 11.2707 13.0671 11.2707ZM13.1202 12.9395H12.2581V13.9505H13.1202C13.4946 13.9505 13.673 13.7202 13.673 13.4427C13.673 13.1651 13.4946 12.9407 13.1202 12.9407V12.9395Z" fill="#FFF" transform="translate(-5 -5) scale(1.75)"/><path d="M18.8933 11.2707V14.6663H18.0678V11.2707H16.9611V10.555H20V11.2707H18.8933Z" fill="#FFF" transform="translate(-5 -5) scale(1.75)"/></svg><span>Bybit</span></h2>
+      <p>Trades perpetuals and spot. Your Bybit account must be a unified trading account (UTA).</p>
+      <h3>The quick way: Connect with Bybit</h3>
+      <ol class="steps">
+        <li>In tradoor, open <b>Settings → Trading accounts</b> and choose Bybit.</li>
+        <li>Press <b>Connect with Bybit</b>. A Bybit window opens.</li>
       </ol>
-      <div class="scroll"><table>
-        <tr><th>Permission</th><th>Set it to</th></tr>
-        <tr><td>Futures orders</td><td>On</td></tr>
-        <tr><td>Futures holdings</td><td>On</td></tr>
-        <tr><td>UTA management</td><td>On</td></tr>
-        <tr><td>Spot trade</td><td>On, only if you trade spot</td></tr>
-        <tr><td>Withdrawals</td><td><b>Off</b></td></tr>
-      </table></div>
-      <h3>In tradoor: add it</h3>
-      <ol>
-        <li>Open <b>Settings → Trading accounts</b> and press <b>Add account</b>.</li>
-        <li>Choose <b>Bitget</b>. Name the account if you like.</li>
-        <li>Paste the <b>API key</b>, the <b>secret key</b> and the <b>API passphrase</b>.</li>
-        <li>Press <b>Connect the key</b>. tradoor checks it with Bitget, and the account appears with its balance.</li>
-        <li>Add a <b>Trade</b> panel. Send one small limit order far from the price, see it on Bitget too, then cancel it.</li>
+      <figure class="shot" style="max-width: 760px">
+        <img src="../docs/screenshots/connect-bybit-1.webp" alt="Tradoor settings for Bybit: 1, Trading accounts in the menu; 2, the Connect with Bybit button" width="1292" height="484" loading="lazy">
+      </figure>
+      <ol class="steps" start="3">
+        <li>Check the window is on <code>bybit.com</code>, log in and agree. Bybit makes the key, and the account appears in tradoor.</li>
       </ol>
-      <div class="note"><b>This is a live account.</b> Bitget connects with real money only. To practise, use <a href="#practice">Training</a>.</div>
+      <figure class="shot" style="max-width: 460px">
+        <img src="../docs/screenshots/connect-bybit-2.webp" alt="Bybit’s login window, which says it continues to Tradoor Terminal: 3, log in to Bybit and agree" width="782" height="770" loading="lazy">
+      </figure>
 
-      <h2 id="gate">Gate</h2>
-      <p>Make the key on <a href="https://www.gate.com/myaccount/apikeys" target="_blank" rel="noopener">Gate's API page</a>. Give it <b>Perpetual Futures</b> read and trade, and <b>Spot</b> read and trade if you use it. Give it nothing for withdrawals. Then add it as for Bitget, with no passphrase.</p>
-
-      <h2 id="hyperliquid">Hyperliquid</h2>
-      <ol>
-        <li>In <b>Add account</b>, choose Hyperliquid, and <b>Live</b> or <b>Testnet</b>.</li>
-        <li>Choose how long the key lasts: 7, 30, 90 or 180 days.</li>
-        <li>Press <b>Connect a wallet</b>, pick yours and sign once.</li>
+      <h3 id="bybit-key">Or make the key yourself</h3>
+      <ol class="steps">
+        <li>Open <a href="https://www.bybit.com/app/user/api-management" target="_blank" rel="noopener">Bybit’s API page</a> and press <b>Create New Key</b>.</li>
+        <li>Choose <b>System-generated API Keys</b>.</li>
       </ol>
-      <p>That signature approves a trading key made in your browser. The key places and cancels orders and cannot withdraw. Nothing is moved. When it runs out, connect again. You can also paste an API wallet's private key made on Hyperliquid. Never paste your main wallet's key.</p>
+      <figure class="shot" style="max-width: 860px">
+        <img src="../docs/screenshots/connect-bybit-3.webp" alt="Bybit’s API page: 1, the Create New Key button; 2, System-generated API Keys in the window that opens" width="1462" height="689" loading="lazy">
+      </figure>
+      <ol class="steps" start="3">
+        <li>Choose <b>Connect to Third-Party Applications</b>.</li>
+        <li>Under <b>Application Name</b>, select <b>Tradoor Terminal</b>.</li>
+        <li>Change the permissions to <b>Read-Write</b>. Read-Only, still chosen in the picture, cannot trade.</li>
+        <li>Tick <b>Unified Trading</b>. Everything beside it is ticked too.</li>
+      </ol>
+      <figure class="shot" style="max-width: 860px">
+        <img src="../docs/screenshots/connect-bybit-4.webp" alt="Bybit’s new key form: 3, Connect to Third-Party Applications; 4, Tradoor Terminal as the application; 5, change Read-Only to Read-Write; 6, Unified Trading ticked" width="1462" height="904" loading="lazy">
+      </figure>
+      <ol class="steps" start="7">
+        <li>Leave <b>Assets</b> and everything under it empty.</li>
+        <li>Press <b>Submit</b> and enter your 2FA code. Copy the API key and the secret now: <b>the secret is shown only once</b>.</li>
+      </ol>
+      <figure class="shot" style="max-width: 860px">
+        <img src="../docs/screenshots/connect-bybit-5.webp" alt="The end of Bybit’s form: 7, Assets left empty; 8, the Submit button" width="1462" height="668" loading="lazy">
+      </figure>
+      <ol class="steps" start="9">
+        <li>Back in tradoor, paste the <b>API key</b> and the <b>secret key</b>.</li>
+        <li>Press <b>Connect the key</b>.</li>
+      </ol>
+      <figure class="shot" style="max-width: 640px">
+        <img src="../docs/screenshots/connect-bybit-6.webp" alt="Tradoor’s Bybit form: 9, the API key and Secret key fields; 10, the Connect the key button" width="1088" height="416" loading="lazy">
+      </figure>
 
-      <h2 id="lighter">Lighter</h2>
-      <p>Connect a wallet and sign once, as for Hyperliquid. This registers an API key on your Lighter account in a place of its own, so it replaces no other app's key. For a sub-account, enter its number under <b>Account #</b>. tradoor's signer cannot sign a withdrawal or a transfer.</p>
-      <div class="note"><b>On a phone,</b> open tradoor in your wallet app's own browser. An ordinary phone browser has no wallet to connect.</div>
+      <h2 class="ex" id="gate"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M0 16a16 16 0 1 0 32 0a16 16 0 1 0-32 0" fill="#000"/><path d="M300 465a165 165 0 0 1 0-330V0a300 300 0 1 0 300 300H465a165 165 0 0 1-165 165" fill="#2354E6" transform="translate(5 5) scale(0.036667)"/><path d="M300 300h165V135H300z" fill="#17E6A1" transform="translate(5 5) scale(0.036667)"/></svg><span>Gate</span></h2>
+      <p>Trades perpetuals and spot. No passphrase is needed.</p>
+      <ol class="steps">
+        <li>Open <a href="https://www.gate.com/myaccount/apikeys" target="_blank" rel="noopener">Gate’s API page</a> and press <b>Create API Key</b>.</li>
+        <li>Choose <b>Trading Account</b>.</li>
+      </ol>
+      <figure class="shot" style="max-width: 860px">
+        <img src="../docs/screenshots/connect-gate-1.webp" alt="Gate’s API page: 1, the Create API Key button; 2, Trading Account in the window that opens" width="1462" height="822" loading="lazy">
+      </figure>
+      <ol class="steps" start="3">
+        <li>Give the key any name.</li>
+        <li>Under <b>IP Permissions</b>, choose <b>Later</b>. A key tied to your own IP address will not work here.</li>
+        <li>Turn on <b>Perpetual Futures</b>, and <b>Spot Trading</b> if you trade spot, both on <b>Read And Write</b>. Delivery Futures is not needed.</li>
+        <li>Keep <b>Withdraw</b> off, and everything else too.</li>
+      </ol>
+      <figure class="shot" style="max-width: 700px">
+        <img src="../docs/screenshots/connect-gate-2.webp" alt="Gate’s new key form: 3, the name; 4, Later under IP Permissions; 5, Spot Trading and Perpetual Futures on Read And Write; 6, Withdraw kept off" width="1190" height="1188" loading="lazy">
+      </figure>
+      <ol class="steps" start="7">
+        <li>Press <b>Submit</b> and enter your 2FA code. Copy the API key and the secret now: <b>the secret is shown only once</b>.</li>
+      </ol>
+      <figure class="shot" style="max-width: 700px">
+        <img src="../docs/screenshots/connect-gate-3.webp" alt="The end of Gate’s form: 7, the Submit button" width="1190" height="363" loading="lazy">
+      </figure>
+      <ol class="steps" start="8">
+        <li>Back in tradoor, paste the <b>API key</b> and the <b>secret key</b>.</li>
+        <li>Press <b>Connect the key</b>.</li>
+      </ol>
+      <figure class="shot" style="max-width: 640px">
+        <img src="../docs/screenshots/connect-gate-4.webp" alt="Tradoor’s Gate form: 8, the API key and Secret key fields; 9, the Connect the key button" width="1088" height="570" loading="lazy">
+      </figure>
+      <p>Gate may switch off a key with no IP address after 90 days. If it does, make a new one and connect it.</p>
 
-      <h2 id="watch">Watch an address</h2>
-      <p>On Hyperliquid and Lighter you can add an address with no key at all. You see its positions and fills, read only. It cannot trade.</p>
+      <h2 class="ex" id="bitget"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M0 16a16 16 0 1 0 32 0a16 16 0 1 0-32 0" fill="#000"/><path d="M11.121 9.46h4.283l4.381 4.555a.785.785 0 0 1 .003 1.076L14.17 21H9.757l1.334-1.357l4.898-5.092l-4.836-5.092" fill="#00F0FF" transform="translate(2 2) scale(1.16667)"/><path d="M12.879 14.54H8.596L4.215 9.986a.785.785 0 0 1-.003-1.076L9.83 3h4.412l-1.334 1.357L8.01 9.449l4.836 5.092" fill="#00F0FF" transform="translate(2 2) scale(1.16667)"/></svg><span>Bitget</span></h2>
+      <p>Trades perpetuals and spot. Your Bitget account must be a unified trading account (UTA).</p>
+      <ol class="steps">
+        <li>Open <a href="https://www.bitget.com/account/newapi" target="_blank" rel="noopener">Bitget’s API page</a> and press <b>Create API key</b>.</li>
+        <li>Choose <b>System-generated API key</b>.</li>
+      </ol>
+      <figure class="shot" style="max-width: 700px">
+        <img src="../docs/screenshots/connect-bitget-1.webp" alt="Bitget’s API page: 1, the Create API key button; 2, System-generated API key in the window that opens" width="1190" height="1043" loading="lazy">
+      </figure>
+      <ol class="steps" start="3">
+        <li>Give the key any name.</li>
+        <li>Make up a <b>passphrase</b> and save it. You need it in tradoor, and Bitget cannot show it again.</li>
+        <li>Choose <b>Read-write</b>.</li>
+        <li>Under <b>Unified trading account</b>, tick <b>Manage</b> and <b>Trade</b>.</li>
+      </ol>
+      <figure class="shot" style="max-width: 860px">
+        <img src="../docs/screenshots/connect-bitget-2.webp" alt="Bitget’s new key form: 3, the note; 4, the passphrase; 5, Read-write; 6, Manage and Trade ticked" width="1462" height="770" loading="lazy">
+      </figure>
+      <ol class="steps" start="7">
+        <li>Leave <b>Bind IP addresses</b> empty, and <b>Withdraw</b> off.</li>
+        <li>Press <b>Create</b> and enter your 2FA code. Copy the API key and the secret now: <b>the secret is shown only once</b>.</li>
+      </ol>
+      <figure class="shot" style="max-width: 860px">
+        <img src="../docs/screenshots/connect-bitget-3.webp" alt="The end of Bitget’s form: 7, Bind IP addresses left empty; 8, the Create button" width="1462" height="690" loading="lazy">
+      </figure>
+      <ol class="steps" start="9">
+        <li>Back in tradoor, paste the <b>API key</b>, the <b>secret key</b> and the <b>passphrase</b>.</li>
+        <li>Press <b>Connect the key</b>.</li>
+      </ol>
+      <figure class="shot" style="max-width: 640px">
+        <img src="../docs/screenshots/connect-bitget-4.webp" alt="Tradoor’s Bitget form: 9, the API key, Secret key and API passphrase fields; 10, the Connect the key button" width="1088" height="715" loading="lazy">
+      </figure>
 
-      <h2 id="key-safety">Where the key is kept</h2>
+      <h2 id="connected">Once it is connected</h2>
+      <p>The account appears with its balance. Add a <b>Trade</b> panel, send one small limit order far from the price, see it on your exchange too, then cancel it.</p>
+
+      <h2 id="key-safety">Is my key safe?</h2>
       <ul>
-        <li><b>In this browser only,</b> encrypted. Your other devices do not get it, so connect once on each.</li>
-        <li><b>The secret never reaches tradoor's server.</b> Your browser signs each order with it.</li>
-        <li><b>What does pass through:</b> Bitget and Gate refuse some requests from a web page, so those go through tradoor's server already signed. They carry the API key and, for Bitget, its passphrase. The server passes them on and keeps neither.</li>
-        <li><b>It opens for you alone:</b> it takes this browser and your signed-in tradoor account together.</li>
+        <li><b>It is kept in this browser only,</b> encrypted, and opens only with your signed-in tradoor account. Connect once on each device.</li>
+        <li><b>A secret you paste never reaches tradoor’s server.</b> Your browser signs each order with it. With Connect with Bybit, the server hands the new key to your browser once and keeps nothing.</li>
+        <li><b>Signed requests pass through tradoor’s server</b> with the API key and, for Bitget, its passphrase. It keeps neither.</li>
+        <li id="lock"><b>A lock password is optional,</b> under <b>Settings → Trading accounts → Keys</b>. Worth it on a shared computer. Nobody can recover it: if you forget it, remove the account and connect again.</li>
       </ul>
       <p>No storage is perfectly safe. Malware on your device, or a browser extension that reads pages, can get past all of this.</p>
-      <div class="note warn"><b>Nobody from tradoor will ask for your secret, your passphrase or a seed phrase.</b> tradoor never needs a seed phrase. Anyone who asks for one is trying to rob you.</div>
-
-      <h2 id="lock">The lock password</h2>
-      <p>Optional, under <b>Settings → Trading accounts → Keys</b>. It adds a third layer of encryption, and can lock the keys after 5 to 60 minutes without an order. Worth it on a shared or portable computer. It is a password for this browser, not your exchange's API passphrase. If you forget it nobody can recover it: remove the account and connect it again.</p>
+      <div class="note warn"><b>Nobody from tradoor will ask for your secret, your passphrase or a seed phrase.</b> Anyone who does is trying to rob you.</div>
 
       <h2 id="remove">Removing a key</h2>
-      <ol>
-        <li>In tradoor, press <b>Remove</b> beside the account. This deletes the key from this browser.</li>
-        <li>On your exchange, <b>delete the key there too</b>. Until you do, it still works for anyone who has a copy.</li>
-      </ol>
-      <p>If you think someone saw the key, delete it on the exchange first.</p>
+      <p>Press <b>Remove</b> beside the account in tradoor, then <b>delete the key on your exchange too</b>. Until you do, it still works for anyone who has a copy. If you think someone saw it, delete it on the exchange first.</p>
 
       <h2 id="key-problems">When it does not connect</h2>
       <div class="scroll"><table>
         <tr><th>What tradoor says</th><th>What to do</th></tr>
-        <tr><td>Bitget does not know this API key</td><td>Copy the API key again, whole. A key made for Bitget's demo does not work here.</td></tr>
-        <tr><td>Wrong passphrase for this API key</td><td>Use the passphrase you set when you made the key, not your Bitget login. If it is lost, make a new key.</td></tr>
+        <tr><td>… does not know this API key</td><td>Copy the API key again, whole. A testnet or demo key does not work here.</td></tr>
         <tr><td>Wrong secret for this API key</td><td>The secret was cut short or belongs to another key. It cannot be shown again, so make a new key.</td></tr>
-        <tr><td>Bitget showed no unified account for this key</td><td>Upgrade the account to UTA on Bitget, then connect again.</td></tr>
-        <tr><td>The API key lacks a permission this needs</td><td>Compare the key with <a href="#bitget">the permissions above</a>.</td></tr>
-        <tr><td>Bitget no longer knows this API key</td><td>It was deleted or has expired. Make a new one, remove the account in tradoor and add it again.</td></tr>
-        <tr><td>Stop orders on Bitget are not in tradoor yet</td><td>Send the entry with its <a href="#exits">TP / SL</a>, or set the stop on the open position.</td></tr>
+        <tr><td>Wrong passphrase for this API key</td><td>Use the passphrase you made up for the key, not your Bitget login. If it is lost, make a new key.</td></tr>
+        <tr><td>This API key may not do this, or lacks a permission</td><td>Compare the key with the pictures for <a href="#bybit-key">Bybit</a>, <a href="#gate">Gate</a> or <a href="#bitget">Bitget</a>. On Bybit, check it is Read-Write.</td></tr>
+        <tr><td>Bound to another IP address</td><td>Take the IP addresses off the key. On Bybit, you can also make it for Tradoor Terminal, as above.</td></tr>
+        <tr><td>No unified account for this key</td><td>Upgrade the account to a unified trading account on the exchange, then connect again.</td></tr>
+        <tr><td>No futures account on Gate yet</td><td>Open Futures on Gate once, then connect again.</td></tr>
         <tr><td>The keys are locked</td><td>Enter your lock password in the Trade panel.</td></tr>
-        <tr><td>No browser wallet found</td><td>Install a wallet extension, or paste a key made on the exchange.</td></tr>
         <tr><td>Check the order before sending it again</td><td>The exchange did not answer in time, and the order may have gone through. Look at your open orders first.</td></tr>
       </table></div>
-      <p>If you limited the key to certain IP addresses, that is a likely cause too: requests come both from your own connection and from tradoor's server.</p>
       <p>Still stuck? Ask in the <a href="https://discord.gg/zCaWsFpXq4">Discord</a> or the <a href="https://t.me/+atMVUetB5DE5Y2E1">Telegram chat</a>. Never post a key there.</p>
+
+      <h2 id="wallets">Hyperliquid and Lighter, on your own server</h2>
+      <p>These two work on a tradoor you <a href="#own-server">run yourself</a>, and connect with a wallet instead of an API key.</p>
+      <ul>
+        <li id="hyperliquid"><b>Hyperliquid:</b> choose Live or Testnet and how long the key lasts, press <b>Connect a wallet</b> and sign once. The key places and cancels orders and cannot withdraw. When it runs out, connect again.</li>
+        <li id="lighter"><b>Lighter:</b> connect a wallet and sign once. For a sub-account, enter its number under <b>Account #</b>. tradoor’s signer cannot sign a withdrawal or a transfer.</li>
+        <li id="watch"><b>Watch an address:</b> add one with no key to see its positions and fills. It cannot trade.</li>
+        <li><b>On a phone,</b> open tradoor in your wallet app’s own browser.</li>
+      </ul>
     </section>
 
     <section class="chapter" id="frost-script" data-name="Frost Script">

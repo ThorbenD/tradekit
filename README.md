@@ -267,7 +267,7 @@ The order book by price on every exchange: bids, asks, what traded at each price
 - Market, limit and stop orders, and Chase, TWAP, Scale, Swarm and Basket, each explained in the ticket before you use it
 - Sent from the ticket, the chart, the DOM or hotkeys; positions, orders, TP and SL are lines you drag
 - Limits you set for yourself: the most one order may be worth, how far from the price, how much slippage; a kill switch and a circuit breaker that cancel your orders and close your positions at the market
-- Accounts are yours, on the exchange. On tradoorterminal.com, signed-in readers can connect Bitget; Hyperliquid, Lighter and Gate are open on a server you [run yourself](#local-mode)
+- Accounts are yours, on the exchange. On tradoorterminal.com, signed-in readers can connect Bybit, Gate and Bitget; Hyperliquid and Lighter are open on a server you [run yourself](#local-mode)
 - Every order starts with you: a click, a key, an algo you started or a protection you turned on. Algos run in your open tab and stop when it closes
 
 tradoor passes your order to the exchange and shows what the exchange answers. It does not choose or recommend trades. Orders are real money: try them in Training first, and read [Keeping your keys safe](#keeping-your-keys-safe) before you connect an account.
@@ -563,7 +563,7 @@ You only need a key to trade from tradoor. Charts, alerts, the journal and Train
 - It is kept in your browser, encrypted, and only the part of the page that signs orders can open it. It is opened for one signature and wiped again.
 - Unlocking it takes this browser and your signed-in tradoor account together. A lock password of your own can be added on top; nobody can recover that password, us included.
 - **The secret never leaves your browser.** tradoor's server never receives it and cannot place an order without you.
-- Bitget and Gate do not accept orders straight from a web page, so the signed request passes through tradoor's server. It carries the API key's id, Bitget's passphrase and a signature good for that one request, never the secret. The server passes it on and keeps none of it.
+- Bitget and Gate do not accept orders straight from a web page, and a Bybit key made for tradoor works from tradoor's server alone, so the signed request passes through tradoor's server. It carries the API key's id, Bitget's passphrase and a signature good for that one request, never the secret. The server passes it on and keeps none of it.
 - Hyperliquid's agent key cannot withdraw, and tradoor's Lighter signer cannot sign a withdrawal or a transfer.
 
 **What you should do**

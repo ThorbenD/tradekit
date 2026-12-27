@@ -220,7 +220,7 @@ pub async fn status(State(state): State<AppState>, headers: HeaderMap) -> ApiRes
         "discord": state.discord.is_some(),
         // Local mode: the server's own account, and whether other devices need its password.
         "local": state.local.as_ref().map(|l| json!({ "password": l.has_password() })),
-        // Every exchange of the order system is the admin's alone for now; the page offers the others Bitget alone.
+        // Every exchange of the order system is the admin's alone for now; the page offers the others the open ones (`OPEN_EXCHANGES`).
         "trader": account.is_some() && admin,
         // Those still being tried out: the admin's on this site, not the owner's of a server run elsewhere.
         "trying": account.is_some() && admin && state.local.is_none(),

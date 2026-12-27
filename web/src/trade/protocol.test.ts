@@ -4,15 +4,15 @@ import { type AccountState, ADDABLE, addable, futuresMoney, OPEN_VENUES, spotOn,
 
 Deno.test('an exchange being tried out is offered to tradoor’s own admin alone', () => {
   const [member, selfRun, admin] = [addable(false, false), addable(true, false), addable(true, true)];
-  assertEquals(member, ['bitget']);
-  assertEquals(selfRun, ['hyperliquid', 'lighter', 'bitget', 'gate']);
+  assertEquals(member, ['bybit', 'gate', 'bitget']);
+  assertEquals(selfRun, ['bybit', 'gate', 'bitget', 'hyperliquid', 'lighter']);
   assertEquals(admin, ADDABLE);
   assert(TRIED_VENUES.every((v) => admin.includes(v) && !member.includes(v) && !selfRun.includes(v) && !OPEN_VENUES.includes(v)));
 });
 
 Deno.test('spot is there where the account trades it: not on an exchange of perpetuals alone, nor on a demo without it', () => {
   const on = (network: 'mainnet' | 'testnet') => ADDABLE.filter((venue) => spotOn({ venue, network }));
-  assertEquals(on('mainnet'), ['bitget', 'gate', 'binance', 'bybit', 'okx', 'bingx']);
+  assertEquals(on('mainnet'), ['bybit', 'gate', 'bitget', 'binance', 'okx', 'bingx']);
   assert(!on('testnet').includes('bingx'));
 });
 

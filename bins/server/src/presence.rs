@@ -390,11 +390,11 @@ fn admin_by(local: bool, username: Option<&str>, via: Option<&str>) -> bool {
 
 /// The exchanges of the order system open to every signed-in account; the
 /// others are the admin's alone for now.
-pub const OPEN_EXCHANGES: [&str; 1] = ["bitget"];
+pub const OPEN_EXCHANGES: [&str; 3] = ["bybit", "gate", "bitget"];
 /// The exchanges still being tried out: the admin's on tradoor's own site and
 /// nobody else's, not the owner's of a server run elsewhere (local mode), who
 /// has every other. The page's `TRIED_VENUES`.
-pub const TRIED_EXCHANGES: [&str; 5] = ["binance", "bybit", "okx", "bingx", "bitunix"];
+pub const TRIED_EXCHANGES: [&str; 4] = ["binance", "okx", "bingx", "bitunix"];
 
 /// The signed-in account this request is a live session of, if any.
 pub fn signed_in(state: &AppState, headers: &HeaderMap) -> Option<String> {
@@ -639,7 +639,7 @@ mod tests {
     #[test]
     fn an_exchange_being_tried_out_is_not_open_and_no_other_is_held_back() {
         assert!(TRIED_EXCHANGES.iter().all(|x| tried(Some(x)) && !OPEN_EXCHANGES.contains(x)));
-        assert!(!["bitget", "gate"].iter().any(|x| tried(Some(x))));
+        assert!(!["bybit", "gate", "bitget"].iter().any(|x| tried(Some(x))));
         assert!(!tried(None), "what every exchange shares");
     }
 

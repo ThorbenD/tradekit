@@ -669,7 +669,14 @@ export async function bybitImport(network: Network, label: string, apiKey: strin
   const host = HOSTS[network].rest;
   const reach = new Reach('Bybit', 'bybit', network === 'testnet', bound);
   await reach.clock(`${host}/v5/market/tickers?category=linear&symbol=BTCUSDT`, (a) => num(a.time));
-  const r = await reach.signed(env, host, { method: 'GET', path: '/v5/user/query-api', headers: await signedHeaders(c, reach.now(), '') });
+  const ask = async () => reach.signed(env, host, { method: 'GET', path: '/v5/user/query-api', headers: await signedHeaders(c, reach.now(), '') }, bound);
+  let r = await ask();
+  // Made for Tradoor Terminal on Bybit's own page, a key is good from tradoor's server alone: tried there, and kept as bound to it.
+  if (!bound && r.json?.retCode === 10010) {
+    bound = true;
+    const there = await ask();
+    if (there.json?.retCode !== 10010) r = there;
+  }
   if (r.refused) return r.refused;
   if (r.json.retCode !== 0) return refusal(r.json.retCode, r.json.retMsg);
   const k = r.json.result;
@@ -677,6 +684,8 @@ export async function bybitImport(network: Network, label: string, apiKey: strin
   if (num(k.uta) !== 1) return WORDS['10028']!;
   if (num(k.readOnly) === 1 || !may.ContractTrade?.includes('Order') || !may.ContractTrade.includes('Position')) return WORDS['10005']!;
   if (may.Wallet?.includes('Withdraw')) return 'This API key may withdraw, which tradoor never needs: make one without it';
+  // Where the network blocks Bybit it was tried by the server at once: tied to an address and good there, it is good there alone.
+  if (reach.blocked && Array.isArray(k.ips) && k.ips.length && !k.ips.includes('*')) bound = true;
   return keepKey(keep, 'bybit', network, label || 'Bybit', c, expiry(k), bound);
 }
 
