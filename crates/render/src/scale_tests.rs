@@ -244,3 +244,32 @@ fn a_guest_follows_its_host_where_the_host_went() {
     let (_, macd) = shown(&c, "atr:14");
     assert_eq!(c.pane_group(macd), Group::Price, "into the pane its host is in");
 }
+
+#[test]
+fn a_guest_s_candles_go_on_its_scale() {
+    let mut c = chart();
+    let first = c.candles()[0].open_time;
+    let steps: Vec<(i64, [f64; 4])> = (0..520).map(|i| (first + i * 3_600_000, [1000.0 + i as f64, 1010.0 + i as f64, 990.0, 1005.0 + i as f64])).collect();
+    c.set_open_interest(steps);
+    c.set_studies("oi:255:1:0");
+    c.render(NOW);
+    c.set_study_panes("oi:255:1:0=price");
+    c.render(NOW);
+    let (i, oi) = shown(&c, "oi:255:1:0");
+    assert!(!oi.candles.is_empty(), "open interest as candles");
+    let price = c.panes[0];
+    assert!(price.scale.price(price.plot.y as f64) < 500.0, "the price scale holds no open interest: {}", price.scale.price(price.plot.y as f64));
+    let own = c.candle_scale(price.group, i, oi);
+    let pinned = c.pinned(price.group, i, 1).expect("the open interest's own scale");
+    assert_eq!(own.price(price.plot.y as f64), pinned.price(price.plot.y as f64), "the candles drawn on it");
+    let (i0, i1) = c.visible_indices(0.0);
+    let highs = oi.candles[i0..=i1.min(oi.candles.len() - 1)].iter().flatten().map(|b| b[1]).fold(f64::NEG_INFINITY, f64::max);
+    assert!(pinned.price(price.plot.y as f64) >= highs, "its range holds the candles' highs");
+    // At home, on the pane's own scale as before.
+    c.set_study_panes("");
+    c.render(NOW);
+    let (i, oi) = shown(&c, "oi:255:1:0");
+    let home = *c.panes.iter().find(|p| p.group == oi.group).expect("its pane");
+    assert_eq!(c.candle_scale(home.group, i, oi).price(home.plot.y as f64), home.scale.price(home.plot.y as f64));
+}
+

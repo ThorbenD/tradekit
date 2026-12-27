@@ -2236,6 +2236,18 @@ impl Chart {
         self.pinned(group, index, self.line_scale(study, key))
     }
 
+    /// The line a study's candles go with: its close, the first line drawn as none that keeps a
+    /// badge (open interest's, a script's), else its first.
+    fn candle_key(study: &ComputedStudy) -> Option<&'static str> {
+        study.lines.iter().find(|l| l.style == LineStyle::None && l.badge).or(study.lines.first()).map(|l| l.key)
+    }
+
+    /// The scale a study's candles are drawn on: their close line's, a scale of its own when that is pinned.
+    pub(crate) fn candle_scale(&self, group: Group, index: usize, study: &ComputedStudy) -> PriceScale {
+        let own = self.panes.iter().find(|p| p.group == group).map(|p| p.scale).unwrap_or_else(|| PriceScale::new(ScaleMode::Normal, 0.0, 1.0, (0.0, 0.0)));
+        Self::candle_key(study).and_then(|key| self.pinned(group, index, self.line_scale(study, key))).unwrap_or(own)
+    }
+
     /// The scales beside the panes' own, each fitted to the lines on it that are on screen. A study
     /// that keeps 0 to 100 (RSI, Stoch RSI) keeps it on any scale.
     fn fit_pins(&self, panes: &[PaneView]) -> Vec<Pinned> {
@@ -2270,6 +2282,13 @@ impl Chart {
                 line.values.get(i0..=end).into_iter().flatten().flatten().for_each(|v| take(*v));
                 if line.kind == LineType::Histogram {
                     take(0.0);
+                }
+                // The candles go with their close line: their highs and lows in its range.
+                if Self::candle_key(study) == Some(line.key) {
+                    for bar in study.candles.get(i0..=i1.min(study.candles.len().saturating_sub(1))).into_iter().flatten().flatten() {
+                        take(bar[1]);
+                        take(bar[2]);
+                    }
                 }
             }
         }
@@ -2651,9 +2670,11 @@ impl Chart {
                     take(0.0);
                 }
             }
-            for bar in study.candles.get(i0..=i1.min(study.candles.len().saturating_sub(1))).into_iter().flatten().flatten() {
-                take(bar[1]);
-                take(bar[2]);
+            if Self::candle_key(study).is_none_or(|key| self.line_scale(study, key) == 0) {
+                for bar in study.candles.get(i0..=i1.min(study.candles.len().saturating_sub(1))).into_iter().flatten().flatten() {
+                    take(bar[1]);
+                    take(bar[2]);
+                }
             }
         }
         if lo > hi { (0.0, 1.0) } else { (lo, hi) }
@@ -3331,7 +3352,8 @@ impl Chart {
                     }
                 }
             }
-            self.paint_study_candles(f, &pane.scale, &study.candles, i0, i1, body, &study.id, study.art.as_deref());
+            let candles = Self::candle_key(study).and_then(|key| self.pinned(pane.group, index, self.line_scale(study, key))).unwrap_or(pane.scale);
+            self.paint_study_candles(f, &candles, &study.candles, i0, i1, body, &study.id, study.art.as_deref());
             // A line can run past the last bar: to what is on screen, not to the bars.
             let far = (to.ceil() + 1.0).max(0.0) as usize;
             for fill in &study.fills {
