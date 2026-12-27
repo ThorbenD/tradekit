@@ -19,7 +19,7 @@ import { LIGHTER_TAG } from '../counted';
 
 export const LIGHTER: Record<Network, { http: string; ws: string; chain: number; app: string }> = {
   mainnet: { http: 'https://mainnet.zklighter.elliot.ai', ws: 'wss://mainnet.zklighter.elliot.ai/stream', chain: 304, app: 'https://app.lighter.xyz' },
-  testnet: { http: 'https://testnet.zklighter.elliot.ai', ws: 'wss://testnet.zklighter.elliot.ai/stream', chain: 300, app: 'https://testnet.app.lighter.xyz' },
+  testnet: { http: 'https://api.testnet.lighter.xyz', ws: 'wss://api.testnet.lighter.xyz/stream', chain: 300, app: 'https://testnet.app.lighter.xyz' },
 };
 
 /** The API key index tradoor takes unless told otherwise: one of its own, so no other app's key is replaced. */
@@ -301,7 +301,8 @@ const WHY: Record<string, string> = {
 const onSpot = (o: any): boolean => isSpot(String(o.market_symbol ?? ''));
 
 function readOrder(o: any): OpenOrder & { status: string; statusTime: number } {
-  const trigger = num(o.trigger_price);
+  // One that was triggered and rests waits for its trigger no more: from then on a change that names one does nothing.
+  const trigger = o.status === 'open' && o.trigger_status === 'na' ? 0 : num(o.trigger_price);
   return {
     coin: o.market_symbol ?? '',
     oid: o.order_index,
@@ -504,6 +505,8 @@ export class LighterConn implements Conn {
 
   private base = (m: Market, size: number) => Math.floor(size * 10 ** m.sizeDec + 1e-9);
   private px = (m: Market, price: number) => Math.round(price * 10 ** m.priceDec);
+  /** The size a change of an order names: all of it, what has filled too. Named by what is left, it shrank by the filled part once more. */
+  private whole = (m: Market, size: number) => Math.round(size * 10 ** m.sizeDec);
 
   /** The sends in line: one at a time per key. */
   private line: Promise<unknown> = Promise.resolve();
@@ -635,7 +638,7 @@ export class LighterConn implements Conn {
   async move(o: OpenOrder, price: number): Promise<string | null> {
     const m = this.market(o.coin);
     if (!m) return `${o.coin} is not traded on Lighter`;
-    const base = this.base(m, o.size);
+    const base = this.whole(m, (this.state.orders.find((x) => x.oid === o.oid) ?? o).origSize);
     const trigger = o.trigger !== null ? this.px(m, price) : 0;
     const limit = o.trigger !== null ? (/market/i.test(o.kind) ? this.px(m, triggerLimit(o.buy, price)) : this.px(m, o.price + (price - o.trigger))) : this.px(m, price);
     return this.send(`Move ${o.coin} ${o.buy ? 'buy' : 'sell'} to ${price}`, async (sign) => [await sign({ op: 'modify', market: m.id, index: o.oid, base, price: limit, trigger })]);
@@ -752,7 +755,9 @@ export class LighterConn implements Conn {
   async childMove(c: Child, what: string | null): Promise<string | null> {
     const m = this.market(c.coin);
     if (!m) return 'Not traded on Lighter';
-    return this.send(what ?? '', async (sign) => [await sign({ op: 'modify', market: m.id, index: Number(c.id), base: this.base(m, c.size), price: this.px(m, c.price), trigger: 0 })], what === null);
+    const open = this.state.orders.find((o) => o.cloid === c.id);
+    const base = this.whole(m, c.size + (open ? open.origSize - open.size : this.childState(c).filled));
+    return this.send(what ?? '', async (sign) => [await sign({ op: 'modify', market: m.id, index: Number(c.id), base, price: this.px(m, c.price), trigger: 0 })], what === null);
   }
 
   async childCancel(children: Child[], what: string | null): Promise<string | null> {

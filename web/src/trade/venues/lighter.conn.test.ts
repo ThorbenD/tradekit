@@ -49,3 +49,23 @@ Deno.test('a close the book had too little for keeps the TP / SL on what is left
     assertEquals(sent, left ? ['Close BTC at market'] : ['Close BTC at market', "Cancel BTC's TP / SL"]);
   }
 });
+
+Deno.test("an order that filled in part is moved whole: Lighter takes what has filled off the size a change names", async () => {
+  const c = conn();
+  c.market = () => ({ id: 1, coin: 'BTC', sizeDec: 5, priceDec: 1 });
+  const asked: Record<string, unknown>[] = [];
+  c.send = async (_: string, make: (sign: (r: Record<string, unknown>) => Promise<object>) => Promise<object[]>) => (await make(async (r) => (asked.push(r), {})), null);
+  const row = (o: object) => ({ market_symbol: 'BTC', market_index: 1, status: 'open', trigger_status: 'na', price: '45000.0', initial_base_amount: '0.29000', remaining_base_amount: '0.10000', timestamp: 1, ...o });
+  c.readOrders({ 1: [row({ order_index: 5, client_order_index: 77 }), row({ order_index: 6, type: 'stop-loss-limit', trigger_price: '45100.0' }), row({ order_index: 7, type: 'stop-loss', trigger_price: '45100.0', trigger_status: 'mark-price', status: 'pending', remaining_base_amount: '0.29000' })] }, true);
+  const [plain, fired, stop] = c.state.orders;
+  await c.move(plain, 45_010);
+  // Drawn by the page before the last fill was told: the size is the order's own all the same.
+  await c.move({ ...plain, size: 0.2 }, 45_010);
+  await c.childMove({ id: '77', coin: 'BTC', buy: true, size: 0.1, price: 45_020, tif: 'Alo', reduceOnly: false }, null);
+  assertEquals(asked.map((r) => r.base), [29_000, 29_000, 29_000]);
+  // A stop that was triggered and rests: a change with a trigger in it would do nothing.
+  assertEquals([fired.trigger, stop.trigger], [null, 45_100]);
+  await c.move(fired, 45_030);
+  await c.move(stop, 45_200);
+  assertEquals(asked.slice(3).map((r) => [r.base, r.trigger]), [[29_000, 0], [29_000, 452_000]]);
+});

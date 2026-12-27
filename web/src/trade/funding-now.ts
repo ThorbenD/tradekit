@@ -8,7 +8,7 @@
 import { baseOf, isUsdc, type Network, type Venue } from './protocol';
 
 const HL: Record<Network, string> = { mainnet: 'https://api.hyperliquid.xyz', testnet: 'https://api.hyperliquid-testnet.xyz' };
-const LIGHTER: Record<Network, string> = { mainnet: 'https://mainnet.zklighter.elliot.ai', testnet: 'https://testnet.zklighter.elliot.ai' };
+const LIGHTER: Record<Network, string> = { mainnet: 'https://mainnet.zklighter.elliot.ai', testnet: 'https://api.testnet.lighter.xyz' };
 const HOUR = 3_600_000;
 
 /** The rate the next settlement pays, and when that is. */
