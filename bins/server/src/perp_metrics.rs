@@ -317,9 +317,10 @@ pub struct Recorder {
     unlisted: Mutex<HashMap<(String, OiVenue), std::time::Instant>>,
 }
 
-/// Whether an exchange's refusal says it does not list the coin.
+/// Whether an exchange's refusal says it does not list the coin. Hyperliquid
+/// answers a coin it does not have with a 500 and a bare `null`.
 fn not_listed(error: &str) -> bool {
-    error.starts_with("400 ") || error.starts_with("404 ")
+    error.starts_with("400 ") || error.starts_with("404 ") || (error.starts_with("500 ") && error.ends_with(": null"))
 }
 
 impl Recorder {
@@ -952,7 +953,8 @@ impl Recorder {
                                     }
                                 }
                             }
-                            Err(_) => {
+                            Err(e) => {
+                                tracing::warn!(coin = %coin.name, venue = venue.id(), error = %e, "funding history failed");
                                 f.whole = false;
                                 break;
                             }
@@ -982,7 +984,10 @@ impl Recorder {
                                     tokio::time::sleep(w).await;
                                     continue;
                                 }
-                                f.whole = false;
+                                if !not_listed(&e) {
+                                    tracing::warn!(coin = %coin.name, venue = venue.id(), error = %e, "funding history failed");
+                                    f.whole = false;
+                                }
                                 break;
                             }
                         }
@@ -1009,7 +1014,11 @@ impl Recorder {
                                 Filled::set(&mut f.index, t, c, idx);
                             }
                         }
-                        _ => f.whole = false,
+                        (m, i) => {
+                            let error = m.err().or(i.err()).unwrap_or_default();
+                            tracing::warn!(coin = %coin.name, venue = venue.id(), error, "price history failed");
+                            f.whole = false;
+                        }
                     }
                     match self.settled(venue, coin, from - DAY).await {
                         Ok((settled, reached)) => {
@@ -1023,7 +1032,10 @@ impl Recorder {
                                 }
                             }
                         }
-                        Err(_) => f.whole = false,
+                        Err(e) => {
+                            tracing::warn!(coin = %coin.name, venue = venue.id(), error = %e, "settled funding failed");
+                            f.whole = false;
+                        }
                     }
                 }
             }
@@ -1260,6 +1272,15 @@ fn keep(key: String, answer: Value) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_coin_hyperliquid_does_not_have_is_unlisted_not_a_failed_read() {
+        // Hyperliquid's answer to fundingHistory for XAU, 2026-12-27.
+        assert!(not_listed("500 Internal Server Error: null"));
+        assert!(not_listed("400 Bad Request: {\"code\":-1121,\"msg\":\"Invalid symbol.\"}"));
+        assert!(!not_listed("500 Internal Server Error: upstream timeout"));
+        assert!(!not_listed("502 Bad Gateway: null"));
+    }
 
     #[test]
     fn okx_index_reads_stay_under_its_limit_and_close_to_the_marks() {
