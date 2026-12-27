@@ -72,7 +72,7 @@ export const BITUNIX: Exchange = {
     // An order that is not there cancelled: a key that may only read is refused here, not on the first real one.
     const test = await conn.once('POST', '/api/v1/futures/trade/cancel_orders', '', '{"orderList":[{"orderId":"1"}],"symbol":"BTCUSDT"}');
     if (test.no && KEY_REFUSED.test(test.no)) throw new Error(test.no);
-    return 0;
+    return {};
   },
 
   frame: () => Promise.reject(new Error('Bitunix takes nothing over a line')),

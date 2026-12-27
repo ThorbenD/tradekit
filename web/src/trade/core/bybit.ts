@@ -8,6 +8,9 @@ import { MAY_WITHDRAW, type Exchange } from './hub';
 /** News of a topic goes to the core as it came; an answer to a ping, a login or a subscription is read here. */
 const news = (to: (raw: string) => void) => (raw: string) => raw.includes('"topic"') && (to(raw), true);
 
+/** What Bybit says of a key bound to other addresses than the one that asks. */
+const ELSEWHERE = 10010;
+
 export const BYBIT: Exchange = {
   venue: 'bybit',
   host: (network) => HOSTS[network].rest,
@@ -62,15 +65,24 @@ export const BYBIT: Exchange = {
 
   /** A unified account's, let read and trade, and not withdraw. One bound to no IP address lasts 90 days. */
   async tries(conn) {
-    const { no, got } = await conn.once('GET', '/v5/user/query-api');
+    const ask = () => conn.once('GET', '/v5/user/query-api');
+    let { no, got } = await ask();
+    // Made for Tradoor Terminal on Bybit's own page, a key is good from tradoor's server alone: tried there, and kept as bound to it.
+    if (!conn.ref.bound && got?.retCode === ELSEWHERE) {
+      conn.ref.bound = true;
+      const there = await ask();
+      if (there.got?.retCode !== ELSEWHERE) ({ no, got } = there);
+    }
     if (no) throw new Error(no);
     const k = got.result;
     const may = (k.permissions ?? {}) as Record<string, string[]>;
     if (num(k.uta) !== 1) throw new Error(conn.hub.words(10028));
     if (num(k.readOnly) === 1 || !may.ContractTrade?.includes('Order') || !may.ContractTrade.includes('Position')) throw new Error(conn.hub.words(10005));
     if (may.Wallet?.includes('Withdraw')) throw new Error(MAY_WITHDRAW);
+    // Where the network blocks Bybit it was tried by the server at once: tied to an address and good there, it is good there alone.
+    const there = conn.hub.reach.blocked && Array.isArray(k.ips) && k.ips.length > 0 && !k.ips.includes('*');
     const until = Date.parse(k.expiredAt ?? '');
-    return until > Date.now() ? until : 0;
+    return { validUntil: until > Date.now() ? until : 0, bound: conn.ref.bound || there };
   },
 
   frame: (id, op, params, { hub }) => `{"reqId":${JSON.stringify(id)},"header":${JSON.stringify({ 'X-BAPI-TIMESTAMP': String(hub.reach.now()), 'X-BAPI-RECV-WINDOW': '5000', ...(PARTNER.bybit ? { Referer: PARTNER.bybit } : {}) })},"op":${JSON.stringify(op)},"args":[${params}]}`,

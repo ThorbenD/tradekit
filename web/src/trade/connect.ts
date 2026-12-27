@@ -5,12 +5,12 @@
  * owner agreed there (Bybit, Bitget); one of those is bound to tradoor's
  * server, and is tried through it alone.
  */
-import { VENUE_INFO, type AccountRef, type Network, type Venue } from './protocol';
+import { VENUE_INFO, type AccountRef, type KeptWith, type Network, type Venue } from './protocol';
 import type { Creds } from './venues/rest';
 
 export interface Ways {
-  /** Tries a key: throws why it will not do, says when it stops (0: it does not). */
-  tried: (venue: Venue, network: Network, key: Creds, bound: boolean) => Promise<number>;
+  /** Tries a key: throws why it will not do, says what is kept with it. */
+  tried: (venue: Venue, network: Network, key: Creds, bound: boolean) => Promise<KeptWith>;
   keep: (ref: Omit<AccountRef, 'id' | 'created'>, secret?: Uint8Array) => Promise<string | null>;
   auth: () => Record<string, string>;
 }
@@ -21,15 +21,15 @@ export async function connect(w: Ways, venue: Venue, network: Network, label: st
   const c: Creds = { k: key.k.trim(), s: key.s.trim(), ...(passphrase ? { p: key.p ?? '' } : {}) };
   if (c.p === '') return 'The API key, its secret and its passphrase are all needed';
   if (!c.k || !c.s) return `${name} needs the API key and its secret`;
-  let validUntil: number;
+  let kept: KeptWith;
   try {
-    validUntil = await w.tried(venue, network, c, bound);
+    kept = await w.tried(venue, network, c, bound);
   } catch (e) {
     return e instanceof Error ? e.message : String(e);
   }
   const bytes = new TextEncoder().encode(JSON.stringify(c));
   try {
-    return await w.keep({ venue, network, owner: c.k, label: label || name, mode: 'trade', agent: c.k, validUntil, ...(bound ? { bound } : {}) }, bytes);
+    return await w.keep({ venue, network, owner: c.k, label: label || name, mode: 'trade', agent: c.k, validUntil: kept.validUntil ?? 0, ...(bound || kept.bound ? { bound: true } : {}) }, bytes);
   } finally {
     bytes.fill(0);
   }

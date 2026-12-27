@@ -130,7 +130,7 @@ export const BINGX: Exchange = {
     // An order checked and never placed: a key that may only read is refused here, not on the first real one.
     const test = await conn.once('POST', '/openApi/swap/v2/trade/order/test', `symbol=BTC-USDT&side=BUY&positionSide=${String((got.data ?? got).dualSidePosition) === 'true' ? 'LONG' : 'BOTH'}&type=MARKET&quantity=0.001`);
     if (test.no && KEY_REFUSED.test(test.no)) throw new Error(test.no);
-    return 0;
+    return {};
   },
 
   frame: () => Promise.reject(new Error('BingX takes nothing over a line')),

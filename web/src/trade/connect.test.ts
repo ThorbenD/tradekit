@@ -18,7 +18,8 @@ interface Asked {
   query: string;
   body: string;
 }
-type Answers = (a: Asked) => unknown;
+/** `through`: asked by tradoor's server. */
+type Answers = (a: Asked, through?: boolean) => unknown;
 /** The way each says it went well. */
 const OK: Record<string, (data: unknown) => unknown> = {
   binance: (x) => x,
@@ -33,9 +34,9 @@ async function given(venue: Venue, answers: Answers, key = { k: ' key ', s: ' se
   const [asked, kept, bytes]: [Asked[], { ref: Omit<AccountRef, 'id' | 'created'>; secret: string }[], Uint8Array[]] = [[], [], []];
   const was = { signed: Reach.prototype.signed, clock: Reach.prototype.clock };
   Reach.prototype.clock = clock;
-  Reach.prototype.signed = (async (_: unknown, __: string, req: Asked) => {
+  Reach.prototype.signed = (async (_: unknown, __: string, req: Asked, through = false) => {
     asked.push(req);
-    const said = answers(req);
+    const said = answers(req, through);
     return { json: said, status: 200, refused: typeof said === 'string' ? said : null };
   }) as never;
   const env = { say() {}, activity: () => () => {}, secret: async () => null, auth: () => ({}) } as never;
@@ -132,6 +133,37 @@ test("an exchange's clock that is not read stops no key; one that does not serve
   assertEquals([late.no, late.kept.length], [null, 1]);
   const shut = await given('bybit', good, undefined, clock('Bybit does not serve this network'));
   assertEquals([shut.no, shut.asked, shut.kept], ['Bybit does not serve this network', [], []]);
+});
+
+test("a Bybit key good from tradoor's server alone is tried there, and kept as bound to it", async () => {
+  const good = (more = {}) => OK.bybit!({ ...(GOOD.bybit!('') as object), ...more });
+  const elsewhere = { retCode: 10010, retMsg: "Unmatched IP, please check your API key's bound IP addresses." };
+  const bound = (r: Awaited<ReturnType<typeof given>>) => [r.no, r.asked.length, r.kept.map((k) => !!k.ref.bound)];
+  // One bound to nothing is asked for once, and goes straight to Bybit after.
+  assertEquals(bound(await given('bybit', () => good({ ips: ['*'] }))), [null, 1, [false]]);
+  assertEquals(bound(await given('bybit', (_, through) => (through ? good({ ips: ['1.2.3.4'] }) : elsewhere))), [null, 2, [true]]);
+  // Bound to an address that is neither: refused, and why.
+  const other = await given('bybit', () => elsewhere);
+  assertEquals([other.asked.length, other.kept], [2, []]);
+  assertMatch(other.no!, /bound to another IP address/);
+  // What a key may do counts there as well.
+  const takes = await given('bybit', (_, through) => (through ? good({ permissions: { ContractTrade: ['Order', 'Position'], Wallet: ['Withdraw'] } }) : elsewhere));
+  assertEquals([takes.no, takes.kept], [MAY_WITHDRAW, []]);
+  const lost = await given('bybit', (_, through) => (through ? "tradoor's server could not be reached" : elsewhere));
+  assertEquals([lost.no, lost.kept], ["tradoor's server could not be reached", []]);
+});
+
+test('where the network blocks Bybit, a key tied to an address and good through tradoor is kept as bound to it', async () => {
+  const was = Object.getOwnPropertyDescriptor(Reach.prototype, 'blocked')!;
+  Object.defineProperty(Reach.prototype, 'blocked', { ...was, get: () => true });
+  try {
+    for (const [ips, bound] of [[['1.2.3.4'], true], [['*'], false], [[], false], [undefined, false]] as const) {
+      const { no, kept } = await given('bybit', () => OK.bybit!({ ...(GOOD.bybit!('') as object), ips }));
+      assertEquals([no, kept.map((k) => !!k.ref.bound)], [null, [bound]], String(ips));
+    }
+  } finally {
+    Object.defineProperty(Reach.prototype, 'blocked', was);
+  }
 });
 
 test('OKX and Bitget need the passphrase as well', async () => {

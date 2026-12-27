@@ -79,7 +79,7 @@ export const BITGET: Exchange = {
     });
     ws.close();
     if (no) throw new Error(no);
-    return 0;
+    return {};
   },
 
   /** The core names the category and the topic in one. */

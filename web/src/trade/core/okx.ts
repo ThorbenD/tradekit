@@ -90,7 +90,7 @@ export const OKX: Exchange = {
     const may = String(got.data?.[0]?.perm ?? '');
     if (!may.includes('trade')) throw new Error(conn.hub.words(50120));
     if (may.includes('withdraw')) throw new Error(MAY_WITHDRAW);
-    return 0;
+    return {};
   },
 
   /** Past its time OKX drops it: an order held up on the way is not placed after tradoor has stopped waiting. A cancel takes none. */

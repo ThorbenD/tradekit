@@ -133,7 +133,7 @@ export const BINANCE: Exchange = {
     // An order checked and never placed: a key that may only read is refused here, not on the first real one.
     const test = await conn.once('POST', '/fapi/v1/order/test', `symbol=BTCUSDT&side=BUY&type=MARKET&quantity=0.002${got.dualSidePosition ? '&positionSide=LONG' : ''}`);
     if (test.no && KEY_REFUSED.test(test.no)) throw new Error('This API key may only read: turn Futures on for it on Binance. Binance lets a key trade only when it is bound to IP addresses, or when it is a key pair you made yourself');
-    return 0;
+    return {};
   },
 
   async frame(id, method, text, conn) {

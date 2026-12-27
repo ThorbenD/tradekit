@@ -96,7 +96,7 @@ export const GATE: Exchange = {
   /** Taken once a login signed with it goes through. */
   async tries(conn) {
     (await open(conn, 'futures', true)).close();
-    return 0;
+    return {};
   },
 
   async frame(id, op, params, conn) {

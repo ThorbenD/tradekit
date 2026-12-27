@@ -106,6 +106,8 @@ export interface AccountRef {
   /** The tradoor account it is kept for (the server's one-way name of it): shown and opened only while that account is signed in. */
   holder?: string;
 }
+/** What an exchange's check of a key says to keep with it. */
+export type KeptWith = Partial<Pick<AccountRef, 'validUntil' | 'bound'>>;
 
 /**
  * A spot market goes by its pair, `BTC/USDT`, where a perpetual goes by its coin alone, `BTC`; and one priced in

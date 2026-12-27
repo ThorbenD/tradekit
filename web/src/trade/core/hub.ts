@@ -9,7 +9,7 @@
  * asks for it. No list has a transfer or a withdrawal on it.
  */
 import { timeText } from '../algos';
-import { VENUE_INFO, type AccountRef, type AccountState, type AlgoSpec, type AlgoState, type Books, type FundingPay, type Guards, type Link, type MarketInfo, type Network, type OpenOrder, type OrderRequest, type PastOrder, type ProtectAsk, type Venue } from '../protocol';
+import { VENUE_INFO, type AccountRef, type AccountState, type AlgoSpec, type AlgoState, type Books, type FundingPay, type Guards, type KeptWith, type Link, type MarketInfo, type Network, type OpenOrder, type OrderRequest, type PastOrder, type ProtectAsk, type Venue } from '../protocol';
 import { clientId, emptyState, type Conn, type Env, type Hub } from '../venues/common';
 import { Reach, words, type Feed, type Signed, type Way } from '../venues/reach';
 import { asItCame, carry, credsOf, withKey, type Creds } from '../venues/rest';
@@ -43,8 +43,8 @@ export interface Exchange {
   number?(): string;
   /** A request as it goes over a line, under the name its answer comes back with; signed with the key where each is. */
   frame(id: string, op: string, params: string, conn: CoreConn): string | Promise<string>;
-  /** An account's key tried before it is kept: why it will not do, thrown, or when it stops (0: it does not). None where the worker tries it itself. */
-  tries?(conn: CoreConn): Promise<number>;
+  /** An account's key tried before it is kept: why it will not do, thrown, or what is kept with it. None where the worker tries it itself. */
+  tries?(conn: CoreConn): Promise<KeptWith>;
 }
 
 /** Said of whatever was under way as the exchange was let go of. */
@@ -460,7 +460,7 @@ export class CoreConn implements Conn {
 }
 
 /** A key tried on its exchange, on a hub of its own where nothing is followed and no account read. */
-export async function tried(own: Exchange, module: WebAssembly.Module, network: Network, env: Env, c: Creds, bound: boolean): Promise<number> {
+export async function tried(own: Exchange, module: WebAssembly.Module, network: Network, env: Env, c: Creds, bound: boolean): Promise<KeptWith> {
   const hub = new CoreHub(own, network, { ...env, secret: async () => new TextEncoder().encode(JSON.stringify(c)) });
   hub.open(module);
   try {

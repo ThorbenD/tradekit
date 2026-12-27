@@ -1,7 +1,10 @@
 /** A pasted Bybit key in the trade worker: one made for Tradoor Terminal is good from tradoor's server alone, and is kept as bound to it. */
 import { assertEquals } from 'jsr:@std/assert';
+import { connect } from './connect.ts';
+import { BYBIT } from './core/bybit.ts';
+import { compiled } from './core/checks.ts';
+import { tried } from './core/hub.ts';
 import type { AccountRef } from './protocol.ts';
-import { bybitImport } from './venues/bybit.ts';
 import type { Env } from './venues/common.ts';
 
 const GOOD = { retCode: 0, result: { uta: 1, readOnly: 0, permissions: { ContractTrade: ['Order', 'Position'], Wallet: [] }, ips: ['203.0.113.7'] } };
@@ -18,7 +21,14 @@ async function run(here: unknown, there: unknown) {
     return Promise.resolve(Response.json(url.includes('/market/') ? { time: Date.now() } : relayed ? there : here));
   }) as typeof fetch;
   try {
-    const no = await bybitImport('mainnet', 'Mine', 'by_1', 's', (ref) => (kept.push(ref), Promise.resolve(null)), { auth: () => ({}) } as unknown as Env);
+    const env = { say() {}, activity: () => () => {}, secret: async () => null, auth: () => ({}) } as unknown as Env;
+    const no = await connect(
+      { tried: (_, network, key, bound) => tried(BYBIT, compiled(), network, env, key, bound), keep: (ref) => (kept.push(ref), Promise.resolve(null)), auth: () => ({}) },
+      'bybit',
+      'mainnet',
+      'Mine',
+      { k: 'by_1', s: 's' },
+    );
     return { no, asked, bound: kept.map((r) => r.bound === true) };
   } finally {
     globalThis.fetch = real;
