@@ -254,6 +254,7 @@ export class Gate extends Words implements Dialect {
     }
     if (op === 'orders') return q.status === 'open' ? v.orders.filter((o) => !o.spot).slice(-100).reverse().map(row) : x.all.filter((o) => o.spot === spot && o.state !== 'open' && o.upd <= v.at && !forgotten(o)).sort((a, z) => z.upd - a.upd).slice(0, n(q.limit ?? 100)).map(row);
     if (op === 'my_trades') return v.fills.filter((f) => f.order.spot === spot).slice(-n(q.limit ?? 100)).reverse().map((f) => (spot ? this.spotFill(f) : this.fillRow(f)));
+    if (op === 'account_book') return v.fills.filter((f) => !f.order.spot && f.pnl).slice(-n(q.limit ?? 100)).reverse().map((f) => ({ type: 'pnl', contract: 'BTC_USDT', trade_id: f.id, text: `BTC_USDT:${f.order.id}`, change: s(f.pnl) }));
     if (op === 'price_orders') return v.algos.slice(n(q.offset ?? 0)).slice(0, n(q.limit ?? 100)).map(this.stopRow);
     if (op === 'accounts') return spot ? ((free) => (['BTC', 'USDT'] as const).map((currency) => ({ currency, available: s(free[currency]), locked: s(q8(v.owned[currency] - free[currency])) })))(x.free(v)) : { user: 7, total: '100000', unrealised_pnl: '0', position_margin: '0', order_margin: '0', available: '100000', position_mode: x.nature.hedge ? 'dual' : 'single' };
     if (op === 'positions') return SIDES.filter((k) => v.pos[k].size > 0).map((k) => ({ contract: 'BTC_USDT', mode: x.nature.hedge ? `dual_${k}` : 'single', size: this.lots(v.pos[k].size, k === 'long'), margin: '10', leverage: '0', cross_leverage_limit: '10', entry_price: s(v.pos[k].avg), value: s(v.pos[k].size * x.mark), mark_price: s(x.mark), unrealised_pnl: s(x.made(k, v.pos[k])), liq_price: s(x.liq[k]) }));
@@ -271,7 +272,7 @@ export class Gate extends Words implements Dialect {
     id: o.id, text: o.cid, currency_pair: 'BTC_USDT', type: 'limit', account: 'spot', side: o.buy ? 'buy' : 'sell', amount: s(o.size), price: s(o.price), time_in_force: { Gtc: 'gtc', Alo: 'poc', Ioc: 'ioc' }[o.tif], left: s(q8(o.size - o.filled)), filled_amount: s(o.filled), avg_deal_price: s(avgOf(o, this.x.fills)),
     status: o.state === 'open' ? 'open' : o.state === 'filled' ? 'closed' : 'cancelled', finish_as: o.state === 'open' ? 'open' : o.state === 'filled' ? 'filled' : o.why === 'ioc' ? 'ioc' : 'cancelled', create_time_ms: o.at, update_time_ms: o.upd,
   });
-  private fillRow = (f: Fill): Row => ({ id: n(f.id), contract: 'BTC_USDT', order_id: f.order.id, size: this.lots(f.qty, f.order.buy), close_size: 0, price: s(f.price), role: f.maker ? 'maker' : 'taker', text: f.order.cid, fee: '0', create_time_ms: f.at });
+  private fillRow = (f: Fill): Row => ({ id: n(f.id), contract: 'BTC_USDT', order_id: f.order.id, size: this.lots(f.qty, f.order.buy), close_size: f.pnl ? this.lots(f.qty, f.order.buy) : 0, price: s(f.price), role: f.maker ? 'maker' : 'taker', text: f.order.cid, fee: '0', create_time_ms: f.at });
   private spotFill = (f: Fill): Row => ({ id: f.id, currency_pair: 'BTC_USDT', order_id: f.order.id, side: f.order.buy ? 'buy' : 'sell', role: f.maker ? 'maker' : 'taker', amount: s(f.qty), price: s(f.price), fee: '0', fee_currency: 'USDT', text: f.order.cid, create_time_ms: s(f.at) });
 
   order(o: Ord, f?: Fill) {

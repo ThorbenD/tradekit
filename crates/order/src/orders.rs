@@ -150,7 +150,10 @@ impl Account {
         let any = req.reduce_only && self.desk.reduces_any();
         let held = if req.reduce_only && !any { self.ledger.borrow().positions.values().filter(|p| p.coin == req.coin && (p.size < 0.0) == req.buy).fold(0.0, |s, p| s + p.size.abs()) } else { 0.0 };
         let size = m.grid.on_step(if held > 0.0 { least(req.size, held) } else { req.size });
-        if !(size > 0.0) || (size < m.grid.min_qty && !any) {
+        // Off the grid, and all of it asked for: closed whole, where the exchange has a word for that.
+        let whole = held > 0.0 && req.kind == Kind::Market && self.desk.closes_all() && some(req.size) && req.size >= m.grid.on_step(held) && held - m.grid.on_step(held) > m.grid.step * 1e-6;
+        let size = if whole { held } else { size };
+        if !(size > 0.0) || (size < m.grid.min_qty && !any && !whole) {
             return Err(format!("Below {}'s smallest size on {}, {}", m.coin, self.hub.name(), print(most(m.grid.min_qty, m.grid.step))));
         }
         let floor = Floor { coin: &m.coin, sz_decimals: m.grid.sz_decimals, min_usd: m.grid.min_usd };

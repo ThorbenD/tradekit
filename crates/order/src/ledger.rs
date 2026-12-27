@@ -537,6 +537,24 @@ impl Ledger {
         self.changed();
     }
 
+    /// Fills told of already, put right by what a list says of them now. One it says no PnL of keeps what it had.
+    pub fn corrected(&mut self, list: &[Fill]) {
+        let mut any = false;
+        for f in list {
+            let tid = self.id_of(&trade(f));
+            let Some(had) = self.fills.iter_mut().find(|x| x.tid == tid) else { continue };
+            let pnl = if some(f.pnl) { f.pnl } else { had.pnl };
+            if had.size != f.size || had.pnl != pnl {
+                (had.size, had.pnl, had.fee) = (f.size, pnl, f.fee);
+                any = true;
+            }
+        }
+        if any {
+            self.fills_at += 1;
+            self.changed();
+        }
+    }
+
     /// Open orders, by the exchange's ids, brought down by what filled of them, where the exchange tells of a fill and not
     /// of what it leaves. One with nothing left is filled, told or not: those, given back.
     pub fn eaten(&mut self, orders: &[Name]) -> Vec<Name> {

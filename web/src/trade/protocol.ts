@@ -113,6 +113,9 @@ export interface AccountRef {
  * three never mix.
  */
 export const isSpot = (coin: string): boolean => coin.includes('/');
+
+/** The decimals a size held may have: one more than an order's on Gate, whose contracts are held in tenths. */
+export const heldDecimals = (venue: string, coin: string, m: { szDecimals: number } | undefined): number => (m?.szDecimals ?? 4) + (venue === 'gate' && !isSpot(coin) ? 1 : 0);
 export const isUsdc = (coin: string): boolean => coin.endsWith('-USDC');
 export const usdcPerp = (base: string): string => `${base}-USDC`;
 /** Which of them a market is: exchanges keep their lists apart by it. */

@@ -118,6 +118,10 @@ pub trait Desk {
     fn reduces_any(&self) -> bool {
         false
     }
+    /// It closes a position that is off its grid by a word for all of it: what is left of a step there can be taken too.
+    fn closes_all(&self) -> bool {
+        false
+    }
     /// Something of a coin's filled a moment ago whose position may not be shown yet.
     fn late(&self, _a: &Account, _coin: &str) -> bool {
         false

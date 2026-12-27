@@ -491,3 +491,55 @@ test('leverage in hedge mode goes to its own route', async () => {
   await c.leverage('BTC', 5, true);
   assertEquals([rest[0]!.path, rest[0]!.params], ['/dual_comp/positions/BTC_USDT/leverage', { leverage: '0', cross_leverage_limit: '5' }]);
 });
+
+// ---- what a close made, and fractions of a contract (2026-12-27: every trade read as its fees alone, 0.052 ETH as 0.05) ----
+
+const fill = (id: number, order: number, size: string, close: string, price: string) => ({ id, order_id: String(order), contract: 'BTC_USDT', create_time_ms: 1_700_000_000_000 + id, size, close_size: close, price, role: 'taker', fee: '0.06' });
+const near = (a: number, b: number) => assert(Math.abs(a - b) < 1e-9, `${a} is not ${b}`);
+/** The user's own BTC trade: 24 contracts, 49,558.70 to 49,717.30, which Gate says made 0.38064. */
+const BTC_TRADE = [fill(2, 20, '-24', '-24', '49717.3'), fill(1, 10, '24', '0', '49558.7')];
+
+test('a close makes what the account book says, by its fill', async () => {
+  const { c, state } = conn({ lists: { '/accounts': ACCOUNT, '/my_trades': BTC_TRADE, '/account_book': [{ type: 'pnl', contract: 'BTC_USDT', trade_id: '2', text: 'BTC_USDT:20', change: '0.38064' }] } });
+  await (c.snapshot ? c.snapshot() : c.do('snapshot'));
+  await new Promise((r) => setTimeout(r, 30));
+  assertEquals(state().fills.map((f) => [f.dir, +f.size.toFixed(8), f.pnl]), [['Close Long', 0.0024, 0.38064], ['Open Long', 0.0024, 0]]);
+});
+
+test('a row that names the order alone is shared among what it closed', async () => {
+  const trades = [fill(3, 20, '-6', '-6', '49717.3'), fill(2, 20, '-18', '-18', '49717.3'), fill(1, 10, '24', '0', '49558.7')];
+  const { c, state } = conn({ lists: { '/accounts': ACCOUNT, '/my_trades': trades, '/account_book': [{ type: 'pnl', contract: 'BTC_USDT', trade_id: '', text: 'BTC_USDT:20', change: '0.4' }] } });
+  await (c.snapshot ? c.snapshot() : c.do('snapshot'));
+  await new Promise((r) => setTimeout(r, 30));
+  near(state().fills[0]!.pnl, 0.1);
+  near(state().fills[1]!.pnl, 0.3);
+});
+
+test('a close just told of is worked out at once, and put right by the list, never doubled', async () => {
+  const lists: Record<string, unknown> = { '/accounts': ACCOUNT, '/positions': [{ ...POSITION, size: '5.2', entry_price: '45000' }] };
+  const { c, state } = conn({ lists });
+  await c.readAccount();
+  near(state().positions[0]!.size, 0.00052);
+  c.onMessage({ channel: 'futures.usertrades', event: 'update', result: [fill(7, 30, -5 as never, '-5', '44000')] });
+  near(state().fills[0]!.pnl, -0.5);
+  Object.assign(lists, { '/positions': [], '/my_trades': [fill(7, 30, '-5.2', '-5.2', '44000')], '/account_book': [{ type: 'pnl', contract: 'BTC_USDT', trade_id: '7', change: '-0.52' }] });
+  await new Promise((r) => setTimeout(r, 1300));
+  assertEquals(state().fills.length, 1);
+  near(state().fills[0]!.size, 0.00052);
+  near(state().fills[0]!.pnl, -0.52);
+});
+
+test('a position that is not whole contracts is closed as a whole; a whole one as before', async () => {
+  const G = { maxUsd: 0, band: 0, slippage: 0.01 };
+  const close = async (size: string, mode = 'single') => {
+    const t = conn({ lists: { '/accounts': { ...ACCOUNT, position_mode: mode === 'single' ? 'single' : 'dual' }, '/positions': [{ ...POSITION, size, mode }] } });
+    await t.c.readAccount();
+    await t.c.flatten('BTC', G);
+    const { size: n, close, auto_size, reduce_only } = t.req(0);
+    return [n, close, auto_size, reduce_only];
+  };
+  assertEquals(await close('5.2'), [0, true, undefined, true]);
+  assertEquals(await close('0.4'), [0, true, undefined, true]);
+  assertEquals(await close('5.2', 'dual_long'), [0, undefined, 'close_long', true]);
+  assertEquals(await close('100'), [-100, undefined, undefined, true]);
+});

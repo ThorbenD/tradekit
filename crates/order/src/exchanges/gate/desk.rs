@@ -65,6 +65,8 @@ struct State {
     /// When something last moved the balances, and whether they are to be read again for it.
     wallet_at: Cell<f64>,
     wallet_due: Cell<bool>,
+    /// The fills are to be read again, and what closing made with them.
+    fills_due: Cell<bool>,
     /// When the latest orders and moves went, or are to go; and how often the kill switch was pressed.
     slots: RefCell<Vec<f64>>,
     halts: Cell<u32>,
@@ -229,6 +231,32 @@ fn fill(f: &Json, m: &Market) -> Fill {
     }
 }
 
+/// Contracts that a fill closed.
+fn closed(f: &Json) -> f64 {
+    least(num(f, "close_size").abs(), num(f, "size").abs())
+}
+
+/// What each closing fill made, from the account book's `pnl` rows: a fill of Gate's says nothing of it (2026-12-27). A
+/// row names its fill; one that names none of these but their order is shared among what the order closed.
+fn made(list: &[Json], book: &[Json], out: &mut [Fill]) {
+    let raw = |id: &str| list.iter().find(|f| text(f, "id") == id);
+    let of = |b: &Json, f: &Json| text(b, "contract") == text(f, "contract");
+    let named = |b: &Json| list.iter().any(|f| of(b, f) && some(closed(f)) && text(f, "id") == text(b, "trade_id"));
+    let order = |b: &Json| -> String { text(b, "text").rsplit_once(':').map_or("", |(_, id)| id).into() };
+    for x in out {
+        let Some(f) = raw(&x.xid).filter(|f| some(closed(f))) else { continue };
+        let own = |b: &&Json| of(b, f) && text(b, "trade_id") == text(f, "id");
+        x.pnl = if book.iter().any(|b| own(&b)) {
+            book.iter().filter(own).fold(0.0, |s, b| s + num(b, "change"))
+        } else {
+            let id = text(f, "order_id");
+            let sum = book.iter().filter(|b| of(b, f) && !named(b) && order(b) == id).fold(0.0, |s, b| s + num(b, "change"));
+            let all = list.iter().filter(|g| text(g, "order_id") == id && !book.iter().any(|b| of(b, g) && text(b, "trade_id") == text(g, "id"))).fold(0.0, |s, g| s + closed(g));
+            sum * closed(f) / all
+        };
+    }
+}
+
 /// The oldest first, as the ledger takes them.
 fn fills<'j>(ms: &Markets, list: impl Iterator<Item = &'j Json<'j>>, spot: bool) -> Vec<Fill> {
     let name = if spot { "currency_pair" } else { "contract" };
@@ -282,6 +310,11 @@ async fn settled(a: &Account, last: &Cell<f64>) {
     }
 }
 
+/// The account book's rows of what closing made.
+fn made_asked() -> Query {
+    Query::default().with("type", "pnl").with("limit", "100")
+}
+
 async fn one(a: &Account, path: &str, query: Query, spot: bool) -> (No, Vec<Reply>) {
     let r = a.get(path, query).await;
     (read(&r, spot).err(), vec![r])
@@ -307,6 +340,7 @@ impl GateDesk {
             spot_due: Cell::new(true),
             wallet_at: Cell::default(),
             wallet_due: Cell::default(),
+            fills_due: Cell::default(),
             slots: RefCell::default(),
             halts: Cell::default(),
         }))
@@ -335,7 +369,11 @@ impl GateDesk {
         }
         let key: Name = format!("{}:{mode}", m.symbol).into();
         let was = l.positions.get(&key);
-        let (size, entry) = (num(p, "size") * m.grid.lot, or(num(p, "entry_price"), was.map_or(0.0, |w| w.entry)));
+        // Pushed in whole contracts: the fraction last listed stays while the rest is the same.
+        let had = was.map_or(0.0, |w| w.size / m.grid.lot);
+        let n = num(p, "size");
+        let n = if pushed && some(n) && n == (had + if had < 0.0 { -1e-9 } else { 1e-9 }).trunc() { had } else { n };
+        let (size, entry) = (n * m.grid.lot, or(num(p, "entry_price"), was.map_or(0.0, |w| w.entry)));
         let now = or(num(p, "mark_price"), or(ms.price(&m.coin), entry));
         let value = or(num(p, "value").abs(), size.abs() * now);
         let cross = if p.get("leverage").is_some() { num(p, "leverage") == 0.0 } else { was.is_none_or(|w| w.cross) };
@@ -410,6 +448,51 @@ impl GateDesk {
                 no = me.read_waits(&a).await.and(no);
             }
             if no.is_some_and(|no| not_now(&no)) {
+                a.unread();
+            }
+        });
+    }
+
+    /// The fills as listed, which put right those pushed. `book`: what closing made.
+    fn take_fills(l: &mut Ledger, ms: &Markets, list: &[Json], book: &[Json]) {
+        let mut all = fills(ms, list.iter(), false);
+        made(list, book, &mut all);
+        l.corrected(&all);
+        l.filled(all);
+    }
+
+    /// The fills pushed: in whole contracts, and without what a close made. It is worked out from what the position was
+    /// held at until the account book says it, a moment later.
+    fn hear_fills(&self, a: &Account, list: &[Json]) {
+        a.keep(|l, ms| {
+            // Less than a contract is cut to none: the list tells of it.
+            let mut all = fills(ms, list.iter().filter(|f| some(num(f, "size"))), false);
+            for x in &mut all {
+                let part = list.iter().find(|f| text(f, "id") == &*x.xid).map_or(0.0, |f| closed(f) / num(f, "size").abs());
+                let entry = l.positions.values().find(|p| p.coin == x.coin && (p.size < 0.0) == x.buy).map_or(0.0, |p| p.entry);
+                if entry > 0.0 && part > 0.0 {
+                    x.pnl = (x.price - entry) * x.size * part * if x.buy { -1.0 } else { 1.0 };
+                }
+            }
+            l.filled(all);
+        });
+        if self.0.fills_due.replace(true) {
+            return;
+        }
+        let me = self.clone();
+        a.go(|a| async move {
+            a.hub.run.sleep(LAG_MS).await;
+            me.0.fills_due.set(false);
+            if a.stopped() {
+                return;
+            }
+            let (trades, book) = (format!("{PERPS}/my_trades"), format!("{PERPS}/account_book"));
+            let got = all(vec![Box::pin(a.get(&trades, Query::default().with("limit", "100"))) as Soon<Reply>, Box::pin(a.get(&book, made_asked()))]).await;
+            let (f, b) = (read(&got[0], false), read(&got[1], false));
+            if let Ok(f) = &f {
+                a.keep(|l, ms| Self::take_fills(l, ms, f.list(), b.as_ref().map_or(&[], |b| b.list())));
+            }
+            if [f.err(), b.err()].into_iter().flatten().any(|no| not_now(&no)) {
                 a.unread();
             }
         });
@@ -575,7 +658,16 @@ impl GateDesk {
             }
             // A person's at the market is Gate's own market order, held to the slippage; an algo's is a limit.
             let price = if slip.is_some() { "0".into() } else { m.grid.px(k.price) };
-            let r = r.text("contract", &m.symbol).num("size", contracts(m, k.size, k.buy)).text("price", &price).text("tif", tif_in(k.tif));
+            let r = r.text("contract", &m.symbol);
+            // Not whole contracts: all of a position that is not, closed as a whole, or the fraction would stay behind.
+            let n = k.size / m.grid.lot;
+            let all = k.reduce_only && slip.is_some() && (n - (n + 0.5).floor()).abs() > 1e-6;
+            let r = match (all, a.ledger.borrow().hedge) {
+                (false, _) => r.num("size", contracts(m, k.size, k.buy)),
+                (_, false) => r.num("size", 0.0).yes("close", true),
+                _ => r.num("size", 0.0).text("auto_size", if k.buy { "close_short" } else { "close_long" }),
+            };
+            let r = r.text("price", &price).text("tif", tif_in(k.tif));
             let r = if k.reduce_only { r.yes("reduce_only", true) } else { r };
             if let Some(slip) = slip { r.text("market_order_slip_ratio", &print(slip)) } else { r }
         };
@@ -795,7 +887,7 @@ impl Desk for GateDesk {
         let list = if let Json::List(l) = r { l.as_slice() } else { std::slice::from_ref(r) };
         match channel {
             "futures.orders" => a.keep(|l, ms| l.tell(list.iter().filter_map(|o| Some(told(o, ms.symbol(text(o, "contract"), false)?))).collect(), None)),
-            "futures.usertrades" => a.keep(|l, ms| l.filled(fills(ms, list.iter(), false))),
+            "futures.usertrades" => self.hear_fills(a, list),
             "futures.positions" => a.keep(|l, ms| {
                 let now = list.iter().filter_map(|p| self.held(l, ms, p, true)).collect();
                 l.hold(ms, now, None);
@@ -827,7 +919,7 @@ impl Desk for GateDesk {
         Box::pin(async move {
             let asked = a.keep(|l, _| l.asking());
             let path = |of: &str| format!("{PERPS}/{of}");
-            let (accounts, positions, orders, waits, trades) = (path("accounts"), path("positions"), path("orders"), path("price_orders"), path("my_trades"));
+            let (accounts, positions, orders, waits, trades, book) = (path("accounts"), path("positions"), path("orders"), path("price_orders"), path("my_trades"), path("account_book"));
             let open = Query::default().with("status", "open");
             let spot = self.has_spot(a) && (self.0.spot_due.get() || !a.line(SPOT_LINE));
             let works: Vec<Soon<(No, Vec<Reply>)>> = vec![
@@ -836,6 +928,7 @@ impl Desk for GateDesk {
                 Box::pin(listed(a, &orders, open.clone(), false)),
                 Box::pin(listed(a, &waits, open, false)),
                 Box::pin(one(a, &trades, Query::default().with("limit", "100"), false)),
+                Box::pin(one(a, &book, made_asked(), false)),
                 Box::pin(async move { (if spot { self.read_spot(a).await } else { None }, Vec::new()) }),
             ];
             let (no, pages): (Vec<No>, Vec<Vec<Reply>>) = all(works).await.into_iter().unzip();
@@ -858,8 +951,9 @@ impl Desk for GateDesk {
                 if no[3].is_none() {
                     self.take_waits(l, ms, &pages[3], asked);
                 }
-                if no[4].is_none() {
-                    l.filled(fills(ms, rows(&parsed(&pages[4], false)), false));
+                if let Some(f) = first(4) {
+                    let book = first(5);
+                    Self::take_fills(l, ms, f.list(), book.as_ref().map_or(&[], |b| b.list()));
                 }
             });
             if no.iter().flatten().any(|no| not_now(no)) {
@@ -1012,6 +1106,10 @@ impl Desk for GateDesk {
     }
 
     fn exits_after(&self) -> bool {
+        true
+    }
+
+    fn closes_all(&self) -> bool {
         true
     }
 

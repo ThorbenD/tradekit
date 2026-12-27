@@ -31,7 +31,7 @@ import { coinsOf, standIns } from './names';
 import { isGuard } from './protect';
 import { markedFills, positionFills } from './position-fills';
 import { coins, pct, price, usd } from './format';
-import { isExit, SPOT_QUOTE, spotPair, VENUE_INFO, VENUE_LIST, type AccountRef, type AlgoState, type Fill } from './protocol';
+import { heldDecimals, isExit, SPOT_QUOTE, spotPair, VENUE_INFO, VENUE_LIST, type AccountRef, type AlgoState, type Fill } from './protocol';
 
 type Shape = ShownTrades['parts'][number];
 
@@ -428,7 +428,7 @@ function shapesOf(
   c: { now: number; bull: string; bear: string; warn: string; accent: string; who: string; net: string; ground: string },
 ): Shape[] {
   const out: Shape[] = [];
-  const dec = trade.markets()[placeOf(a)]?.get(coin)?.szDecimals ?? 4;
+  const dec = heldDecimals(a.venue, coin, trade.markets()[placeOf(a)]?.get(coin));
   const { fills, hide } = chartPrefs();
   const amt = (sz: number) => (hide ? HIDDEN : coins(sz, dec));
   const ahead = c.now + AHEAD;

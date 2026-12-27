@@ -40,9 +40,9 @@ fn row() -> Row {
     Row::default()
 }
 
-/// Contracts as coins.
+/// Contracts as coins, fractions of one too: some are held in tenths.
 pub fn coins(m: &Market, contracts: f64) -> f64 {
-    round_to(contracts * m.grid.lot, m.grid.sz_decimals)
+    round_to(contracts * m.grid.lot, m.grid.sz_decimals + 4)
 }
 
 /// Coins as signed whole contracts.
@@ -152,6 +152,12 @@ impl Wait {
         if self.limit > 0.0 { self.m.grid.px(self.limit) } else { "0".into() }
     }
 
+    /// Its size: a fraction of a contract goes in a field of its own, which Gate puts before the other.
+    fn sized(&self, r: Row) -> Row {
+        let r = r.num("size", self.size.trunc());
+        if self.size == self.size.trunc() { r } else { r.text("amount", &print(self.size)) }
+    }
+
     /// What closes a whole position, in its words.
     fn closing(&self, r: Row) -> Row {
         let r = if self.close { r.yes("close", true) } else { r };
@@ -160,7 +166,7 @@ impl Wait {
 
     /// As it is asked for, `id` tradoor's name for it.
     pub fn body(&self, id: &str) -> Row {
-        let initial = self.closing(row().text("contract", &self.m.symbol).num("size", self.size).text("price", &self.limit()).text("tif", &self.tif));
+        let initial = self.closing(self.sized(row().text("contract", &self.m.symbol)).text("price", &self.limit()).text("tif", &self.tif));
         let initial = if self.reduce { initial.yes("reduce_only", true) } else { initial }.text("text", id);
         let when = row().num("strategy_type", self.strategy).num("price_type", self.by).text("price", &self.m.grid.px(self.trigger)).num("rule", if self.rise { 1.0 } else { 2.0 });
         let when = if self.expires > 0.0 { when.num("expiration", self.expires) } else { when };
@@ -171,7 +177,7 @@ impl Wait {
     /// The one there as Gate's `number`, changed to this. Gate wants the number as a number, and it is past what a page
     /// holds in one: it goes digit for digit.
     pub fn change(&self, number: &str) -> Row {
-        self.closing(row().raw("order_id", number).num("size", self.size).text("price", &self.limit()).text("trigger_price", &self.m.grid.px(self.trigger)).num("price_type", self.by))
+        self.closing(self.sized(row().raw("order_id", number)).text("price", &self.limit()).text("trigger_price", &self.m.grid.px(self.trigger)).num("price_type", self.by))
     }
 
     /// As an open order. One of a whole position has no size of its own: it is that of the one `held` that it closes.

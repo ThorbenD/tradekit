@@ -17,7 +17,7 @@ import { MMR_BAD, MMR_WARN, mmrText } from '../trade/mmr';
 import { waitingExits } from '../trade/waiting-exits';
 import { fundingWhileOpen, realizedOf } from '../trade/realized';
 import { coins, pct, price, usd } from '../trade/format';
-import { baseOf, futuresMoney, isExit, isSpot, isUsdc, LEFT, PAPER_ID, spotOn, VENUE_INFO, type AccountRef, type Fill, type FundingPay, type Holding, type OpenOrder, type PastOrder, type Position } from '../trade/protocol';
+import { heldDecimals, baseOf, futuresMoney, isExit, isSpot, isUsdc, LEFT, PAPER_ID, spotOn, VENUE_INFO, type AccountRef, type Fill, type FundingPay, type Holding, type OpenOrder, type PastOrder, type Position } from '../trade/protocol';
 import { tickerOf } from '../trade/names';
 import { Opening } from '../trade/Opening';
 import '../trade/trade.css';
@@ -391,7 +391,7 @@ export default function PositionsPanel(props: { panel: PositionsPanelState; extr
 }
 
 const marketOf = (a: AccountRef, coin: string) => trade.markets()[placeOf(a)]?.get(coin);
-const dec = (a: AccountRef, coin: string) => marketOf(a, coin)?.szDecimals ?? 4;
+const dec = (a: AccountRef, coin: string) => heldDecimals(a.venue, coin, marketOf(a, coin));
 const mark = (a: AccountRef, coin: string) => {
   const b = trade.books()[placeOf(a)]?.[coin];
   return b && b.bid > 0 && b.ask > 0 ? (b.bid + b.ask) / 2 : null;

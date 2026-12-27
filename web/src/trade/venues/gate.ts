@@ -13,7 +13,7 @@
  * orders), the account's figures — and reads the account afresh when the
  * socket says something changed.
  *
- * Sizes are whole contracts on Gate (BTC's is 0.0001 BTC); tradoor speaks in
+ * Sizes are contracts on Gate (BTC's is 0.0001 BTC), sent whole and read with their fractions, which only REST tells; tradoor speaks in
  * coins and turns them into contracts here. Every order carries tradoor's
  * partner id, `X-Gate-Channel-Id`: in the socket's `req_header`, and added by
  * the server on REST.
@@ -359,6 +359,31 @@ export class GateHub implements Hub {
   }
 }
 
+/**
+ * What each closing fill made, by its id, from the account book's `pnl` rows: a fill of Gate's says nothing of it
+ * (2026-12-27). A row names its fill; one that names none of these but their order is shared among what the order closed.
+ */
+export function madeOf(fills: any[], book: any[]): Map<string, number> {
+  const out = new Map<string, number>();
+  const closing = fills.filter((f) => num(f.close_size) !== 0);
+  const ids = new Map(closing.map((f) => [`${f.contract} ${f.id}`, String(f.id)]));
+  const rest = new Map<string, number>();
+  for (const b of book) {
+    if (b.type !== undefined && b.type !== 'pnl') continue;
+    const id = ids.get(`${b.contract} ${b.trade_id}`);
+    const order = /:(\d+)$/.exec(String(b.text ?? ''))?.[1];
+    if (id !== undefined) out.set(id, (out.get(id) ?? 0) + num(b.change));
+    else if (order) rest.set(order, (rest.get(order) ?? 0) + num(b.change));
+  }
+  const closed = (f: any) => Math.min(Math.abs(num(f.close_size)), Math.abs(num(f.size)));
+  for (const [order, sum] of rest) {
+    const of = closing.filter((f) => String(f.order_id) === order && !out.has(String(f.id)));
+    const all = of.reduce((n, f) => n + closed(f), 0);
+    for (const f of of) out.set(String(f.id), (sum * closed(f)) / all);
+  }
+  return out;
+}
+
 /** Decimals a step has: 0.0001 → 4, 10 → 0. */
 export const decimals = (step: number): number => {
   if (!(step > 0) || step >= 1) return 0;
@@ -433,6 +458,11 @@ export class GateConn implements Conn {
   });
   /** Its spot side: orders, fills and coins of its own, joined to these. */
   private spot: GateSpot;
+  /** What each side was last held at, by coin and side: what a close just told of is measured from. */
+  private entries = new Map<string, number>();
+  /** The fills read afresh, a moment after the socket told of some: it cuts them to whole contracts, and Gate tells what
+   *  a close made in its account book alone. */
+  private refill = throttle(1000, () => void this.readTrades());
   /** The account read afresh, once, a moment after the socket says something changed. */
   private refresh = throttle(300, () => void this.readAccount());
 
@@ -602,18 +632,25 @@ export class GateConn implements Conn {
   private async snapshot() {
     if (this.ref.mode !== 'trade') return;
     const asked = this.lists.asking();
-    const [orders, fills, triggers] = await Promise.all([this.rest('GET', '/orders', { status: 'open', limit: 100 }), this.rest('GET', '/my_trades', { limit: 100 }), this.readTriggerOrders(), this.readAccount()]);
+    const [orders, no2, triggers] = await Promise.all([this.rest('GET', '/orders', { status: 'open', limit: 100 }), this.readTrades(), this.readTriggerOrders(), this.readAccount()]);
     if (!orders.error) this.readOrders(orders.data ?? [], asked, true);
-    if (!fills.error) this.readFills(fills.data ?? []);
-    const no = orders.error ?? fills.error;
+    const no = orders.error ?? no2;
     if (!this.stopped) no ? this.page.failed(no) : this.page.came();
     // A part left unread stays so until something is said of it: read again, unless it is being read every 3 s.
-    if (![orders.error, fills.error, triggers].some((no) => no && notNow(no))) this.unread = 0;
+    if (![orders.error, no2, triggers].some((no) => no && notNow(no))) this.unread = 0;
     else if (!this.again && !this.poller && !this.stopped)
       this.again = setTimeout(() => {
         this.again = 0;
         void this.snapshot();
       }, [1000, 3000, 10_000][Math.min(this.unread++, 2)]) as unknown as number;
+  }
+
+  /** The latest fills, with what each close made. */
+  private async readTrades(): Promise<string | null> {
+    if (this.ref.mode !== 'trade' || this.stopped) return null;
+    const [fills, book] = await Promise.all([this.rest('GET', '/my_trades', { limit: 100 }), this.rest('GET', '/account_book', { type: 'pnl', limit: 100 })]);
+    if (!fills.error) this.readFills(fills.data ?? [], book.error ? [] : (book.data ?? []));
+    return fills.error ?? book.error;
   }
 
   /** The account's figures and positions, over REST: Gate's pushes carry changes, not the figures. */
@@ -647,7 +684,8 @@ export class GateConn implements Conn {
   private behind(list: any[]): boolean {
     for (const [key, told] of this.sizesTold) {
       if (Date.now() - told.at > 5000) this.sizesTold.delete(key);
-      else if (num(list.find((p) => `${p.contract}:${p.mode}` === key)?.size) !== told.size) return true;
+      // Told in whole contracts, and listed with the fraction.
+      else if (Math.trunc(num(list.find((p) => `${p.contract}:${p.mode}` === key)?.size)) !== Math.trunc(told.size)) return true;
     }
     return false;
   }
@@ -658,6 +696,7 @@ export class GateConn implements Conn {
       const m = this.hub.byContract.get(p.contract);
       if (!m || !num(p.size)) continue;
       const size = num(p.size) * m.q;
+      this.entries.set(`${m.coin} ${size > 0}`, num(p.entry_price));
       const cross = num(p.leverage) === 0;
       const leverage = cross ? num(p.cross_leverage_limit) : num(p.leverage);
       const value = Math.abs(num(p.value)) || Math.abs(size) * num(p.mark_price);
@@ -697,7 +736,7 @@ export class GateConn implements Conn {
     if (m.event !== 'update' || !m.result) return;
     const list = Array.isArray(m.result) ? m.result : [m.result];
     if (m.channel === 'futures.orders') this.readOrders(list);
-    else if (m.channel === 'futures.usertrades') this.readFills(list);
+    else if (m.channel === 'futures.usertrades') (this.readFills(list), this.refill());
     else if (m.channel === 'futures.autoorders') this.triggersTold();
     if (m.channel === 'futures.positions') for (const p of list) if (p.size !== undefined && p.mode) this.sizesTold.set(`${p.contract}:${p.mode}`, { size: num(p.size), at: Date.now() });
     // Positions and balance pushes carry what changed, not all of it: the account is read afresh.
@@ -811,15 +850,21 @@ export class GateConn implements Conn {
     this.changed();
   }
 
-  private readFills(list: any[]) {
+  /** Fills pushed; or as listed, with the account book's rows of what closing made (`book`), which put right the pushed. */
+  private readFills(list: any[], book?: any[]) {
     const fresh: Fill[] = [];
+    const made = book && madeOf(list, book);
     for (const f of list) {
       const m = this.hub.byContract.get(f.contract);
       const tid = this.idOf(`x${f.id}`);
       if (!m) continue;
       const size = num(f.size);
       const buy = size > 0;
-      const closing = num(f.close_size) !== 0;
+      // Less than a contract, cut to none as it was pushed: the list tells of it in a moment.
+      if (!size) continue;
+      const closed = Math.min(Math.abs(num(f.close_size)), Math.abs(size)) * m.q;
+      const closing = closed > 0;
+      const entry = this.entries.get(`${m.coin} ${!buy}`) ?? 0;
       fresh.push({
         coin: m.coin,
         price: num(f.price),
@@ -827,7 +872,7 @@ export class GateConn implements Conn {
         buy,
         time: Math.trunc(num(f.create_time_ms) || num(f.create_time) * 1000),
         dir: `${closing ? 'Close' : 'Open'} ${closing === buy ? 'Short' : 'Long'}`,
-        pnl: 0,
+        pnl: made ? (made.get(String(f.id)) ?? 0) : closing && entry > 0 ? (num(f.price) - entry) * closed * (buy ? -1 : 1) : 0,
         fee: Math.abs(num(f.fee)),
         oid: this.idOf(String(f.order_id)),
         tid,
@@ -835,6 +880,18 @@ export class GateConn implements Conn {
         crossed: f.role === 'taker',
         ...(f.text ? { cloid: String(f.text) } : {}),
       });
+    }
+    if (book) {
+      const now = new Map(fresh.map((f) => [f.tid, f]));
+      let any = false;
+      this.state.fills = this.state.fills.map((f) => {
+        const x = now.get(f.tid);
+        // One the book says nothing of keeps what was worked out for it.
+        if (!x || (x.size === f.size && (x.pnl === f.pnl || !x.pnl))) return f;
+        any = true;
+        return { ...f, size: x.size, fee: x.fee, pnl: x.pnl || f.pnl };
+      });
+      if (any) this.changed();
     }
     this.addFills(fresh);
   }
@@ -960,6 +1017,14 @@ export class GateConn implements Conn {
   /** How often the kill switch was pressed. */
   private halts = 0;
 
+  /** Whether a reduce-only order at the market takes all of a position that is not whole contracts: closed as a whole,
+   *  or the fraction would stay behind. */
+  private takesAll(m: Market, req: OrderRequest): boolean {
+    if (!req.reduceOnly || req.kind !== 'market' || !(req.size > 0)) return false;
+    const held = Math.abs(this.state.positions.find((p) => p.coin === m.coin && p.size < 0 === req.buy)?.size ?? 0) / m.q;
+    return Math.abs(held - Math.round(held)) > 1e-6 && req.size / m.q >= Math.floor(held) - 1e-6;
+  }
+
   /** `left`: told what a market order did not fill, in contracts, where Gate's answer says. */
   async place(req: OrderRequest, left?: (contracts: number) => void): Promise<string | null> {
     if (isSpot(req.coin)) {
@@ -972,9 +1037,10 @@ export class GateConn implements Conn {
     const halts = this.halts;
     const book = await this.hub.best(req.coin).catch(() => this.hub.books[req.coin]);
     if (this.halts !== halts) return HALTED;
+    const all = this.takesAll(m, req);
     const size = this.contracts(m, req.size, req.buy);
-    if (Math.abs(size) < m.minContracts) return `Below ${m.coin}'s smallest size on Gate, ${m.minContracts * m.q}`;
-    const coins = Math.abs(size) * m.q;
+    if (!all && Math.abs(size) < m.minContracts) return `Below ${m.coin}'s smallest size on Gate, ${m.minContracts * m.q}`;
+    const coins = all ? +req.size.toFixed(12) : Math.abs(size) * m.q;
     if (req.kind === 'stop' || req.kind === 'stopLimit') return this.stop(m, req, size, book);
     const ref = req.kind === 'market' ? (req.buy ? (book?.ask ?? 0) : (book?.bid ?? 0)) : (req.price ?? 0);
     const no = guard(m, book, req.buy, coins, ref, g, !!req.reduceOnly);
@@ -982,7 +1048,8 @@ export class GateConn implements Conn {
     if ((req.tp || req.sl) && req.kind !== 'market') return 'Gate keeps a TP / SL on the position: place it from the position once the entry fills';
     const order = {
       contract: m.contract,
-      size,
+      size: all ? 0 : size,
+      ...(all ? this.whole(!req.buy) : {}),
       price: req.kind === 'market' ? '0' : this.px(m, req.price ?? 0),
       tif: req.kind === 'market' ? 'ioc' : (TIF_IN[req.tif ?? 'Gtc'] ?? 'gtc'),
       text: textId(),
@@ -1081,7 +1148,9 @@ export class GateConn implements Conn {
     return {
       initial: {
         contract: m.contract,
-        size: whole ? 0 : num(i.size),
+        // A fraction of a contract goes in a field of its own, which Gate puts before the other.
+        size: whole ? 0 : Math.trunc(num(i.size)),
+        ...(whole || Number.isInteger(num(i.size)) ? {} : { amount: String(num(i.size)) }),
         price: this.limitOf(m, t, price),
         tif: i.tif || (num(i.price) > 0 ? 'gtc' : 'ioc'),
         ...(whole ? (i.auto_size ? { auto_size: i.auto_size } : /long|short/.test(type) ? this.whole(/long/.test(type)) : { close: true }) : {}),

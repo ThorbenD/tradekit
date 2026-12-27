@@ -477,6 +477,12 @@ fn room(limits: &crate::limits::Limits, x: &Exchange, s: &Signed, who: &str) -> 
     limits.take_each(&of, if read { FOR_ORDERS } else { 0.0 })
 }
 
+/// Gate cuts a size to whole contracts unless it is asked for the fractions, 5.2 read as 5 (2026-12-27). Reads alone
+/// ask: an order goes as it always has.
+fn exact(exchange: &str, method: &str) -> Option<(&'static str, &'static str)> {
+    (exchange == "gate" && method == "GET").then_some(("X-Gate-Size-Decimal", "1"))
+}
+
 /// `POST /api/trade/{exchange}`: one signed request, carried and answered with the exchange's own status and body.
 pub async fn carry(State(state): State<AppState>, Path(name): Path<String>, headers: HeaderMap, Json(s): Json<Signed>) -> ApiResult<Response> {
     if !crate::presence::may_trade(&state, &headers, Some(&name)).await {
@@ -502,6 +508,9 @@ pub async fn carry(State(state): State<AppState>, Path(name): Path<String>, head
     }
     for (k, v) in x.fixed {
         req = req.header(*k, *v);
+    }
+    if let Some((k, v)) = exact(x.name, &s.method) {
+        req = req.header(k, v);
     }
     if let (true, Some((k, v))) = (s.demo, x.demo_header) {
         req = req.header(k, v);
@@ -716,6 +725,12 @@ mod tests {
         let mut s = signed(g, "POST", "/api/v4/futures/usdt/orders");
         s.headers.insert("X-Gate-Channel-Id".into(), "someone".into());
         assert!(refuse(g, &s).is_some());
+    }
+
+    #[test]
+    fn gate_is_read_with_the_fractions_of_a_contract() {
+        assert_eq!(exact("gate", "GET"), Some(("X-Gate-Size-Decimal", "1")));
+        assert!(exact("gate", "POST").is_none() && exact("bybit", "GET").is_none());
     }
 
     #[test]
