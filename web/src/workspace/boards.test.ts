@@ -66,7 +66,7 @@ Deno.test('day board: a 15m chart with the heatmap, a 5m footprint and a 1h char
   assertEquals(charts.map((c) => c.timeframe), ['15m', '5m', '1h']);
   const [main, footprint, hour] = charts as [ChartPanelState, ChartPanelState, ChartPanelState];
   assertEquals(main.heat, true);
-  for (const s of ['fx-tradoor.htflevels:1:1:1:1:0', 'sessions', 'svp:1', 'vwap:0:1:2', 'liqmap:1', `oi:${VELO8_OI}`, 'fx-tradoor.velofunding', 'fx-tradoor.velopremium', 'fx-tradoor.veloliquidations', 'fx-tradoor.wavetrendmtf']) assert(studies(main).includes(s), `15m holds ${s}`);
+  for (const s of ['fx-tradoor.htflevels:1:1:1:1:0', 'sessions', 'svp:1:10:800:70:30:0:1:1:1:1:0:1:1', 'vwap:0:1:2', 'liqmap:1', `oi:${VELO8_OI}`, 'fx-tradoor.velofunding', 'fx-tradoor.velopremium', 'fx-tradoor.veloliquidations', 'fx-tradoor.wavetrendmtf']) assert(studies(main).includes(s), `15m holds ${s}`);
   assertEquals([footprint.footprint, footprint.footprintProfile, footprint.footprintValueArea], [true, true, true]);
   assert(studies(hour).includes('supertrend:10:3') && studies(hour).includes('ema:200'), '1h: SuperTrend and the 200 EMA');
 });

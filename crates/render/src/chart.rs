@@ -7,7 +7,7 @@ use tradoor_core::indicators::Series;
 use tradoor_core::format::{format_billions, format_compact, format_countdown, format_price, format_turnover, price_precision};
 use tradoor_core::live::LiveBar;
 use tradoor_core::indicators::profile::{shares, value_area, value_area_by_rows};
-use tradoor_core::indicators::session_volume::{session_profiles, sessions, standing, SessionProfile, Standing};
+use tradoor_core::indicators::session_volume::{naked_pocs, session_profiles, sessions, standing, SessionProfile, Standing};
 use tradoor_core::indicators::bar_delta;
 use tradoor_core::studies::{anchor_period, compute_study_with, idle_study, open_interest_live, parse_studies, ComputedStudy, Group, LineStyle, LineType, Pattern, StudyFill, StudyInputs, StudyKind, StudySpec, Tone, source_price, FROM_EDGE, RIGHT_EDGE};
 use tradoor_core::time::DAY;
@@ -4202,6 +4202,21 @@ impl Chart {
             }
             if let Some(c) = point {
                 f.hline(x0, x1, y(p.poc_price()), 2.0, c);
+            }
+        }
+        // Naked POCs: each finished session's point of control that price has not been back to, run on
+        // until the bar that reaches it, or to the edge, named while it is still open.
+        if let Some(c) = point.filter(|_| param(12, 0.0) == 1.0 && !self.styles.of(id, "naked").off) {
+            let c = self.styles.of(id, "naked").color.unwrap_or(c);
+            for n in naked_pocs(&self.session_profiles, &self.candles) {
+                let (x0, x1) = (self.x_of_time(n.from), n.to.map_or(pane.plot.w, |t| self.x_of_time(t)));
+                if x1 < 0.0 || x0 > pane.plot.w {
+                    continue;
+                }
+                f.dashed_line(x0.max(0.0), y(n.price), x1, y(n.price), 1.0, c, 4.0, 3.0);
+                if names && n.to.is_none() {
+                    f.text(pane.plot.w - 4.0, y(n.price) - 3.0, "nPOC", c, Align::Right, Baseline::Bottom, size, None, Some(pane.plot));
+                }
             }
         }
         let Some(before) = &self.prior_session else { return };

@@ -41,6 +41,8 @@ const LIQUIDATIONS = 'fx-tradoor.veloliquidations';
 const WAVETREND = 'fx-tradoor.wavetrendmtf';
 const SUPERTREND = 'supertrend:10:3';
 const MACD = 'macd:12:26:9';
+/** Session profiles by Asia, Europe and US, with the defaults up to the last parameter: naked POCs on. */
+const SVP_DAY = 'svp:1:10:800:70:30:0:1:1:1:1:0:1:1';
 /** HTF Levels: previous day H/L, previous week H/L, daily, weekly and monthly open, in that order of its ticks. */
 const HTF_SWING = 'fx-tradoor.htflevels:0:1:0:1:1';
 const HTF_DAY = 'fx-tradoor.htflevels:1:1:1:1:0';
@@ -80,7 +82,7 @@ export const BOARDS: readonly Board[] = [
     name: 'Day BTC',
     note: 'Fifteen minutes on the order book heatmap, sessions and their profiles, over open interest, funding, premium, liquidations and WaveTrend; a five-minute footprint and the hour beside it',
     build: () => {
-      const main = chart('15m', ['sessions', 'svp:1', 'vwap:0:1:2', 'liqmap:1', OI, FUNDING, PREMIUM, LIQUIDATIONS, WAVETREND, HTF_DAY], { legendShut: false, heat: true, phoneFold: DAY_PHONE, paneWeights: 'price:5,oi:1,fx0:0.7,fx1:0.7,fx2:0.8,fx3:1' });
+      const main = chart('15m', ['sessions', SVP_DAY, 'vwap:0:1:2', 'liqmap:1', OI, FUNDING, PREMIUM, LIQUIDATIONS, WAVETREND, HTF_DAY], { legendShut: false, heat: true, phoneFold: DAY_PHONE, paneWeights: 'price:5,oi:1,fx0:0.7,fx1:0.7,fx2:0.8,fx3:1' });
       const footprint = chart('5m', [], { footprint: true, footprintProfile: true, footprintValueArea: true });
       const hour = chart('1h', [EMA200, SUPERTREND, WAVETREND], { paneWeights: 'price:3,fx0:1' });
       return { root: split('row', [0.58, 0.42], [cell(main), split('column', [0.6, 0.4], [cell(footprint), cell(hour)])]), panels: byId(main, footprint, hour) };
