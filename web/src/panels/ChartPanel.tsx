@@ -45,7 +45,7 @@ import { WatchlistToggle } from '../components/WatchlistToggle';
 import { liquidationVenues } from '../lib/liquidation-venues';
 import { formatAlertTime, formatClock, formatDateTime, formatFileTime, timeZone, zoneLabel } from '../lib/timezone';
 import { dropOwner, dropStudyPane, numberOf, plotStyle, serializeStyles, splitList, withoutLayer } from '../lib/study-style';
-import { weightsSent } from '../lib/pane-weights';
+import { keptOrder, weightsSent } from '../lib/pane-weights';
 import { NAKED_TIP, serializeTpo, TPO_PRESET_TIPS, TPO_PRESETS, tpoPreset, tpoValue, withTpoPreset, withTpoValue } from '../lib/tpo-settings';
 import { isRatio, symbolOf, venueLabel } from '../lib/markets';
 import { publishStudies } from '../lib/chart-studies';
@@ -2771,7 +2771,7 @@ function ChartPanelMount(props: ChartPanelProps & { lost: () => void }) {
           <Show when={doc.theme[WATERMARK.on] === '1' && axisX() > 0 && paneShown('price')}>
             <Watermark market={market()} timeframe={timeframe()} left={plotLeft()} width={axisX()} top={priceTop()} height={priceBottom() - priceTop()} />
           </Show>
-          <div class="legend" style={{ left: plotLeft() ? `${plotLeft() + 6}px` : undefined, top: priceTop() ? `${priceTop() + 4}px` : undefined, display: paneShown('price') ? undefined : 'none' }}>
+          <div class="legend" style={{ left: plotLeft() ? `${plotLeft() + 6}px` : undefined, 'max-width': axisX() > 0 ? `${Math.max(0, axisX() - 24)}px` : undefined, top: priceTop() ? `${priceTop() + 4}px` : undefined, display: paneShown('price') ? undefined : 'none' }}>
             <div class="line">
               <span class="title" classList={{ inuse: props.paired && !props.barless }}>{symbolOf(market())}</span>
               <span class="dim where">
@@ -2837,7 +2837,7 @@ function ChartPanelMount(props: ChartPanelProps & { lost: () => void }) {
             {(group) => (
               <>
                 <Show when={!props.panel.legendShut}>
-                  <div class="legend pane-legend" style={{ top: `${(paneTops().get(group) ?? 0) + 3}px`, left: plotLeft() ? `${plotLeft() + 6}px` : undefined }}>
+                  <div class="legend pane-legend" style={{ top: `${(paneTops().get(group) ?? 0) + 3}px`, left: plotLeft() ? `${plotLeft() + 6}px` : undefined, 'max-width': axisX() > 0 ? `${Math.max(0, axisX() - 24)}px` : undefined }}>
                     <For each={listedIn(group)}>{(s) => studyRow(s)}</For>
                   </div>
                 <div class="pane-tools" classList={{ open: toolsOpen() === group }} style={{ top: `${(paneTops().get(group) ?? 0) + 3}px`, left: `${plotRight() - 4}px` }} onPointerDown={(e) => e.stopPropagation()}>
@@ -3162,7 +3162,7 @@ function ChartPanelMount(props: ChartPanelProps & { lost: () => void }) {
       </div>
 
       <Show when={studyEditing()?.panelId === id && studyEditing()!.id} keyed>
-        {(target) => <StudySettings panel={props.panel} target={target} meta={(study) => studies().find((s) => s.id === study)} all={studies} anchor={box} onClose={() => setStudyEditing(null)} />}
+        {(target) => <StudySettings panel={props.panel} target={target} meta={(study) => studies().find((s) => s.id === study)} all={studies} order={() => keptOrder(props.panel.paneWeights, stacking())} anchor={box} onClose={() => setStudyEditing(null)} />}
       </Show>
       {/* Keyed on the id, not the alert: the list is reloaded now and then, and
           a fresh copy of the same alert must not start the dialog over. */}

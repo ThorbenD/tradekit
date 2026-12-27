@@ -36,7 +36,7 @@ const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v
 const UNSET: Record<string, string> = { lastUp: 'bull', lastDown: 'bear' };
 const theme = (name: string): string => doc.theme[name] || (UNSET[name] ? theme(UNSET[name]!) : CHART_THEME.find((t) => t.name === name)?.value ?? '#000000');
 
-export function StudySettings(props: { panel: ChartPanelState; target: string; meta(id: string): StudyMeta | undefined; all?(): StudyMeta[]; anchor: HTMLElement; onClose(): void }) {
+export function StudySettings(props: { panel: ChartPanelState; target: string; meta(id: string): StudyMeta | undefined; all?(): StudyMeta[]; order?(): string; anchor: HTMLElement; onClose(): void }) {
   const originalStyles = untrack(() => props.panel.studyStyles ?? {});
   const originalPane = untrack(() => paneOf(props.panel.studyPanes, props.target));
   const kind = props.target.split(':')[0]!;
@@ -470,7 +470,7 @@ export function StudySettings(props: { panel: ChartPanelState; target: string; m
               <>
                 <Show when={movable()}>
                   <SettingRow label="Pane" tip="Its own pane, the candles, or the pane of another indicator, each line on a scale of its own there">
-                    <select class="dinput" aria-label={tl('Pane')} onChange={(e) => patch({ studyPanes: withStudyPane(props.panel.studyPanes, current(), e.currentTarget.value || undefined) })}>
+                    <select class="dinput" aria-label={tl('Pane')} onChange={(e) => patch({ studyPanes: withStudyPane(props.panel.studyPanes, current(), e.currentTarget.value || undefined), paneWeights: props.order?.() ?? props.panel.paneWeights })}>
                       <For each={panes()}>
                         {([value, name]) => (
                           <option value={value} selected={(paneOf(props.panel.studyPanes, current()) ?? '') === value}>
