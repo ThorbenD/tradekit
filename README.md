@@ -70,7 +70,7 @@ https://github.com/user-attachments/assets/b2c01779-4422-43ef-a779-b952d131a8eb
 
 **✏️ 62 drawing tools.** Fibonacci, channels, pitchforks, Gann, anchored VWAP, volume profiles, long and short positions, kept with the market on every chart of it.
 
-**🎯 Orders from the chart.** A ticket, the chart, the DOM and hotkeys send your orders to your own exchange account. They are signed in your browser, and the secret key never leaves it.
+**🎯 Orders from the chart.** A ticket, the chart, the DOM and hotkeys send your orders to your own exchange account. They are signed in your browser, and a secret key you paste never leaves it.
 
 **📓 Journal and training.** Every position you draw becomes a trade that price settles, and a paper account trades Binance's perpetuals at live prices.
 
@@ -428,7 +428,7 @@ Reload the page afterwards. If a tab still shows the old version, a hard reload 
 
 **Bots are optional.** With `TRADOOR_TELEGRAM_TOKEN` or the Discord keys set, Telegram or Discord can be linked to your account in Settings to receive alerts. They are never used to sign in. Browser push alerts need no keys.
 
-**Secret keys and wallet keys** for the order system never reach the server, in local mode or not. Bitget and Gate requests pass through it with the API key and, for Bitget, its passphrase; it keeps neither. The keys are encrypted in the browser that added them, and the browser only allows that on HTTPS or on `localhost`/`127.0.0.1`. A phone opening the server as `http://192.168.x.x` can chart but cannot add a trading account; HTTPS in front fixes that.
+**Secret keys you paste and wallet keys** for the order system never reach the server, in local mode or not. The one exception is a key made with Connect with Bybit, which the server hands to your browser once and does not keep. Bitget and Gate requests pass through it with the API key and, for Bitget, its passphrase; it keeps neither. The keys are encrypted in the browser that added them, and the browser only allows that on HTTPS or on `localhost`/`127.0.0.1`. A phone opening the server as `http://192.168.x.x` can chart but cannot add a trading account; HTTPS in front fixes that.
 
 ## How it's built
 
@@ -562,7 +562,7 @@ You only need a key to trade from tradoor. Charts, alerts, the journal and Train
 
 - It is kept in your browser, encrypted, and only the part of the page that signs orders can open it. It is opened for one signature and wiped again.
 - Unlocking it takes this browser and your signed-in tradoor account together. A lock password of your own can be added on top; nobody can recover that password, us included.
-- **The secret never leaves your browser.** tradoor's server never receives it and cannot place an order without you.
+- **A secret you paste never leaves your browser.** tradoor's server never receives it and cannot place an order without you. With Connect with Bybit, Bybit gives the new key to the server, which hands it to your browser once and keeps nothing.
 - Bitget and Gate do not accept orders straight from a web page, and a Bybit key made for tradoor works from tradoor's server alone, so the signed request passes through tradoor's server. It carries the API key's id, Bitget's passphrase and a signature good for that one request, never the secret. The server passes it on and keeps none of it.
 - Hyperliquid's agent key cannot withdraw, and tradoor's Lighter signer cannot sign a withdrawal or a transfer.
 
@@ -631,14 +631,18 @@ charted and traded the same way.
 
 - **Not advice.** Nothing it shows is advice, an offer, or a recommendation to buy, sell or hold anything: not its charts, indicators, colours, arrows, signals, alerts, screener, liquidation map or backtests, not Training, not the scripts, layouts and messages people share, and not any screenshot or example here.
 - **It manages nothing.** It never holds, moves or manages your funds. Your money and your positions are at your exchange, under your agreement with that exchange. Tradoor Terminal is not a party to your trades.
-- **Orders are yours.** Each one is sent on your instruction, including those an algo, a hotkey, a stop or a protection setting sends after you turned it on. Any of them can fail, arrive late, fill in part or fill at another price. Stops and liquidation protection do not guarantee a price or prevent a loss. Check your orders and positions at the exchange itself.
-- **Your keys are yours.** You decide which keys to make, what they may do and where to keep them, and you answer for their use. See [Keeping your keys safe](#keeping-your-keys-safe).
+- **Orders are yours.** Each one is sent on your instruction, including those an algo, a hotkey, a stop or a protection setting sends after you turned it on. Any of them can fail, arrive late, fill in part or fill at another price. Stops and liquidation protection do not guarantee a price or prevent a loss. Check your orders and positions at the exchange itself: if tradoor shows something different, the exchange is right.
+- **Some tools need the page open.** Chase, TWAP and liquidation protection run in your browser. They stop when the tab closes or reloads, the device sleeps or the connection drops, and can leave you part filled or with an order still resting at the exchange.
+- **Connected accounts are live.** Unless you use Training or an exchange's test network, every order uses real money. Some requests pass through tradoor's server on their way to the exchange, so an outage there can delay or stop them.
+- **Your keys are yours.** You decide which keys to make, what they may do and where to keep them, and you answer for their use. Never give tradoor a key that can withdraw, and delete a key at the exchange when you stop using it. See [Keeping your keys safe](#keeping-your-keys-safe).
 - **The past promises nothing.** Signals, backtests and paper trades describe what a set of rules did with past or pretend orders. They are not a forecast.
 - **Data as it comes.** Prices, order books, trades and liquidations come from the exchanges and others, and can be late, incomplete or wrong. Some figures are estimates. The software can have bugs, and the site can be slow or unavailable, also while you have a position open.
 - **Your risk.** Trading crypto and derivatives can lose everything you put in, and with leverage it can happen in seconds. Do not trade what you cannot afford to lose. If you need advice, ask a licensed professional.
-- **Links are not endorsements.** An exchange being listed, connected or linked, by a referral link too, does not mean it is recommended, checked or safe. Referral links, and orders sent through tradoor on some exchanges, may earn tradoor a share of the fees.
-- **Where you live.** Not every exchange or product is allowed in every country. Knowing and following the laws, exchange terms and taxes that apply to you is up to you.
+- **Links are not endorsements.** An exchange being listed, connected or linked, by a referral link too, does not mean it is recommended, checked or safe. Exchange names and logos belong to their owners. Referral links, and orders sent through tradoor on some exchanges, may earn tradoor a share of the fees.
+- **Adults only, and where you live.** tradoor is not meant for anyone under 18. Not every exchange or product is allowed in every country. Knowing and following the laws, exchange terms and taxes that apply to you is up to you.
 - **No warranty, no liability.** The software comes as is, with no warranty of any kind. To the extent the law allows, its authors are not liable for any loss or damage from using it or being unable to use it, as sections 15 and 16 of the [license](LICENSE) set out.
+
+The [Terms of Service](https://tradoorterminal.com/terms.html) and the [Privacy Policy](https://tradoorterminal.com/privacy.html) apply to tradoorterminal.com as well.
 
 If you do not agree with this, do not use Tradoor Terminal to trade.
 
