@@ -2,7 +2,7 @@
 //! done. A candle's are read from the exchange just after it closes; a volume over a level can be met while its candle
 //! forms, under one only once it has closed.
 
-use std::cell::Cell;
+use crate::cell::Cell;
 use std::rc::Rc;
 
 use super::spec::{sure, there};

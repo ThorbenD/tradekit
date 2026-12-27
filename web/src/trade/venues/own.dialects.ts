@@ -132,7 +132,7 @@ export class Bitget extends Words implements Dialect {
     orderId: a.id, clientOid: a.cid, symbol: 'BTCUSDT', category: 'USDT-FUTURES', posSide: a.side, side: a.buy ? 'buy' : 'sell', status, tpslMode: isWhole(a) ? 'full' : 'partial', qty: isWhole(a) ? '' : s((a.tp ?? a.sl)!.size),
     takeProfit: a.tp ? s(a.tp.trigger) : '', tpOrderType: a.tp?.price ? 'limit' : 'market', tpLimitPrice: a.tp?.price ? s(a.tp.price) : '', stopLoss: a.sl ? s(a.sl.trigger) : '', slOrderType: a.sl?.price ? 'limit' : 'market', slLimitPrice: a.sl?.price ? s(a.sl.price) : '', createdTime: s(a.at),
   });
-  private posRow = (side: Side): Row => ((p) => ({ symbol: 'BTCUSDT', posSide: side, holdMode: this.x.nature.hedge ? 'hedge_mode' : 'one_way_mode', size: s(p.size), avgPrice: s(p.avg), markPrice: s(this.x.mark), unrealisedPnl: '0', marginSize: '10', leverage: '10', marginMode: 'crossed', liqPrice: '0' }))(this.x.pos[side]);
+  private posRow = (side: Side): Row => ((p) => ({ symbol: 'BTCUSDT', posSide: side, holdMode: this.x.nature.hedge ? 'hedge_mode' : 'one_way_mode', size: s(p.size), avgPrice: s(p.avg), markPrice: s(this.x.mark), unrealisedPnl: s(this.x.made(side)), marginSize: '10', leverage: '10', marginMode: 'crossed', liqPrice: s(this.x.liq[side]) }))(this.x.pos[side]);
   private account = (): Row => ((free) => ({ totalEquity: '100000', imr: '0', coin: (['BTC', 'USDT'] as const).map((coin) => ({ coin, balance: s(this.x.owned[coin]), available: s(free[coin]), usdValue: s(this.x.owned[coin] * (coin === 'BTC' ? this.x.mark : 1)) })) }))(this.x.free());
 
   order(o: Ord, f?: Fill) {
@@ -256,7 +256,7 @@ export class Gate extends Words implements Dialect {
     if (op === 'my_trades') return v.fills.filter((f) => f.order.spot === spot).slice(-n(q.limit ?? 100)).reverse().map((f) => (spot ? this.spotFill(f) : this.fillRow(f)));
     if (op === 'price_orders') return v.algos.slice(n(q.offset ?? 0)).slice(0, n(q.limit ?? 100)).map(this.stopRow);
     if (op === 'accounts') return spot ? ((free) => (['BTC', 'USDT'] as const).map((currency) => ({ currency, available: s(free[currency]), locked: s(q8(v.owned[currency] - free[currency])) })))(x.free(v)) : { user: 7, total: '100000', unrealised_pnl: '0', position_margin: '0', order_margin: '0', available: '100000', position_mode: x.nature.hedge ? 'dual' : 'single' };
-    if (op === 'positions') return SIDES.filter((k) => v.pos[k].size > 0).map((k) => ({ contract: 'BTC_USDT', mode: x.nature.hedge ? `dual_${k}` : 'single', size: this.lots(v.pos[k].size, k === 'long'), margin: '10', leverage: '0', cross_leverage_limit: '10', entry_price: s(v.pos[k].avg), value: s(v.pos[k].size * x.mark), mark_price: s(x.mark), unrealised_pnl: '0', liq_price: '0' }));
+    if (op === 'positions') return SIDES.filter((k) => v.pos[k].size > 0).map((k) => ({ contract: 'BTC_USDT', mode: x.nature.hedge ? `dual_${k}` : 'single', size: this.lots(v.pos[k].size, k === 'long'), margin: '10', leverage: '0', cross_leverage_limit: '10', entry_price: s(v.pos[k].avg), value: s(v.pos[k].size * x.mark), mark_price: s(x.mark), unrealised_pnl: s(x.made(k, v.pos[k])), liq_price: s(x.liq[k]) }));
     if (op === 'tickers') return [{ highest_bid: s(x.bid), lowest_ask: s(x.ask) }];
     if (op === 'open_orders') return ((list) => (list.length ? [{ currency_pair: 'BTC_USDT', total: list.length, orders: list }] : []))(v.orders.filter((o) => o.spot).map(row));
     throw new Error(`Gate was asked ${method} ${op}`);
@@ -501,7 +501,7 @@ export class Hyperliquid extends Words implements Dialect {
   private dollars = (_: View): Row => ({ balances: [{ coin: 'USDC', token: 0, total: '100000.0', hold: '0.0', entryNtl: '0' }, { coin: 'HYPE', token: 150, total: '3', hold: '0', entryNtl: '1' }] });
   private standing = (v: View): Row => {
     const sums = { accountValue: '100000', totalNtlPos: '0', totalRawUsd: '100000', totalMarginUsed: '0' };
-    const one = (side: Side) => ({ type: 'oneWay', position: { coin: 'BTC', szi: s(side === 'long' ? v.pos[side].size : -v.pos[side].size), leverage: { type: 'cross', value: 10 }, entryPx: s(v.pos[side].avg), positionValue: s(v.pos[side].size * this.x.mark), unrealizedPnl: '0', returnOnEquity: '0', liquidationPx: null, marginUsed: '10', maxLeverage: 40, cumFunding: { allTime: '1', sinceOpen: '0.5', sinceChange: '0' } } });
+    const one = (side: Side) => ({ type: 'oneWay', position: { coin: 'BTC', szi: s(side === 'long' ? v.pos[side].size : -v.pos[side].size), leverage: { type: 'cross', value: 10 }, entryPx: s(v.pos[side].avg), positionValue: s(v.pos[side].size * this.x.mark), unrealizedPnl: s(this.x.made(side, v.pos[side])), returnOnEquity: '0', liquidationPx: this.x.liq[side] ? s(this.x.liq[side]) : null, marginUsed: '10', maxLeverage: 40, cumFunding: { allTime: '1', sinceOpen: '0.5', sinceChange: '0' } } });
     return { marginSummary: sums, crossMarginSummary: sums, crossMaintenanceMarginUsed: '0', withdrawable: '100000', assetPositions: SIDES.filter((k) => v.pos[k].size > 0).map(one), time: v.at };
   };
   /** A list as its stream has it, every few seconds. */
@@ -763,7 +763,7 @@ export class Lighter extends Words implements Dialect {
   private posRow = (v: View): Row => {
     const side: Side = v.pos.short.size > 0 ? 'short' : 'long';
     const { size, avg } = v.pos[side];
-    return { market_id: 1, symbol: 'BTC', initial_margin_fraction: this.lever, sign: side === 'short' ? -1 : 1, position: size.toFixed(5), avg_entry_price: s(avg), position_value: s(size * this.x.mark), unrealized_pnl: '0.000000', liquidation_price: '0', margin_mode: 0, allocated_margin: '0.000000' };
+    return { market_id: 1, symbol: 'BTC', initial_margin_fraction: this.lever, sign: side === 'short' ? -1 : 1, position: size.toFixed(5), avg_entry_price: s(avg), position_value: s(size * this.x.mark), unrealized_pnl: s(this.x.made(side, v.pos[side])), liquidation_price: s(this.x.liq[side]), margin_mode: 0, allocated_margin: '0.000000' };
   };
 
   private bare = (id: string, cid: string, buy: boolean, at: number, upd: number): Row => ({ order_index: `#${id}`, order_id: id, client_order_index: n(cid || 0), client_order_id: cid || '0', market_index: 1, market_symbol: 'BTC', is_ask: !buy, timestamp: Math.floor(at / 1000), updated_at: Math.floor(upd / 1000), to_trigger_order_id_0: '0', parent_order_id: '0' });

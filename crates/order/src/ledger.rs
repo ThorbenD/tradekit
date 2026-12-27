@@ -16,6 +16,7 @@ use crate::json::Row;
 use crate::kinds::{base_of, is_spot, is_usdc, rows, spot_pair, ChildNow, Fill, Held, Holding, Market, Name, Order, Paid, Past, Room, Told, SPOT_QUOTE};
 use crate::map::{Map, Set};
 use crate::price::{mid_of, reprice, Worth};
+use crate::words::has;
 
 /// What is to follow from something told.
 pub enum Want {
@@ -382,7 +383,7 @@ impl Ledger {
         let (own, other) = if long { ("Long", "Short") } else { ("Short", "Long") };
         let (mut built, mut n, mut first) = (0.0, 0, f64::INFINITY);
         // In hedge mode a coin has a long and a short: a fill told as the other side's alone is not this one's.
-        for f in self.fills.iter().filter(|f| *f.coin == *coin && !(f.dir.contains(other) && !f.dir.contains(own))) {
+        for f in self.fills.iter().filter(|f| *f.coin == *coin && !(has(f.dir, other) && !has(f.dir, own))) {
             first = least(first, f.time);
             built += if f.buy == long { f.size } else { -f.size };
             n += 1;
@@ -405,6 +406,28 @@ impl Ledger {
 
     fn pnl(&self) -> f64 {
         self.positions.values().fold(0.0, |s, p| s + p.pnl)
+    }
+
+    /// A position's liquidation price: the exchange's or, where it gives none, worked out. Isolated, from the leverage: the
+    /// margin gone but the maintenance part, half the initial margin at the coin's most leverage. Cross, from the whole
+    /// account: where this coin's move takes its value down to the maintenance of what is held cross, the others held
+    /// where they are; none where that is at or past zero. None where neither can say.
+    pub fn liquidation(&self, ms: &Markets, p: &Held) -> Option<f64> {
+        let most = |coin: &str| ms.by_coin.get(coin).map_or(0.0, |m| m.max_leverage.get());
+        if let Some(said) = p.liquidation.filter(|l| some(*l)) {
+            return Some(said);
+        }
+        if p.cross {
+            if !(self.value > 0.0) || !some(p.size) {
+                return None;
+            }
+            let kept = |x: &Held| if most(&x.coin) > 0.0 { x.value.abs() * 0.5 / most(&x.coin) } else { 0.0 };
+            let kept = self.positions.values().filter(|x| x.cross && some(x.size)).fold(0.0, |n, x| n + kept(x));
+            let at = p.entry + p.pnl / p.size - (self.value - kept) / p.size;
+            return (at > 0.0 && at.is_finite()).then_some(at);
+        }
+        let (part, side) = (0.5 / most(&p.coin), if p.size > 0.0 { 1.0 } else { -1.0 });
+        (p.leverage > 0.0 && most(&p.coin) > 0.0).then(|| p.entry * (1.0 - side / p.leverage + side * part))
     }
 
     // ---- money ----
@@ -616,7 +639,7 @@ impl Ledger {
     }
 
     /// What is free to open a position of a coin with.
-    fn free_for(&self, coin: &str) -> f64 {
+    pub fn free_for(&self, coin: &str) -> f64 {
         self.usdc_free.filter(|_| is_usdc(coin)).unwrap_or(self.withdrawable)
     }
 
@@ -879,5 +902,32 @@ mod tests {
         assert_eq!(left(0.3, 0.1, 3), 0.2);
         assert_eq!(left(0.1, 0.3, 3), 0.0);
         assert_eq!([dir_of("BTC", true, Some(true)), dir_of("BTC", false, Some(false)), dir_of("BTC/USDT", true, Some(true)), dir_of("BTC", false, None)], ["Close Short", "Open Short", "Buy", "Sell"]);
+    }
+
+    #[test]
+    fn a_liquidation_the_exchange_does_not_say_is_worked_out() {
+        // The same figures as the page's own test (web/src/trade/liq.test.ts).
+        let mut ms = Markets::default();
+        for (coin, most) in [("A", 50.0), ("B", 20.0)] {
+            let coin: Name = coin.into();
+            let grid = crate::grid::Grid { step: 1.0, lot: 1.0, digits: 0, sz_decimals: 0, tick: 1.0, px_decimals: 0, figures: 0, min_qty: 0.0, min_usd: 0.0 };
+            ms.by_coin.set(&coin, Rc::new(Market { coin: coin.clone(), symbol: coin.clone(), number: 0, grid, max_leverage: crate::cell::Cell::new(most), band: 0.0 }));
+        }
+        let p = Held { coin: "A".into(), size: 2.0, entry: 100.0, value: 220.0, pnl: 20.0, roe: 0.0, liquidation: None, leverage: 10.0, cross: false, margin: 0.0, funding: 0.0, maint: None, ratio: None };
+        let mut l = Ledger::new("Bybit");
+        let at = |l: &Ledger, p: &Held| l.liquidation(&ms, p).map(|x| (x * 1e6).round() / 1e6);
+        assert_eq!(at(&l, &Held { liquidation: Some(77.0), ..p.clone() }), Some(77.0));
+        assert_eq!([at(&l, &p), at(&l, &Held { size: -2.0, ..p.clone() })], [Some(91.0), Some(109.0)]);
+        assert_eq!([at(&l, &Held { coin: "C".into(), ..p.clone() }), at(&l, &Held { leverage: 0.0, ..p.clone() })], [None, None]);
+        let cross = Held { cross: true, ..p.clone() };
+        let other = Held { coin: "B".into(), size: -5.0, value: 500.0, pnl: 0.0, ..cross.clone() };
+        l.positions.set(&cross.coin, cross.clone());
+        l.positions.set(&other.coin, other.clone());
+        l.value = 114.7;
+        assert_eq!([at(&l, &cross), at(&l, &other)], [Some(60.0), Some(120.0)]);
+        l.value = 1_000.0;
+        assert_eq!(at(&l, &cross), None);
+        l.value = 0.0;
+        assert_eq!(at(&l, &cross), None);
     }
 }

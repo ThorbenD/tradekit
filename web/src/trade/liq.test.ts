@@ -1,7 +1,7 @@
 /// <reference lib="deno.ns" />
 import { assert, assertAlmostEquals, assertEquals } from 'jsr:@std/assert@1';
-import { covers, distance, exitPnl, guardAt, guardPrice, markOf, orderLiq, roiText, roiTyped, stopsOf } from './liq.ts';
-import type { OpenOrder } from './protocol.ts';
+import { covers, distance, exitPnl, guardAt, guardPrice, liqIn, markOf, orderLiq, roiText, roiTyped, stopsOf } from './liq.ts';
+import type { OpenOrder, Position } from './protocol.ts';
 
 const stop = (o: Partial<OpenOrder>): OpenOrder => ({ coin: 'BTC', oid: 1, cloid: null, buy: false, price: 0, size: 1, origSize: 1, kind: 'Stop Market', trigger: 40000, triggerCondition: '', reduceOnly: true, positionTpsl: false, tif: null, time: 0, ...o });
 
@@ -51,6 +51,23 @@ Deno.test('an order not yet sent is liquidated when its margin is gone, or the f
   // A long the free margin covers down to 0 has none; nothing to say without a size or leverage.
   assertEquals(orderLiq({ ...o, long: true, cross: true, free: 500 }), null);
   assertEquals(orderLiq({ ...o, long: true, size: 0 }), null);
+});
+
+Deno.test("a position's liquidation is the exchange's, or worked out from its margin or the account's", () => {
+  // The same figures as the order core's own test (crates/order, ledger).
+  const p = { coin: 'A', size: 2, entry: 100, value: 220, pnl: 20, leverage: 10, cross: false, liquidation: null } as unknown as Position;
+  const other = { ...p, coin: 'B', size: -5, value: 500, pnl: 0, cross: true };
+  const most = (coin: string) => ({ A: 50, B: 20 })[coin] ?? 0;
+  const st = (value: number, ...positions: Position[]) => ({ value, positions });
+  assertEquals(liqIn({ ...p, liquidation: 77 }, undefined, most), 77);
+  assertAlmostEquals(liqIn(p, undefined, most)!, 91);
+  assertAlmostEquals(liqIn({ ...p, size: -2 }, undefined, most)!, 109);
+  assertEquals([liqIn({ ...p, coin: 'C' }, undefined, most), liqIn({ ...p, leverage: 0 }, undefined, most)], [null, null]);
+  // Cross: 2.2 and 12.5 are kept back of the 114.7, and 100 stands behind 2 of it, now at 110.
+  const cross = { ...p, cross: true };
+  assertAlmostEquals(liqIn(cross, st(114.7, cross, other), most)!, 60);
+  assertAlmostEquals(liqIn(other, st(114.7, cross, other), most)!, 120);
+  assertEquals([liqIn(cross, st(1_000, cross, other), most), liqIn(cross, undefined, most), liqIn(cross, st(0, cross), most)], [null, null, null]);
 });
 
 Deno.test('a TP or SL says what the position makes or loses there, after the fee', () => {

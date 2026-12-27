@@ -1,7 +1,7 @@
 //! The shapes the core speaks in: markets, orders, positions, fills, what an
 //! account looks like. Written as the page has them (`protocol.ts`).
 
-use std::cell::Cell;
+use crate::cell::Cell;
 use std::rc::Rc;
 
 use crate::figures::print;

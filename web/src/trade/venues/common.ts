@@ -4,7 +4,7 @@
  * there are), an account's connection on it, and the guards every order is
  * held to before it is signed.
  */
-import type { AccountRef, AccountState, AlgoSpec, AlgoState, Books, Fill, FromWorker, FundingPay, Guards, Link, MarketInfo, OpenOrder, OrderRequest, PastOrder, Position } from '../protocol';
+import type { AccountRef, AccountState, AlgoSpec, AlgoState, Books, Fill, FromWorker, FundingPay, Guards, Link, MarketInfo, OpenOrder, OrderRequest, PastOrder, Position, ProtectAsk } from '../protocol';
 
 /** What the worker gives a venue. */
 export interface Env {
@@ -39,6 +39,8 @@ export interface Hub {
   /** On the order core, which runs its own algorithms: one of them stopped, by its id; and all of an account's, or everyone's. */
   algoStop?(id: string): Promise<void>;
   algosOff?(account: string | null): Promise<void>;
+  /** On the order core, which protects its accounts from liquidation itself (trade/protect has the others). */
+  protect?(ask: ProtectAsk): void;
   close(): void;
 }
 

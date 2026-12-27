@@ -582,13 +582,9 @@ fn name_of(r: &Ref) -> Name {
     r.cid.clone().or_else(cloid).or_else(|| r.id.clone()).unwrap_or_else(|| "".into())
 }
 
-fn base36(out: &mut String, mut n: u64) {
-    let from = out.len();
-    loop {
-        out.insert(from, char::from_digit((n % 36) as u32, 36).unwrap_or('0'));
-        n /= 36;
-        if n == 0 {
-            return;
-        }
+fn base36(out: &mut String, n: u64) {
+    if n >= 36 {
+        base36(out, n / 36);
     }
+    out.push(char::from_digit((n % 36) as u32, 36).unwrap_or('0'));
 }

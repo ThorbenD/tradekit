@@ -22,7 +22,7 @@ mod tests;
 mod twap;
 mod when;
 
-use std::cell::{Cell, RefCell};
+use crate::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use crate::account::Account;

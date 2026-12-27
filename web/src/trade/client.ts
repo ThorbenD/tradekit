@@ -26,8 +26,10 @@ import { cutShort, watchLeaving } from './algo-notice';
 import { noteFills } from './fill-notify';
 import { coinOfMarket, spotOfMarket } from './names';
 import { createPicks } from './picks';
+import { liqIn } from './liq';
 import { mmrOf, type Mmr } from './mmr';
-import { DEFAULT_GUARDS, isSpot, isUsdc, PAPER_ID, spotOn, spotPair, VENUE_INFO, type AccountRef, type AccountState, type Activity, type AlgoSpec, type AlgoState, type Books, type FromWorker, type FundingPay, type Guards, type Link, type MarketInfo, type Network, type OpenOrder, type OrderRequest, type PastOrder, type Position, type ToWorker, type VaultState, type Venue } from './protocol';
+import type { ProtectRules } from './protector';
+import { DEFAULT_GUARDS, isSpot, isUsdc, PAPER_ID, spotOn, spotPair, VENUE_INFO, type AccountRef, type AccountState, type Activity, type AlgoSpec, type AlgoState, type Books, type FromWorker, type FundingPay, type Guards, type Link, type MarketInfo, type Network, type OpenOrder, type OrderRequest, type PastOrder, type Position, type ProtectAsk, type ToWorker, type VaultState, type Venue } from './protocol';
 import { personalSign, signTyped, walletAccount, walletById, walletError } from './wallet';
 
 /** Which account each Trade and Positions panel is on. */
@@ -87,8 +89,17 @@ function readGuards(): Guards {
 }
 
 let worker: Worker | null = null;
+/** The worker was started with the order core in Rust. */
+let cored = false;
+/** Whether an account is run by it: training's never is. */
+export const onCore = (a: AccountRef): boolean => cored && a.venue !== 'paper';
 let replyId = 0;
 const replies = new Map<number, (r: { error: string | null; data?: unknown }) => void>();
+
+/** Who hears what the order core says of the protection: `trade/protect`, once it is loaded. */
+type Protecting = Extract<FromWorker, { t: 'protect' | 'guarded' }>;
+let onProtect: ((m: Protecting) => void) | null = null;
+export const hearProtect = (hear: (m: Protecting) => void) => void (onProtect = hear);
 
 function post(m: ToWorker) {
   start().postMessage(m);
@@ -122,7 +133,7 @@ export function start(): Worker {
   // Its use counted for the owner's status page: accounts and tradoor's own fills.
   void import('./trade-counts').then((m) => m.startTradeCounts());
   const abs = (u: string) => new URL(u, location.href).href;
-  worker.postMessage({ t: 'start', signers: { hyperliquid: abs(signerUrl), lighter: abs(lighterUrl) }, core: rustCore(), auth: authHeaders() } satisfies ToWorker);
+  worker.postMessage({ t: 'start', signers: { hyperliquid: abs(signerUrl), lighter: abs(lighterUrl) }, core: (cored = rustCore()), auth: authHeaders() } satisfies ToWorker);
   // Training's account, for a browser signed in: tradoor's server keeps it.
   if (session()) worker.postMessage({ t: 'paper', on: true, auth: authHeaders() } satisfies ToWorker);
   worker.onmessage = (e: MessageEvent<FromWorker>) => {
@@ -197,6 +208,9 @@ export function start(): Worker {
         setAlgos(cut.length ? [...m.algos, ...cut] : m.algos);
         return;
       }
+      case 'protect':
+      case 'guarded':
+        return onProtect?.(m);
       case 'reply':
         replies.get(m.id)?.({ error: m.error, data: m.data });
         replies.delete(m.id);
@@ -323,6 +337,8 @@ export const addMargin = (account: string, coin: string, usd: number) => err(ask
 export const flatten = (account: string | null, coin: string | null, long?: boolean) => err(ask((id) => ({ t: 'flatten', id, account, coin, long, guards: guards() })));
 /** Starts an algorithm; the reason it may not, or null. */
 export const runAlgo = (spec: AlgoSpec) => err(ask((id) => ({ t: 'algo', id, spec, guards: guards() })));
+/** How the accounts on the order core are protected from liquidation: it does that itself. */
+export const protectCore = (ask: ProtectAsk) => post({ t: 'protect', ask });
 export const stopAlgo = (algo: string) => post({ t: 'algoStop', algo });
 export const history = async (account: string): Promise<PastOrder[] | null> => (await ask<PastOrder[]>((id) => ({ t: 'history', id, account }))).data ?? null;
 /** Funding paid and taken since a time, newest first, as the account's exchange keeps it. */
@@ -439,20 +455,10 @@ export function setClosePrefs(p: Partial<ClosePrefs>): void {
 // without loading the order system.
 export { chartPrefs, setChartPrefs, type ChartPrefs, type FillMarks } from '../app/ui';
 
-// Liquidation protection (trade/protect): on by default. Distances and the part closed in percent.
+// Liquidation protection (trade/protect): off until turned on. Distances and the part closed in percent.
 const PROTECT_KEY = 'protect';
-export interface ProtectPrefs {
+export interface ProtectPrefs extends ProtectRules {
   on: boolean;
-  /** The guard stop's distance before liquidation. */
-  buffer: number;
-  warn: number;
-  act: number;
-  action: 'reduce' | 'margin' | 'close' | 'none';
-  /** USD a margin step adds to an isolated position, from what is free. */
-  addUsd: number;
-  /** The share of the position a reduce closes, and how many times at most while it stays near. */
-  part: number;
-  times: number;
 }
 export const DEFAULT_PROTECT: ProtectPrefs = { on: false, buffer: 1, warn: 5, act: 2, action: 'reduce', part: 25, times: 3, addUsd: 50 };
 const [protecting, setProtecting] = createSignal<ProtectPrefs>({ ...DEFAULT_PROTECT, ...((readJson(PROTECT_KEY) as Partial<ProtectPrefs> | null) ?? {}) });
@@ -463,27 +469,8 @@ export function setProtectPrefs(p: Partial<ProtectPrefs>): void {
   writePref(PROTECT_KEY, JSON.stringify(next));
 }
 
-/**
- * A position's liquidation price: the exchange's or, where it gives none, worked out. Isolated, from the
- * leverage: the margin gone but the maintenance part, half the initial margin at the coin's most leverage.
- * Cross, from the whole account: where this coin's move takes the account's value down to the maintenance
- * its cross positions need, the others held where they are; none where that is at or past zero (a long
- * the account covers all the way down). Null where neither can say.
- */
-export function liqOf(a: AccountRef, p: Position): number | null {
-  if (p.liquidation) return p.liquidation;
-  const most = (coin: string) => markets()[placeOf(a)]?.get(coin)?.maxLeverage ?? 0;
-  if (p.cross) {
-    const st = trade.states()[a.id];
-    if (!st || !(st.value > 0) || !p.size) return null;
-    const keep = st.positions.filter((x) => x.cross && x.size !== 0).reduce((n, x) => n + (most(x.coin) > 0 ? Math.abs(x.value) * 0.5 / most(x.coin) : 0), 0);
-    const now = p.entry + p.pnl / p.size;
-    const at = now - (st.value - keep) / p.size;
-    return at > 0 && Number.isFinite(at) ? at : null;
-  }
-  if (!(p.leverage > 0 && most(p.coin) > 0)) return null;
-  return p.entry * (p.size > 0 ? 1 - 1 / p.leverage + 0.5 / most(p.coin) : 1 + 1 / p.leverage - 0.5 / most(p.coin));
-}
+/** A position's liquidation price: the exchange's or, where it gives none, worked out (trade/liq); null where neither can say. */
+export const liqOf = (a: AccountRef, p: Position): number | null => liqIn(p, trade.states()[a.id], (coin) => markets()[placeOf(a)]?.get(coin)?.maxLeverage ?? 0);
 
 /** A position's margin ratio, Gate's way up on every exchange (trade/mmr); null where nothing can say. */
 export function mmrFor(a: AccountRef, p: Position): Mmr | null {

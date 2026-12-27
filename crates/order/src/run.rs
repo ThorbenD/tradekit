@@ -5,7 +5,7 @@
 //! is what the host says it is, and chance comes from the host's own seed, so
 //! the same calls always end the same way.
 
-use std::cell::{Cell, RefCell};
+use crate::cell::{Cell, RefCell};
 use std::future::{poll_fn, Future};
 use std::pin::Pin;
 use std::rc::Rc;
@@ -232,6 +232,11 @@ impl Run {
     }
 
     pub fn after(&self, ms: f64, then: impl FnOnce() + 'static) {
+        self.then(ms, Box::new(then));
+    }
+
+    /// Apart from `after`, which is there once for each use of it.
+    fn then(&self, ms: f64, then: Box<dyn FnOnce()>) {
         let nap = self.sleep(ms);
         self.spawn(async move {
             nap.await;
@@ -393,6 +398,11 @@ pub async fn all<T>(mut list: Vec<Soon<'_, T>>) -> Vec<T> {
 
 /// `run` for each of `n`, at most `most` at once, what each came to in their order.
 pub async fn pooled<'a, T: 'a>(n: usize, most: usize, run: impl Fn(usize) -> Soon<'a, T>) -> Vec<T> {
+    lanes(n, most, &run).await
+}
+
+/// Apart from `pooled`, which is there once for each use of it.
+async fn lanes<'a, T: 'a>(n: usize, most: usize, run: &dyn Fn(usize) -> Soon<'a, T>) -> Vec<T> {
     let next = Cell::new(0);
     let out = RefCell::new((0..n).map(|_| None).collect::<Vec<Option<T>>>());
     let lanes = (0..n.min(most)).map(|_| -> Soon<'_, ()> {

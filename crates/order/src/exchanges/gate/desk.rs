@@ -3,7 +3,7 @@
 //! within a moment, never both, and it tells what became of them. TP / SL and
 //! stops go over REST alone (`waits.rs`).
 
-use std::cell::{Cell, RefCell};
+use crate::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use super::waits::{coins, contracts, Wait};

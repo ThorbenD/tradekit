@@ -7,7 +7,7 @@
 //! spot order's price: a moved one is cancelled and placed again in one
 //! request, under a new name, and here it stays the same order.
 
-use std::cell::{Cell, RefCell};
+use crate::cell::{Cell, RefCell};
 
 use super::api::{is_open, side, spot, status_of, tif_out, Got, Said, SPOT};
 use super::desk::BinanceDesk;

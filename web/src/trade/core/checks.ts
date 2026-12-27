@@ -229,7 +229,9 @@ const CONNS: Record<string, typeof AccountConn> = { binance: BinanceConn, bingx:
 export function coreVenue(name: string, network: Network, env: any, perps: unknown[], spots: unknown[], ref: AccountRef, Conn = CONNS[name] ?? AccountConn): { hub: any; conn: () => any } {
   const hub = new Hub(OWN[name]!, network, env);
   hub.open(compiled());
-  hub.listed(perps, false);
-  hub.listed(spots, true);
+  const list = () => (hub.listed(perps, false), hub.listed(spots, true));
+  list();
+  // Opened again after a fault, it has its markets as at first.
+  Object.assign(hub, { begin: async () => list() });
   return { hub, conn: () => new Conn(ref, hub) };
 }

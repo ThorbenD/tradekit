@@ -7,7 +7,7 @@
 //! transaction has a number, the key's next, counted here and never used twice:
 //! one whose answer was lost may still be carried out under its own.
 
-use std::cell::{Cell, RefCell};
+use crate::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use tradoor_core::sort::insertion_sort_by;

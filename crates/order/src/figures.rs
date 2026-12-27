@@ -33,19 +33,29 @@ fn scaled(v: f64, d: u32) -> u128 {
     }
 }
 
-/// A whole number's digits.
-fn written(n: u128) -> String {
-    const HALF: u128 = ten(19);
-    match u64::try_from(n) {
-        Ok(n) => n.to_string(),
-        // Two divisions of 128 bits, where a digit at a time it would be one for each.
-        Err(_) => format!("{}{:019}", written(n / HALF), (n % HALF) as u64),
+/// How often `by` goes into `n`, and what is left: a bit at a time, for the few numbers this long. The compiler's own
+/// division of 128 bits is a kilobyte.
+fn divided(n: u128, by: u128) -> (u128, u128) {
+    let (mut q, mut rest) = (n, 0u128);
+    for _ in 0..128 {
+        // Under twice `by`, itself under 2^127.
+        rest = rest << 1 | q >> 127;
+        q <<= 1;
+        if rest >= by {
+            rest -= by;
+            q |= 1;
+        }
     }
+    (q, rest)
 }
 
-/// The whole number some digits write.
-fn whole_of(digits: &str) -> u128 {
-    digits.bytes().fold(0, |n, c| n * 10 + u128::from(c - b'0'))
+/// A whole number's digits.
+fn written(n: u128) -> String {
+    if let Ok(n) = u64::try_from(n) {
+        return n.to_string();
+    }
+    let (high, low) = divided(n, ten(19));
+    format!("{}{:019}", written(high), low as u64)
 }
 
 /// `v` has no fraction for certain: past 2^52 none has.
@@ -97,14 +107,15 @@ pub fn round_to(v: f64, d: i32) -> f64 {
 
 /// The number nearest to `n / 10^d`, as reading its digits gives it; `d` at most 31.
 pub fn over_ten(n: u128, d: u32) -> f64 {
-    if n == 0 {
-        return 0.0;
+    if n < 1 << 53 && d <= 22 {
+        // Both are numbers to the last digit, so what comes of the two is the nearest there is.
+        return n as u64 as f64 / 10f64.powi(d as i32);
     }
     // By 5^d, the twos of it left to the exponent. As far left as it goes: at least 55 bits are left of it after the
     // division, 53 of them the number's.
     let shift = n.leading_zeros() as i32;
     let (n, by) = (n << shift, 5u128.pow(d));
-    let (q, rest) = (n / by, n % by);
+    let (q, rest) = divided(n, by);
     let drop = 128 - q.leading_zeros() as i32 - 53;
     let (kept, low, half) = (q >> drop, q & ((1 << drop) - 1), 1 << (drop - 1));
     let up = low > half || (low == half && (rest != 0 || kept & 1 == 1));
@@ -188,7 +199,16 @@ fn spread(out: &mut String, digits: &str, x: i32) {
 /// `Number(v.toPrecision(n))`: so many figures of it, for a `v` above zero.
 pub fn to_figures(v: f64, n: u32) -> f64 {
     let (digits, x) = shortest(v);
-    if digits < 10u64.pow(n) { v } else { round_to(v, n as i32 - 1 - x) }
+    let d = n as i32 - 1 - x;
+    if digits < 10u64.pow(n) || v >= 1e18 {
+        v
+    } else if d >= 0 {
+        round_to(v, d)
+    } else {
+        // Its last figures are before the point: 11690639 to five is 11691000.
+        let by = 10u64.pow(-d as u32);
+        ((v as u64 + by / 2) / by * by) as f64
+    }
 }
 
 /// Six figures of it.
@@ -225,23 +245,17 @@ pub fn grouped(v: f64) -> String {
     if !v.is_finite() {
         return if v.is_nan() { "NaN".into() } else if v > 0.0 { "∞".into() } else { "-∞".into() };
     }
+    let (n, mut x) = if v == 0.0 { (0, 0) } else { shortest(v.abs()) };
+    let mut digits = written(n.into());
+    let over = digits.len() as i32 - 4 - x;
+    if over > 0 {
+        // As many of its last figures go, a half up; of one that has none before them nothing is left.
+        digits = written(10u64.checked_pow(over as u32).map_or(0, |by| (n + by / 2) / by).into());
+        x = digits.len() as i32 - 4;
+    }
     let mut text = String::new();
-    if v == 0.0 {
-        text.push('0');
-    } else {
-        let (n, x) = shortest(v.abs());
-        spread(&mut text, &written(n.into()), x);
-    }
+    spread(&mut text, &digits, x);
     let (int, frac) = text.split_once('.').unwrap_or((&text, ""));
-    let (mut int, mut frac) = (int.to_string(), frac.to_string());
-    if frac.len() > 3 {
-        let up = frac.as_bytes()[3] >= b'5';
-        frac.truncate(3);
-        // Under 2^53 with a fraction, so well inside.
-        let n = whole_of(&int) * 1000 + whole_of(&frac) + u128::from(up);
-        // A one before the three decimals keeps their noughts.
-        (int, frac) = (written(n / 1000), written(1000 + n % 1000).split_off(1));
-    }
     let frac = frac.trim_end_matches('0');
     let mut out = String::new();
     if v.is_sign_negative() {
@@ -281,6 +295,13 @@ mod tests {
         assert_eq!(fixed(6.15e-9, 20), "0.00000000615000000000");
         assert_eq!([fixed(-0.001, 2), fixed(-0.0, 2), fixed(0.0, 0)], ["-0.00", "0.00", "0"]);
         assert_eq!([fixed(5e-324, 20), fixed(f64::NAN, 2)], ["0.00000000000000000000", "NaN"]);
+    }
+
+    #[test]
+    fn so_many_figures_of_a_number_past_them_too() {
+        // As JavaScript's toPrecision has them.
+        assert_eq!([45_123.4, 111_234.0, 111_235.0, 11_690_639.0, 999_996.0].map(|v| to_figures(v, 5)), [45_123.0, 111_230.0, 111_240.0, 11_691_000.0, 1_000_000.0]);
+        assert_eq!([0.123456, 99_999.6, 12.0].map(|v| to_figures(v, 5)), [0.12346, 100_000.0, 12.0]);
     }
 
     #[test]

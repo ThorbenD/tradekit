@@ -10,11 +10,11 @@
 //! - `door`: everything there is to ask of it, as text.
 //! - `hub`: one exchange, its markets and prices; `account`, `orders`, `close`:
 //!   an account on it, its orders and the way out; `ledger`: what it holds.
-//! - `algos`: tradoor's own ways to work an order over time.
+//! - `algos`: tradoor's own ways to work an order over time; `protect`: what it does before a position is liquidated.
 //! - `exchanges`: a folder for each, that says only how it words things.
 //! - `limits`, `grid`, `price`, `figures`: the sums an order's money hangs on.
 //! - `apart`, `moved`: what several exchanges have the same way of their own in.
-//! - `run`, `pace`, `json`, `digits`, `map`, `time`, `words`, `kinds`: what they are made with.
+//! - `run`, `pace`, `json`, `digits`, `map`, `cell`, `time`, `words`, `kinds`: what they are made with.
 //!
 //! It is being moved here from the TypeScript in `web/src/trade`, an exchange
 //! at a time, and answers as that does until the last of it is gone.
@@ -24,6 +24,7 @@
 pub mod account;
 pub mod algos;
 mod apart;
+mod cell;
 #[cfg(feature = "checks")]
 pub mod check;
 mod close;
@@ -42,6 +43,7 @@ mod moved;
 mod orders;
 mod pace;
 pub mod price;
+pub mod protect;
 pub mod run;
 mod time;
 pub mod words;

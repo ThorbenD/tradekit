@@ -7,7 +7,7 @@
 //! asked for until a list has it, a fill takes its size off its order here, and
 //! has the positions read there and then.
 
-use std::cell::{Cell, RefCell};
+use crate::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use super::wire;

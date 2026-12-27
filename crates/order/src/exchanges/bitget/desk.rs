@@ -3,7 +3,7 @@
 //! became of them. A position's TP / SL is an order of its own kind, which REST
 //! alone takes, and one of them may hold both: here each leg is an order.
 
-use std::cell::Cell;
+use crate::cell::Cell;
 use std::rc::Rc;
 
 use super::words::{answer, key_refused, MODE, NOT_SENT, NO_MARGIN, NO_STOPS};

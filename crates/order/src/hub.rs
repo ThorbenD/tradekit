@@ -2,7 +2,7 @@
 //! books a DOM draws, and what is followed for whom. Every account on it
 //! shares these.
 
-use std::cell::{Cell, RefCell};
+use crate::cell::{Cell, RefCell};
 use std::rc::{Rc, Weak};
 
 use tradoor_core::sort::insertion_sort_by;
@@ -14,6 +14,7 @@ use crate::json::{Json, Row};
 use crate::kinds::{is_spot, rows, Candle, Market, Name};
 use crate::map::{Map, Set};
 use crate::price::Best;
+use crate::protect::Protect;
 use crate::run::{Act, Reply, Run, Soon};
 
 /// What of an exchange is its own, however many accounts there are: how its markets and prices are read.
@@ -139,6 +140,7 @@ pub struct Hub {
     pub markets: RefCell<Markets>,
     pub(crate) accounts: RefCell<Map<Rc<Account>>>,
     pub(crate) algos: Algos,
+    pub(crate) protect: Protect,
     follows: RefCell<Follows>,
     afresh: RefCell<(f64, Afresh)>,
     books_said: Cell<bool>,
@@ -168,6 +170,7 @@ impl Hub {
             markets: RefCell::default(),
             accounts: RefCell::default(),
             algos: Algos::default(),
+            protect: Protect::default(),
             follows: RefCell::default(),
             afresh: RefCell::new((f64::NEG_INFINITY, Afresh::Unknown)),
             books_said: Cell::new(false),

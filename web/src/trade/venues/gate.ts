@@ -41,6 +41,8 @@ const SLIP_NO = /\(0, ?([\d.]+)\].*INVALID_SLIP_RATIO/;
 const CLOSE_ROUNDS = 3;
 /** How long an order waits for the account's socket before it goes over REST. */
 const SOCKET_WAIT_MS = 100;
+/** Its lists are this far behind what it pushes, at most. */
+const CAUGHT_UP_MS = 1_000;
 
 interface Market extends MarketInfo {
   contract: string;
@@ -413,6 +415,7 @@ export class GateConn implements Conn {
   private open = this.lists.open;
   /** Price-triggered orders (TP / SL, stops) as Gate lists them, by id: kept whole to place again when moved. */
   private triggers = new Map<string, any>();
+  private caughtUp: ReturnType<typeof setTimeout> | undefined;
   /** The same of what is read whole: an older answer landing later is dropped. */
   private turns = { triggers: new Turns(), account: new Turns(), positions: new Turns() };
   /** Algos' orders, by their text. */
@@ -529,6 +532,7 @@ export class GateConn implements Conn {
     this.spot.stop();
     clearTimeout(this.timer);
     clearTimeout(this.again);
+    clearTimeout(this.caughtUp);
     this.again = 0;
     clearInterval(this.poller);
     this.poller = 0;
@@ -694,7 +698,7 @@ export class GateConn implements Conn {
     const list = Array.isArray(m.result) ? m.result : [m.result];
     if (m.channel === 'futures.orders') this.readOrders(list);
     else if (m.channel === 'futures.usertrades') this.readFills(list);
-    else if (m.channel === 'futures.autoorders') void this.readTriggerOrders();
+    else if (m.channel === 'futures.autoorders') this.triggersTold();
     if (m.channel === 'futures.positions') for (const p of list) if (p.size !== undefined && p.mode) this.sizesTold.set(`${p.contract}:${p.mode}`, { size: num(p.size), at: Date.now() });
     // Positions and balance pushes carry what changed, not all of it: the account is read afresh.
     if (m.channel === 'futures.positions' || m.channel === 'futures.balances' || m.channel === 'futures.usertrades') this.refresh();
@@ -749,6 +753,14 @@ export class GateConn implements Conn {
     const r = await this.rest('GET', '/price_orders', { status: 'open', limit: 100 });
     if (!r.error && this.turns.triggers.takes(n)) this.readTriggers(r.data ?? []);
     return r.error;
+  }
+
+  /** One changed: read now, and again once their list has caught up with what was pushed. One just placed stayed off the
+   *  chart until the next read of everything, and the liquidation guard, not seen there, was placed a second time. */
+  private triggersTold() {
+    void this.readTriggerOrders();
+    clearTimeout(this.caughtUp);
+    this.caughtUp = setTimeout(() => void this.readTriggerOrders(), CAUGHT_UP_MS);
   }
 
   private readTriggers(list: any[]) {

@@ -3,7 +3,7 @@
 //! shut. A cancel then never waits behind a list, nor finds its door shut by
 //! tradoor's own doing.
 
-use std::cell::RefCell;
+use crate::cell::RefCell;
 
 use crate::figures::{most, print};
 use crate::run::Run;
@@ -65,7 +65,7 @@ pub fn asked_less(name: &str, now: f64, until: f64) -> String {
 
 #[cfg(test)]
 mod tests {
-    use std::cell::RefCell;
+    use crate::cell::RefCell;
     use std::rc::Rc;
 
     use super::*;

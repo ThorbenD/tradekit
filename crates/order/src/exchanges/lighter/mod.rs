@@ -7,7 +7,7 @@ mod desk;
 mod wire;
 mod words;
 
-use std::cell::{Cell, RefCell};
+use crate::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use crate::account::Desk;

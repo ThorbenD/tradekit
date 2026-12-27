@@ -2,7 +2,7 @@
 //! a distance away that it keeps or only closes. It stops at a limit away from where it began, or after a time, and is
 //! then cancelled, left resting, or finished at the market.
 
-use std::cell::{Cell, RefCell};
+use crate::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use super::spec::{sure, there};

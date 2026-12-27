@@ -5,15 +5,16 @@
 //! There is no way here to send an order past the limits: `place` holds it to
 //! them, and a door for the exchange's own words there is not.
 
-use std::cell::RefCell;
+use crate::cell::RefCell;
 use std::rc::Rc;
 
 use crate::account::Account;
 use crate::algos::Spec;
 use crate::hub::{Exchange, Hub};
 use crate::json::{quote, Json, Row};
-use crate::kinds::{no_json, read_guards, rows, Name, No, Paid, Past, Request};
-use crate::run::{Act, Reply, Run, Soon};
+use crate::kinds::{no_json, read_guards, rows, Name, Paid, Past, Request};
+use crate::protect::Rules;
+use crate::run::{Act, Reply, Run};
 
 pub struct Door {
     run: Run,
@@ -104,22 +105,13 @@ impl Door {
 
     pub fn ask(&self, what: &str) {
         let Some(j) = Json::read(what) else { return };
-        let id = num(&j, "id") as u32;
         if self.told(&j) {
             return;
         }
-        let work = if let Some(work) = self.of_hub(&j) {
-            work
-        } else {
-            match self.hub.account(text(&j, "account")) {
-                None => Box::pin(async { error(NOT_THERE) }),
-                Some(a) => of_account(a, &j).unwrap_or_else(|| Box::pin(async { error(UNREAD) })),
-            }
-        };
-        let run = self.run.clone();
+        let (id, hub, what) = (num(&j, "id") as u32, self.hub.clone(), what.to_string());
         self.run.spawn(async move {
-            let answer = work.await;
-            run.act(Act::Done { id, answer });
+            let answer = answer(&hub, &what).await.unwrap_or_else(|| error(UNREAD));
+            hub.run.act(Act::Done { id, answer });
         });
     }
 
@@ -134,6 +126,10 @@ impl Door {
                 hub.follow(names(j, "coins"), names(j, "ladders"), tickets);
             }
             "want" => hub.want(&text(j, "owner").into(), names(j, "coins")),
+            "protect" => {
+                let rules = there(j, "rules").map(|r| Rules::read(r, j.get("guards"), yes(j, "lead")));
+                hub.protect(rules, there(j, "kept"));
+            }
             "feedGone" => hub.own.gone(hub, line),
             "add" => {
                 let id: Name = text(j, "account").into();
@@ -173,40 +169,6 @@ impl Door {
             _ => return false,
         }
         true
-    }
-
-    fn of_hub(&self, j: &Json) -> Option<Soon<'static, String>> {
-        let hub = self.hub.clone();
-        Some(match text(j, "do") {
-            "start" => Box::pin(async move { no_json(&hub.start().await) }),
-            // Started, or the reason it may not; it runs here from then on.
-            "algo" => match (j.get("spec").and_then(Spec::read), there(j, "guards")) {
-                (Some(spec), Some(g)) => {
-                    let guards = read_guards(Some(g));
-                    Box::pin(async move { no_json(&hub.algo(spec, guards, None).await) })
-                }
-                _ => Box::pin(async { error(UNREAD) }),
-            },
-            "algoStop" => {
-                let id = text(j, "algo").to_string();
-                Box::pin(async move {
-                    hub.algo_stop(&id).await;
-                    "null".into()
-                })
-            }
-            // An account's, all of them; with none said, everyone's.
-            "algosOff" => {
-                let id = there(j, "account").map(|a| a.text().to_string());
-                Box::pin(async move {
-                    hub.algos_off(id.as_deref()).await;
-                    "null".into()
-                })
-            }
-            #[cfg(feature = "checks")]
-            _ => return older::of_hub(hub, j),
-            #[cfg(not(feature = "checks"))]
-            _ => return None,
-        })
     }
 
     /// Something looked at as it is now, answered at once; empty for nothing there.
@@ -249,82 +211,81 @@ impl Door {
     }
 }
 
-/// Refused in words, or null.
-fn said(work: Soon<'static, No>) -> Soon<'static, String> {
-    Box::pin(async move { no_json(&work.await) })
-}
-
-/// What is asked of an account; none for what cannot be read.
-fn of_account(a: Rc<Account>, j: &Json) -> Option<Soon<'static, String>> {
-    let coin = text(j, "coin").to_string();
-    let price = |key: &str| there(j, key).map(Json::num);
-    Some(match text(j, "do") {
-        "place" => {
-            let req = Request::read(j.get("req")?)?;
-            said(Box::pin(async move { a.place(req).await }))
+/// What was asked, done: refused in words, or null, or what was to be read. None for what cannot be read: nothing is done.
+/// All of it in one, as each apart would weigh its own.
+async fn answer(hub: &Rc<Hub>, what: &str) -> Option<String> {
+    let j = &Json::read(what)?;
+    let does = text(j, "do");
+    let no = match does {
+        "start" => hub.start().await,
+        // Started, or the reason it may not; it runs here from then on.
+        "algo" => hub.algo(Spec::read(j.get("spec")?)?, read_guards(Some(there(j, "guards")?)), None).await,
+        "algoStop" => {
+            hub.algo_stop(text(j, "algo")).await;
+            None
         }
-        "cancel" => {
-            let orders: Vec<(Name, u32)> = j.get("orders")?.list().iter().map(|o| (text(o, "coin").into(), num(o, "oid") as u32)).collect();
-            said(Box::pin(async move { a.cancel(&orders).await }))
+        // An account's, all of them; with none said, everyone's.
+        "algosOff" => {
+            hub.algos_off(there(j, "account").map(Json::text)).await;
+            None
         }
-        "move" => {
-            let o = j.get("order")?;
-            let (coin, oid, buy, price) = (text(o, "coin").to_string(), num(o, "oid") as u32, yes(o, "buy"), num(j, "price"));
-            said(Box::pin(async move { a.move_to(&coin, oid, buy, price).await }))
-        }
-        "leverage" => {
-            let (leverage, cross) = (num(j, "leverage"), yes(j, "cross"));
-            said(Box::pin(async move { a.leverage(&coin, leverage, cross).await }))
-        }
-        "margin" => {
-            let usd = num(j, "usd");
-            said(Box::pin(async move { a.margin(&coin, usd).await }))
-        }
-        "exits" => {
-            let (tp, sl, share) = (price("tp"), price("sl"), price("share").unwrap_or(1.0));
-            said(Box::pin(async move { a.exits(&coin, tp, sl, share).await }))
-        }
-        "flatten" => {
-            // No coin is every coin, so it is said, never left out.
-            let one = match j.get("coin")? {
-                Json::Null => None,
-                c if c.text().is_empty() => return None,
-                c => Some(c.text().to_string()),
-            };
-            let (guards, long) = (read_guards(Some(j.get("guards")?)), there(j, "long").map(Json::yes));
-            said(Box::pin(async move { a.flatten(one.as_deref(), guards, long).await }))
-        }
-        #[cfg(feature = "checks")]
-        "readAll" => Box::pin(async move { a.desk.read_all(&a).await.to_string() }),
-        #[cfg(feature = "checks")]
-        "readAccount" => Box::pin(async move { a.desk.read_account(&a).await.to_string() }),
-        #[cfg(feature = "checks")]
-        "snapshot" => Box::pin(async move {
-            a.read_whole().await;
-            "null".into()
-        }),
-        "history" => Box::pin(async move { rows(a.history().await.iter().map(Past::row)) }),
-        "funding" => {
-            let since = num(j, "since");
-            Box::pin(async move {
-                match a.funding(since).await {
-                    Ok(list) => rows(list.iter().map(Paid::row)),
-                    Err(why) => error(&why),
+        _ => {
+            #[cfg(feature = "checks")]
+            if let Some(work) = older::of_hub(hub.clone(), j) {
+                return Some(work.await);
+            }
+            let Some(a) = hub.account(text(j, "account")) else { return Some(error(NOT_THERE)) };
+            let coin = text(j, "coin");
+            let price = |key: &str| there(j, key).map(Json::num);
+            match does {
+                "place" => a.place(Request::read(j.get("req")?)?).await,
+                "cancel" => {
+                    let orders: Vec<(Name, u32)> = j.get("orders")?.list().iter().map(|o| (text(o, "coin").into(), num(o, "oid") as u32)).collect();
+                    a.cancel(&orders).await
                 }
-            })
+                "move" => {
+                    let o = j.get("order")?;
+                    a.move_to(text(o, "coin"), num(o, "oid") as u32, yes(o, "buy"), num(j, "price")).await
+                }
+                "leverage" => a.leverage(coin, num(j, "leverage"), yes(j, "cross")).await,
+                "margin" => a.margin(coin, num(j, "usd")).await,
+                "exits" => a.exits(coin, price("tp"), price("sl"), price("share").unwrap_or(1.0)).await,
+                "flatten" => {
+                    // No coin is every coin, so it is said, never left out.
+                    let one = match j.get("coin")? {
+                        Json::Null => None,
+                        _ if coin.is_empty() => return None,
+                        _ => Some(coin),
+                    };
+                    a.flatten(one, read_guards(Some(j.get("guards")?)), there(j, "long").map(Json::yes)).await
+                }
+                "history" => return Some(rows(a.history().await.iter().map(Past::row))),
+                "funding" => {
+                    return Some(match a.funding(num(j, "since")).await {
+                        Ok(list) => rows(list.iter().map(Paid::row)),
+                        Err(why) => error(&why),
+                    });
+                }
+                #[cfg(feature = "checks")]
+                _ => return Some(older::of_account(a, j)?.await),
+                #[cfg(not(feature = "checks"))]
+                _ => return None,
+            }
         }
-        #[cfg(feature = "checks")]
-        _ => return older::of_account(a, j),
-        #[cfg(not(feature = "checks"))]
-        _ => return None,
-    })
+    };
+    Some(no_json(&no))
 }
 
 /// The algos in TypeScript, over the core: run so in the tests alone, against the core's own.
 #[cfg(feature = "checks")]
 mod older {
     use super::*;
-    use crate::kinds::{Candle, Child};
+    use crate::kinds::{Candle, Child, No};
+    use crate::run::Soon;
+
+    fn said(work: Soon<'static, No>) -> Soon<'static, String> {
+        Box::pin(async move { no_json(&work.await) })
+    }
 
     pub fn of_hub(hub: Rc<Hub>, j: &Json) -> Option<Soon<'static, String>> {
         let coin = text(j, "coin").to_string();
@@ -352,6 +313,12 @@ mod older {
         let what = || there(j, "what").map(|w| w.text().to_string());
         let kids = || j.get("children")?.list().iter().map(Child::read).collect::<Option<Vec<Child>>>();
         Some(match text(j, "do") {
+            "readAll" => Box::pin(async move { a.desk.read_all(&a).await.to_string() }),
+            "readAccount" => Box::pin(async move { a.desk.read_account(&a).await.to_string() }),
+            "snapshot" => Box::pin(async move {
+                a.read_whole().await;
+                "null".into()
+            }),
             "childPlace" => {
                 let (list, what) = (kids()?, what());
                 said(Box::pin(async move { a.child_place(list, what).await }))

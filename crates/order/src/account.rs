@@ -8,7 +8,7 @@
 //! inside the exchange's own band: so the guard holds on every exchange, and
 //! both sides of a spot order take coins.
 
-use std::cell::{Cell, RefCell, RefMut};
+use crate::cell::{Cell, RefCell, RefMut};
 use std::future::Future;
 use std::rc::{Rc, Weak};
 

@@ -7,6 +7,8 @@
  * key, or none when it is only watched. They are named by an id of tradoor's
  * own, never by their key.
  */
+import type { Guarded, ProtectNotice, ProtectRules } from './protector';
+
 export type Venue = 'hyperliquid' | 'lighter' | 'bitget' | 'gate' | 'binance' | 'bybit' | 'okx' | 'bingx' | 'bitunix' | 'paper';
 export type Network = 'mainnet' | 'testnet';
 export type Mode = 'trade' | 'watch';
@@ -422,6 +424,17 @@ export interface AlgoState {
 /** What a venue's book says now, by coin. */
 export type Books = Record<string, { bid: number; ask: number }>;
 
+/**
+ * How the order core is to protect its accounts from liquidation: `rules` null while it is off or the keys are locked;
+ * `lead`, it is this tab that acts; `kept`, what is known from before, in the place of what the core knows.
+ */
+export interface ProtectAsk {
+  rules: ProtectRules | null;
+  lead: boolean;
+  guards: Guards;
+  kept?: Guarded[];
+}
+
 export type ToWorker =
   /** `auth`: the headers tradoor's server knows this browser by, for the order system's relay. */
   /** `core`: on the order core in Rust, where it runs the exchange. */
@@ -456,6 +469,7 @@ export type ToWorker =
   | { t: 'history'; id: number; account: string }
   | { t: 'funding'; id: number; account: string; since: number }
   | { t: 'algo'; id: number; spec: AlgoSpec; guards: Guards }
+  | { t: 'protect'; ask: ProtectAsk }
   | { t: 'algoStop'; algo: string };
 
 export type FromWorker =
@@ -476,5 +490,8 @@ export type FromWorker =
   | { t: 'activity'; activity: Activity }
   | { t: 'vault'; vault: VaultState }
   | { t: 'algos'; algos: AlgoState[] }
+  /** Liquidation protection on the order core: something it says of a position, and what of an account's it has kept. */
+  | ({ t: 'protect' } & ProtectNotice)
+  | { t: 'guarded'; account: string; sides: Guarded[] }
   | { t: 'reply'; id: number; error: string | null; data?: unknown }
   | { t: 'error'; message: string };

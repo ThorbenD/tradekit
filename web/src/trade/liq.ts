@@ -1,5 +1,5 @@
 /** Liquidation protection's arithmetic (trade/protect), kept apart so it is tested without a page. */
-import type { OpenOrder, Position } from './protocol';
+import type { AccountState, OpenOrder, Position } from './protocol';
 
 /** Where the guard stop goes: the buffer (a fraction of the price) before liquidation, on the position's side of it. */
 export const guardPrice = (long: boolean, liq: number, buffer: number): number => (long ? liq * (1 + buffer) : liq * (1 - buffer));
@@ -25,6 +25,26 @@ export const distance = (mark: number, liq: number): number => (mark > 0 ? Math.
 
 /** The position's mark, from what it is up or down. */
 export const markOf = (p: Pick<Position, 'entry' | 'pnl' | 'size'>): number => p.entry + p.pnl / p.size;
+
+/**
+ * A position's liquidation price: the exchange's or, where it gives none, worked out. Isolated, from the
+ * leverage: the margin gone but the maintenance part, half the initial margin at the coin's most leverage.
+ * Cross, from the whole account: where this coin's move takes the account's value down to the maintenance
+ * its cross positions need, the others held where they are; none where that is at or past zero (a long
+ * the account covers all the way down). Null where neither can say. `most`: a coin's highest leverage, or 0.
+ */
+export function liqIn(p: Position, st: Pick<AccountState, 'value' | 'positions'> | undefined, most: (coin: string) => number): number | null {
+  if (p.liquidation) return p.liquidation;
+  if (p.cross) {
+    if (!st || !(st.value > 0) || !p.size) return null;
+    const keep = st.positions.filter((x) => x.cross && x.size !== 0).reduce((n, x) => n + (most(x.coin) > 0 ? (Math.abs(x.value) * 0.5) / most(x.coin) : 0), 0);
+    const now = p.entry + p.pnl / p.size;
+    const at = now - (st.value - keep) / p.size;
+    return at > 0 && Number.isFinite(at) ? at : null;
+  }
+  if (!(p.leverage > 0 && most(p.coin) > 0)) return null;
+  return p.entry * (p.size > 0 ? 1 - 1 / p.leverage + 0.5 / most(p.coin) : 1 + 1 / p.leverage - 0.5 / most(p.coin));
+}
 
 /** The closing stops on a coin: reduce-only, triggered, on the side that takes the position off. */
 export const stopsOf = (orders: OpenOrder[], coin: string, long: boolean): OpenOrder[] => orders.filter((o) => o.coin === coin && o.reduceOnly && o.trigger !== null && o.buy === !long);

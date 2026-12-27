@@ -1,7 +1,7 @@
 //! Placed in one go, then done: a scale, orders across a range bunched towards one end on request, their sizes likewise;
 //! and a swarm, one size as so many slices at the market, over once each is answered for.
 
-use std::cell::Cell;
+use crate::cell::Cell;
 use std::rc::Rc;
 
 use tradoor_core::sort::insertion_sort_by;

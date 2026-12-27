@@ -2,7 +2,7 @@
 //! the fills of a pair at a time: which pairs' are to be read, and one read of
 //! it all at once.
 
-use std::cell::{Cell, RefCell};
+use crate::cell::{Cell, RefCell};
 
 use crate::kinds::Name;
 use crate::map::Set;

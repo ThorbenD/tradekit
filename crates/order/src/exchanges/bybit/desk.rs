@@ -3,7 +3,7 @@
 //! it took the request: what became of the order comes on the account's own
 //! stream, a late refusal among it.
 
-use std::cell::{Cell, RefCell};
+use crate::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use super::words::{answer, ending, key_refused, quiet, refusal, BUSY, GONE, NOT_ALLOWED, NO_USDC, UNKNOWN_KEY};

@@ -3,7 +3,7 @@
 //! orders of another kind there, over REST alone (`algos.rs`), and what happens
 //! to them comes on a second socket.
 
-use std::cell::Cell;
+use crate::cell::Cell;
 use std::rc::Rc;
 
 use super::algos::{algo_of, twin};

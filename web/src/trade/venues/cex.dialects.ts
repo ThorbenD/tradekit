@@ -164,7 +164,7 @@ class Bybit extends Words implements Dialect {
   private pos(side: Side, v: View | Exchange = this.x) {
     const p = v.pos[side];
     const idx = this.x.nature.hedge ? (side === 'long' ? 1 : 2) : 0;
-    return { category: 'linear', symbol: 'BTCUSDT', positionIdx: idx, side: p.size ? (side === 'long' ? 'Buy' : 'Sell') : '', size: s(p.size), avgPrice: s(p.avg), entryPrice: s(p.avg), markPrice: s(this.x.mark), positionValue: s(p.size * p.avg), unrealisedPnl: s((this.x.mark - p.avg) * p.size * (side === 'long' ? 1 : -1)), positionIM: '45', leverage: '10', liqPrice: '' };
+    return { category: 'linear', symbol: 'BTCUSDT', positionIdx: idx, side: p.size ? (side === 'long' ? 'Buy' : 'Sell') : '', size: s(p.size), avgPrice: s(p.avg), entryPrice: s(p.avg), markPrice: s(this.x.mark), positionValue: s(p.size * p.avg), unrealisedPnl: s(this.x.made(side, p)), positionIM: '45', leverage: '10', liqPrice: p.size && this.x.liq[side] ? s(this.x.liq[side]) : '' };
   }
   private row(o: Ord): Row {
     const st = o.state === 'open' ? (o.filled ? 'PartiallyFilled' : 'New') : o.state === 'filled' ? 'Filled' : 'Cancelled';
@@ -295,7 +295,7 @@ class Okx extends Words implements Dialect {
     const p = v.pos[side];
     const { hedge } = this.x.nature;
     const sign = !hedge && side === 'short' ? -1 : 1;
-    return { instId: 'BTC-USDT-SWAP', posId: hedge ? `p${side}` : 'p1', posSide: hedge ? side : 'net', pos: s(sign * n(this.ct(p.size))), avgPx: s(p.avg), markPx: s(this.x.mark), upl: s((this.x.mark - p.avg) * p.size * (side === 'long' ? 1 : -1)), lever: '10', mgnMode: 'cross', imr: '45', liqPx: '', fundingFee: '0' };
+    return { instId: 'BTC-USDT-SWAP', posId: hedge ? `p${side}` : 'p1', posSide: hedge ? side : 'net', pos: s(sign * n(this.ct(p.size))), avgPx: s(p.avg), markPx: s(this.x.mark), upl: s(this.x.made(side, p)), lever: '10', mgnMode: 'cross', imr: '45', liqPx: this.x.liq[side] ? s(this.x.liq[side]) : '', fundingFee: '0' };
   }
   private row(o: Ord): Row {
     const size = (v: number) => (o.spot ? s(v) : this.ct(v));
@@ -426,7 +426,7 @@ class Binance extends Words implements Dialect {
     if (path === '/fapi/v3/account') return { totalMarginBalance: '100000', totalInitialMargin: '0', availableBalance: '100000', assets: ['USDT', 'USDC'].map((asset) => ({ asset, marginBalance: '100000', initialMargin: '0', availableBalance: '100000' })) };
     if (path === '/fapi/v1/symbolConfig') return [{ symbol: 'BTCUSDT', leverage: 10, marginType: 'CROSSED' }];
     if (path === '/fapi/v1/leverageBracket') return [{ symbol: 'BTCUSDT', brackets: [{ initialLeverage: 125 }] }];
-    if (path === '/fapi/v3/positionRisk') return SIDES.filter((k) => v.pos[k].size > 0).map((k) => ({ symbol: 'BTCUSDT', positionSide: this.ps(k), positionAmt: s(v.pos[k].size * (k === 'long' ? 1 : -1)), entryPrice: s(v.pos[k].avg), markPrice: s(x.mark), unRealizedProfit: '0', liquidationPrice: '0', notional: s(v.pos[k].size * x.mark), isolatedMargin: '0', positionInitialMargin: '45' }));
+    if (path === '/fapi/v3/positionRisk') return SIDES.filter((k) => v.pos[k].size > 0).map((k) => ({ symbol: 'BTCUSDT', positionSide: this.ps(k), positionAmt: s(v.pos[k].size * (k === 'long' ? 1 : -1)), entryPrice: s(v.pos[k].avg), markPrice: s(x.mark), unRealizedProfit: s(x.made(k, v.pos[k])), liquidationPrice: s(x.liq[k]), notional: s(v.pos[k].size * x.mark), isolatedMargin: '0', positionInitialMargin: '45' }));
     if (path === '/fapi/v1/order') return ((o) => (o ? this.listed(o) : { code: -2013, msg: 'Order does not exist.' }))(x.look({ cid: q.origClientOrderId }));
     if (path === '/fapi/v1/openOrders') return v.orders.filter((o) => !o.spot).map(this.listed);
     if (path === '/fapi/v1/openAlgoOrders') return v.algos.map((a) => this.stop(a));
@@ -461,7 +461,7 @@ class Binance extends Words implements Dialect {
   }
   position(side: Side) {
     const p = this.x.pos[side];
-    this.net.news('user', { stream: 'key', data: { e: 'ACCOUNT_UPDATE', T: this.net.clock.now, a: { m: 'ORDER', B: [], P: [{ s: 'BTCUSDT', pa: s(p.size * (side === 'long' ? 1 : -1)), ep: s(p.avg), up: '0', mt: 'cross', ps: this.ps(side) }] } } });
+    this.net.news('user', { stream: 'key', data: { e: 'ACCOUNT_UPDATE', T: this.net.clock.now, a: { m: 'ORDER', B: [], P: [{ s: 'BTCUSDT', pa: s(p.size * (side === 'long' ? 1 : -1)), ep: s(p.avg), up: s(this.x.made(side)), mt: 'cross', ps: this.ps(side) }] } } });
   }
   algo(a: Algo, how: 'on' | 'off' | 'fired') {
     const r = this.stop(a);
@@ -565,7 +565,7 @@ class Bingx extends Words implements Dialect {
     if (op === 'GET spot/v2/ticker/price') return ok([{ symbol: 'BTC-USDT', price: s(x.mark) }]);
     if (op === 'GET swap/v1/positionSide/dual') return ok({ dualSidePosition: s(x.nature.hedge) });
     if (op === 'GET swap/v3/user/balance') return ok(['USDT', 'USDC'].map((asset) => ({ asset, equity: '100000', usedMargin: '0', freezedMargin: '0', availableMargin: '100000' })));
-    if (op === 'GET swap/v2/user/positions') return ok(SIDES.filter((k) => v.pos[k].size > 0).map((k) => ({ symbol: 'BTC-USDT', positionSide: x.nature.hedge ? k.toUpperCase() : 'BOTH', isolated: false, positionAmt: s(v.pos[k].size * (k === 'long' ? 1 : -1)), avgPrice: s(v.pos[k].avg), unrealizedProfit: '0', positionValue: s(v.pos[k].size * x.mark), leverage: 10, margin: '45', liquidationPrice: 0 })));
+    if (op === 'GET swap/v2/user/positions') return ok(SIDES.filter((k) => v.pos[k].size > 0).map((k) => ({ symbol: 'BTC-USDT', positionSide: x.nature.hedge ? k.toUpperCase() : 'BOTH', isolated: false, positionAmt: s(v.pos[k].size * (k === 'long' ? 1 : -1)), avgPrice: s(v.pos[k].avg), unrealizedProfit: s(x.made(k, v.pos[k])), positionValue: s(v.pos[k].size * x.mark), leverage: 10, margin: '45', liquidationPrice: x.liq[k] })));
     if (op === 'GET swap/v2/trade/order') return ((o) => (o ? ok({ order: this.listed(o) }) : this.bad('gone')))(x.look(by(q.orderId, q.clientOrderId)));
     if (op === 'GET spot/v1/trade/query') return ((o) => (o ? ok(this.spotted(o)) : { code: 100400, msg: 'order not exist' }))(x.look(by(q.orderId, q.clientOrderId)));
     if (op === 'GET swap/v2/trade/openOrders') return ok({ orders: [...v.orders.filter((o) => !o.spot).map(this.listed), ...v.algos.map(this.stop)] });
@@ -603,7 +603,7 @@ class Bingx extends Words implements Dialect {
   }
   position(side: Side) {
     const p = this.x.pos[side];
-    this.net.news('user', { e: 'ACCOUNT_UPDATE', E: this.net.clock.now, a: { m: 'ORDER', B: [], P: [{ s: 'BTC-USDT', pa: s(p.size * (side === 'long' || !this.does.signs ? 1 : -1)), ep: s(p.avg), up: '0', mt: 'cross', ps: this.ps(side) }] } });
+    this.net.news('user', { e: 'ACCOUNT_UPDATE', E: this.net.clock.now, a: { m: 'ORDER', B: [], P: [{ s: 'BTC-USDT', pa: s(p.size * (side === 'long' || !this.does.signs ? 1 : -1)), ep: s(p.avg), up: s(this.x.made(side)), mt: 'cross', ps: this.ps(side) }] } });
   }
   algo(a: Algo, how: 'on' | 'off' | 'fired') {
     // Fired, it goes on as the order it is: that order tells the rest.
@@ -692,7 +692,7 @@ class Bitunix extends Words implements Dialect {
     if (op === 'account') return ok({ marginCoin: q.marginCoin, available: '100000', frozen: '0', margin: '0', transfer: '100000', bonus: '0', positionMode: hedge ? 'HEDGE' : 'ONE_WAY', crossUnrealizedPNL: '0', isolationUnrealizedPNL: '0' });
     if (op === 'account/trading_settings') return ok([{ symbol: 'BTCUSDT', leverage: 10, marginMode: 'CROSS' }]);
     if (op === 'position/get_position_tiers') return ok([{ symbol: 'BTCUSDT', level: 1, startValue: '0', endValue: '100000', leverage: 200, maintenanceMarginRate: '0.003' }]);
-    if (op === 'position/get_pending_positions') return ok(SIDES.filter((k) => v.pos[k].size > 0).map((k) => ({ positionId: v.pos[k].id, symbol: 'BTCUSDT', side: k.toUpperCase(), qty: s(v.pos[k].size), avgOpenPrice: s(v.pos[k].avg), marginMode: 'CROSS', positionMode: hedge ? 'HEDGE' : 'ONE_WAY', leverage: 10, margin: '45', unrealizedPNL: '0', liqPrice: '0', funding: '0' })));
+    if (op === 'position/get_pending_positions') return ok(SIDES.filter((k) => v.pos[k].size > 0).map((k) => ({ positionId: v.pos[k].id, symbol: 'BTCUSDT', side: k.toUpperCase(), qty: s(v.pos[k].size), avgOpenPrice: s(v.pos[k].avg), marginMode: 'CROSS', positionMode: hedge ? 'HEDGE' : 'ONE_WAY', leverage: 10, margin: '45', unrealizedPNL: s(x.made(k, v.pos[k])), liqPrice: s(x.liq[k]), funding: '0' })));
     if (op === 'trade/get_pending_orders') return ok({ orderList: page(v.orders.map(this.listed)) });
     if (op === 'trade/get_order_detail') return ok(((o) => (o ? this.listed(o) : null))(x.look(q.orderId ? { id: q.orderId } : { cid: q.clientId })));
     if (op === 'trade/get_history_orders') return ok({ orderList: x.all.filter((o) => o.state !== 'open' && (o.state === 'canceled') === (q.queryCanceled === 'true')).slice(-100).map(this.listed) });
@@ -716,7 +716,7 @@ class Bitunix extends Words implements Dialect {
   position(side: Side) {
     const p = this.x.pos[side];
     if (p.size) this.last[side] = p.id;
-    this.news({ ch: 'position', ts: this.net.clock.now, data: { event: p.size ? 'UPDATE' : 'CLOSE', positionId: this.last[side], symbol: 'BTCUSDT', side: side.toUpperCase(), qty: s(p.size), marginMode: 'CROSS', positionMode: this.x.nature.hedge ? 'HEDGE' : 'ONE_WAY', leverage: '10', margin: '45', unrealizedPNL: '0', funding: '0', ctime: this.stamp(this.net.clock.now) } });
+    this.news({ ch: 'position', ts: this.net.clock.now, data: { event: p.size ? 'UPDATE' : 'CLOSE', positionId: this.last[side], symbol: 'BTCUSDT', side: side.toUpperCase(), qty: s(p.size), marginMode: 'CROSS', positionMode: this.x.nature.hedge ? 'HEDGE' : 'ONE_WAY', leverage: '10', margin: '45', unrealizedPNL: s(this.x.made(side)), funding: '0', ctime: this.stamp(this.net.clock.now) } });
   }
   algo(a: Algo, how: 'on' | 'off' | 'fired') {
     this.news({ ch: 'tpsl', ts: this.net.clock.now, data: { event: how === 'on' ? 'UPDATE' : 'CLOSE', status: { on: 'NEW', off: 'CANCELED', fired: 'FILLED' }[how], orderId: a.id, ...this.exit(a), ctime: this.stamp(a.at) } });

@@ -216,6 +216,8 @@ export class Exchange {
   pos: Record<Side, Pos> = { long: { size: 0, avg: 0, id: '' }, short: { size: 0, avg: 0, id: '' } };
   orders = new Map<string, Ord>();
   algos = new Map<string, Algo>();
+  /** Where it says each side would be liquidated; 0, it says nothing. */
+  liq: Record<Side, number> = { long: 0, short: 0 };
   /** Every order it ever took. */
   all: Ord[] = [];
   fills: Fill[] = [];
@@ -255,6 +257,10 @@ export class Exchange {
     return this.views[0]!;
   }
 
+  /** What a side has made, not taken yet. */
+  made(side: Side, p: Pos = this.pos[side]): number {
+    return q8((this.mark - p.avg) * p.size * (side === 'long' ? 1 : -1));
+  }
   get bid(): number {
     return this.mark;
   }

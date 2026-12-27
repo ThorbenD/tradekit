@@ -1,7 +1,7 @@
 //! Slices spread over a time, their times and sizes made uneven on request, each at the market or chased first; and what
 //! the price leaving its bounds does to it: a pause, an end, all the rest at once, or the position closed.
 
-use std::cell::Cell;
+use crate::cell::Cell;
 use std::rc::Rc;
 
 use super::chase::{Chase, End};

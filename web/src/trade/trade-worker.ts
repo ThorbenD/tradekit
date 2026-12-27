@@ -18,7 +18,7 @@ import * as keys from './keystore';
 import { LIGHTER, lighterGet, lighterSend, type Tx } from './lighter';
 import { loadLighterSigner } from './lighter-signer';
 import { spelt } from './price-text';
-import { isSpot, type AccountRef, type Activity, type AlgoState, type FromWorker, type Network, type ToWorker, type Venue } from './protocol';
+import { isSpot, type AccountRef, type Activity, type AlgoState, type FromWorker, type Network, type ProtectAsk, type ToWorker, type Venue } from './protocol';
 import { fromHex, loadSigner, toHex } from './signer';
 import type { Conn, Env, Hub } from './venues/common';
 import { keyPair } from './venues/rest';
@@ -115,6 +115,9 @@ const env: Env = {
 
 // ---- hubs and accounts --------------------------------------------------------
 
+/** How the accounts on the order core are protected from liquidation, for an exchange that starts later. */
+let protect: ProtectAsk | null = null;
+
 /** Hubs on their way: their module loading, their markets read. Two accounts on one exchange wait on one. */
 const starting = new Map<string, Promise<Hub>>();
 
@@ -134,6 +137,7 @@ async function hubOf(venue: Venue, network: Network): Promise<Hub> {
         throw e;
       }
       hubs.set(key, hub);
+      if (protect) hub.protect?.(protect);
       say({ t: 'venueDown', venue, network, error: null });
       return hub;
     })();
@@ -554,6 +558,10 @@ async function handle(m: ToWorker): Promise<{ error: string | null; data?: unkno
       if (c?.algoStart) return { error: await c.algoStart(m.spec, m.guards) };
       return { error: await runner.begin(m.spec, m.guards) };
     }
+    case 'protect':
+      protect = { ...m.ask, kept: m.ask.kept ?? protect?.kept };
+      for (const h of hubs.values()) h.protect?.(m.ask);
+      return;
     case 'algoStop':
       return void (await Promise.all([runner.stop(m.algo), ...[...hubs.values()].map((h) => h.algoStop?.(m.algo))]));
   }

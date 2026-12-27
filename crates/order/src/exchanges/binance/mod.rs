@@ -10,7 +10,7 @@ mod desk;
 mod spot;
 mod words;
 
-use std::cell::Cell;
+use crate::cell::Cell;
 use std::rc::Rc;
 
 use crate::account::Desk;

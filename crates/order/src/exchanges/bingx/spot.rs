@@ -2,7 +2,7 @@
 //! same key, a stream of its own, and market and limit orders. The demo has
 //! none, and a key may be for the perpetuals alone.
 
-use std::cell::Cell;
+use crate::cell::Cell;
 
 use super::api::{query, Got, Op, Params};
 use super::desk::{BingxDesk, Seen, Soonest, SPOT};

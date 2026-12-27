@@ -2,7 +2,7 @@
 //! apart from the others; what happens to the account comes on a stream of its
 //! own, opened with a key for it alone, which the host asks for and keeps.
 
-use std::cell::{Cell, RefCell};
+use crate::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use super::api::{done, get, is_open, order, side, status_of, tif_in, tif_out, Got, Op, Params, Said, SPOT, USER};

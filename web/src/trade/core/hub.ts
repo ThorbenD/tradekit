@@ -9,7 +9,7 @@
  * asks for it. No list has a transfer or a withdrawal on it.
  */
 import { timeText } from '../algos';
-import { isSpot, VENUE_INFO, type AccountRef, type AccountState, type AlgoSpec, type AlgoState, type Books, type FundingPay, type Guards, type Link, type MarketInfo, type Network, type OpenOrder, type OrderRequest, type PastOrder, type Venue } from '../protocol';
+import { isSpot, VENUE_INFO, type AccountRef, type AccountState, type AlgoSpec, type AlgoState, type Books, type FundingPay, type Guards, type Link, type MarketInfo, type Network, type OpenOrder, type OrderRequest, type PastOrder, type ProtectAsk, type Venue } from '../protocol';
 import { clientId, emptyState, type Candle, type Child, type ChildNow, type Conn, type Env, type Hub, type Look } from '../venues/common';
 import { Reach, words, type Feed, type Signed, type Way } from '../venues/reach';
 import { asItCame, carry, credsOf, withKey, type Creds } from '../venues/rest';
@@ -70,6 +70,8 @@ export class CoreHub implements Hub {
   /** Its algorithms as last told of; and those of a core that stopped on a fault. */
   private algos: AlgoState[] = [];
   private ended: AlgoState[] = [];
+  /** How it protects its accounts from liquidation, with what it has kept of each: told again to a core that starts over. */
+  private guard: ProtectAsk | null = null;
   private notes = new Map<number, ReturnType<Env['activity']>>();
   /** Accounts are numbered for the core: what their lines say comes under it. */
   private count = 0;
@@ -138,6 +140,7 @@ export class CoreHub implements Hub {
     this.open(this.module);
     for (const f of this.follows) this.core.tell(f);
     for (const [owner, coins] of this.wants) this.core.tell({ do: 'want', owner, coins });
+    if (this.guard) this.core.tell({ do: 'protect', ...this.guard });
     for (let n = 1; ; n++) {
       const no = await this.begin().then(() => null, words);
       if (no === null || this.closed) break;
@@ -201,6 +204,7 @@ export class CoreHub implements Hub {
 
   private say(m: any): void {
     if (m.t === 'algos') return this.sayAlgos(m.algos);
+    if (m.t === 'guarded' && this.guard) this.guard.kept = [...(this.guard.kept ?? []).filter((s) => s.account !== m.account), ...m.sides];
     if (m.t === 'markets') this.markets = new Map((m.markets as MarketInfo[]).map((x) => [x.coin, x]));
     this.env.say(m);
   }
@@ -211,6 +215,10 @@ export class CoreHub implements Hub {
     this.env.algos?.(`${this.venue}:${this.network}`, [...this.ended, ...now]);
   }
   algoStop = (algo: string): Promise<void> => this.core.ask({ do: 'algoStop', algo });
+  protect(ask: ProtectAsk): void {
+    this.guard = { ...ask, kept: ask.kept ?? this.guard?.kept };
+    this.core.tell({ do: 'protect', ...ask });
+  }
   algosOff = (account: string | null): Promise<void> => this.core.ask({ do: 'algosOff', account });
 
   private note(a: With<'note'>): void {

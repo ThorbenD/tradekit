@@ -3,7 +3,7 @@
 //! that and may be a moment behind: what was just heard outweighs them, and
 //! they are read once more when they have surely caught up.
 
-use std::cell::{Cell, RefCell};
+use crate::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use super::api::{no_in, rows, Got, Op};
