@@ -1207,7 +1207,7 @@ function BrowserHistory() {
   const total = () => (kept() ?? []).reduce((sum, m) => sum + m.bytes, 0);
   const remove = (market?: string) => {
     const what = market ? tlf('{0} ({1})', symbolOf(market), venueLabel(market)) : tl('every market');
-    if (!confirm(tlf('Delete the candle history of {0} kept in this browser? Charts fetch it again from the exchange.', what))) return;
+    if (!confirm(tlf('Delete the candle history of {0} kept in this browser? Charts fetch it again.', what))) return;
     void store()
       .then((c) => c.forget(market))
       .then(() => import('../lib/history-fill'))
