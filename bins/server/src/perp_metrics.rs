@@ -286,6 +286,12 @@ async fn write(pool: &deadpool_postgres::Pool, rows: &[(String, i64, [Option<Row
 
 /// How often this module's own venues are read; the open interest recorder reads the rest as often.
 const POLL: Duration = Duration::from_secs(15);
+
+/// Between one OKX read of a poll and the next: `n` of them over two thirds of
+/// the poll, so they never come in one burst and are all in before the next.
+fn okx_spacing(n: usize) -> Duration {
+    (POLL * 2 / 3) / (n.max(1) as u32)
+}
 /// OKX's funding is read every this many polls: it moves slowly, and each read is a request a swap.
 const FUNDING_EVERY: u64 = 8;
 /// A venue that does not list a coin is asked again after this long.
@@ -372,15 +378,22 @@ impl Recorder {
                 }
             });
             let mut reads = tokio::task::JoinSet::new();
+            let okx_reads = coins.len() * 2;
+            let mut okx_at = 0;
             for name in &coins {
                 let Some(coin) = Coin::parse(name) else { continue };
                 for venue in [OiVenue::BinanceUsdt, OiVenue::OkxUsdt, OiVenue::OkxUsd] {
                     if self.skipped(name, venue) || (venue == OiVenue::OkxUsd && coin.mult != 1.0) {
                         continue;
                     }
+                    // OKX counts twenty a two seconds an endpoint: its index reads spread over the poll.
+                    let wait = if venue == OiVenue::BinanceUsdt { Duration::ZERO } else { okx_at += 1; okx_spacing(okx_reads) * (okx_at - 1) };
                     let (me, coin, marks) = (self.clone(), coin.clone(), marks.clone());
                     let funding = tick.is_multiple_of(FUNDING_EVERY);
-                    reads.spawn(async move { me.read(venue, &coin, funding, &marks).await });
+                    reads.spawn(async move {
+                        tokio::time::sleep(wait).await;
+                        me.read(venue, &coin, funding, &marks).await
+                    });
                 }
             }
             while reads.join_next().await.is_some() {}
@@ -1230,6 +1243,18 @@ fn keep(key: String, answer: Value) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn okx_reads_of_a_poll_are_spread_under_its_limit_and_within_it() {
+        for coins in [1, 9, 40] {
+            let n = coins * 2;
+            let spacing = okx_spacing(n);
+            // Twenty an endpoint in two seconds: at most ten a second, the funding read besides.
+            assert!(spacing >= Duration::from_millis(100) || n > 100, "{coins} coins: {spacing:?}");
+            assert!(spacing * (n as u32 - 1) < POLL, "{coins} coins: all within the poll");
+        }
+        assert_eq!(okx_spacing(18).as_millis(), 555, "nine coins: about two a second");
+    }
 
     #[test]
     fn an_hour_kept_is_left_out_of_a_quarter_hour_chart() {
