@@ -183,11 +183,11 @@ impl Ledger {
         self.pushed.get(id).is_some_and(|&(n, at)| n > asked || (trails && at > self.asked_at(asked).unwrap_or(self.now) - self.lag))
     }
 
-    /// `news`: a list said it, and it was news. Where lists trail, another asked for just after may still be of before it.
+    /// `news`: a list said it, and it was news, as late as it came. Where lists trail, one asked for after it may still be of before.
     fn heard(&mut self, id: &Name, asked: Option<u64>, news: bool) {
         self.pushed.take(id);
         let what = match asked {
-            Some(n) => (n, if news { self.asked_at(n).unwrap_or(0.0) } else { 0.0 }),
+            Some(n) => (n, if news { self.now } else { 0.0 }),
             None => {
                 self.pushes += 1;
                 (self.pushes, self.now)
@@ -258,6 +258,11 @@ impl Ledger {
             self.closed.truncate(CLOSED);
         }
         self.changed();
+    }
+
+    /// A list just taken in was behind what is known: it is to be read once more, for whoever reads it only when due.
+    pub fn once_more(&self) -> bool {
+        self.wants.iter().any(|w| matches!(w, Want::Behind | Want::Third))
     }
 
     fn over(&mut self, id: &Name) {
@@ -788,6 +793,26 @@ mod tests {
         // One asked for later is the newer word.
         let asked = l.asking();
         l.tell(Vec::new(), Some(Whole { of: &|o| o.trigger.is_none(), asked }));
+        assert!(open(&l).is_empty());
+    }
+
+    #[test]
+    fn a_list_that_trails_does_not_undo_one_that_came_just_before() {
+        let mut l = Ledger::new("Gate");
+        (l.lag, l.now) = (1_000.0, 10_000.0);
+        let slow = l.asking();
+        l.now = 11_100.0;
+        let quick = l.asking();
+        // Asked for first and long on its way, it has what the other, up to a second behind as it was made, may not.
+        l.now = 11_900.0;
+        l.tell(vec![told("1", "td1", true)], Some(Whole { of: &|_| true, asked: slow }));
+        l.tell(Vec::new(), Some(Whole { of: &|_| true, asked: quick }));
+        assert_eq!(open(&l), ["td1"]);
+        assert!(l.wants.iter().any(|w| matches!(w, Want::Behind)));
+        // One asked for once that second is over is believed.
+        l.now = 13_000.0;
+        let next = l.asking();
+        l.tell(Vec::new(), Some(Whole { of: &|_| true, asked: next }));
         assert!(open(&l).is_empty());
     }
 

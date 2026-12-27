@@ -477,6 +477,9 @@ impl GateDesk {
                 let pages = parsed(&pages[1], true);
                 let list = rows(&pages).flat_map(|p| at(p, "orders").list()).filter_map(|o| Some(told_spot(o, ms.symbol(text(o, "currency_pair"), true)?))).collect();
                 l.tell(list, Some(Whole { of: &|o| is_spot(&o.coin), asked }));
+                if l.once_more() {
+                    self.0.spot_due.set(true);
+                }
                 l.spot_known = true;
             }
             if let (None, Some(m)) = (&no[0], pages[0].first().and_then(|r| read(r, true).ok())) {

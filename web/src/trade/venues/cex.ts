@@ -601,10 +601,10 @@ export abstract class CexConn<H extends CexHub = CexHub> implements Conn {
     const p = this.pushed.get(id);
     return !!p && (p.n > asked || (this.lag > 0 && p.at > this.asOf(asked)));
   }
-  /** `changed`: a list said it, and it was news. Where lists trail, another asked for just after may still be of before it. */
+  /** `changed`: a list said it, and it was news, as late as it came. Where lists trail, one asked for after it may still be of before. */
   private heard(id: string, asked?: number, changed = false) {
     this.pushed.delete(id);
-    this.pushed.set(id, asked === undefined ? { n: ++this.pushes, at: Date.now() } : { n: asked, at: changed ? (this.asks.get(asked) ?? 0) : 0 });
+    this.pushed.set(id, asked === undefined ? { n: ++this.pushes, at: Date.now() } : { n: asked, at: changed ? Date.now() : 0 });
     if (this.pushed.size > 2000) this.pushed.delete(this.pushed.keys().next().value!);
   }
 

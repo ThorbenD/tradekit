@@ -684,7 +684,7 @@ impl Desk for BitgetDesk {
         let topic = |t: &str| format!(r#"{{"instType":"UTA","topic":"{t}"}}"#);
         let topics = ["account", "position", "order", "fill"].map(topic).join(",");
         a.hub.run.act(Act::Tell { account: a.id.clone(), line, text: format!(r#"{{"op":"subscribe","args":[{topics},{{"instType":"UTA","topic":"strategy-order","symbol":"default"}}]}}"#) });
-        a.snapshot();
+        a.catch_up();
     }
 
     fn down(&self, a: &Account, _line: usize, why: &str, first: bool) {
