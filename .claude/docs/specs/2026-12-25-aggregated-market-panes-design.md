@@ -195,6 +195,10 @@ nine extra market histories and streams per chart (over the §5.7a budget).
 - OI stays the native `oi` study; fix the bitmask so VELO8 is selectable (new encoding with a
   version marker for saved layouts, so old "255 meant all of then" layouts still widen and new
   explicit choices don't). Default for a newly added OI study: VELO8, Coins, Candles.
+  *Deferred (2026-12-26, review Minor 4):* the default of a newly added OI study stays all 15
+  venues for now. Saved layouts keep the bare default token, so changing the default would
+  silently move every existing OI study to 8 venues. VELO8 comes from the Velo view (Task 4.3) or
+  a "save as default". To be decided before Task 4.3.
 - Every pane's legend shows `n/8 venues` for the hovered bar; a bar with a missing venue is
   drawn dimmed. Hover detail lists the missing venues.
 - "Velo view": one entry in the indicator picker that adds all five panes with Velo defaults

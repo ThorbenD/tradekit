@@ -63,6 +63,10 @@
 
 ### Task 1.1: OI venue bitmask that can mean "exactly VELO8"
 
+> *Deferred (2026-12-26, review Minor 4; ruling in the ledger):* the new-study default `x255`
+> was not made. The default stays all venues so that saved bare `oi` tokens keep their meaning.
+> The explicit choice (bit `OI_EXPLICIT`, Task 1.1 ruling) is in. Revisit with Task 4.3 (Velo view) — spec §5.4.
+
 **Files:**
 - Modify: `web/src/engine/open-interest.ts` (`oiVenues`), wherever the `oi` study params are serialised (find via `grep -rn "'oi'" web/src/lib web/src/panels`)
 - Test: `web/src/engine/open-interest.test.ts`
