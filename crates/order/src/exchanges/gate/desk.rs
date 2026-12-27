@@ -33,6 +33,8 @@ const TURN_MS: f64 = 1_050.0;
 const TURN_LOOK_MS: f64 = 50.0;
 /// Several TP / SL told of at once are read together.
 const WAITS_MS: f64 = 50.0;
+/// Gate may say that one moved is over this long after it answered, and go on with it under another number.
+const MOVED_MS: f64 = 2_000.0;
 /// An order not found is not there once it was not found again this much later.
 const SURE_MS: f64 = 2_000.0;
 /// So many of an account's orders are remembered by tradoor's name for them.
@@ -45,6 +47,9 @@ struct State {
     slips: Slips,
     /// Its TP / SL and stops as Gate has them, by the ids they have here.
     waits: RefCell<Map<Wait>>,
+    /// Those of a whole position being moved, by when each is no more: until then its line stays as it is, whatever is
+    /// said of its number, till another is there in its place or the lists have it no more.
+    moving: RefCell<Map<f64>>,
     /// When one of them was last told of, and whether they are to be read again for it.
     waits_at: Cell<f64>,
     waits_due: Cell<bool>,
@@ -330,6 +335,7 @@ impl GateDesk {
         GateDesk(Rc::new(State {
             slips,
             waits: RefCell::default(),
+            moving: RefCell::default(),
             waits_at: Cell::default(),
             waits_due: Cell::default(),
             named: RefCell::default(),
@@ -407,11 +413,24 @@ impl GateDesk {
 
     fn take_waits(&self, l: &mut Ledger, ms: &Markets, pages: &[Reply], asked: u64) {
         let mut waits = self.0.waits.borrow_mut();
-        let mut told = Vec::new();
-        for t in rows(&parsed(pages, false)).filter(|t| text(t, "status") == "open") {
-            let Some(m) = ms.symbol(text(at(t, "initial"), "contract"), false) else { continue };
-            let (id, w): (Name, Wait) = (format!("p{}", number(t)).into(), Wait::read(m, t));
-            told.push(w.told(&id, text(at(t, "initial"), "text"), num(t, "create_time") * 1000.0, &l.positions));
+        let pages = parsed(pages, false);
+        let list: Vec<(Name, Wait, &Json)> = rows(&pages)
+            .filter(|t| text(t, "status") == "open")
+            .filter_map(|t| Some((format!("p{}", number(t)).into(), Wait::read(ms.symbol(text(at(t, "initial"), "contract"), false)?, t), t)))
+            .collect();
+        let mut told: Vec<Told> = list.iter().map(|(id, w, t)| w.told(id, text(at(t, "initial"), "text"), num(t, "create_time") * 1000.0, &l.positions)).collect();
+        let now = l.now;
+        for (id, until) in self.0.moving.borrow().iter().filter(|(id, until)| **until > now && !list.iter().any(|t| t.0 == **id)) {
+            let (Some(w), Some(o)) = (waits.get(id).cloned(), l.open.get(id)) else { continue };
+            if list.iter().any(|(new, is, _)| is.stands_for(&w) && !l.open.has(new) && !l.is_over(new)) {
+                l.forget(id);
+                waits.take(id);
+            } else if *until == f64::INFINITY {
+                // Off already, and the new one not in: it is on its way.
+                told.push(w.told(id, o.cloid.as_deref().unwrap_or(""), o.time, &l.positions));
+            }
+        }
+        for (id, w, _) in list {
             // Moved since the list was asked for: it is where it was moved to.
             if !(waits.has(&id) && l.newer(&id, asked)) {
                 waits.set(&id, w);
@@ -737,33 +756,43 @@ impl GateDesk {
 
     // ---- TP / SL and stops ----
 
-    /// One placed: known here at once, as its stream does not say how it is.
-    async fn put(&self, a: &Account, w: Wait) -> No {
+    /// One placed: known here at once, as its stream does not say how it is. `old`: the one it is there in place of.
+    async fn put(&self, a: &Account, w: Wait, old: Option<&Name>) -> No {
         let cid = a.client_id(false);
         let r = a.post(&format!("{PERPS}/price_orders"), w.body(&cid)).await;
         match read(&r, false) {
             Err(no) => return Some(no),
-            Ok(m) if !number(&m).is_empty() => self.stands(a, format!("p{}", number(&m)).into(), w, Some(&cid)),
+            Ok(m) if !number(&m).is_empty() => self.stands(a, format!("p{}", number(&m)).into(), w, Some(&cid), old),
             Ok(_) => {}
         }
         self.waits_soon(a);
         None
     }
 
-    fn stands(&self, a: &Account, id: Name, w: Wait, cid: Option<&str>) {
+    /// The old one goes as the new one comes: never both on the page, nor neither.
+    fn stands(&self, a: &Account, id: Name, w: Wait, cid: Option<&str>, old: Option<&Name>) {
         a.keep(|l, _| {
-            let was = l.open.get(&id).map(|o| (o.cloid.clone(), o.time));
+            let was = l.open.get(&id).or_else(|| l.open.get(old?)).map(|o| (o.cloid.clone(), o.time));
             let (had, time) = was.unwrap_or((None, l.now));
             let told = w.told(&id, cid.or(had.as_deref()).unwrap_or(""), time, &l.positions);
+            if let Some(old) = old.filter(|old| **old != id) {
+                l.forget(old);
+                self.0.waits.borrow_mut().take(old);
+            }
             l.tell(vec![told], None);
         });
         self.0.waits.borrow_mut().set(&id, w);
     }
 
+    /// Taken off at Gate, and still on the page: for another to come in its place.
+    async fn off(&self, a: &Account, id: &Name) -> No {
+        let r = a.rest(Method::Delete, &format!("{PERPS}/price_orders/{}", bare(id)), Query::default(), String::new()).await;
+        read(&r, false).err()
+    }
+
     /// One taken off, or found gone.
     async fn pull(&self, a: &Account, id: &Name) -> No {
-        let r = a.rest(Method::Delete, &format!("{PERPS}/price_orders/{}", bare(id)), Query::default(), String::new()).await;
-        let no = read(&r, false).err();
+        let no = self.off(a, id).await;
         if no.as_deref().is_none_or(gone) {
             self.over(a, id);
         }
@@ -775,36 +804,69 @@ impl GateDesk {
         self.0.waits.borrow_mut().take(id);
     }
 
-    /// The whole position's TP or SL moved to another price where it stands: Gate keeps one of each a side and refuses a
-    /// second (2026-12-27), so the new cannot go in before the old is off. Should Gate not move it, the old is taken off,
-    /// the new placed, and the old put back if the new is refused.
+    /// The whole position's TP or SL moved to another price, its line on the page all the while.
     async fn shift(&self, a: &Account, id: &Name, w: &Wait, to: f64) -> No {
+        let until = |ms: f64| {
+            let mut moving = self.0.moving.borrow_mut();
+            moving.set(id, ms);
+            moving.keep(NAMED);
+        };
+        until(f64::INFINITY);
+        let no = self.shifted(a, id, w, to).await;
+        until(a.now() + MOVED_MS);
+        // What was said of it on the way was held back: the list says how it is.
+        self.waits_soon(a);
+        no
+    }
+
+    /// Moved where it stands: Gate keeps one of each a side and refuses a second (2026-12-27), so the new cannot go in
+    /// before the old is off. Should Gate not move it, the old is taken off, the new placed, and the old put back if the
+    /// new is refused.
+    async fn shifted(&self, a: &Account, id: &Name, w: &Wait, to: f64) -> No {
         let (from, hedge) = (print(w.trigger), a.ledger.borrow().hedge);
         let next = w.moved(to, hedge);
         let r = a.rest(Method::Put, &format!("{PERPS}/price_orders/amend/{}", bare(id)), Query::default(), next.change(bare(id)).end()).await;
-        let Some(not) = read(&r, false).err() else {
-            self.stands(a, id.clone(), next, None);
-            return None;
+        let not = match read(&r, false) {
+            Err(not) => not,
+            Ok(m) => {
+                let now: Name = if number(&m).is_empty() { id.clone() } else { format!("p{}", number(&m)).into() };
+                // Its list was sooner than the answer, and has it under the number it goes on with: it stands there.
+                if now != *id || a.ledger.borrow().open.has(id) {
+                    self.stands(a, now, next, None, Some(id));
+                }
+                return None;
+            }
         };
         if unanswered(&not) {
             return Some(not);
         }
-        let stays = |no: String| Some(format!("{no} (the one at {from} stays)"));
+        let lost = no_such(&not);
+        let stays = |no: String| {
+            if lost {
+                self.over(a, id);
+                return Some(no);
+            }
+            Some(format!("{no} (the one at {from} stays)"))
+        };
         // A price refused here is refused again, for nothing; an order's own TP / SL can only be moved.
         if not_now(&not) || of_price(&not) || w.of_order() {
             return stays(not);
         }
-        let off = self.pull(a, id).await;
+        let off = self.off(a, id).await;
         let was_gone = off.as_deref().is_some_and(no_such);
         if off.is_some() && !was_gone {
             return stays(not);
         }
-        let no = self.put(a, next).await?;
+        let no = self.put(a, next, Some(id)).await?;
         if unanswered(&no) || was_gone {
+            self.over(a, id);
             return Some(no);
         }
-        match self.put(a, w.moved(w.trigger, hedge)).await {
-            Some(lost) => Some(format!("{no}. The one at {from} went with it and could not be placed again: set it again. {lost}")),
+        match self.put(a, w.moved(w.trigger, hedge), Some(id)).await {
+            Some(lost) => {
+                self.over(a, id);
+                Some(format!("{no}. The one at {from} went with it and could not be placed again: set it again. {lost}"))
+            }
             None => stays(no),
         }
     }
@@ -818,7 +880,7 @@ impl GateDesk {
         let mut old = old;
         if old.is_none() {
             let hedge = a.ledger.borrow().hedge;
-            match self.put(a, Wait::exit(m, p.size > 0.0, hedge, tp, to, None)).await {
+            match self.put(a, Wait::exit(m, p.size > 0.0, hedge, tp, to, None), None).await {
                 // A part that had come to be all of it goes.
                 None => return a.stand_in(m, part.into_iter().collect()).await,
                 // Gate has one tradoor was not told of yet: read, and moved.
@@ -893,9 +955,12 @@ impl Desk for GateDesk {
                 l.hold(ms, now, None);
             }),
             "futures.autoorders" => {
-                // One that is over is gone from here on; any other is as its list has it.
+                // One that is over is gone from here on; any other, and one being moved, is as its list has it.
                 for t in list.iter().filter(|t| !matches!(text(t, "status"), "" | "open" | "inactive")) {
-                    self.over(a, &format!("p{}", number(t)).into());
+                    let id: Name = format!("p{}", number(t)).into();
+                    if self.0.moving.borrow().get(&id).is_none_or(|until| *until <= a.now()) {
+                        self.over(a, &id);
+                    }
                 }
                 self.waits_soon(a);
             }
@@ -999,7 +1064,7 @@ impl Desk for GateDesk {
     }
 
     fn send_stop<'a>(&'a self, a: &'a Account, ask: StopAsk) -> Soon<'a, No> {
-        Box::pin(async move { self.put(a, Wait::stop(&ask)).await })
+        Box::pin(async move { self.put(a, Wait::stop(&ask), None).await })
     }
 
     /// The price alone: the order keeps its size, which Gate counts with what has filled.
@@ -1058,7 +1123,7 @@ impl Desk for GateDesk {
             }
             // Any other is placed again at the new price, then the old one cancelled: never a moment without one.
             let hedge = a.ledger.borrow().hedge;
-            if let Some(no) = self.put(a, w.moved(trigger, hedge)).await {
+            if let Some(no) = self.put(a, w.moved(trigger, hedge), None).await {
                 return Some(no);
             }
             let no = self.pull(a, id).await.filter(|no| !no_such(no))?;
@@ -1083,7 +1148,7 @@ impl Desk for GateDesk {
     fn add_exit<'a>(&'a self, a: &'a Account, m: Rc<Market>, p: Held, tp: bool, price: f64, size: f64) -> Soon<'a, No> {
         Box::pin(async move {
             let hedge = a.ledger.borrow().hedge;
-            self.put(a, Wait::exit(&m, p.size > 0.0, hedge, tp, price, Some(size))).await
+            self.put(a, Wait::exit(&m, p.size > 0.0, hedge, tp, price, Some(size)), None).await
         })
     }
 

@@ -237,7 +237,12 @@ export class Gate extends Words implements Dialect {
     const row = (o: Ord) => (spot ? this.spotRow(o) : this.row(o));
     const id = /^orders\/(.+)$/.exec(op)?.[1];
     const stop = /^price_orders\/(?:amend\/)?(\d+)$/.exec(op)?.[1];
-    if (stop) return ((no) => (no ? not(no) : { id: `#${stop}` }))(this.stop(method, stop, b));
+    if (stop) {
+      const no = this.stop(method, stop, b);
+      if (no) return not(no);
+      // Its docs do not say whether one moved keeps its number: it may, or not.
+      return { id: `#${method === 'PUT' && x.random() < 0.5 ? x.algoAnew(stop) : stop}` };
+    }
     if (method === 'POST' && op === 'price_orders') return ((r) => (r.no ? not(r.no) : { id: `#${r.id}` }))(this.put(b));
     if (method === 'POST' && op === 'orders') return ((r) => (r.no ? bad(r.no) : row(r.o!)))(this.one('place', b, spot));
     if (id && (method === 'DELETE' || method === 'PUT' || method === 'PATCH')) return ((r) => (r.no ? bad(r.no) : {}))(this.one(method === 'DELETE' ? 'cancel' : 'amend', { ...b, order_id: id }, spot));

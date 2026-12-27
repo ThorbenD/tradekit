@@ -585,6 +585,18 @@ export class Exchange {
     this.keep();
     return null;
   }
+
+  /** One changed goes on under a number of its own, and the one it had is over. */
+  algoAnew(id: string): string {
+    const was = this.algos.get(id)!;
+    const now: Algo = { ...was, id: this.id() };
+    this.algos.delete(id);
+    this.algos.set(now.id, now);
+    this.say.algo(was, 'off');
+    this.say.algo(now, 'on');
+    this.keep();
+    return now.id;
+  }
 }
 
 /** A socket as the page has it. */

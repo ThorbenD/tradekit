@@ -126,6 +126,12 @@ impl Wait {
         self.close || !self.side.is_empty() || self.kind.starts_with("close-")
     }
 
+    /// This one is there in the other's place: Gate keeps one TP and one SL of a whole position, a side.
+    pub fn stands_for(&self, o: &Wait) -> bool {
+        let of = |w: &Wait| (w.whole() && !w.of_order(), long(&w.side).or(long(&w.kind)), w.rise);
+        self.m.coin == o.m.coin && of(self).0 && of(self) == of(o)
+    }
+
     /// It came with an order, and can only be moved: not placed again on its own.
     pub fn of_order(&self) -> bool {
         self.kind.ends_with("-order")
