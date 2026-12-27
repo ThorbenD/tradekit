@@ -2811,7 +2811,7 @@ dependencies = [
 
 [[package]]
 name = "tradoor-backfill"
-version = "0.16.1"
+version = "0.17.0"
 dependencies = [
  "anyhow",
  "bytes",
@@ -2832,7 +2832,7 @@ dependencies = [
 
 [[package]]
 name = "tradoor-codec"
-version = "0.16.1"
+version = "0.17.0"
 dependencies = [
  "flate2",
  "serde",
@@ -2841,11 +2841,11 @@ dependencies = [
 
 [[package]]
 name = "tradoor-core"
-version = "0.16.1"
+version = "0.17.0"
 
 [[package]]
 name = "tradoor-footprint-wasm"
-version = "0.16.1"
+version = "0.17.0"
 dependencies = [
  "tradoor-codec",
  "tradoor-core",
@@ -2853,14 +2853,14 @@ dependencies = [
 
 [[package]]
 name = "tradoor-frost-script"
-version = "0.16.1"
+version = "0.17.0"
 dependencies = [
  "tradoor-core",
 ]
 
 [[package]]
 name = "tradoor-frost-script-wasm"
-version = "0.16.1"
+version = "0.17.0"
 dependencies = [
  "tradoor-core",
  "tradoor-frost-script",
@@ -2868,7 +2868,7 @@ dependencies = [
 
 [[package]]
 name = "tradoor-heatmap-wasm"
-version = "0.16.1"
+version = "0.17.0"
 dependencies = [
  "tradoor-codec",
  "tradoor-core",
@@ -2876,7 +2876,7 @@ dependencies = [
 
 [[package]]
 name = "tradoor-ingest"
-version = "0.16.1"
+version = "0.17.0"
 dependencies = [
  "reqwest",
  "serde",
@@ -2894,14 +2894,14 @@ dependencies = [
 
 [[package]]
 name = "tradoor-lighter-wasm"
-version = "0.16.1"
+version = "0.17.0"
 dependencies = [
  "tradoor-trade",
 ]
 
 [[package]]
 name = "tradoor-limits"
-version = "0.16.1"
+version = "0.17.0"
 dependencies = [
  "reqwest",
  "tokio",
@@ -2910,21 +2910,21 @@ dependencies = [
 
 [[package]]
 name = "tradoor-order"
-version = "0.16.1"
+version = "0.17.0"
 dependencies = [
  "tradoor-core",
 ]
 
 [[package]]
 name = "tradoor-order-wasm"
-version = "0.16.1"
+version = "0.17.0"
 dependencies = [
  "tradoor-order",
 ]
 
 [[package]]
 name = "tradoor-recorder"
-version = "0.16.1"
+version = "0.17.0"
 dependencies = [
  "anyhow",
  "clap",
@@ -2941,21 +2941,21 @@ dependencies = [
 
 [[package]]
 name = "tradoor-render"
-version = "0.16.1"
+version = "0.17.0"
 dependencies = [
  "tradoor-core",
 ]
 
 [[package]]
 name = "tradoor-rules-wasm"
-version = "0.16.1"
+version = "0.17.0"
 dependencies = [
  "tradoor-core",
 ]
 
 [[package]]
 name = "tradoor-server"
-version = "0.16.1"
+version = "0.17.0"
 dependencies = [
  "anyhow",
  "aws-lc-rs",
@@ -2994,7 +2994,7 @@ dependencies = [
 
 [[package]]
 name = "tradoor-store"
-version = "0.16.1"
+version = "0.17.0"
 dependencies = [
  "refinery",
  "serde_json",
@@ -3010,11 +3010,11 @@ dependencies = [
 
 [[package]]
 name = "tradoor-tape-wasm"
-version = "0.16.1"
+version = "0.17.0"
 
 [[package]]
 name = "tradoor-trade"
-version = "0.16.1"
+version = "0.17.0"
 dependencies = [
  "k256",
  "sha3",
@@ -3022,14 +3022,14 @@ dependencies = [
 
 [[package]]
 name = "tradoor-trade-wasm"
-version = "0.16.1"
+version = "0.17.0"
 dependencies = [
  "tradoor-trade",
 ]
 
 [[package]]
 name = "tradoor-venues"
-version = "0.16.1"
+version = "0.17.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -3039,7 +3039,7 @@ dependencies = [
 
 [[package]]
 name = "tradoor-wasm"
-version = "0.16.1"
+version = "0.17.0"
 dependencies = [
  "js-sys",
  "tradoor-codec",
