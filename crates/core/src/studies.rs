@@ -564,6 +564,8 @@ pub struct FormulaArt {
     pub quiet: Vec<&'static str>,
     /// Lines on the candles, from a script with a place of its own.
     pub priced: Vec<&'static str>,
+    /// Lines on another scale than the pane's own side, by their keys: 1 the other side, 2 none.
+    pub scales: Vec<(&'static str, u8)>,
     pub cells: Vec<ArtCell>,
     /// `overlay(height, gap)`: drawn in the candle pane along its foot, this share of it tall, the candles kept the gap above.
     pub overlay: Option<(f32, f32)>,
