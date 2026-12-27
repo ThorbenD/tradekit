@@ -5,22 +5,12 @@
 
 use super::api::{id_in, query, yes, Got, Op, Params};
 use super::desk::BingxDesk;
-use super::words::{refusal, GONE, REST_SMALL};
+use super::words::{refusal, GONE};
 use crate::account::Account;
 use crate::json::{at, num, Json};
 use crate::kinds::{Name, No, Ref, Tif};
-use crate::run::Soon;
+use crate::moved::{off_on, too_small, unmoved, Moved};
 use crate::words::{key_refused, not_now, own_fault, says, unanswered};
-
-/// What became of an order put in another's place: the old one off, the new one on, and why where one was not.
-#[derive(Debug, Default, PartialEq)]
-pub struct Moved {
-    pub off: bool,
-    pub on: bool,
-    pub why: No,
-    /// What the old one had filled.
-    pub had: f64,
-}
 
 /// A move's answer, in either of the two shapes BingX's own pages show it in.
 pub fn moved_of(now: f64, no: &No, d: &Json) -> Moved {
@@ -53,26 +43,11 @@ pub fn moved_of(now: f64, no: &No, d: &Json) -> Moved {
     Moved { off, on, why: Some(why.unwrap_or("BingX did not say why".into())), had: 0.0 }
 }
 
-/// An order moved in two steps: off, and on again for what its cancel says was left.
-pub async fn off_on<'a>(r: &Ref, price: f64, off: Soon<'a, Got>, on: impl FnOnce(f64) -> Soon<'a, Got>) -> Moved {
-    let c = off.await;
+/// What an order had filled, as its cancel says.
+fn had_of(c: Got) -> (No, f64) {
     let d = c.data();
     let had = num(if let Json::Map(_) = at(&d, "order") { at(&d, "order") } else { &d }, "executedQty");
-    if c.no.is_some() {
-        return Moved { why: c.no.clone(), had, ..Moved::default() };
-    }
-    let rest = r.order.as_ref().map_or(0.0, |o| r.m.grid.rest_of(o.whole, o.size, had, price));
-    if !(rest > 0.0) {
-        return Moved { off: true, why: Some(REST_SMALL.into()), had, ..Moved::default() };
-    }
-    let no = on(rest).await.no;
-    Moved { off: true, on: no.is_none(), why: no, had }
-}
-
-/// What to tell of a move that did not go through.
-pub fn unmoved(m: Moved) -> String {
-    let why = m.why.unwrap_or_default();
-    if m.off && !unanswered(&why) { format!("{why}. The order was cancelled to move it, and is not at its old price any more") } else { why }
+    (c.no.clone(), had)
 }
 
 /// An order's two names there: BingX's own, and the client id it is under now.
@@ -105,7 +80,7 @@ impl BingxDesk {
         // What has filled stays filled: the new order is for the rest.
         let left = r.order.as_ref().map_or(size, |o| o.size);
         if left < m.grid.min_qty || left * price < m.grid.min_usd {
-            return Some(format!("{REST_SMALL}: it stays where it is"));
+            return Some(format!("{}: it stays where it is", too_small("BingX")));
         }
         let sent = named.1.as_ref().and_then(|w| s.sent.borrow().get(w).copied());
         let tif = sent.map(|s| s.tif).or(r.order.as_ref().and_then(|o| o.tif)).unwrap_or(Tif::Gtc);
@@ -137,7 +112,7 @@ impl BingxDesk {
             // One filling already may fill more on the way: off first, and what its cancel says is left goes on.
             let mut p = vec![("symbol", m.symbol.to_string())];
             by(&mut p, &named, "orderId", "clientOrderId");
-            off_on(r, price, Box::pin(self.ask(a, off, query(&p))), |rest| Box::pin(self.enter(a, on, query(&new(rest)), halts))).await
+            off_on("BingX", r, price, Box::pin(async { had_of(self.ask(a, off, query(&p)).await) }), |rest| Box::pin(async move { self.enter(a, on, query(&new(rest)), halts).await.no })).await
         } else {
             let rests = &s.halves[usize::from(spot)].as_new;
             let done = only(rests.get()).await;

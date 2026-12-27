@@ -1290,7 +1290,7 @@ impl Desk for BingxDesk {
 
     #[cfg(feature = "checks")]
     fn reads(&self) -> bool {
-        self.0.wallet.reads()
+        self.0.wallet.apart.reads()
     }
 
     #[cfg(feature = "checks")]
@@ -1302,7 +1302,7 @@ impl Desk for BingxDesk {
                 let me = self.clone();
                 a.go(|a| async move { me.read_fills(&a).await });
             }
-            "fillsRead" => self.0.wallet.read.set(super::spot::Read::All),
+            "fillsRead" => self.0.wallet.apart.fills_came(),
             "sent" => {
                 let of = |i: usize| &v.list()[i];
                 s.sent.borrow_mut().set(&of(0).text().into(), Sent { tif: Tif::read(of(1).text()).unwrap_or(Tif::Gtc), reduce: of(2).yes(), at: a.now() });

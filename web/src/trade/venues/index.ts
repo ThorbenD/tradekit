@@ -68,6 +68,7 @@ const LOADERS: Record<Venue, () => Promise<VenueModule>> = {
 
 /** Those the order core in Rust runs too (`../core`), for a browser that has it on. */
 const ON_CORE: Partial<Record<Venue, () => Promise<VenueModule>>> = {
+  binance: async () => (await import('../core/index')).ON_CORE.binance,
   bingx: async () => (await import('../core/index')).ON_CORE.bingx,
   bitget: async () => (await import('../core/index')).ON_CORE.bitget,
   bitunix: async () => (await import('../core/index')).ON_CORE.bitunix,

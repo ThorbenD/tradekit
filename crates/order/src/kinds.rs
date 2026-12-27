@@ -284,7 +284,7 @@ pub struct Fill {
 }
 
 /// A position. A coin held both ways has two.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Default)]
 pub struct Held {
     pub coin: Name,
     /// Signed: below zero is short.

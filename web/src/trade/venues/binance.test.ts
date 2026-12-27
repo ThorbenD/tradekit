@@ -102,7 +102,7 @@ test('a stop there already gives way only when Binance will not hold two, and co
     un.refuse(/algoOrder\.place/, -4130);
     const real = un.c.orders.ask;
     let n = 0;
-    un.c.orders.ask = async (id: string, m: any) => (m.method === 'algoOrder.place' && ++n === 2 ? { lost } : real(id, m));
+    un.c.orders.ask = async (id: string, m: any) => (/"algoOrder\.place"/.test(typeof m === 'string' ? m : JSON.stringify(m)) && ++n === 2 ? { lost } : real(id, m));
     assertEquals(await un.c.exits('BTC', null, 44_900), `Stop: ${lost}`);
     assertEquals(n, 2);
   }
@@ -181,6 +181,44 @@ test('spot: an order cancelled for a move and not placed again is said so', asyn
   r.refuse(/cancelReplace/, -2022, 'Order would immediately match and take.');
   const no = await r.c.move(r.state().orders[0]!, 45_500);
   assertMatch(no!, /was cancelled to move it/);
+});
+
+test('spot: one whose move was never answered is cancelled under either name', async () => {
+  const r = rig('binance');
+  r.order({ id: '7', cid: 'td7', buy: true, price: 44_000, size: 0.01, state: 'open', spot: true });
+  const line = r.c.lines?.[2] ?? r.c.spot.line;
+  const { ask } = line;
+  let to = '';
+  line.ask = async (id: string, said: any) => {
+    const m = typeof said === 'string' ? JSON.parse(said) : said;
+    return m.method === 'order.cancelReplace' ? ((to = m.params.newClientOrderId), { lost: 'The line to Binance closed: check the order before sending it again' }) : ask(id, said);
+  };
+  assertMatch((await r.c.move(r.state().orders[0]!, 44_100))!, /check the order/);
+  // It went through there: the old name is gone.
+  r.refuse(/order\.cancel$/, -2011, 'Unknown order sent.');
+  assertEquals(await r.c.cancel([{ coin: 'BTC/USDT', oid: r.state().orders[0]!.oid }]), null);
+  assertEquals(r.asked().map((s) => [s.op, s.rows[0].origClientOrderId]), [['order.cancel', 'td7'], ['order.cancel', to]]);
+});
+
+test('an entry waiting for its line does not go once the kill switch was pressed', async () => {
+  for (const coin of ['BTC', 'BTC/USDT']) {
+    const r = rig('binance');
+    r.own(1, 5000);
+    const line = coin === 'BTC' ? r.c.orders : (r.c.lines?.[2] ?? r.c.spot.line);
+    const { soon } = line;
+    let up = () => {};
+    const open = new Promise<void>((done) => (up = done));
+    line.soon = () => open.then(() => true);
+    const asked = r.c.place(req({ coin }));
+    await new Promise((done) => setTimeout(done, 5));
+    const off = r.c.flatten(null, DEFAULT_GUARDS);
+    await new Promise((done) => setTimeout(done, 5));
+    line.soon = soon;
+    up();
+    assertMatch((await asked)!, /kill switch was pressed/, coin);
+    await off;
+    assert(!ops(r).includes('order.place'), coin);
+  }
 });
 
 test('funding: only what was paid or taken, a coin at a time', () => {

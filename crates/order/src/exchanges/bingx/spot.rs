@@ -2,7 +2,7 @@
 //! same key, a stream of its own, and market and limit orders. The demo has
 //! none, and a key may be for the perpetuals alone.
 
-use std::cell::{Cell, RefCell};
+use std::cell::Cell;
 
 use super::api::{query, Got, Op, Params};
 use super::desk::{BingxDesk, Seen, Soonest, SPOT};
@@ -10,46 +10,21 @@ use super::moves::by;
 use super::demo;
 use super::words::GONE;
 use crate::account::Account;
+use crate::apart::Apart;
 use crate::figures::or;
 use crate::hub::Markets;
 use crate::json::{at, num, Json, Query};
 use crate::kinds::{is_spot, Ask, Fill, Holding, Name, No, Ref};
 use crate::ledger::{dir_of, Ledger, Whole};
-use crate::map::Set;
-use crate::run::{all, pooled, Act, Over, Soon};
+use crate::run::{all, pooled, Act, Soon};
 use crate::words::key_refused;
-
-/// How much of its fills has been read.
-#[derive(Clone, Copy, Default, PartialEq)]
-pub enum Read {
-    #[default]
-    None,
-    /// All until its stream was last down.
-    Before,
-    All,
-}
 
 #[derive(Default)]
 pub struct Wallet {
-    pub read: Cell<Read>,
-    /// The pairs ordered or filled since the page opened: BingX lists fills a pair at a time. And those of them with
-    /// orders: what filled while the stream was down is among these.
-    touched: RefCell<Set>,
-    ordered: RefCell<Set>,
+    pub apart: Apart,
     /// The key is not for spot.
     refused: Cell<bool>,
     beats: Cell<u32>,
-    /// A read under way, whether it is to go once more, and what the last one came to.
-    reading: RefCell<Option<Over>>,
-    again: Cell<bool>,
-    known: Cell<bool>,
-}
-
-#[cfg(feature = "checks")]
-impl Wallet {
-    pub fn reads(&self) -> bool {
-        self.reading.borrow().is_some()
-    }
 }
 
 /// A pair's fill, by the names a list or the stream has for its parts.
@@ -81,18 +56,10 @@ impl BingxDesk {
         !demo(&a.hub) && !a.hub.markets.borrow().spot_by_symbol.is_empty()
     }
 
-    fn touch(&self, symbol: &Name) {
-        self.0.wallet.touched.borrow_mut().set(symbol, ());
-        self.0.wallet.ordered.borrow_mut().set(symbol, ());
-    }
-
     // ---- its stream ----
 
     pub fn up_spot(&self, a: &Account) {
-        let w = &self.0.wallet;
-        if w.read.get() == Read::All {
-            w.read.set(Read::Before);
-        }
+        self.0.wallet.apart.up();
         self.read_spot(a);
     }
 
@@ -125,7 +92,7 @@ impl BingxDesk {
     fn heard_pair(&self, a: &Account, e: &Json) {
         let text = |k: &str| at(e, k).text();
         let cid = if text("C").is_empty() { text("c") } else { text("C") };
-        self.touch(&text("s").into());
+        self.0.wallet.apart.touch(&text("s").into());
         let row = Seen {
             spot: true,
             symbol: text("s"),
@@ -168,28 +135,11 @@ impl BingxDesk {
         if !self.has_spot(a) {
             return false;
         }
-        let w = &self.0.wallet;
-        let under_way = w.reading.borrow().clone();
-        if let Some(over) = under_way {
-            w.again.set(true);
-            over.came().await;
-            return w.known.get();
-        }
-        let over = Over::default();
-        w.reading.replace(Some(over.clone()));
-        loop {
-            w.again.set(false);
-            w.known.set(self.read_pairs(a).await);
-            if !w.again.get() || a.stopped() {
-                break;
-            }
-        }
-        w.reading.take();
-        over.set();
-        if !w.known.get() {
+        let known = self.0.wallet.apart.one_read(|| !a.stopped(), || Box::pin(self.read_pairs(a))).await;
+        if !known {
             a.unread();
         }
-        w.known.get()
+        known
     }
 
     async fn read_pairs(&self, a: &Account) -> bool {
@@ -209,7 +159,7 @@ impl BingxDesk {
             return true;
         }
         // What filled is told before the orders that are gone for it: with the stream down nothing else tells it.
-        let read = if w.read.get() == Read::All && a.line(SPOT) {
+        let read = if w.apart.fills_read() && a.line(SPOT) {
             true
         } else if let Some(assets) = &assets {
             self.read_trades(a, assets).await
@@ -222,7 +172,7 @@ impl BingxDesk {
                 let list = self.open_in(l, ms, &d, true);
                 for t in &list {
                     if let Some(m) = ms.by_coin.get(&t.past.order.coin) {
-                        w.ordered.borrow_mut().set(&m.symbol, ());
+                        w.apart.ordered(&m.symbol);
                     }
                 }
                 l.tell(list, Some(Whole { of: &|o| is_spot(&o.coin), asked }));
@@ -263,18 +213,10 @@ impl BingxDesk {
     /// The latest fills of the coins owned or on order; after that, of those on order.
     async fn read_trades(&self, a: &Account, assets: &[Name]) -> bool {
         let w = &self.0.wallet;
-        let first = w.read.get() == Read::None;
-        if first {
-            let mut touched = w.touched.borrow_mut();
+        let symbols = {
             let ms = a.hub.markets.borrow();
-            for symbol in assets.iter().map(|x| -> Name { format!("{x}-USDT").into() }) {
-                if touched.iter().count() < 10 && ms.spot_by_symbol.has(&symbol) {
-                    touched.set(&symbol, ());
-                }
-            }
-        }
-        let symbols: Vec<Name> = if first { &w.touched } else { &w.ordered }.borrow().iter().map(|(s, ())| s.clone()).collect();
-        let symbols = &symbols[symbols.len().saturating_sub(20)..];
+            w.apart.unread(assets.iter().map(|x| format!("{x}-USDT").into()).filter(|s: &Name| ms.spot_by_symbol.has(s)))
+        };
         let lists = pooled(symbols.len(), 3, |i| Box::pin(self.ask(a, Op::SpotFills, Query::default().with("symbol", &symbols[i]).with("limit", "50")))).await;
         a.keep(|l, ms| {
             let mut fills: Vec<Fill> = Vec::new();
@@ -288,7 +230,7 @@ impl BingxDesk {
         });
         let read = lists.iter().all(|g| g.no.is_none());
         if read {
-            w.read.set(Read::All);
+            w.apart.fills_came();
         }
         read
     }
@@ -296,7 +238,7 @@ impl BingxDesk {
     // ---- orders ----
 
     pub async fn place_spot(&self, a: &Account, k: &Ask, halts: u32) -> No {
-        self.touch(&k.m.symbol);
+        self.0.wallet.apart.touch(&k.m.symbol);
         let since = a.now();
         let no = self.enter(a, Op::SpotOrder, query(&self.limit(a, &k.m, k.buy, k.size, k.price, k.tif, false, &k.id)), Some(halts)).await.no;
         self.see(a, true);

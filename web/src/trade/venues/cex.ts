@@ -1278,6 +1278,8 @@ export abstract class CexConn<H extends CexHub = CexHub> implements Conn {
     if (this.aka.size > 500) this.aka.delete(this.aka.keys().next().value!);
   }
 
+  protected namesOf = (cid: string): string[] => [...(this.aka.get(cid)?.names ?? [cid])];
+
   /** An order by the client id it has there: `null`, there is none; a string, the refusal. */
   protected abstract lookUp(m: Market, cid: string): Promise<Seen | null | string>;
 

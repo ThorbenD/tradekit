@@ -357,7 +357,7 @@ for (const name of SHARED) {
         // For looking into: both told whole around it.
         if (k >= 0 && arg('around')) for (const l of [ts, rust]) console.log(l.slice(Math.max(0, k - Number(arg('around'))), k + Number(arg('around'))).map((l) => l.replace(/"/g, '')).join('\n'), '\n-----');
       }
-      // Two requests waiting on a line that closes are asked again over REST, in turn: which goes first is a toss-up, and all after it differs.
+      // Two requests waiting on a line that closes are asked again over REST, in turn: which goes first is a toss-up, and all after it differs. So is which of two equal reads asked for at once is answered first.
       if (all.length > (how.lose ? Math.ceil(RUNS / 5) : 0)) throw new Error(`${all.length} differ:\n${all.slice(0, Number(arg('show') ?? 6)).join('\n')}`);
     });
   }

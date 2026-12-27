@@ -63,7 +63,7 @@ export class Core {
 
   constructor(
     module: WebAssembly.Module,
-    of: { exchange: string; network: string },
+    of: { exchange: string; network: string; codes?: [string, string] },
     private act: (a: Exclude<Act, { do: 'done' }>) => void,
     /** It stopped on a fault: this copy answers no more. */
     private fell: (why: string) => void,

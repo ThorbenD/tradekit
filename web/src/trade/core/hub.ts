@@ -8,7 +8,7 @@
  * that is not on its exchange's list (`Exchange.may`) is not signed, whatever
  * asks for it. No list has a transfer or a withdrawal on it.
  */
-import { VENUE_INFO, type AccountRef, type AccountState, type Books, type FundingPay, type Guards, type Link, type MarketInfo, type Network, type OpenOrder, type OrderRequest, type PastOrder, type Venue } from '../protocol';
+import { isSpot, VENUE_INFO, type AccountRef, type AccountState, type Books, type FundingPay, type Guards, type Link, type MarketInfo, type Network, type OpenOrder, type OrderRequest, type PastOrder, type Venue } from '../protocol';
 import { clientId, emptyState, type Candle, type Child, type ChildNow, type Conn, type Env, type Hub, type Look } from '../venues/common';
 import { Reach, words, type Feed, type Signed, type Way } from '../venues/reach';
 import { asItCame, carry, credsOf, withKey, type Creds } from '../venues/rest';
@@ -17,14 +17,16 @@ import { Core, FELL, type Act, type Method } from './module';
 /** What of an exchange is not in the core: where it is, how a request is signed, and which ones may be. */
 export interface Exchange {
   venue: Venue;
-  /** Its REST address. */
-  host(network: Network): string;
+  /** Its REST address; that of a public `path`, where it has more than one. */
+  host(network: Network, path?: string): string;
   /** Which of its REST goes through tradoor's server always, where the exchange answers a page some of it; false: none, it answers a page all of it. */
   relayed?: 'signed' | false;
   /** Its public reads go through tradoor's server with the signed ones where the network blocks it, and on its testnet always. */
   carried?: true;
   /** What tradoor's own ids of orders begin with there; or the whole of one, where it takes none of that kind. */
   prefix?: string;
+  /** tradoor's partner codes, where they go before those ids: the perpetuals', and spot's. */
+  codes?(): [string, string];
   id?(market: boolean): string;
   /** An account's name on the exchange, where it is asked for by that. */
   user?(ref: AccountRef): string;
@@ -93,7 +95,7 @@ export class CoreHub implements Hub {
   /** The core opened: with nothing on it yet. */
   open(module: WebAssembly.Module): void {
     this.module = module;
-    this.core = new Core(module, { exchange: this.venue, network: this.network }, (a) => this.act(a), (why) => this.fell(why));
+    this.core = new Core(module, { exchange: this.venue, network: this.network, codes: this.own.codes?.() }, (a) => this.act(a), (why) => this.fell(why));
   }
 
   async start(): Promise<void> {
@@ -168,7 +170,7 @@ export class CoreHub implements Hub {
       case 'say':
         return this.say(a.m);
       case 'read':
-        return void this.answer(a.id, a.body ? this.own.read!(this, a.path, a.body) : this.read(`${this.host}${a.path}`));
+        return void this.answer(a.id, a.body ? this.own.read!(this, a.path, a.body) : this.read(`${this.own.host(this.network, a.path)}${a.path}`));
       case 'afresh':
         return void this.answer(a.id, this.setClock().then(() => ''));
       case 'follow':
@@ -428,7 +430,10 @@ export class CoreConn implements Conn {
   childLook = (child: Child): Promise<Look> => this.ask({ do: 'childLook', child }).then((l) => (l === FELL ? 'unanswered' : (l as Look)));
   childState = (child: Child): ChildNow => this.core.look({ of: 'child', account: this.is.id, id: child.id }) ?? { open: false, remaining: 0, filled: 0, avg: 0, known: false };
   // Never none: an algo keeps it, and may ask while the core starts again.
-  childId = (_coin: string, market = false): string => this.core.look({ of: 'id', account: this.is.id, market }) ?? this.hub.own.id?.(market) ?? clientId(this.hub.own.prefix, market);
+  childId = (coin: string, market = false): string => {
+    const [{ own }, spot] = [this.hub, isSpot(coin)];
+    return this.core.look({ of: 'id', account: this.is.id, spot, market }) ?? own.id?.(market) ?? clientId(own.codes?.()[spot ? 1 : 0] || own.prefix, market);
+  };
   /** A move there could add what filled on the way: an algo takes its order off and places another. */
   get childAnew(): boolean {
     return this.core.look({ of: 'anew', account: this.is.id }) ?? false;

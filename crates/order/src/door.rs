@@ -59,6 +59,12 @@ impl Door {
         Door { run, hub, lines: RefCell::default() }
     }
 
+    /// With the partner's codes that go before an order's own id there: the perpetuals', and spot's.
+    pub fn coded(self, codes: [String; 2]) -> Door {
+        self.hub.codes.replace(codes);
+        self
+    }
+
     // ---- what the host brings ----
 
     pub fn at(&self, now: f64) {
@@ -219,7 +225,7 @@ impl Door {
             }
             "id" => {
                 let mut out = String::new();
-                quote(&mut out, &a.client_id(yes(&j, "market")));
+                quote(&mut out, &a.id_for(yes(&j, "spot"), yes(&j, "market")));
                 out
             }
             "anew" => a.desk.anew().to_string(),

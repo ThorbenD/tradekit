@@ -80,6 +80,8 @@ export async function signedQuery(c: Creds, params: Params, at: number): Promise
 
 /** The WebSocket APIs' own ping, answered with nothing. */
 export const PING = { every: 15_000, text: '{"id":"ping","method":"ping"}', pong: (_: string, m: any) => m?.id === 'ping' };
+/** Its streams have none: asked what they are subscribed to, they answer all the same. */
+export const STREAM_PING = { every: 15_000, text: '{"method":"LIST_SUBSCRIPTIONS","id":1}', pong: (_: string, m: any) => m?.id === 1 && Array.isArray(m.result) };
 
 export const TIF_IN: Record<Tif, string> = { Gtc: 'GTC', Alo: 'GTX', Ioc: 'IOC' };
 export const TIF_OUT: Record<string, string> = { GTC: 'Gtc', GTX: 'Alo', IOC: 'Ioc', FOK: 'Ioc', GTD: 'Gtd' };

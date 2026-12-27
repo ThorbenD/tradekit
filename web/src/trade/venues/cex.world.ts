@@ -52,14 +52,22 @@ export class Luck {
 }
 
 /** Time that goes only when told to. */
+interface Timer {
+  at: number;
+  run: () => void;
+  every: number;
+  own: boolean;
+}
+
 export class Clock {
   now = 1_766_534_400_000;
   private n = 0;
-  private timers = new Map<number, { at: number; run: () => void; every: number }>();
+  private timers = new Map<number, Timer>();
 
-  // In whole milliseconds, as a browser's clock and timers go.
-  set = (run: () => void, ms = 0, every = 0): number => {
-    this.timers.set(++this.n, { at: this.now + Math.max(0, Math.round(ms || 0)), run, every });
+  // In whole milliseconds, as a browser's clock and timers go. `own`: one of the page's, which comes after what the
+  // network brings in the same one: either order is as good, and both cores are to be given the same.
+  set = (run: () => void, ms = 0, every = 0, own = false): number => {
+    this.timers.set(++this.n, { at: this.now + Math.max(0, Math.round(ms || 0)), run, every, own });
     return this.n;
   };
   clear = (id: number): void => void this.timers.delete(id);
@@ -69,8 +77,8 @@ export class Clock {
     const end = this.now + Math.round(ms);
     for (;;) {
       await quiet();
-      let next: [number, { at: number; run: () => void; every: number }] | null = null;
-      for (const t of this.timers) if (t[1].at <= end && (!next || t[1].at < next[1].at)) next = t;
+      let next: [number, Timer] | null = null;
+      for (const t of this.timers) if (t[1].at <= end && (!next || t[1].at < next[1].at || (t[1].at === next[1].at && next[1].own && !t[1].own))) next = t;
       if (!next) break;
       const [id, t] = next;
       this.now = Math.max(this.now, t.at);
@@ -783,7 +791,8 @@ export class Net {
       ({ method, body } = q);
     } else if (url.pathname === '/api/relay/rest') url = new URL(url.searchParams.get('url')!);
     return new Promise((resolve, reject) => {
-      init.signal?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')));
+      // Told a little after: never in the very millisecond the page's own timers are due in, where which goes first is for no one to say.
+      init.signal?.addEventListener('abort', () => this.clock.set(() => reject(new DOMException('aborted', 'AbortError')), 7));
       // Hyperliquid's reads are asked in a body.
       const read = method === 'GET' || url.pathname === '/info';
       if (!read && random() < nature.miss) return void this.clock.set(() => reject(new TypeError('Failed to fetch')), delay() * 2);
@@ -806,8 +815,8 @@ const kept = { setTimeout: globalThis.setTimeout, clearTimeout: globalThis.clear
 export function put(clock: Clock, net: Net): () => void {
   Sock.net = net;
   const g = globalThis as any;
-  g.setTimeout = (run: () => void, ms?: number) => clock.set(run, ms);
-  g.setInterval = (run: () => void, ms: number) => clock.set(run, ms, ms);
+  g.setTimeout = (run: () => void, ms?: number) => clock.set(run, ms, 0, true);
+  g.setInterval = (run: () => void, ms: number) => clock.set(run, ms, ms, true);
   g.clearTimeout = g.clearInterval = clock.clear;
   g.fetch = net.fetch;
   g.WebSocket = Sock;

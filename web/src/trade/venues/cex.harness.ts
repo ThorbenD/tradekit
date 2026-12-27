@@ -80,7 +80,10 @@ const inUsdc = (row: any): any => JSON.parse(JSON.stringify(row).replaceAll(row.
 export function venue(name: Name, env: unknown, usdc = false): { hub: any; conn: () => any } {
   const ref = { id: 'acct', venue: name, network: 'mainnet', owner: 'key', label: `${name} 1`, mode: 'trade', agent: 'key', validUntil: 0, created: 0 } as AccountRef;
   const all = (row: any) => (usdc ? [row, inUsdc(row)] : [row]);
-  if (onCore(name)) return name === 'bingx' ? coreVenue(name, 'mainnet', env, all(BX_PERP), [BX_SPOT], ref) : name === 'bitunix' ? coreVenue(name, 'mainnet', env, all(BU_PERP), [], ref) : coreVenue(name, 'mainnet', env, all(BY_PERP), [BY_SPOT], ref);
+  if (onCore(name)) {
+    const [perp, spots] = { binance: [BN_PERP, [BN_SPOT]], bybit: [BY_PERP, [BY_SPOT]], okx: [OK_PERP, [OK_SPOT]], bingx: [BX_PERP, [BX_SPOT]], bitunix: [BU_PERP, []] }[name] as [unknown, unknown[]];
+    return coreVenue(name, 'mainnet', env, all(perp), spots, ref);
+  }
   const Hub = { binance: BinanceHub, bybit: BybitHub, okx: OkxHub, bingx: BingxHub, bitunix: BitunixHub }[name] as any;
   const Conn = { binance: BinanceConn, bybit: BybitConn, okx: OkxConn, bingx: BingxConn, bitunix: BitunixConn }[name] as any;
   const hub = new Hub('mainnet', env);

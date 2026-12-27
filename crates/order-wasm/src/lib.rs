@@ -100,7 +100,11 @@ pub fn start(len: usize, a: u32, b: u32, find: impl FnOnce(&str) -> Option<Box<d
     let all = all();
     let of = Json::read(All::text(&all.read, len));
     let word = |key: &str| of.as_ref().and_then(|j| j.get(key)).map_or("", Json::text);
-    let door = find(word("exchange")).map(|x| Door::open(x, word("network"), u64::from(a) << 32 | u64::from(b)));
+    let codes = || {
+        let list = of.as_ref().and_then(|j| j.get("codes")).map_or(&[][..], Json::list);
+        [0, 1].map(|i| list.get(i).map_or("", Json::text).to_string())
+    };
+    let door = find(word("exchange")).map(|x| Door::open(x, word("network"), u64::from(a) << 32 | u64::from(b)).coded(codes()));
     all.door = door;
     u32::from(all.door.is_some())
 }

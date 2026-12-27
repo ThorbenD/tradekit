@@ -155,7 +155,7 @@ impl Account {
         let floor = Floor { coin: &m.coin, sz_decimals: m.grid.sz_decimals, min_usd: m.grid.min_usd };
         let side = if req.buy { "Buy" } else { "Sell" };
         let market = req.kind == Kind::Market;
-        let id = self.client_id(market);
+        let id = self.id_for(m.spot(), market);
         if matches!(req.kind, Kind::Stop | Kind::StopLimit) {
             if !(req.trigger > 0.0) {
                 return Err("A stop needs its trigger price".into());
@@ -193,10 +193,15 @@ impl Account {
     /// A client order id of tradoor's own: letters and digits, 32 at most. A market order's has an x after the mark: it
     /// goes as a limit, and the exchange calls it a limit; this is how tradoor knows it again, after a refresh too.
     pub fn client_id(&self, market: bool) -> Name {
+        self.id_for(false, market)
+    }
+
+    /// The same with the partner's code of that kind of market before it, where the exchange has one there.
+    pub fn id_for(&self, spot: bool, market: bool) -> Name {
         if let Some(id) = self.hub.own.own_id(&self.hub.run, market) {
             return id;
         }
-        let mut id = format!("{}{}", self.hub.own.prefix(), if market { "tdx" } else { "td" });
+        let mut id = format!("{}{}{}", self.hub.codes.borrow()[usize::from(spot)], self.hub.own.prefix(), if market { "tdx" } else { "td" });
         base36(&mut id, self.now().max(0.0) as u64);
         base36(&mut id, self.hub.run.chance().into());
         id.into()

@@ -21,10 +21,14 @@ const TOGETHER_MS = 5_000;
 export class Listen {
   private given: { at: number; key: Promise<string> } | null = null;
 
-  constructor(private keys: Keys) {}
+  /** `together`: how long one key does for whichever line opens; 0, an account with one such line asks each time. */
+  constructor(
+    private keys: Keys,
+    private together = TOGETHER_MS,
+  ) {}
 
   key(): Promise<string> {
-    if (!this.given || Date.now() - this.given.at > TOGETHER_MS) {
+    if (!this.given || Date.now() - this.given.at >= this.together) {
       const given = { at: Date.now(), key: this.keys.ask() };
       this.given = given;
       given.key.catch(() => this.given === given && this.drop());

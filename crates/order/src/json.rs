@@ -377,6 +377,15 @@ impl Query {
         self
     }
 
+    /// Another's after its own.
+    pub fn with_all(mut self, more: Query) -> Query {
+        if !self.0.is_empty() && !more.0.is_empty() {
+            self.0.push('&');
+        }
+        self.0.push_str(&more.0);
+        self
+    }
+
     pub fn end(self) -> String {
         self.0
     }

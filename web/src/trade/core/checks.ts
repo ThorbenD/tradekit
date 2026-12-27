@@ -6,6 +6,7 @@
 import type { AccountRef, Network } from '../protocol.ts';
 import type { LighterSign } from '../lighter-signer.ts';
 import type { Signer } from '../signer.ts';
+import { BINANCE } from './binance.ts';
 import { BINGX } from './bingx.ts';
 import { BITGET } from './bitget.ts';
 import { BITUNIX } from './bitunix.ts';
@@ -24,9 +25,9 @@ const NOBODY = { hyperliquid: () => ({ r: new Uint8Array(32), s: new Uint8Array(
 /** What it was to sign, in the place of what it signs: read by the pretend exchange. */
 const UNSIGNED: LighterSign = ({ key: _, ...of }) => (of.op === 'auth' ? { authToken: `pass ${of.account}` } : { txType: 14, txInfo: JSON.stringify(of) });
 /** The exchanges the core runs, and whether the tests at hand are to run on it: `deno test … -- core=rust`. */
-export const OWN: Record<string, Exchange> = { bingx: BINGX, bitget: BITGET, bitunix: BITUNIX, bybit: BYBIT, gate: GATE, get hyperliquid() { return hyperliquid(async () => NOBODY); }, get lighter() { return lighter(async () => UNSIGNED); } };
+export const OWN: Record<string, Exchange> = { binance: BINANCE, bingx: BINGX, bitget: BITGET, bitunix: BITUNIX, bybit: BYBIT, gate: GATE, get hyperliquid() { return hyperliquid(async () => NOBODY); }, get lighter() { return lighter(async () => UNSIGNED); } };
 /** A list of markets as each answers with it. */
-const LISTED: Record<string, (rows: unknown[]) => unknown> = { bingx: (rows) => ({ code: 0, data: rows.length && 'tickSize' in (rows[0] as object) ? { symbols: rows } : rows }), bitget: (data) => ({ code: '00000', data }), bitunix: (rows) => ({ code: 0, data: rows, tickers: rows.map((r: any) => ({ symbol: r.symbol, lastPrice: '45000' })) }), bybit: (list) => ({ retCode: 0, result: { list } }), gate: (rows) => rows, hyperliquid: (universe) => ({ universe }), lighter: (order_book_details) => ({ code: 200, order_book_details }) };
+const LISTED: Record<string, (rows: unknown[]) => unknown> = { binance: (symbols) => ({ symbols }), bingx: (rows) => ({ code: 0, data: rows.length && 'tickSize' in (rows[0] as object) ? { symbols: rows } : rows }), bitget: (data) => ({ code: '00000', data }), bitunix: (rows) => ({ code: 0, data: rows, tickers: rows.map((r: any) => ({ symbol: r.symbol, lastPrice: '45000' })) }), bybit: (list) => ({ retCode: 0, result: { list } }), gate: (rows) => rows, hyperliquid: (universe) => ({ universe }), lighter: (order_book_details) => ({ code: 200, order_book_details }) };
 let asked = args.includes('core=rust');
 export const onCore = (name: string): boolean => asked && name in OWN;
 /** Run on the core, or on the TypeScript, whatever was asked for. */
@@ -147,6 +148,17 @@ export class AccountConn extends CoreConn {
   }
 }
 
+/** Binance's: all of its spot is on a third line, and what it reads once a session was read. */
+class BinanceConn extends AccountConn {
+  readonly spot = { hear: (event: unknown) => this.line(2).hear(JSON.stringify({ subscriptionId: 0, event })) };
+  override rigged(line: () => any): void {
+    super.rigged(line);
+    this.lines.push(line());
+    this.poke('live', [true, true, true]);
+    for (const what of ['fillsRead', 'weekRead', 'leveragesAsked']) this.poke(what, true);
+  }
+}
+
 /** One whose orders go over REST: its first line only tells. What a list has is read by the core, so a row goes to it as it is. */
 class ByRest extends AccountConn {
   /** It takes none over a line. */
@@ -190,7 +202,7 @@ class BitunixConn extends ByRest {
   readonly sent = { set: (cid: string, o: { buy: boolean; reduceOnly: boolean }) => this.poke('sent', [cid, o.buy, o.reduceOnly]) };
   readOpen = () => this.soon('readOpen');
 }
-const CONNS: Record<string, typeof AccountConn> = { bingx: BingxConn, bitunix: BitunixConn };
+const CONNS: Record<string, typeof AccountConn> = { binance: BinanceConn, bingx: BingxConn, bitunix: BitunixConn };
 
 /** An exchange's hub on the core with its markets listed, nothing opened, and an account on it. */
 export function coreVenue(name: string, network: Network, env: any, perps: unknown[], spots: unknown[], ref: AccountRef, Conn = CONNS[name] ?? AccountConn): { hub: any; conn: () => any } {

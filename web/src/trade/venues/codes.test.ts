@@ -75,9 +75,9 @@ test('Bybit: `Referer` in an order’s own header over its socket, `X-Referer` o
         const r = rig('bybit');
         r.hub.reach.signed = Reach.prototype.signed;
         if (way === 'relay') r.hub.reach.route.fail();
-        const line = r.c.orders;
+        const { ask } = r.c.orders;
         const heads: any[] = [];
-        r.c.orders = { ...line, soon: async () => way === 'socket', ask: (id: string, m: any) => (heads.push(m.header), line.ask(id, m)) };
+        Object.assign(r.c.orders, { soon: async () => way === 'socket', ask: (id: string, m: any) => (heads.push((typeof m === 'string' ? JSON.parse(m) : m).header), ask(id, m)) });
         const sent: { url: string; method: string; headers: Record<string, string>; body: any }[] = [];
         globalThis.fetch = (async (url: string, init: any) => {
           sent.push({ url: String(url), method: init.method, headers: init.headers, body: init.body ? JSON.parse(init.body) : null });

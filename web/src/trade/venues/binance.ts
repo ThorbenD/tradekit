@@ -11,10 +11,10 @@
  */
 import { PARTNER } from '../partner';
 import { isSpot, usdcPerp, type AccountRef, type FundingPay, type Network, type OpenOrder, type OrderRequest, type PastOrder, type Position } from '../protocol';
-import { HOSTS, isOpen, KEY_REFUSED, PING, refusal, signedParams, signedQuery, statusOf, TIF_IN, TIF_OUT, WORDS, type Params } from './binance-api';
+import { HOSTS, isOpen, KEY_REFUSED, PING, refusal, signedParams, signedQuery, statusOf, STREAM_PING, TIF_IN, TIF_OUT, WORDS, type Params } from './binance-api';
 import { BinanceSpot } from './binance-spot';
 import { CexConn, CexHub, clientId, decimals, keepKey, pooled, px, qty, type Ask, type Creds, type Held, type Leg, type Market, type Ref, type Seen, type StopAsk, type Told, type ToldFill } from './cex';
-import { isMarketId, num, TF_MS, type Candle, type Env } from './common';
+import { HALTED, isMarketId, num, TF_MS, type Candle, type Env } from './common';
 import { Feed, Line, Reach } from './reach';
 
 type Answer = { error: string | null; result: any };
@@ -56,8 +56,6 @@ export function readSpots(list: any[]): Market[] {
   });
 }
 
-const LIST = '{"method":"LIST_SUBSCRIPTIONS","id":1}';
-const ping = { every: 15_000, text: LIST, pong: (_: string, m: any) => m?.id === 1 && Array.isArray(m.result) };
 export class BinanceHub extends CexHub {
   readonly hosts;
   protected readonly feeds: Feed[];
@@ -68,10 +66,10 @@ export class BinanceHub extends CexHub {
     const ask = (on: boolean, params: string[]) => ({ method: on ? 'SUBSCRIBE' : 'UNSUBSCRIBE', params, id: 2 });
     this.feeds = [
       // Prices and books come on one socket, marks on another: Binance splits its streams so.
-      new Feed({ open: () => this.reach.stream(`${h.streams}/public/ws`, 'binance-perp-book'), ping, ask, most: 100, always: true, hear: (m) => this.hear(m), link: (l) => (l === 'closed' && this.forget(false), this.setLink(l)), rtt: this.sayRtt }),
-      new Feed({ open: () => this.reach.stream(`${h.streams}/market/ws`, 'binance-perp'), ping, ask, most: 100, hear: (m) => this.hear(m) }),
+      new Feed({ open: () => this.reach.stream(`${h.streams}/public/ws`, 'binance-perp-book'), ping: STREAM_PING, ask, most: 100, always: true, hear: (m) => this.hear(m), link: (l) => (l === 'closed' && this.forget(false), this.setLink(l)), rtt: this.sayRtt }),
+      new Feed({ open: () => this.reach.stream(`${h.streams}/market/ws`, 'binance-perp'), ping: STREAM_PING, ask, most: 100, hear: (m) => this.hear(m) }),
       // Spot's partial books do not name their pair: asked for combined, each comes under its stream's name.
-      new Feed({ open: () => this.reach.stream(h.spotStreams, 'binance-spot'), ping, ask, most: 100, hello: { method: 'SET_PROPERTY', params: ['combined', true], id: 3 }, hear: (m) => this.hearSpot(m), link: (l) => l === 'closed' && this.forget(true) }),
+      new Feed({ open: () => this.reach.stream(h.spotStreams, 'binance-spot'), ping: STREAM_PING, ask, most: 100, hello: { method: 'SET_PROPERTY', params: ['combined', true], id: 3 }, hear: (m) => this.hearSpot(m), link: (l) => l === 'closed' && this.forget(true) }),
     ];
   }
 
@@ -183,7 +181,7 @@ export class BinanceConn extends CexConn<BinanceHub> {
         this.listenKey = r.result.listenKey;
         return reach.socket(`${hosts.streams}/private/stream?streams=${this.listenKey}`, { env, key: this.listenKey });
       },
-      ping,
+      ping: STREAM_PING,
       id: () => undefined,
       hear: (m) => this.hear(m.data ?? m),
       up: () => void this.snapshot(),
@@ -198,8 +196,10 @@ export class BinanceConn extends CexConn<BinanceHub> {
       creds: (quiet) => this.creds(quiet),
       tell: (list, asked) => this.tell(list, asked === undefined ? undefined : { of: (o) => o.coin.includes('/'), asked }),
       asked: () => this.asking(),
+      still: this.still,
       forget: (id) => this.forget(id),
       renamed: (cid, to, id, filled) => this.renamed(cid, to, id, filled),
+      names: (cid) => this.namesOf(cid),
       own: (list, asked) => this.own(list, asked === undefined ? undefined : { asked }),
       filled: (list) => this.filled(list),
       usdOf: (asset, coin, at) => this.usdOf(asset, coin, at),
@@ -253,9 +253,11 @@ export class BinanceConn extends CexConn<BinanceHub> {
     return this.answer(await this.hub.reach.signed(this.hub.env, this.hub.hosts.rest, { method, path, query, headers: { 'X-MBX-APIKEY': c.k } }));
   }
 
-  /** One order request: over the socket, or over REST when it is not there in time. */
-  protected async order(op: keyof typeof REST_OF, params: Params): Promise<Answer> {
-    if (!(await this.orders.soon())) {
+  /** One order request: over the socket, or over REST when it is not there in time. `still`: whether it is to go by then, for one that opens a position. */
+  protected async order(op: keyof typeof REST_OF, params: Params, still = () => true): Promise<Answer> {
+    const up = await this.orders.soon();
+    if (!still()) return { error: HALTED, result: null };
+    if (!up) {
       const [method, path] = REST_OF[op];
       return this.rest(method, path, params);
     }
@@ -339,7 +341,7 @@ export class BinanceConn extends CexConn<BinanceHub> {
     this.hub.levered(new Map((r.result as any[]).map((x) => [x.symbol, num(x.brackets?.[0]?.initialLeverage)])));
   }
 
-  /** The latest fills, a coin at a time: those traded this past week, held or ordered now. */
+  /** The latest fills, a coin at a time: those held or ordered now, and those traded last, this past week's among them. */
   private async readFills() {
     if (!this.weekRead) {
       this.weekRead = true;
@@ -347,7 +349,7 @@ export class BinanceConn extends CexConn<BinanceHub> {
       if (r.error) this.weekRead = false;
       else for (const x of (r.result as any[]).reverse()) if (this.touched.size < 20) this.touched.add(x.symbol);
     }
-    const symbols = new Set([...this.touched, ...[...this.positions.values(), ...this.open.values()].flatMap((x) => (x.coin.includes('/') ? [] : (this.hub.byCoin.get(x.coin)?.symbol ?? [])))]);
+    const symbols = new Set([...[...this.positions.values(), ...this.open.values()].flatMap((x) => (x.coin.includes('/') ? [] : (this.hub.byCoin.get(x.coin)?.symbol ?? []))), ...[...this.touched].reverse()]);
     const lists = await pooled([...symbols].slice(0, 30), 5, (symbol) => this.rest('GET', '/fapi/v1/userTrades', { symbol, limit: 100 }));
     if (!this.weekRead || lists.some((r) => r.error)) this.unread();
     this.filled(lists.flatMap((r) => (r.error ? [] : (r.result as any[]).flatMap((f) => this.fill({ symbol: f.symbol, id: f.id, orderId: f.orderId, buy: f.side === 'BUY', price: f.price, size: f.qty, pnl: f.realizedPnl, fee: f.commission, feeAsset: f.commissionAsset, time: f.time, maker: f.maker, position: f.positionSide }) ?? []))).sort((x, y) => x.time - y.time));
@@ -462,10 +464,11 @@ export class BinanceConn extends CexConn<BinanceHub> {
   }
 
   protected async send(asks: Ask[]): Promise<(string | null)[]> {
-    if (isSpot(asks[0]!.m.coin)) return pooled(asks, AT_ONCE, (a) => this.spot.place(a));
+    const still = this.still();
+    if (isSpot(asks[0]!.m.coin)) return pooled(asks, AT_ONCE, (a) => this.spot.place(a, still));
     const no = await pooled(asks, AT_ONCE, async (a) => {
       this.touched.add(a.m.symbol);
-      const r = await this.order('order.place', { symbol: a.m.symbol, side: a.buy ? 'BUY' : 'SELL', type: 'LIMIT', timeInForce: TIF_IN[a.tif], quantity: qty(a.m, a.size), price: px(a.m, a.price), newClientOrderId: a.id, newOrderRespType: 'RESULT', ...(a.reduceOnly && !this.hedge ? { reduceOnly: 'true' } : {}), ...this.position(a.buy, a.reduceOnly) });
+      const r = await this.order('order.place', { symbol: a.m.symbol, side: a.buy ? 'BUY' : 'SELL', type: 'LIMIT', timeInForce: TIF_IN[a.tif], quantity: qty(a.m, a.size), price: px(a.m, a.price), newClientOrderId: a.id, newOrderRespType: 'RESULT', ...(a.reduceOnly && !this.hedge ? { reduceOnly: 'true' } : {}), ...this.position(a.buy, a.reduceOnly) }, a.reduceOnly ? undefined : still);
       if (r.error || !(a.tp || a.sl)) return r.error;
       // Nothing filled, there is no position to guard, and why is told by the order itself.
       if (!num(r.result?.executedQty)) return null;
@@ -473,19 +476,22 @@ export class BinanceConn extends CexConn<BinanceHub> {
       const not = await this.setExits(a.m, p, a.tp ?? null, a.sl ?? null, this.wholeLegs(p));
       return not && `The entry filled, its TP / SL did not go on. ${not}`;
     });
-    if (!this.streaming()) void this.snapshot();
+    if (!this.streaming()) this.readSoon();
     return no;
   }
 
+  /** Read whole once whoever asked for this has gone on: the next cancels of a kill switch go before a reading. */
+  private readSoon = () => void setTimeout(() => !this.stopped && void this.snapshot());
+
   /** Binance's name for a stop's kind. */
-  private algo(params: Params): Promise<string | null> {
-    return this.order('algoOrder.place', { algoType: 'CONDITIONAL', clientAlgoId: this.childId(''), ...params }).then((r) => r.error);
+  private algo(params: Params, still?: () => boolean): Promise<string | null> {
+    return this.order('algoOrder.place', { algoType: 'CONDITIONAL', clientAlgoId: this.childId(''), ...params }, still).then((r) => r.error);
   }
 
   protected async sendStop(a: StopAsk): Promise<string | null> {
     this.touched.add(a.m.symbol);
-    const no = await this.algo(this.stopOf(a.m, a.buy, `${a.tp ? 'TAKE_PROFIT' : 'STOP'}${a.limit ? '' : '_MARKET'}`, a.trigger, a.size, a.limit ? a.price : 0, a.reduceOnly, 'CONTRACT_PRICE'));
-    void this.snapshot();
+    const no = await this.algo(this.stopOf(a.m, a.buy, `${a.tp ? 'TAKE_PROFIT' : 'STOP'}${a.limit ? '' : '_MARKET'}`, a.trigger, a.size, a.limit ? a.price : 0, a.reduceOnly, 'CONTRACT_PRICE'), a.reduceOnly ? undefined : this.still());
+    this.readSoon();
     return no;
   }
 
@@ -512,7 +518,7 @@ export class BinanceConn extends CexConn<BinanceHub> {
       if (!name) return WORDS['-2013']!;
       if (r.order && r.order.trigger !== null) return (await this.order('algoOrder.cancel', { clientAlgoId: name })).error;
       return (await this.order('order.cancel', { symbol: r.m.symbol, origClientOrderId: name })).error;
-    }).finally(() => !this.streaming() && void this.snapshot());
+    }).finally(() => !this.streaming() && this.readSoon());
   }
 
   /** The type Binance knows a listed stop by. */
@@ -523,7 +529,7 @@ export class BinanceConn extends CexConn<BinanceHub> {
     const { m, order: o } = r;
     if (o.kind === KINDS.TRAILING_STOP_MARKET) return 'A trailing stop follows the price by itself: tradoor does not move it';
     if (o.positionTpsl) return this.whole(m, o.buy, /^Take/.test(o.kind), trigger, { id: r.id!, order: o });
-    const at = (t: number) => this.algo(this.stopOf(m, o.buy, this.typeOf(o), t, o.size, o.price > 0 ? o.price + (t - o.trigger!) : 0, o.reduceOnly, o.reduceOnly ? 'MARK_PRICE' : 'CONTRACT_PRICE'));
+    const at = (t: number) => this.algo(this.stopOf(m, o.buy, this.typeOf(o), t, o.size, o.price > 0 ? o.price + (t - o.trigger!) : 0, o.reduceOnly, o.reduceOnly ? 'MARK_PRICE' : 'CONTRACT_PRICE'), o.reduceOnly ? undefined : this.still());
     const off = async () => (await this.drop([r]))[0]!;
     if (o.reduceOnly) {
       const no = await at(trigger);
@@ -540,8 +546,7 @@ export class BinanceConn extends CexConn<BinanceHub> {
     const no = await on(at);
     // Binance keeps one: refused for the one there, that one gives way.
     if (no === WORDS['-4130'] && old) return this.swap(off, () => on(at), () => on(old.order.trigger!));
-    if (!no && old) await off();
-    return no;
+    return !no && old ? this.standIn(m, [old]) : no;
   }
 
   protected async setExits(m: Market, p: Position, tp: number | null, sl: number | null, there: { tp?: Leg; sl?: Leg }): Promise<string | null> {
@@ -581,7 +586,7 @@ export class BinanceConn extends CexConn<BinanceHub> {
   }
 
   protected async past(): Promise<PastOrder[]> {
-    const [lists, spot] = await Promise.all([pooled([...this.touched].slice(0, 20), 5, (symbol) => this.rest('GET', '/fapi/v1/allOrders', { symbol, limit: 100 })), this.spot.past()]);
+    const [lists, spot] = await Promise.all([pooled([...this.touched].slice(-20), 5, (symbol) => this.rest('GET', '/fapi/v1/allOrders', { symbol, limit: 100 })), this.spot.past()]);
     const told = lists.flatMap((r) => (r.error ? [] : (r.result as any[]).flatMap((o) => this.told(this.listed(o)) ?? [])));
     return [...told, ...spot].filter((t) => !t.open).map((t) => ({ ...t.order, oid: this.idOf(t.id) }));
   }

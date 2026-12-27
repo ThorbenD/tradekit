@@ -11,7 +11,7 @@
 import type { BinanceHub } from './binance';
 import { isOpen, PING, refusal, signedParams, statusOf, TIF_OUT, type Params } from './binance-api';
 import { clientId, pooled, px, qty, restOf, type Ask, type Creds, type Market, type Ref, type Seen, type Told, type ToldFill } from './cex';
-import { isMarketId, num, unanswered } from './common';
+import { HALTED, isMarketId, num, unanswered } from './common';
 import { Line, loggedIn } from './reach';
 
 /** What the wallet needs of its account's connection, and tells it. */
@@ -20,8 +20,12 @@ export interface SpotAccount {
   /** Orders pushed; or, with `asked`, every open one as listed when that many pushes had come. */
   tell(list: Told[], asked?: number): void;
   asked(): number;
+  /** Whether the kill switch was not pressed since now. */
+  still(): () => boolean;
   forget(id: string): void;
   renamed(cid: string, to: string, id: string | null, filled: number | null): void;
+  /** The names an order was sent under, where its last move was never answered. */
+  names(cid: string): string[];
   own(list: { asset: string; amount: number; available: number; value: number }[], asked?: number): void;
   filled(list: ToldFill[]): void;
   usdOf(asset: string, coin: string, at: number): number;
@@ -76,7 +80,8 @@ export class BinanceSpot {
       up: () => {
         this.barred = false;
         if (this.fillsRead === 'yes') this.fillsRead = 'before';
-        void this.readAll();
+        // What waited for the line goes first: a cancel before a reading.
+        setTimeout(() => this.read());
       },
       down: (why, first) => {
         if (first) account.complain(`Spot: ${why}`);
@@ -97,8 +102,9 @@ export class BinanceSpot {
   whole = async (): Promise<boolean> => this.barred || !this.hub.spotBySymbol.size || ((await this.line.soon()) && this.readAll());
   private barred = false;
 
-  private async ask(method: string, params: Params, quiet = false): Promise<{ error: string | null; result: any; raw?: any }> {
+  private async ask(method: string, params: Params, quiet = false, still = () => true): Promise<{ error: string | null; result: any; raw?: any }> {
     if (!(await this.line.soon())) return { error: NO_LINE, result: null };
+    if (!still()) return { error: HALTED, result: null };
     const id = clientId();
     const m = await this.line.ask(id, { id, method, params: await signedParams(await this.account.creds(quiet), params, this.hub.reach.now()) });
     if (m.lost) return { error: m.lost, result: null };
@@ -233,9 +239,9 @@ export class BinanceSpot {
   /** Post only is a type of its own on spot, with no time in force. */
   private kind = (tif: string | null) => (tif === 'Alo' ? { type: 'LIMIT_MAKER' } : { type: 'LIMIT', timeInForce: tif === 'Ioc' ? 'IOC' : 'GTC' });
 
-  async place(a: Ask): Promise<string | null> {
+  async place(a: Ask, still?: () => boolean): Promise<string | null> {
     this.touched.add(a.m.symbol), this.ordered.add(a.m.symbol);
-    return (await this.ask('order.place', { symbol: a.m.symbol, side: a.buy ? 'BUY' : 'SELL', ...this.kind(a.tif), quantity: qty(a.m, a.size), price: px(a.m, a.price), newClientOrderId: a.id, newOrderRespType: 'RESULT' })).error;
+    return (await this.ask('order.place', { symbol: a.m.symbol, side: a.buy ? 'BUY' : 'SELL', ...this.kind(a.tif), quantity: qty(a.m, a.size), price: px(a.m, a.price), newClientOrderId: a.id, newOrderRespType: 'RESULT' }, false, still)).error;
   }
 
   /** The id Binance has an order under now. */
@@ -245,8 +251,14 @@ export class BinanceSpot {
   }
 
   async cancel(r: Ref): Promise<string | null> {
-    const wire = this.wire(r);
-    return wire === null ? 'Binance has no such order' : (await this.ask('order.cancel', { symbol: r.m.symbol, origClientOrderId: wire })).error;
+    const cid = r.cid ?? r.order?.cloid ?? null;
+    let no: string | null = 'Binance has no such order';
+    // Its last move never answered, it may be there under either name.
+    for (const wire of cid === null ? [] : new Set([this.wire(r)!, ...this.account.names(cid).reverse()])) {
+      no = (await this.ask('order.cancel', { symbol: r.m.symbol, origClientOrderId: wire })).error;
+      if (!no || !/no such order/i.test(no)) break;
+    }
+    return no;
   }
 
   async amend(r: Ref, price: number, size: number, buy: boolean): Promise<string | null> {
@@ -259,9 +271,10 @@ export class BinanceSpot {
     const id = clientId(this.account.prefix);
     this.ours.set(id, cid);
     if (r.id) this.moving.set(r.id, null);
+    const still = this.account.still();
     const partly = !!r.order && r.order.size < r.order.origSize;
     // One filling already may fill more on the way: off first, and what its cancel says is left goes on.
-    const a: { error: string | null; had: number; raw?: any } = partly ? await this.offOn(r, wire, price, buy, id) : { had: 0, ...(await this.ask('order.cancelReplace', {
+    const a: { error: string | null; had: number; raw?: any } = partly ? await this.offOn(r, wire, price, buy, id, still) : { had: 0, ...(await this.ask('order.cancelReplace', {
       symbol: r.m.symbol,
       side: buy ? 'BUY' : 'SELL',
       ...this.kind(r.order?.tif ?? null),
@@ -272,7 +285,7 @@ export class BinanceSpot {
       cancelRestrictions: 'ONLY_NEW',
       cancelOrigClientOrderId: wire,
       newClientOrderId: id,
-    })) };
+    }, false, still)) };
     const ended = r.id ? this.moving.get(r.id) : null;
     if (r.id) this.moving.delete(r.id);
     if (!a.error) {
@@ -289,14 +302,14 @@ export class BinanceSpot {
     return a.error;
   }
 
-  private async offOn(r: Ref, wire: string, price: number, buy: boolean, id: string): Promise<{ error: string | null; had: number; raw?: any }> {
+  private async offOn(r: Ref, wire: string, price: number, buy: boolean, id: string, still: () => boolean): Promise<{ error: string | null; had: number; raw?: any }> {
     const off = await this.ask('order.cancel', { symbol: r.m.symbol, origClientOrderId: wire });
     const had = num(off.result?.executedQty);
     if (off.error) return { ...off, had };
     const rest = restOf(r.m, r.order!, had, price);
     const gone = '. The order was cancelled to move it, and is not at its old price any more';
     if (!rest) return { error: `What is left of it is too small for Binance to place again${gone}`, had };
-    const on = await this.ask('order.place', { symbol: r.m.symbol, side: buy ? 'BUY' : 'SELL', ...this.kind(r.order!.tif), quantity: qty(r.m, rest), price: px(r.m, price), newClientOrderId: id, newOrderRespType: 'RESULT' });
+    const on = await this.ask('order.place', { symbol: r.m.symbol, side: buy ? 'BUY' : 'SELL', ...this.kind(r.order!.tif), quantity: qty(r.m, rest), price: px(r.m, price), newClientOrderId: id, newOrderRespType: 'RESULT' }, false, still);
     return { error: on.error && !unanswered(on.error) ? on.error + gone : on.error, had };
   }
 
@@ -309,7 +322,7 @@ export class BinanceSpot {
 
   async past(): Promise<Told[]> {
     if (!this.line.live) return [];
-    const lists = await pooled([...this.touched].slice(0, 10), 3, (symbol) => this.ask('allOrders', { symbol, limit: 50 }, true));
+    const lists = await pooled([...this.touched].slice(-10), 3, (symbol) => this.ask('allOrders', { symbol, limit: 50 }, true));
     return lists.flatMap((r) => (r.error ? [] : (r.result as any[]).flatMap((o) => this.listed(o) ?? [])));
   }
 }

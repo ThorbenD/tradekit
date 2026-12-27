@@ -12,6 +12,7 @@
 //!   an account on it, its orders and the way out; `ledger`: what it holds.
 //! - `exchanges`: a folder for each, that says only how it words things.
 //! - `limits`, `grid`, `price`, `figures`: the sums an order's money hangs on.
+//! - `apart`, `moved`: what several exchanges have the same way of their own in.
 //! - `run`, `pace`, `json`, `digits`, `map`, `time`, `words`, `kinds`: what they are made with.
 //!
 //! It is being moved here from the TypeScript in `web/src/trade`, an exchange
@@ -20,6 +21,7 @@
 #![allow(clippy::neg_cmp_op_on_partial_ord)]
 
 pub mod account;
+mod apart;
 #[cfg(feature = "checks")]
 pub mod check;
 mod close;
@@ -34,6 +36,7 @@ pub mod kinds;
 pub mod ledger;
 pub mod limits;
 mod map;
+mod moved;
 mod orders;
 mod pace;
 pub mod price;

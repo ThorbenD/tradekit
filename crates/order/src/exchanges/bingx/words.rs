@@ -23,7 +23,6 @@ pub const GONE: &str = "BingX has no such order open: it filled, or was cancelle
 pub const TAKEN: &str = "BingX keeps one TP and one SL for a whole position: cancel the one there first";
 pub const MODE: &str = "The account is in the other position mode, one-way or hedge";
 const NOT_FLAT: &str = "BingX changes this only with no position and no order open: close and cancel them first";
-pub const REST_SMALL: &str = "What is left of it is too small for BingX to place again";
 
 /// Asked too often: the one kind of request, for five minutes; and all of them.
 const SHUT: &str = "100410";

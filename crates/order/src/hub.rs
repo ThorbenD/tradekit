@@ -143,6 +143,8 @@ pub struct Hub {
     closed: Cell<bool>,
     /// The perpetuals priced in USDC are in, where they are listed apart.
     pub usdc_there: Cell<bool>,
+    /// What goes before tradoor's own id of an order where the exchange knows a partner by it: the perpetuals', and spot's.
+    pub codes: RefCell<[String; 2]>,
 }
 
 const AFRESH_MS: f64 = 10_000.0;
@@ -168,6 +170,7 @@ impl Hub {
             books_said: Cell::new(false),
             closed: Cell::new(false),
             usdc_there: Cell::new(false),
+            codes: RefCell::default(),
         })
     }
 
