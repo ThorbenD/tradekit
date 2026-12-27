@@ -18,6 +18,7 @@ import { toast } from '../lib/toasts';
 import { validate, type WorkspaceDoc } from '../workspace/model';
 import { applyLayout, keepWatchlists, LAYOUTS, watchlists } from '../workspace/presets';
 import { BOARDS, openBoard } from '../workspace/boards';
+import { setPhoneFold } from '../workspace/phone-fold';
 import { doc, switchDesktop, update } from '../workspace/store';
 import { tl, tlf } from '../lib/i18n';
 
@@ -47,13 +48,15 @@ export function LayoutsMenu(props: { onClose?(): void; inSettings?: boolean }) {
   /** A board on a desktop of its own: the one in use stays as it is. */
   const board = (id: string) => {
     const b = BOARDS.find((x) => x.id === id)!;
-    let got: string = 'full';
-    update((d) => void (got = openBoard(d, b)));
+    const box: { got: ReturnType<typeof openBoard> } = { got: 'full' };
+    update((d) => void (box.got = openBoard(d, b)));
+    const got = box.got;
     if (got === 'full') {
       toast({ tone: 'warn', title: tlf('{0} not opened', tl(b.name)), body: 'Ten desktops are open, the most there can be. Close one first.' });
       return;
     }
-    switchDesktop(got);
+    setPhoneFold(got.desktop, got.main, b.phone.fold);
+    switchDesktop(got.desktop);
     done();
   };
 

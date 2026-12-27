@@ -7,6 +7,7 @@
  * settings. A study's identity is its parameters, so another of the same takes
  * other ones.
  */
+import { veloView } from '../workspace/boards';
 import { createEffect, createMemo, createResource, createSignal, For, onMount, Show } from 'solid-js';
 import { setOverlay, setStudyEditing } from '../app/ui';
 import { studyCatalog } from '../engine/client';
@@ -407,6 +408,12 @@ export function IndicatorPicker(props: { panel: ChartPanelState; onClose(): void
       <div class="list" ref={list} role="listbox">
         <Show when={tab() !== 'built-in' || defs.state !== 'errored'} fallback={<div class="empty warn">▲ {errorText(defs.error)}</div>}>
           <Show when={flat().length > 0 || (!q() && tab() === 'built-in')} fallback={<Empty />}>
+            <Show when={tab() === 'built-in' && !q()}>
+              <button class="ind velo-view" data-tip="Velo's five aggregated panes under the candles and the visible-range profile, each once" onClick={() => (patchPanel(props.panel.id, { studies: veloView(active().join(',')) }), props.onClose())}>
+                <span class="iname">{tl('Velo view')}</span>
+                <span class="ind-hint">{tl('Volume, open interest, funding, premium and liquidations at once')}</span>
+              </button>
+            </Show>
             <For each={sections()}>
               {(section, s) => (
                 <>

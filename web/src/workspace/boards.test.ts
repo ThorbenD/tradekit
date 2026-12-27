@@ -3,7 +3,7 @@ import { assert, assertEquals } from 'jsr:@std/assert@1';
 import { addDesktop, freshLayout } from './desktop-edits.ts';
 import { unpack } from './desktops.ts';
 import { defaultWorkspace, MAX_DESKTOPS, validate, type ChartPanelState, type LayoutNode, type WorkspaceDoc } from './model.ts';
-import { BOARD_LINK, BOARDS, openBoard, VELO8_OI } from './boards.ts';
+import { BOARD_LINK, BOARDS, openBoard, VELO8_OI, veloView } from './boards.ts';
 
 const board = (id: string) => BOARDS.find((b) => b.id === id)!;
 const placed = (node: LayoutNode): string[] => (node.kind === 'tabs' ? node.panels : node.children.flatMap(placed));
@@ -22,7 +22,7 @@ Deno.test('opening a board adds a desktop named after it and leaves the others a
   const got = openBoard(doc, board('swing-btc'));
   assert(got !== 'full');
   assertEquals(doc.desktops.length, before.desktops.length + 1);
-  const added = doc.desktops.find((d) => d.id === got)!;
+  const added = doc.desktops.find((d) => d.id === got.desktop)!;
   assertEquals(added.name, 'Swing BTC');
   assertEquals([doc.root, doc.panels, doc.sync], [before.root, before.panels, before.sync], 'the desktop on screen and the shared sync untouched');
   for (const d of before.desktops) assertEquals(doc.desktops.find((x) => x.id === d.id), d);
@@ -78,9 +78,17 @@ Deno.test('every board reads back whole, every panel placed', () => {
     const id = openBoard(doc, b);
     assert(id !== 'full');
     const back = validate(JSON.parse(JSON.stringify(doc)))!;
-    const desk = back.desktops.find((d) => d.id === id)!;
+    const desk = back.desktops.find((d) => d.id === id.desktop)!;
+    assertEquals(desk.panels![id.main]!.type, 'chart', `${b.id}: its main chart named`);
     assert(desk.root && desk.panels, `${b.id} kept its layout`);
     assertEquals(placed(desk.root).sort(), Object.keys(desk.panels).sort(), `${b.id}: every panel placed`);
     for (const p of Object.values(desk.panels)) if (p.type === 'chart') assert(p.studies.split(',').length <= 12, `${b.id}: within a chart's twelve studies`);
   }
+});
+
+Deno.test('velo view adds the five panes once, in order, and the visible-range profile', () => {
+  const kinds = (s: string) => s.split(',').filter(Boolean).map((t) => t.split(':')[0]);
+  assertEquals(veloView('rsi:14'), `rsi:14,fx-tradoor.velovolume,oi:${VELO8_OI},fx-tradoor.velofunding,fx-tradoor.velopremium,fx-tradoor.veloliquidations,vpvr`);
+  assertEquals(kinds(veloView('oi:255,vpvr:800:70:24,fx-tradoor.velofunding:1:1')), ['oi', 'vpvr', 'fx-tradoor.velofunding', 'fx-tradoor.velovolume', 'fx-tradoor.velopremium', 'fx-tradoor.veloliquidations'], 'none twice: those there stay as they are');
+  assertEquals(veloView(Array.from({ length: 10 }, (_, i) => `ema:${i + 2}`).join(',')).split(',').length, 12, 'never past a chart’s twelve');
 });

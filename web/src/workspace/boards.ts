@@ -23,6 +23,8 @@ export interface Board {
   /** What it is, for the menu. */
   note: string;
   build(): { root: LayoutNode; panels: Record<string, Panel> };
+  /** On a phone, its main chart (the first) folds these panes; the wide screen keeps them open (phone-fold.ts). */
+  phone: { fold: string };
 }
 
 /** The link a board's charts follow: the one the layouts leave free. */
@@ -59,6 +61,8 @@ export const BOARDS: readonly Board[] = [
       const four = chart('4h', [SUPERTREND, PREMIUM, LIQUIDATIONS, WAVETREND, 'rsi:14', MACD], { hidden: `ribbon,liquidations,${MACD}`, paneWeights: 'price:3,fx0:0.8,fx1:0.8,fx2:1,pct:0.7,macd:0.7' });
       return { root: split('row', [0.62, 0.38], [cell(daily), cell(four)]), panels: byId(daily, four) };
     },
+    // Open: open interest and funding (CVD joins them once it exists); WaveTrend folded.
+    phone: { fold: 'fx1' },
   },
   {
     id: 'day-btc',
@@ -70,6 +74,8 @@ export const BOARDS: readonly Board[] = [
       const hour = chart('1h', [SUPERTREND, WAVETREND], { paneWeights: 'price:3,fx0:1' });
       return { root: split('row', [0.58, 0.42], [cell(main), split('column', [0.6, 0.4], [cell(footprint), cell(hour)])]), panels: byId(main, footprint, hour) };
     },
+    // Open: open interest and funding; premium, liquidations and WaveTrend folded.
+    phone: { fold: 'fx1,fx2,fx3' },
   },
 ];
 
@@ -79,20 +85,37 @@ function followed(doc: WorkspaceDoc, link: LinkColor): boolean {
   return panels.some((ps) => Object.values(ps).some((p) => p.link === link));
 }
 
+const placed = (node: LayoutNode): string[] => (node.kind === 'tabs' ? node.panels : node.children.flatMap(placed));
+
 /**
- * `board` as a new desktop at the end of the list, named after it; its id to
- * switch to, or 'full' at ten desktops with nothing changed. The desktop on
- * screen and the shared sync stay as they are.
+ * `board` as a new desktop at the end of the list, named after it: the
+ * desktop's id to switch to and its main chart's, or 'full' at ten desktops
+ * with nothing changed. The desktop on screen and the shared sync stay as
+ * they are.
  */
-export function openBoard(doc: WorkspaceDoc, board: Board, now = Date.now()): string | 'full' {
+export function openBoard(doc: WorkspaceDoc, board: Board, now = Date.now()): { desktop: string; main: string } | 'full' {
   const layout = board.build();
+  const main = placed(layout.root).find((p) => layout.panels[p]?.type === 'chart')!;
   const free = !followed(doc, BOARD_LINK);
   const id = addDesktop(doc, layout, now);
   if (id === null) return 'full';
   doc.desktops.find((d) => d.id === id)!.name = board.name;
-  if (free) {
-    const first = Object.values(layout.panels).find((p) => p.type === 'chart');
-    doc.links[BOARD_LINK] = { market: DEFAULT_MARKET, timeframe: first?.timeframe ?? '1h' };
+  if (free) doc.links[BOARD_LINK] = { market: DEFAULT_MARKET, timeframe: layout.panels[main]!.timeframe };
+  return { desktop: id, main };
+}
+
+/** Velo's panes under the candles, and the visible-range profile beside them: the order velo.xyz shows them in. */
+const VELO_VIEW = ['fx-tradoor.velovolume', OI, FUNDING, PREMIUM, LIQUIDATIONS, 'vpvr'];
+/** As the indicator picker allows. */
+const MOST_STUDIES = 12;
+
+/** A chart's studies with Velo's view added: each pane once, those there already kept as they are, within twelve. */
+export function veloView(studies: string): string {
+  const out = studies.split(',').filter(Boolean);
+  const kinds = new Set(out.map((t) => t.split(':')[0]));
+  for (const t of VELO_VIEW) {
+    if (out.length >= MOST_STUDIES) break;
+    if (!kinds.has(t.split(':')[0])) out.push(t);
   }
-  return id;
+  return out.join(',');
 }

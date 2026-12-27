@@ -54,7 +54,8 @@ import { toast } from '../lib/toasts';
 import { tfLabel, tfMs, tfName } from '../lib/timeframes';
 import { collapseFills } from '../lib/fill-marks';
 import { tabsOf, TPO_SPLITS, tpoFits, type ChartPanelState } from '../workspace/model';
-import { behindMaximized, doc, focusedPanelId, keptPaused, marketOf, maximized, onStopped, patchPanel, setPanelMarket, setPanelTimeframe, setThemeValue, timeframeOf, toggleMaximized } from '../workspace/store';
+import { phoneFold, setPhoneFold, toggled } from '../workspace/phone-fold';
+import { activeDesktop, behindMaximized, doc, focusedPanelId, keptPaused, marketOf, maximized, onStopped, patchPanel, setPanelMarket, setPanelTimeframe, setThemeValue, timeframeOf, toggleMaximized } from '../workspace/store';
 import { tl, tlf, tlx } from '../lib/i18n';
 
 // A desktop no longer kept paused: its charts, held off screen, are freed.
@@ -297,6 +298,8 @@ export function ChartPanel(props: ChartPanelProps) {
 
 function ChartPanelMount(props: ChartPanelProps & { lost: () => void }) {
   const id = props.panel.id;
+  /** On a phone, a board's chart folds its own way (workspace/phone-fold), leaving the layout's folds to the wide screen. */
+  const phoneShut = () => (mobile() ? phoneFold(activeDesktop(), id) : null);
   const market = () => marketOf(props.panel);
   const timeframe = () => timeframeOf(props.panel);
   /** The TPO period drawn now: chosen, and longer than the candles it stacks. */
@@ -473,7 +476,8 @@ function ChartPanelMount(props: ChartPanelProps & { lost: () => void }) {
   /** The order book heatmap: under candles or a line, where the venue has a book. */
   /** The heatmap's settings, open under its button. */
   const [heatMenu, setHeatMenu] = createSignal(false);
-  const heatOn = () => props.panel.heat === true && !props.training && !tpoShown() && !footprintOn() && !isRatio(market()) && !forceFlatRenderer();
+  // A board's heatmap stays on the wide screen: on a phone it would take the screen's stream and its frame time.
+  const heatOn = () => props.panel.heat === true && phoneShut() === null && !props.training && !tpoShown() && !footprintOn() && !isRatio(market()) && !forceFlatRenderer();
   const lineOn = () => props.panel.line === true && !tpoShown() && !footprintOn();
   /** What the chart draws its bars as. TPO is one type: its period is picked in its quick settings. */
   const chartType = () => (tpoShown() ? 'tpo' : footprintOn() ? 'footprint' : lineOn() ? 'line' : 'candles');
@@ -1890,7 +1894,7 @@ function ChartPanelMount(props: ChartPanelProps & { lost: () => void }) {
     const weight = new Map(saved);
     return order.map((g) => [g, Number(weight.get(g)) || (g === 'price' ? 3 : 1)] as const);
   };
-  const shut = () => splitList(props.panel.paneShut ?? '');
+  const shut = () => splitList(phoneShut() ?? props.panel.paneShut ?? '');
   const paneWeightsSent = () => weightsSent(props.panel.paneWeights, stacking(), maxed(), shut());
   /** A pane up or down past the next, the price pane's too. */
   const movePane = (group: string, step: number) => {
@@ -1903,6 +1907,8 @@ function ChartPanelMount(props: ChartPanelProps & { lost: () => void }) {
     patchPanel(id, { paneWeights: order.map((g) => `${g}:${weight.get(g) ?? 1}`).join(',') });
   };
   const toggleShut = (group: string) => {
+    const phone = phoneShut();
+    if (phone !== null) return setPhoneFold(activeDesktop(), id, toggled(phone, group));
     const now = shut();
     const next = now.includes(group) ? now.filter((g) => g !== group) : [...now, group];
     patchPanel(id, { paneShut: next.join(',') || undefined, paneMax: undefined });
