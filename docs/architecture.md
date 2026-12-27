@@ -174,15 +174,28 @@ serves them, so a chart at those lengths reads its own files and still reaches
 the listing where the exchange did (HYPE's 4h, every day); later roll-ups
 merge with them rather than replace them.
 
-Markets the server keeps no files of are kept in each visitor's browser
-instead (`web/src/engine/fill-worker.ts`): the chart in hand's market is
-fetched back month by month to its listing, straight from the browser to the
-exchange (never through the relay), inside a quarter of what the exchange
-allows that address and stopping at its first 429. Closed months are stored in
-IndexedDB as gzipped TDC1 partitions without quote volume or trade count
-(`candle-store.ts`, `tdc-write.ts`), so the chart worker reads them with the
-same decoder (`kept.ts`, loaded on the first page back). Capped at 500 MB by
-default, least recently read first out; Settings, General lists and deletes them.
+Every visitor's browser keeps the candles of the markets they chart
+(`web/src/engine/fill-worker.ts`), so a jump years back need not wait for them:
+the chart in hand's market, a closed month at a time back to its listing, while
+the page is on screen. Of a market the server keeps files of, those files of
+months and years over, newest first, one a second, each checked against the
+SHA-256 in its manifest and read only while the manifest still names that hash;
+not on a connection that says it is metered. Of any other, what its exchange has
+(`fill-exchange.ts`, loaded then), straight from the browser to the exchange
+(never through the relay), inside a quarter of what the exchange allows that
+address and stopping at its first 429.
+
+A month of an exchange's is kept only once it is whole (`fill-month.ts`): each
+bar missing is either between two bars of one answer, the exchange's own word
+that there is none, or asked about again with the bars either side of it until
+two answers agree. Months are kept as one unbroken run, and a jump saves nothing
+of its own. Reading (`kept.ts`, loaded on the first page back) takes a month only
+if it is known whole; a stretch far back is put together of those months and, for
+the rest, of the exchange's pages, each cut to the time it was read for. They are
+in IndexedDB (`candle-store.ts`) as gzipped TDC1 partitions, an exchange's without
+quote volume or trade count (`tdc-write.ts`), so the chart worker reads them all
+with the same decoder. Capped at 500 MB by default, least recently read first
+out; Settings, General lists and deletes them.
 
 The file format is described in [format.md](format.md).
 

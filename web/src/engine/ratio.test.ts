@@ -1,4 +1,5 @@
 /// <reference lib="deno.ns" />
+/// <reference lib="dom" />
 /**
  * One market priced in another: the arithmetic, and the series that keeps it
  * as its two sides load. The sides are faked; nothing here touches a network.

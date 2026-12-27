@@ -29,6 +29,11 @@
       "limit": "9 kB"
     },
     {
+      "name": "history from exchanges js",
+      "path": "dist/assets/fill-exchange-*.js",
+      "limit": "9 kB"
+    },
+    {
       "name": "heatmap worker js",
       "path": "dist/assets/heat-worker-*.js",
       "limit": "4.5 kB"

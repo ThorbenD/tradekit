@@ -10,7 +10,8 @@ export type Bars = Record<'time' | 'open' | 'high' | 'low' | 'close' | 'volume' 
 
 /** The codec's interval codes: their place in `Interval::ALL`. */
 const CODES = ['1m', '5m', '15m', '30m', '1h', '2h', '4h', '6h', '12h', '1d', '1w', '1M', '1s'];
-const STEP: Record<string, number> = { '1m': 60e3, '5m': 300e3, '15m': 900e3, '30m': 1_800e3, '1h': 3_600e3, '2h': 7_200e3, '4h': 14_400e3, '6h': 21_600e3, '12h': 43_200e3, '1d': 86_400e3 };
+/** How long a bar of each length kept is. */
+export const STEP: Record<string, number> = { '1m': 60e3, '5m': 300e3, '15m': 900e3, '30m': 1_800e3, '1h': 3_600e3, '2h': 7_200e3, '4h': 14_400e3, '6h': 21_600e3, '12h': 43_200e3, '1d': 86_400e3 };
 
 /**
  * The fewest decimals, 12 at most, at which every value is a whole number and
@@ -85,3 +86,4 @@ export function encodeTdc(interval: string, c: Bars): Uint8Array | null {
 
 /** Bytes gzipped, as the browser does it: the chart's reader inflates gzip. */
 export const gzip = async (bytes: Uint8Array): Promise<Uint8Array> => new Uint8Array(await new Response(new Blob([bytes as Uint8Array<ArrayBuffer>]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer());
+export const gunzip = async (bytes: Uint8Array): Promise<Uint8Array> => new Uint8Array(await new Response(new Blob([bytes as Uint8Array<ArrayBuffer>]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer());

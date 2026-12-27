@@ -167,7 +167,11 @@ function manifest(ref: MarketRef): Promise<Manifest | null> {
   return value;
 }
 
-async function fetchPartition(ref: MarketRef, base: string, { period, sha256 }: PartitionInfo): Promise<Cols> {
+async function fetchPartition(ref: MarketRef, base: string, file: PartitionInfo): Promise<Cols> {
+  const { period, sha256 } = file;
+  // A month or a year of them may be in this browser already; a day never is.
+  const own = period.length < 8 && (await kept?.().then((k) => k.file(`${ref.venue}:${ref.symbol}|${base}`, file, decode), () => null));
+  if (own) return own;
   const res = await fetch(`/data/${ref.venue}/${ref.symbol}/${base}/${period}.tdc.gz?v=${sha256?.slice(0, 12) ?? ''}`);
   if (!res.ok) throw new Error(`history file ${base}/${period} answered ${res.status}`);
   let bytes = new Uint8Array(await res.arrayBuffer());
@@ -176,7 +180,7 @@ async function fetchPartition(ref: MarketRef, base: string, { period, sha256 }: 
     const inflated = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'));
     bytes = new Uint8Array(await new Response(inflated).arrayBuffer());
   }
-  return decode_partition(bytes) as unknown as Cols;
+  return decode(bytes);
 }
 
 /** Oldest first, skipping any file that overlaps one before it. */
@@ -190,16 +194,10 @@ function disjoint(list: readonly PartitionInfo[]): PartitionInfo[] {
 
 // ---------------------------------------------------------------- series
 
-/**
- * The months this browser keeps of a market (candle-store), before `before`,
- * newest last, enough for `want` bars; `all` when the oldest is the market's
- * listing. Null when nothing kept reaches back from `before`. The worker sets
- * it, loading the reader as a file of its own. A `want` below zero tells it
- * instead the bars a chart fetched before `before`, to keep (kept.ts `told`).
- */
-type Kept = (key: string, before: number, want: number, fetched?: Cols) => Promise<{ parts: Cols[]; all: boolean } | null>;
-let kept: Kept | null = null;
-export const readKept = (read: Kept): void => void (kept = read);
+/** The reader of what this browser keeps, and of stretches far back (kept.ts): a file of its own, loaded by the worker when first needed. */
+let kept: (() => Promise<typeof import('./kept').kept>) | null = null;
+export const readKept = (load: typeof kept): void => void (kept = load);
+const decode = (bytes: Uint8Array): Cols => decode_partition(bytes) as unknown as Cols;
 
 /** `ratio`: one market priced in another, its two sides each archive or exchange. `trades`: seconds built from the market's trades, `bars`: ticks and ranges built from them (seconds.ts). */
 export type SeriesSource = 'archive' | 'exchange' | 'ratio' | 'trades' | 'bars';
@@ -260,8 +258,6 @@ export class Series {
   private evictTimer: ReturnType<typeof setTimeout> | undefined;
   readonly first: number;
   readonly most: number;
-  /** The files `between` read last: a chart scrolled on takes a month a piece at a time. */
-  private readonly files = new Map<string, Promise<Cols>>();
 
   constructor(
     private readonly key: string,
@@ -284,7 +280,6 @@ export class Series {
       clearTimeout(this.evictTimer);
       this.evictTimer = setTimeout(() => {
         if (this.listeners.size === 0 && registry.get(this.key) === this) registry.delete(this.key);
-        this.files.clear();
       }, EVICT_MS);
     };
   }
@@ -409,7 +404,8 @@ export class Series {
     }
     if (this.source === 'archive' && this.partitions.length > 0) return this.loadPartitions(want);
     const end = this.cols.time[0];
-    const got = this.source === 'exchange' && kept && end !== undefined ? await kept(this.key, end, want) : null;
+    const own = this.source === 'exchange' && end !== undefined ? await kept?.() : null;
+    const got = own && (await own.read(this.key, end!, want, decode));
     if (got) {
       const all = concatCols(got.parts);
       const loaded = sliceCols(all, 0, lowerBound(all.time, end!));
@@ -420,33 +416,26 @@ export class Series {
     // Before the first stored file, or a market with none: page back through the exchange.
     const added = await this.pageBack(want);
     // What was fetched, to be kept for next time (kept.ts `told`).
-    if (added > 0 && this.source === 'exchange') void kept?.(this.key, end ?? 1e15, -1, this.cols);
+    if (added > 0 && this.source === 'exchange') void kept?.().then((k) => k.told(this.key, end ?? 1e15, this.cols));
     return added;
   }
 
   async between(from: number, to: number): Promise<Cols> {
-    const parts: Promise<Cols>[] = [];
-    let at = from;
-    if (this.source === 'archive') {
-      for (const p of disjoint((await manifest(this.ref))?.bases[this.interval] ?? [])) {
-        if (p.lastOpen < from || p.firstOpen >= to) continue;
-        let file = this.files.get(p.period);
-        if (!file) {
-          this.files.set(p.period, (file = fetchPartition(this.ref, this.interval, p)));
-          file.catch(() => this.files.delete(p.period));
-          if (this.files.size > 4) this.files.delete(this.files.keys().next().value!);
-        }
-        parts.push(file);
-        at = intervalEnd(this.interval, p.lastOpen);
-      }
-    }
-    // Past its files, or with none, the exchange's pages: where each ends is known, as in `pagesAtOnce`.
-    // Each ends on the bar the next begins with, for some send the last bar of a range and some the first.
-    const page = pageLimit(this.ref) * intervalMs(this.interval);
-    if (at < to) at -= intervalMs(this.interval);
-    for (let i = 0; i <= MAX_TAIL_PAGES && at < to; i += 1, at += page) parts.push(klines(this.ref, this.interval, { start: at, end: Math.min(to, at + page) }).then((p) => p.cols));
-    const all = (await Promise.all(parts)).reduce(joinCols, emptyCols());
-    return sliceCols(all, lowerBound(all.time, from), lowerBound(all.time, to));
+    const { key, ref, interval } = this;
+    const files = this.source === 'archive' ? disjoint((await manifest(ref))?.bases[interval] ?? []) : [];
+    return (await kept!()).between(
+      {
+        key,
+        files,
+        decode,
+        ms: intervalMs(interval),
+        limit: pageLimit(ref),
+        file: (i) => fetchPartition(ref, interval, files[i]!),
+        page: async (start, end) => (await klines(ref, interval, { start, end })).cols,
+      },
+      from,
+      to,
+    );
   }
 
   private async loadPartitions(want: number): Promise<number> {

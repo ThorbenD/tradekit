@@ -1,4 +1,5 @@
 /// <reference lib="deno.ns" />
+/// <reference lib="dom" />
 /**
  * A series held from before — by a chart once shown, a call, a row looked
  * at — and asked for again. The exchange is faked; nothing here touches a
@@ -7,10 +8,15 @@
  * Run with `deno task test`; tsc skips this file (see tsconfig exclude).
  */
 import { assertEquals } from 'jsr:@std/assert@1';
-import { concatCols, emptyCols, getJson, openSeries, sameCols, Series, unfolded, type Cols } from './history.ts';
+import { concatCols, emptyCols, getJson, openSeries, readKept, sameCols, Series, unfolded, type Cols } from './history.ts';
 import { fold_candles, initSync } from '../wasm/pkg/tradoor_wasm.js';
 import { parseMarket } from '../lib/markets.ts';
 import { isBlocked, reached } from './reach.ts';
+
+// The reader of what a browser keeps, as the chart worker loads it; there is no database here, so nothing is kept.
+(globalThis as unknown as { self: unknown }).self = globalThis;
+const { kept } = await import('./kept.ts');
+readKept(() => Promise.resolve(kept));
 
 const MINUTE = 60_000;
 

@@ -1,4 +1,5 @@
 /// <reference lib="deno.ns" />
+/// <reference lib="dom" />
 /**
  * A chart taken far back by its minimap, scrolled on from there and brought
  * home: a pretend chart and a pretend exchange, no worker and no drawing.

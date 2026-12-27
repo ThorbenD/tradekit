@@ -1218,7 +1218,7 @@ function BrowserHistory() {
   return (
     <>
       <h3 class="set-sub">{tl('Candle history in this browser')}</h3>
-      <p class="lead">{tl('For every market the server keeps no history of, the chart you are on fetches its older candles from the exchange into this browser, a month at a time back to its listing, within a quarter of what the exchange allows this network. Kept here alone; another device keeps its own.')}</p>
+      <p class="lead">{tl('The chart you are on keeps its candles in this browser, a month at a time back to its listing, so a jump far back need not wait for them: from the tradoor server where it has them, else from the exchange, within a quarter of what it allows this network. Kept here alone; another device keeps its own.')}</p>
       <div class="set-card">
         <Row label="Fetch" tip="Off, charts page back through the exchange as they scroll, and keep nothing">
           <label class="set-check">
