@@ -318,6 +318,12 @@ fn held_for(error: &str) -> Option<Duration> {
     Some(Duration::from_secs(secs + 1))
 }
 
+/// Between one coin's reads of a minute and the next: up to two seconds, all within
+/// forty of the minute (the next read takes the last three minutes in again anyway).
+fn coin_spacing(coins: usize) -> Duration {
+    Duration::from_secs(2).min(Duration::from_secs(40) / coins.max(1) as u32)
+}
+
 /// A minute's bars are read this long after it starts, so the exchange has closed it.
 const SETTLE: Duration = Duration::from_secs(5);
 /// Minutes read each time: the forming one and the two before, corrected as the exchange settles them.
@@ -395,8 +401,13 @@ impl Recorder {
             let wait = MINUTE - now.rem_euclid(MINUTE);
             tokio::time::sleep(Duration::from_millis(wait as u64) + SETTLE).await;
             let minute = now_ms() - now_ms().rem_euclid(MINUTE);
-            for name in self.coins() {
+            let coins = self.coins();
+            for (i, name) in coins.iter().cloned().enumerate() {
                 let Some(coin) = Coin::parse(&name) else { continue };
+                // OKX counts twenty a two seconds an endpoint: the coins spread over the minute.
+                if i > 0 {
+                    tokio::time::sleep(coin_spacing(coins.len())).await;
+                }
                 let mut reads = JoinSet::new();
                 for market in Market::ALL {
                     if self.unlisted.lock().is_ok_and(|u| u.get(&(name.clone(), market)).is_some_and(|at| at.elapsed() < UNLISTED_FOR)) {
@@ -666,6 +677,13 @@ fn keep(key: String, answer: Value) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_minutes_reads_are_spread_over_it_never_past_it() {
+        assert_eq!(coin_spacing(9), Duration::from_secs(2), "nine coins: three OKX reads every two seconds");
+        assert_eq!(coin_spacing(40), Duration::from_secs(1));
+        assert!(coin_spacing(40) * 39 + SETTLE < Duration::from_secs(60));
+    }
 
     #[tokio::test]
     #[ignore = "needs a Postgres at DATABASE_URL"]
