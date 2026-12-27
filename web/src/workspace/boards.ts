@@ -46,6 +46,10 @@ const EMA200 = 'ema:200';
 /** Week and month (bits 2 and 4) with last of each: the day, quarter and year crowd a daily chart's scale. */
 const VWAP_LEVELS = 'vwaplevels:6';
 
+/** Folded on a phone (pane groups: own-pane scripts are fx0, fx1… in the order they stand). Swing: WaveTrend; Day: premium, liquidations, WaveTrend. */
+const SWING_PHONE = 'fx1';
+const DAY_PHONE = 'fx1,fx2,fx3';
+
 const split = (dir: 'row' | 'column', sizes: number[], children: LayoutNode[]): LayoutNode => ({ kind: 'split', id: uid('split'), dir, sizes, children });
 const cell = (p: Panel): LayoutNode => ({ kind: 'tabs', id: uid('tabs'), panels: [p.id], active: p.id });
 const byId = (...panels: Panel[]): Record<string, Panel> => Object.fromEntries(panels.map((p) => [p.id, p]));
@@ -61,25 +65,25 @@ export const BOARDS: readonly Board[] = [
     name: 'Swing BTC',
     note: 'The day over open interest, funding and WaveTrend, with its levels and liquidation zones; four hours beside it with premium, liquidations and RSI',
     build: () => {
-      const daily = chart('1d', [EMA200, VWAP_LEVELS, 'vpvr:800:70:24', 'liqmap:5', OI, FUNDING_8H_AVG, WAVETREND], { legendShut: false, paneWeights: 'price:4,oi:1,fx0:0.8,fx1:1' });
+      const daily = chart('1d', [EMA200, VWAP_LEVELS, 'vpvr:800:70:24', 'liqmap:5', OI, FUNDING_8H_AVG, WAVETREND], { legendShut: false, phoneFold: SWING_PHONE, paneWeights: 'price:4,oi:1,fx0:0.8,fx1:1' });
       const four = chart('4h', [EMA200, SUPERTREND, PREMIUM, LIQUIDATIONS, WAVETREND, 'rsi:14', MACD], { hidden: `ribbon,liquidations,${MACD}`, paneWeights: 'price:3,fx0:0.8,fx1:0.8,fx2:1,pct:0.7,macd:0.7' });
       return { root: split('row', [0.62, 0.38], [cell(daily), cell(four)]), panels: byId(daily, four) };
     },
     // Open: open interest and funding (CVD joins them once it exists); WaveTrend folded.
-    phone: { fold: 'fx1' },
+    phone: { fold: SWING_PHONE },
   },
   {
     id: 'day-btc',
     name: 'Day BTC',
     note: 'Fifteen minutes on the order book heatmap, sessions and their profiles, over open interest, funding, premium, liquidations and WaveTrend; a five-minute footprint and the hour beside it',
     build: () => {
-      const main = chart('15m', ['sessions', 'svp:1', 'vwap:0:1:2', 'liqmap:1', OI, FUNDING, PREMIUM, LIQUIDATIONS, WAVETREND], { legendShut: false, heat: true, paneWeights: 'price:5,oi:1,fx0:0.7,fx1:0.7,fx2:0.8,fx3:1' });
+      const main = chart('15m', ['sessions', 'svp:1', 'vwap:0:1:2', 'liqmap:1', OI, FUNDING, PREMIUM, LIQUIDATIONS, WAVETREND], { legendShut: false, heat: true, phoneFold: DAY_PHONE, paneWeights: 'price:5,oi:1,fx0:0.7,fx1:0.7,fx2:0.8,fx3:1' });
       const footprint = chart('5m', [], { footprint: true, footprintProfile: true, footprintValueArea: true });
       const hour = chart('1h', [EMA200, SUPERTREND, WAVETREND], { paneWeights: 'price:3,fx0:1' });
       return { root: split('row', [0.58, 0.42], [cell(main), split('column', [0.6, 0.4], [cell(footprint), cell(hour)])]), panels: byId(main, footprint, hour) };
     },
     // Open: open interest and funding; premium, liquidations and WaveTrend folded.
-    phone: { fold: 'fx1,fx2,fx3' },
+    phone: { fold: DAY_PHONE },
   },
 ];
 

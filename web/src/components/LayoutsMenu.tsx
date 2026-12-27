@@ -18,7 +18,6 @@ import { toast } from '../lib/toasts';
 import { validate, type WorkspaceDoc } from '../workspace/model';
 import { applyLayout, keepWatchlists, LAYOUTS, watchlists } from '../workspace/presets';
 import { BOARDS, openBoard } from '../workspace/boards';
-import { setPhoneFold } from '../workspace/phone-fold';
 import { doc, switchDesktop, update } from '../workspace/store';
 import { tl, tlf } from '../lib/i18n';
 
@@ -55,7 +54,6 @@ export function LayoutsMenu(props: { onClose?(): void; inSettings?: boolean }) {
       toast({ tone: 'warn', title: tlf('{0} not opened', tl(b.name)), body: 'Ten desktops are open, the most there can be. Close one first.' });
       return;
     }
-    setPhoneFold(got.desktop, got.main, b.phone.fold);
     switchDesktop(got.desktop);
     done();
   };

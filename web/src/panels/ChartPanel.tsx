@@ -54,7 +54,7 @@ import { toast } from '../lib/toasts';
 import { tfLabel, tfMs, tfName } from '../lib/timeframes';
 import { collapseFills } from '../lib/fill-marks';
 import { tabsOf, TPO_SPLITS, tpoFits, type ChartPanelState } from '../workspace/model';
-import { phoneFold, setPhoneFold, toggled } from '../workspace/phone-fold';
+import { foldedOnPhone, idleStudies, phoneFold, setPhoneFold, toggled } from '../workspace/phone-fold';
 import { activeDesktop, behindMaximized, doc, focusedPanelId, keptPaused, marketOf, maximized, onStopped, patchPanel, setPanelMarket, setPanelTimeframe, setThemeValue, timeframeOf, toggleMaximized } from '../workspace/store';
 import { tl, tlf, tlx } from '../lib/i18n';
 
@@ -299,7 +299,9 @@ export function ChartPanel(props: ChartPanelProps) {
 function ChartPanelMount(props: ChartPanelProps & { lost: () => void }) {
   const id = props.panel.id;
   /** On a phone, a board's chart folds its own way (workspace/phone-fold), leaving the layout's folds to the wide screen. */
-  const phoneShut = () => (mobile() ? phoneFold(activeDesktop(), id) : null);
+  const phoneShut = () => (mobile() ? foldedOnPhone(phoneFold(activeDesktop(), id), props.panel) : null);
+  /** The panes folded to their legends, on this screen. */
+  const foldedPanes = () => splitList(phoneShut() ?? props.panel.paneShut ?? '');
   const market = () => marketOf(props.panel);
   const timeframe = () => timeframeOf(props.panel);
   /** The TPO period drawn now: chosen, and longer than the candles it stacks. */
@@ -1179,7 +1181,8 @@ function ChartPanelMount(props: ChartPanelProps & { lost: () => void }) {
   createEffect(() => send({ t: 'formulas', id: sid, value: formulaRuns(props.panel.studies) }));
   // The long EMA is no longer a layer: an EMA study of 200 draws it where it is wanted, so the engine's own stays off.
   // The rail's eye can hide every indicator at once: only what is sent, the workspace keeps its own.
-  createEffect(() => send({ t: 'hidden', id: sid, value: [props.panel.hidden, 'ema200', ...(chartView().hideIndicators ? [props.panel.studies, ...LAYERS.map((l) => l.id), 'bt', 'bt-trades'] : [])].filter(Boolean).join(',') }));
+  // A folded pane idles as a hidden one: nothing fetched or worked out for it until it opens.
+  createEffect(() => send({ t: 'hidden', id: sid, value: [props.panel.hidden, 'ema200', ...idleStudies(studies(), foldedPanes()), ...(chartView().hideIndicators ? [props.panel.studies, ...LAYERS.map((l) => l.id), 'bt', 'bt-trades'] : [])].filter(Boolean).join(',') }));
   // The line chart rides with the styles: the engine draws the closes as a line where `price/line` has a width, in the theme's colour.
   // The crosshair keeps its level line with an order preview on the chart: it shows the price under the pointer.
   createEffect(() => send({ t: 'studyPanes', id: sid, value: props.panel.studyPanes ?? '' }));
@@ -1803,6 +1806,9 @@ function ChartPanelMount(props: ChartPanelProps & { lost: () => void }) {
   const studyCount = () => splitList(props.panel.studies).length;
 
   const toggleLayer = (layer: string) => {
+    // A study idle because its pane is folded: its eye opens the pane again.
+    const idle = studies().find((s) => s.id === layer && idleStudies([s], foldedPanes()).length > 0);
+    if (idle && !hidden().has(layer)) return toggleShut(idle.group);
     const next = hidden();
     if (next.has(layer)) next.delete(layer);
     else next.add(layer);
@@ -1894,7 +1900,7 @@ function ChartPanelMount(props: ChartPanelProps & { lost: () => void }) {
     const weight = new Map(saved);
     return order.map((g) => [g, Number(weight.get(g)) || (g === 'price' ? 3 : 1)] as const);
   };
-  const shut = () => splitList(phoneShut() ?? props.panel.paneShut ?? '');
+  const shut = foldedPanes;
   const paneWeightsSent = () => weightsSent(props.panel.paneWeights, stacking(), maxed(), shut());
   /** A pane up or down past the next, the price pane's too. */
   const movePane = (group: string, step: number) => {
