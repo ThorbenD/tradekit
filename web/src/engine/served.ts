@@ -33,7 +33,7 @@
  * Bars a day or longer are read in days, which reach back as far as the
  * server keeps.
  */
-import { coinOf } from './open-interest';
+import { coinOf, oiHeld } from './open-interest';
 
 export type ServedKind = 'oi' | 'funding' | 'liquidations' | 'liquidations-usd' | 'longshort' | 'longshort-binance' | 'longshort-bybit' | 'longshort-okx' | 'volume' | 'volume-usd' | 'premium' | 'premium-usd';
 
@@ -61,7 +61,7 @@ export function readServed(name: string): { kind: ServedKind; coin: string | nul
   const must = isVolume(kind) || isPremium(kind);
   const named = m[3] !== undefined;
   // Funding and liquidations may name them; only premium and funding are put together otherwise than summed.
-  if (must !== named && !(named && (kind === 'funding' || kind.startsWith('liq')))) return null;
+  if (must !== named && !(named && (kind === 'funding' || kind === 'oi' || kind.startsWith('liq')))) return null;
   if ((named && venues.length === 0) || !venues.every((v) => MARKET_ID.test(v)) || (agg && (!named || !(isPremium(kind) || kind === 'funding')))) return null;
   const read = { kind, coin: m[2] ?? null };
   return named ? (agg ? { ...read, venues, agg } : { ...read, venues }) : read;
@@ -204,6 +204,7 @@ export class Served {
   private key = '';
   private timer: ReturnType<typeof setInterval> | undefined;
   private request = 0;
+  private drop = (): unknown => 0;
 
   constructor(
     readonly kind: ServedKind,
@@ -229,6 +230,17 @@ export class Served {
     if (key === this.key) return;
     this.stop();
     this.key = key;
+    // The open interest a pane of the chart follows already: read from it, and run again as it fills.
+    const held = this.kind === 'oi' && oiHeld.get(`${this.coin}|${step}|${this.venues.join(',')}`);
+    if (held) {
+      const take = () => {
+        if (held.got) this.steps = stepsOf('oi', held.got as never);
+        this.due();
+      };
+      held.seen.add(take);
+      this.drop = () => held.seen.delete(take);
+      return take();
+    }
     const perVenue = this.venues.length > 0;
     const path = isPremium(this.kind) ? 'premium' : this.kind === 'funding' ? (perVenue ? 'funding-venues' : 'funding') : this.kind === 'oi' ? 'open-interest' : this.kind.startsWith('longshort') ? 'long-short' : isVolume(this.kind) ? 'volume' : 'liquidation-history';
     const markets = (perVenue ? `&venues=${this.venues.join(',')}` : '') + (this.agg ? `&agg=${this.agg}` : '') + (this.kind === 'premium-usd' ? '&measure=usd' : '');
@@ -253,6 +265,7 @@ export class Served {
 
   stop(): void {
     clearInterval(this.timer);
+    this.drop();
     this.timer = undefined;
     this.key = '';
     this.request += 1;

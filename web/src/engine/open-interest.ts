@@ -63,11 +63,18 @@ export function stepFor(barMs: number): number {
   return HOUR;
 }
 
+/**
+ * What each feed holds, by `coin|step|venues`: a script reading the same open interest
+ * (`oi@venues`) takes it from here and asks nothing of its own.
+ */
+export const oiHeld = /* @__PURE__ */ new Map<string, { got: Response | null; seen: Set<() => void> }>();
+
 export class OpenInterestFeed {
   private key = '';
   private steps: Response = { time: [], open: [], high: [], low: [], close: [] };
   private timer: ReturnType<typeof setInterval> | undefined;
   private request = 0;
+  private shared = '';
 
   constructor(private readonly apply: (steps: OiSteps) => void) {}
 
@@ -86,6 +93,8 @@ export class OpenInterestFeed {
     if (key === this.key) return;
     this.stop();
     this.key = key;
+    const held = { got: null as Response | null, seen: new Set<() => void>() };
+    oiHeld.set((this.shared = `${coin}|${step}|${list}`), held);
     const query = (since: number) => `/api/open-interest?coin=${encodeURIComponent(coin)}&step=${step}&from=${since}&venues=${list}`;
     const load = async (since: number, tail: boolean) => {
       const req = ++this.request;
@@ -93,7 +102,8 @@ export class OpenInterestFeed {
         const res = await fetch(query(since));
         if (!res.ok || req !== this.request || key !== this.key) return;
         const got = (await res.json()) as Response;
-        this.steps = tail ? merge(this.steps, got) : got;
+        this.steps = held.got = tail ? merge(this.steps, got) : got;
+        for (const f of held.seen) f();
         this.apply({
           time: Float64Array.from(this.steps.time),
           open: Float64Array.from(this.steps.open),
@@ -115,6 +125,7 @@ export class OpenInterestFeed {
 
   stop(): void {
     clearInterval(this.timer);
+    oiHeld.delete(this.shared);
     this.timer = undefined;
     this.key = '';
     this.request += 1;

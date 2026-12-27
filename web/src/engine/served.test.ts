@@ -61,7 +61,7 @@ Deno.test('volume names the markets it adds up', () => {
   assertEquals(readServed('volume-usd:BTC@binance-usdt,okx-usd'), { kind: 'volume-usd', coin: 'BTC', venues: ['binance-usdt', 'okx-usd'] });
   assertEquals(readServed('volume@binance-spot'), { kind: 'volume', coin: null, venues: ['binance-spot'] });
   assertEquals(readServed('volume@,bybit-usd,,okx-spot'), { kind: 'volume', coin: null, venues: ['bybit-usd', 'okx-spot'] }, 'a list built from boxes');
-  assertEquals([readServed('volume-usd@Binance'), readServed('volume-usd@'), readServed('volume-usd@,'), readServed('volume'), readServed('oi@binance-usdt')], [null, null, null, null, null]);
+  assertEquals([readServed('volume-usd@Binance'), readServed('volume-usd@'), readServed('volume-usd@,'), readServed('volume'), readServed('oi@binance-usdt~avg')], [null, null, null, null, null]);
 });
 
 Deno.test('volume adds up its steps, in coins or dollars, NaN before it is kept and where none traded', () => {
@@ -81,7 +81,7 @@ Deno.test('premium and funding per venue name the venues, and how they are put t
   assertEquals(readServed('premium-usd@,bybit-usd~oi'), { kind: 'premium-usd', coin: null, venues: ['bybit-usd'], agg: 'oi' });
   assertEquals(readServed('funding@binance-usdt~avg'), { kind: 'funding', coin: null, venues: ['binance-usdt'], agg: 'avg' });
   assertEquals(readServed('funding'), { kind: 'funding', coin: null }, 'the old aggregated funding stays');
-  assertEquals([readServed('premium'), readServed('premium@binance-usdt~max'), readServed('oi@binance-usdt'), readServed('volume@binance-spot~oi')], [null, null, null, null]);
+  assertEquals([readServed('premium'), readServed('premium@binance-usdt~max'), readServed('oi@~oi'), readServed('volume@binance-spot~oi')], [null, null, null, null]);
   assertEquals(isServed('premium-usd@,okx-usd'), true);
 });
 
