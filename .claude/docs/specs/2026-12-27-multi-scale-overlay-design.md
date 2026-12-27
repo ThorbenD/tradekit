@@ -144,3 +144,23 @@ copy in the settings, within the rules above.
 Velo's two volume lines read negative and falling (−231 M, −53 M): they look cumulative (a CVD-like view of
 Velo's indicator), while tradoor's pane shows each bar's volume. Whether to add such a view is a separate
 question.
+
+## 10. Decided since (2026-12-27)
+
+- Q1–Q3 as recommended: Velo volume as on Velo (perpetuals yellow on the right, spot grey on a left
+  scale of its own); a real left gutter, only while used; a budget may rise by the measured amount, at
+  most 0.5 kB each, with the reason in the commit.
+- Budgets of Phase B (measured on the branch): engine worker js 33.30 → 33.35 kB (+34 B, the
+  `studyPanes` message and `plotX`), heatmap worker js 4.90 → 4.92 kB (+7 B, the heatmap laid out from
+  `plotX`), frost script wasm 123.5 → 123.75 kB (+202 B, `scale =` on plot and hline). The engine wasm
+  grew by ≈3.8 kB past its limit (the second axis, its scales, studies moved between panes): above the
+  0.5 kB allowed, so Thorben's call.
+- Later, after this overlay and the market boards are merged, and only once the start is confirmed
+  (a short spec and plan of its own, coordinated with the market-boards worker, who owns
+  `web/src/workspace/boards.ts`); analysis in the main checkout's `.claude/sdd/velo-vs-standard/report.md`:
+  - E1: the four `velo*.frost` scripts fold into the standard indicators: aggregatedfunding,
+    aggregatedliquidations and aggregatedvolume get a venue choice with a preset "Velo 8"; velopremium
+    becomes `tradoor.aggregatedpremium` "Aggregated Premium". Saved layouts' tokens are migrated on load,
+    the old ids kept as aliases for one release.
+  - E2 (option i): `funding.rs` stays for the coins outside TRADOOR_OPEN_INTEREST for now.
+  - E3: "Velo" leaves the titles; a "Velo 8" preset is offered.

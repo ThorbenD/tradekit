@@ -20,7 +20,7 @@
     {
       "name": "engine worker js",
       "path": "dist/assets/worker-*.js",
-      "limit": "33.3 kB"
+      "limit": "33.35 kB"
     },
     {
       "name": "history worker js",
@@ -30,7 +30,7 @@
     {
       "name": "heatmap worker js",
       "path": "dist/assets/heat-worker-*.js",
-      "limit": "4.9 kB"
+      "limit": "4.92 kB"
     },
     {
       "name": "heatmap wasm",
@@ -59,7 +59,7 @@
     {
       "name": "frost script wasm",
       "path": "dist/assets/frost-script-*.wasm",
-      "limit": "123.5 kB",
+      "limit": "123.75 kB",
       "gzip": true
     },
     {
