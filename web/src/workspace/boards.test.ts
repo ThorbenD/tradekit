@@ -3,7 +3,7 @@ import { assert, assertEquals } from 'jsr:@std/assert@1';
 import { addDesktop, freshLayout } from './desktop-edits.ts';
 import { unpack } from './desktops.ts';
 import { defaultWorkspace, MAX_DESKTOPS, validate, type ChartPanelState, type LayoutNode, type WorkspaceDoc } from './model.ts';
-import { BOARD_LINK, BOARDS, openBoard, VELO8_OI, veloView } from './boards.ts';
+import { BOARD_LINK, BOARDS, MOST_STUDIES, openBoard, VELO8_OI, veloLeftOut, veloView } from './boards.ts';
 
 const board = (id: string) => BOARDS.find((b) => b.id === id)!;
 const placed = (node: LayoutNode): string[] => (node.kind === 'tabs' ? node.panels : node.children.flatMap(placed));
@@ -90,4 +90,7 @@ Deno.test('velo view adds the five panes once, in order, and the visible-range p
   assertEquals(veloView('rsi:14'), `rsi:14,fx-tradoor.velovolume,oi:${VELO8_OI},fx-tradoor.velofunding,fx-tradoor.velopremium,fx-tradoor.veloliquidations,vpvr`);
   assertEquals(kinds(veloView('oi:255,vpvr:800:70:24,fx-tradoor.velofunding:1:1')), ['oi', 'vpvr', 'fx-tradoor.velofunding', 'fx-tradoor.velovolume', 'fx-tradoor.velopremium', 'fx-tradoor.veloliquidations'], 'none twice: those there stay as they are');
   assertEquals(veloView(Array.from({ length: 10 }, (_, i) => `ema:${i + 2}`).join(',')).split(',').length, 12, 'never past a chart’s twelve');
+  assertEquals(veloLeftOut(Array.from({ length: 10 }, (_, i) => `ema:${i + 2}`).join(',')), 4, 'four of the six do not fit: the picker says so');
+  assertEquals(veloLeftOut('rsi:14'), 0);
+  assertEquals(MOST_STUDIES, 12);
 });

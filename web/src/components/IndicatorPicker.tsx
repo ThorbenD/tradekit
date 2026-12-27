@@ -7,7 +7,7 @@
  * settings. A study's identity is its parameters, so another of the same takes
  * other ones.
  */
-import { veloView } from '../workspace/boards';
+import { MOST_STUDIES, veloLeftOut, veloView } from '../workspace/boards';
 import { createEffect, createMemo, createResource, createSignal, For, onMount, Show } from 'solid-js';
 import { setOverlay, setStudyEditing } from '../app/ui';
 import { studyCatalog } from '../engine/client';
@@ -28,7 +28,6 @@ import { Tabs } from './controls';
 import { Dialog } from './Dialog';
 
 /** What the engine keeps of a chart's list (`parse_studies`). */
-const MOST_STUDIES = 12;
 
 type Tab = 'built-in' | 'community' | 'mine';
 const TABS: readonly { id: Tab; label: string }[] = [
@@ -185,6 +184,14 @@ export function IndicatorPicker(props: { panel: ChartPanelState; onClose(): void
     } else if (on(e.id).length > 0) settings(on(e.id).at(-1)!);
     else if (e.def) void addFresh(e, false);
     input.select();
+  };
+  /** Velo's panes at once; those with no room left are named in a toast, as one indicator past the limit is. */
+  const addVeloView = () => {
+    const now = active().join(',');
+    const left = veloLeftOut(now);
+    patchPanel(props.panel.id, { studies: veloView(now) });
+    if (left > 0) toast({ tone: 'warn', title: tlf('A chart holds {0} indicators', MOST_STUDIES), body: tlf('{0} of Velo’s panes did not fit. Remove some from the chart’s legend first.', left) });
+    props.onClose();
   };
   const another = (e: Entry) => void addFresh(e, true).then((id) => id && settings(id));
   const move = (by: number) => {
@@ -409,7 +416,7 @@ export function IndicatorPicker(props: { panel: ChartPanelState; onClose(): void
         <Show when={tab() !== 'built-in' || defs.state !== 'errored'} fallback={<div class="empty warn">▲ {errorText(defs.error)}</div>}>
           <Show when={flat().length > 0 || (!q() && tab() === 'built-in')} fallback={<Empty />}>
             <Show when={tab() === 'built-in' && !q()}>
-              <button class="ind velo-view" data-tip="Velo's five aggregated panes under the candles and the visible-range profile, each once" onClick={() => (patchPanel(props.panel.id, { studies: veloView(active().join(',')) }), props.onClose())}>
+              <button class="ind velo-view" data-tip="Velo's five aggregated panes under the candles and the visible-range profile, each once" onClick={() => addVeloView()}>
                 <span class="iname">{tl('Velo view')}</span>
                 <span class="ind-hint">{tl('Volume, open interest, funding, premium and liquidations at once')}</span>
               </button>
