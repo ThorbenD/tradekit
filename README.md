@@ -135,6 +135,63 @@ https://github.com/user-attachments/assets/b2c01779-4422-43ef-a779-b952d131a8eb
 
 Binance, Bybit, OKX, Bitget, Kraken, Hyperliquid, Lighter, Gate, Aster, HTX, Bitfinex, Deribit, Coinbase, Bitstamp, BingX, BloFin, Bitunix, Upbit, Bithumb, KuCoin, Crypto.com, HashKey, MEXC, WOOFi Pro, Nado and Poloniex: some 25,500 spot and perpetual markets in one search, grouped as crypto, stocks, ETFs, indices, forex and commodities. Also TOTAL, TOTAL2, TOTAL3, BTC.D and the other market measures, the VIX, Indonesia's IHSG, and the S&amp;P 500 and Nasdaq-100 as trade.xyz perpetuals.
 
+### Trade on your own account
+
+<table>
+  <tr><th align="left">Exchange</th><th align="left">Status</th><th align="left">Trade</th><th align="left">Connect with</th><th align="left">Fee offer</th></tr>
+  <tr>
+    <td><a href="https://www.bybit.com/invite?ref=EWPZAPL"><img src="docs/exchanges/bybit.svg" alt="" width="22" height="22" align="top"></a> <a href="https://www.bybit.com/invite?ref=EWPZAPL"><b>Bybit</b></a></td>
+    <td><img src="docs/exchanges/badges/partner.svg" alt="Partner" height="20"></td>
+    <td><img src="docs/exchanges/badges/perps.svg" alt="Perps" height="20"> <img src="docs/exchanges/badges/spot.svg" alt="Spot" height="20"></td>
+    <td><img src="docs/exchanges/badges/oauth.svg" alt="OAuth" height="20"> <img src="docs/exchanges/badges/api-key.svg" alt="API key" height="20"></td>
+    <td>–</td>
+  </tr>
+  <tr>
+    <td><a href="https://www.gate.com/signup?ref=SFNBQMGEFT&amp;invite_uid=63950620"><img src="docs/exchanges/gate.svg" alt="" width="22" height="22" align="top"></a> <a href="https://www.gate.com/signup?ref=SFNBQMGEFT&amp;invite_uid=63950620"><b>Gate</b></a></td>
+    <td><img src="docs/exchanges/badges/partner.svg" alt="Partner" height="20"></td>
+    <td><img src="docs/exchanges/badges/perps.svg" alt="Perps" height="20"> <img src="docs/exchanges/badges/spot.svg" alt="Spot" height="20"></td>
+    <td><img src="docs/exchanges/badges/api-key.svg" alt="API key" height="20"></td>
+    <td>–</td>
+  </tr>
+  <tr>
+    <td><a href="https://partner.bitget.com/bg/tradoorr"><img src="docs/exchanges/bitget.svg" alt="" width="22" height="22" align="top"></a> <a href="https://partner.bitget.com/bg/tradoorr"><b>Bitget</b></a></td>
+    <td><img src="docs/exchanges/badges/partner.svg" alt="Partner" height="20"></td>
+    <td><img src="docs/exchanges/badges/perps.svg" alt="Perps" height="20"> <img src="docs/exchanges/badges/spot.svg" alt="Spot" height="20"></td>
+    <td><img src="docs/exchanges/badges/api-key.svg" alt="API key" height="20"> <img src="docs/exchanges/badges/passphrase.svg" alt="Passphrase" height="20"></td>
+    <td><a href="https://partner.bitget.com/bg/tradoorr"><img src="docs/exchanges/badges/fee-10.svg" alt="Fee 10% back" height="20"></a></td>
+  </tr>
+</table>
+
+<sub>The links to exchanges here are referral links: tradoor may earn a share of the fees. The offer is for accounts opened through the link. Listing an exchange is not a recommendation. <a href="https://tradoorterminal.com/doc.html#connect">How to connect, step by step</a>.</sub>
+
+**Charts from twenty-three more**
+
+<p>
+  <img src="docs/exchanges/binance.svg" alt="Binance" title="Binance" width="28" height="28">
+  <a href="https://www.okx.com/join/XVG7SEEM"><img src="docs/exchanges/okx.svg" alt="OKX" title="OKX" width="28" height="28"></a>
+  <img src="docs/exchanges/kraken.svg" alt="Kraken" title="Kraken" width="28" height="28">
+  <img src="docs/exchanges/hyperliquid.svg" alt="Hyperliquid" title="Hyperliquid" width="28" height="28">
+  <a href="https://app.lighter.xyz/?referral=TRADOOR&amp;source=tradoor"><img src="docs/exchanges/lighter.svg" alt="Lighter" title="Lighter" width="28" height="28"></a>
+  <img src="docs/exchanges/aster.svg" alt="Aster" title="Aster" width="28" height="28">
+  <img src="docs/exchanges/htx.svg" alt="HTX" title="HTX" width="28" height="28">
+  <img src="docs/exchanges/bitfinex.svg" alt="Bitfinex" title="Bitfinex" width="28" height="28">
+  <img src="docs/exchanges/deribit.svg" alt="Deribit" title="Deribit" width="28" height="28">
+  <img src="docs/exchanges/coinbase.svg" alt="Coinbase" title="Coinbase" width="28" height="28">
+  <img src="docs/exchanges/bitstamp.svg" alt="Bitstamp" title="Bitstamp" width="28" height="28">
+  <a href="https://bingxdao.com/partner/TRADOOR/"><img src="docs/exchanges/bingx.svg" alt="BingX" title="BingX" width="28" height="28"></a>
+  <a href="https://blofin.com/register?referral_code=4CYzt5"><img src="docs/exchanges/blofin.svg" alt="BloFin" title="BloFin" width="28" height="28"></a>
+  <a href="https://www.bitunix.com/register?vipCode=tradoor"><img src="docs/exchanges/bitunix.svg" alt="Bitunix" title="Bitunix" width="28" height="28"></a>
+  <img src="docs/exchanges/upbit.svg" alt="Upbit" title="Upbit" width="28" height="28">
+  <img src="docs/exchanges/bithumb.svg" alt="Bithumb" title="Bithumb" width="28" height="28">
+  <img src="docs/exchanges/kucoin.svg" alt="KuCoin" title="KuCoin" width="28" height="28">
+  <img src="docs/exchanges/cryptocom.svg" alt="Crypto.com" title="Crypto.com" width="28" height="28">
+  <img src="docs/exchanges/hashkey.svg" alt="HashKey" title="HashKey" width="28" height="28">
+  <img src="docs/exchanges/mexc.svg" alt="MEXC" title="MEXC" width="28" height="28">
+  <img src="docs/exchanges/woofi.svg" alt="WOOFi Pro" title="WOOFi Pro" width="28" height="28">
+  <a href="https://app.nado.xyz?join=tradoor"><img src="docs/exchanges/nado.svg" alt="Nado" title="Nado" width="28" height="28"></a>
+  <img src="docs/exchanges/poloniex.svg" alt="Poloniex" title="Poloniex" width="28" height="28">
+</p>
+
 ### Screener
 
 <p align="center">
