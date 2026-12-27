@@ -2254,6 +2254,12 @@ impl Chart {
         out
     }
 
+    /// The pane as what a study draws beside its lines sees it (a zero line, boxes, levels, markers
+    /// at a price, a script's art): on its first line's scale, a guest's own where that is pinned.
+    pub(crate) fn study_view(&self, pane: &PaneView, index: usize, study: &ComputedStudy) -> PaneView {
+        study.lines.first().and_then(|l| self.pinned(pane.group, index, self.line_scale(study, l.key))).map_or(*pane, |scale| PaneView { scale, ..*pane })
+    }
+
     /// The line a study's candles go with: its close, the first line drawn as none that keeps a
     /// badge (open interest's, a script's), else its first.
     fn candle_key(study: &ComputedStudy) -> Option<&'static str> {
@@ -3356,11 +3362,12 @@ impl Chart {
         // ---- studies, each in its pane
         for (index, study) in self.visible_studies() {
             let Some(pane) = self.panes.iter().find(|p| p.group == self.pane_group(study)) else { continue };
+            let drawn = self.study_view(pane, index, study);
             f.clip(Some(pane.plot));
             if study.kind == StudyKind::Cvd {
                 let zero = self.styles.of(&study.id, "zero");
                 if !zero.off {
-                    let y = pane.scale.y(0.0) as f32;
+                    let y = drawn.scale.y(0.0) as f32;
                     let ink = zero.color.unwrap_or(self.theme.text.with_alpha(0x66));
                     let width = zero.width.unwrap_or(1.0);
                     match zero.pattern.unwrap_or(Pattern::Dashed) {
@@ -3379,7 +3386,7 @@ impl Chart {
                 let scale = self.pinned(pane.group, index, self.line_scale(study, fill.upper)).unwrap_or(pane.scale);
                 self.paint_fill(f, &scale, study, fill, i0, far);
             }
-            self.paint_boxes(f, &pane, study);
+            self.paint_boxes(f, &drawn, study);
             if study.kind == StudyKind::VisibleProfile {
                 self.paint_visible_profile(f, &pane, study);
             }
@@ -3451,7 +3458,7 @@ impl Chart {
                 if x1 < 0.0 || x0 > plot_w {
                     continue;
                 }
-                let y = pane.scale.y(seg.price) as f32;
+                let y = drawn.scale.y(seg.price) as f32;
                 let color = own.color.or_else(|| Color::parse(seg.color)).unwrap_or(t.text);
                 f.hline(x0, x1, y, own.width.unwrap_or(1.0), color);
                 f.text(x1 + 5.0, y - 3.0, seg.label, color, Align::Left, Baseline::Bottom, t.font_px - 1.0, None, Some(pane.plot));
@@ -3473,7 +3480,7 @@ impl Chart {
                 });
                 // On a price of its own: a dot there, and its text in a box of its colour beyond it.
                 if let Some(price) = m.price {
-                    let y = pane.scale.y(price) as f32;
+                    let y = drawn.scale.y(price) as f32;
                     f.circle(x, y, 3.5, color);
                     let size = t.font_px - 1.0;
                     let (w, h) = (m.text.chars().count() as f32 * self.char_width * size / t.font_px + 10.0, size + 6.0);
@@ -3496,7 +3503,7 @@ impl Chart {
             }
             if let Some(art) = study.art.as_ref() {
                 // In a pane of its own, what it puts on the candles is left for them, below.
-                self.paint_art(f, &pane, art, (pane.group != Group::Price).then_some(false));
+                self.paint_art(f, &drawn, art, (pane.group != Group::Price).then_some(false));
             }
         }
         for (_, study) in self.visible_studies() {

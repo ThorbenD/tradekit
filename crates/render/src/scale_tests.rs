@@ -291,3 +291,20 @@ fn rsi_keeps_its_guides_away_from_home() {
     assert_eq!(scale.y(80.0), left.y(80.0), "at 80 on RSI's own scale");
 }
 
+#[test]
+fn what_a_guest_draws_beside_its_lines_goes_on_its_scale() {
+    let mut c = chart();
+    c.set_studies("cvd");
+    c.render(NOW);
+    let id = c.visible_studies().find(|(_, s)| s.kind == StudyKind::Cvd).map(|(_, s)| s.id.clone()).expect("CVD shown");
+    let (i, cvd) = shown(&c, &id);
+    let home = *c.panes.iter().find(|p| p.group == cvd.group).expect("its pane");
+    assert_eq!(c.study_view(&home, i, cvd).scale.y(0.0), home.scale.y(0.0), "at home, its pane's own");
+    c.set_study_panes(&format!("{id}=price"));
+    c.render(NOW);
+    let (i, cvd) = shown(&c, &id);
+    let price = c.panes[0];
+    let own = c.pinned(Group::Price, i, 1).expect("CVD's scale on the candles");
+    assert_eq!(c.study_view(&price, i, cvd).scale.y(0.0), own.y(0.0), "its zero line on its own scale");
+    assert_eq!(c.study_view(&price, i, cvd).plot, price.plot);
+}
