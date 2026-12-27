@@ -14,12 +14,11 @@
  */
 import { alive } from './alive';
 import { baseOf, spotPair, type Books, type Fill, type Holding, type MarketInfo, type Network, type OpenOrder, type OrderRequest, type PastOrder } from '../protocol';
-import { ENDED, guard, isMarketId, marketBound, notNow, num, SPOT_REDUCE, spotRefusal, throttle, TF_MS, type Candle, type Child, type ChildNow, type Look } from './common';
+import { ENDED, guard, HALTED, isMarketId, marketBound, notNow, num, SPOT_REDUCE, spotRefusal, throttle, TF_MS, type Candle, type Child, type ChildNow, type Look } from './common';
 import { Kids, noneOr, OrderLists, Turns, type Asked } from './lists';
 import { asked, follows, GATE, login } from './gate-api';
 
 const SOCKET_WAIT_MS = 100;
-const HALTED = 'Not sent: the kill switch was pressed while it waited its turn';
 
 export interface SpotMarket extends MarketInfo {
   pair: string;
@@ -493,7 +492,9 @@ export class GateSpot {
     if (no) return no;
     const m = this.env.hub()?.byCoin.get(req.coin);
     if (!m) return `${req.coin} is not traded on Gate`;
+    const halts = this.halts;
     const book = await best();
+    if (this.halts !== halts) return HALTED;
     const size = num(this.qty(m, req.size));
     if (!(size > 0) || size < m.minQty) return `Below ${m.coin}'s smallest size on Gate, ${Math.max(m.minQty, m.step)}`;
     const market = req.kind === 'market';

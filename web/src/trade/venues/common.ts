@@ -230,6 +230,8 @@ export async function leftOver(held: Position, now: () => Position[], read: () =
   return left() ? `${+left().toFixed(8)} still open, the book had too little near the price` : null;
 }
 
+/** The kill switch pressed after an order was asked for, and before it went out: it stays here. */
+export const HALTED = 'Not sent: the kill switch was pressed before it went out';
 /** The kill switch pressed before an account's spot orders were read: what it could not cancel is said, never taken for done. */
 export const SPOT_UNREAD = 'Its spot orders are not read yet, none of them was cancelled. Try again in a moment';
 /** The same for its positions in the perpetuals priced in USDC. */

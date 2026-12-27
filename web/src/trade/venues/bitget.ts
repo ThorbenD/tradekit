@@ -28,7 +28,7 @@ import { midOf, reprice } from '../reprice';
 import { alive } from './alive';
 import { carry, hmac256b64, queryOf } from './rest';
 import { byRelay, Mover, proven, Route, routeOf, Unreached } from './route';
-import { clientId, emptyState, ENDED, Follows, guard, isMarketId, isPartial, KEPT, leftOver, marketBound, NO_SUCH, notNow, num, ownFault, partialSize, Reading, SPOT_REDUCE, SPOT_UNREAD, spotRefusal, USDC_UNREAD, throttle, TF_MS, type Candle, type Child, type ChildNow, type Conn, type Env, type Hub, type Look } from './common';
+import { clientId, emptyState, ENDED, Follows, guard, HALTED, isMarketId, isPartial, KEPT, leftOver, marketBound, NO_SUCH, notNow, num, ownFault, partialSize, Reading, SPOT_REDUCE, SPOT_UNREAD, spotRefusal, USDC_UNREAD, throttle, TF_MS, type Candle, type Child, type ChildNow, type Conn, type Env, type Hub, type Look } from './common';
 import { Kids, noneOr, OrderLists, Turns, type Asked } from './lists';
 
 export const BITGET: Record<Network, { ws: string; app: string }> = {
@@ -1248,13 +1248,18 @@ export class BitgetConn implements Conn {
     return { side: buy ? 'buy' : 'sell', ...(reduce ? { reduceOnly: 'YES' } : {}) };
   }
 
+  /** How often the kill switch was pressed. */
+  private halts = 0;
+
   async place(req: OrderRequest): Promise<string | null> {
     const m = this.hub.byCoin.get(req.coin);
     if (!m) return `${req.coin} is not traded on Bitget`;
     if (isSpot(req.coin)) return this.placeSpot(m, req);
     if (req.kind === 'stop' || req.kind === 'stopLimit') return NO_STOPS;
     const g = req.guards;
+    const halts = this.halts;
     const book = await this.hub.best(req.coin).catch(() => this.hub.books[req.coin]);
+    if (this.halts !== halts) return HALTED;
     const size = num(this.qty(m, req.size));
     if (!(size > 0) || (size < m.minQty && !req.reduceOnly)) return `Below ${m.coin}'s smallest size on Bitget, ${m.minQty}`;
     const ref = req.kind === 'market' ? (req.buy ? (book?.ask ?? 0) : (book?.bid ?? 0)) : (req.price ?? 0);
@@ -1283,7 +1288,9 @@ export class BitgetConn implements Conn {
   private async placeSpot(m: Market, req: OrderRequest): Promise<string | null> {
     const no = spotRefusal(req);
     if (no) return no;
+    const halts = this.halts;
     const book = await this.hub.best(req.coin).catch(() => this.hub.books[req.coin]);
+    if (this.halts !== halts) return HALTED;
     const size = num(this.qty(m, req.size));
     if (!(size > 0) || size < m.minQty) return `Below ${m.coin}'s smallest size on Bitget, ${Math.max(m.minQty, m.step)}`;
     const market = req.kind === 'market';
@@ -1452,6 +1459,7 @@ export class BitgetConn implements Conn {
   }
 
   async flatten(coin: string | null, g: Guards, long?: boolean): Promise<string | null> {
+    if (coin === null) this.halts++;
     const errors: string[] = [];
     // One side's orders out: a long's sell, a short's buy.
     // Those whose close was refused, never answered or took only a part keep theirs.

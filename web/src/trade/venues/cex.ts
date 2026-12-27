@@ -14,7 +14,7 @@ import { baseOf, freeFor, isSpot, LEFT, spotPair, SPOT_QUOTE, VENUE_INFO, type A
 import { decimalsOf } from '../../lib/format';
 import { positionFills } from '../position-fills';
 import { midOf, reprice } from '../reprice';
-import { childOf, clientId, emptyState, Follows, guard, isPartial, KEPT, leftOver, marketBound, NO_SUCH, notNow, num, partialSize, Reading, SPOT_REDUCE, SPOT_UNREAD, spotRefusal, throttle, tpslOf, unanswered, USDC_UNREAD, type Candle, type Child, type ChildNow, type Conn, type Env, type Hub, type Look } from './common';
+import { childOf, clientId, emptyState, Follows, guard, HALTED, isPartial, KEPT, leftOver, marketBound, NO_SUCH, notNow, num, partialSize, Reading, SPOT_REDUCE, SPOT_UNREAD, spotRefusal, throttle, tpslOf, unanswered, USDC_UNREAD, type Candle, type Child, type ChildNow, type Conn, type Env, type Hub, type Look } from './common';
 import { Reach, words, type Feed } from './reach';
 import { credsOf, type Creds } from './rest';
 
@@ -910,6 +910,9 @@ export abstract class CexConn<H extends CexHub = CexHub> implements Conn {
     return no.find((x) => x !== null && !this.wrongMode(x)) ?? then.find((x) => x !== null) ?? null;
   }
 
+  /** How often the kill switch was pressed. */
+  private halts = 0;
+
   async place(req: OrderRequest): Promise<string | null> {
     const { name } = this.hub;
     const m = this.hub.byCoin.get(req.coin);
@@ -918,7 +921,9 @@ export abstract class CexConn<H extends CexHub = CexHub> implements Conn {
     const cannot = isSpot(req.coin) ? spotRefusal(req) : req.tp || req.sl ? this.entryExits(req) : null;
     if (cannot) return cannot;
     const g = req.guards;
+    const halts = this.halts;
     const book = await this.hub.best(req.coin).catch(() => this.hub.books[req.coin]);
+    if (this.halts !== halts) return HALTED;
     const reduceOnly = !!req.reduceOnly;
     // No more than there is to reduce: an exchange may refuse the whole order for it.
     const held = reduceOnly ? [...this.positions.values()].filter((p) => p.coin === req.coin && p.size < 0 === req.buy).reduce((s, p) => s + Math.abs(p.size), 0) : 0;
@@ -1123,6 +1128,7 @@ export abstract class CexConn<H extends CexHub = CexHub> implements Conn {
 
   async flatten(coin: string | null, g: Guards, long?: boolean): Promise<string | null> {
     if (coin !== null) return this.flat(coin, g, long);
+    this.halts++;
     const late = [...this.sending];
     const moving = [...this.shifting.values(), ...this.guarding];
     const said = new Set([await this.flat(null, g)]);

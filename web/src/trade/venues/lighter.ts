@@ -14,7 +14,7 @@ import { loadLighterSigner } from '../lighter-signer';
 import { fromHex, toHex } from '../signer';
 import { isSpot, LEFT, type AccountRef, type Fill, type FundingPay, type Guards, type Link, type MarketInfo, type Network, type OpenOrder, type OrderRequest, type PastOrder, type Position } from '../protocol';
 import { alive } from './alive';
-import { emptyState, Follows, guard, isPartial, KEPT, leftOver, num, partialSize, throttle, tpslOf, triggerLimit, type Candle, type Child, type Conn, type Env, type Hub } from './common';
+import { emptyState, Follows, guard, HALTED, isPartial, KEPT, leftOver, num, partialSize, throttle, tpslOf, triggerLimit, type Candle, type Child, type Conn, type Env, type Hub } from './common';
 import { LIGHTER_TAG } from '../counted';
 
 export const LIGHTER: Record<Network, { http: string; ws: string; chain: number; app: string }> = {
@@ -569,6 +569,9 @@ export class LighterConn implements Conn {
     await this.subscribeOrders();
   }
 
+  /** How often the kill switch was pressed. */
+  private halts = 0;
+
   async place(req: OrderRequest): Promise<string | null> {
     const m = this.market(req.coin);
     if (!m) return `${req.coin} is not traded on Lighter`;
@@ -579,7 +582,9 @@ export class LighterConn implements Conn {
     let ref: number;
     const common = { market: m.id, clientOrder: clientIndex(), base: this.base(m, req.size), ask: req.buy ? 0 : 1, reduce: req.reduceOnly ? 1 : 0 };
     if (req.kind === 'market') {
+      const halts = this.halts;
       ref = await this.hub.marketPrice(req.coin, req.buy, g.slippage);
+      if (this.halts !== halts) return HALTED;
       order = { ...common, price: this.px(m, ref), type: TYPE.market, tif: TIF.ioc, trigger: 0, expiry: 0 };
     } else if (req.kind === 'limit') {
       ref = req.price ?? 0;
@@ -677,6 +682,7 @@ export class LighterConn implements Conn {
   }
 
   async flatten(coin: string | null, g: Guards): Promise<string | null> {
+    if (coin === null) this.halts++;
     const closes: Record<string, number>[] = [];
     const held = this.state.positions.filter((x) => x.size !== 0 && (coin === null || x.coin === coin));
     /** What is left of them, as its stream tells: Lighter has no other word of it. */

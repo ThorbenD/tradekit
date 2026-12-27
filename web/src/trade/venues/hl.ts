@@ -9,7 +9,7 @@ import { actions, API, assetsOf, isMarketCloid, isPerp, newCloid, Nonces, orderW
 import { isExit, LEFT, type AccountRef, type Fill, type Guards, type Link, type MarketInfo, type Network, type OpenOrder, type OrderRequest, type PastOrder, type Position, type FundingPay } from '../protocol';
 import type { Signer } from '../signer';
 import { alive } from './alive';
-import { emptyState, Follows, guard, isPartial, KEPT, leftOver, num, partialSize, throttle, tpslOf, triggerLimit, type Candle, type Child, type Conn, type Env, type Hub } from './common';
+import { emptyState, Follows, guard, HALTED, isPartial, KEPT, leftOver, num, partialSize, throttle, tpslOf, triggerLimit, type Candle, type Child, type Conn, type Env, type Hub } from './common';
 
 export class HlHub implements Hub {
   markets = new Map<string, MarketInfo>();
@@ -497,6 +497,9 @@ export class HlConn implements Conn {
     return this.hub.assets.get(coin);
   }
 
+  /** How often the kill switch was pressed. */
+  private halts = 0;
+
   async place(req: OrderRequest): Promise<string | null> {
     const asset = this.asset(req.coin);
     const m = this.hub.markets.get(req.coin);
@@ -506,7 +509,9 @@ export class HlConn implements Conn {
     let wire: OrderWire;
     let ref: number;
     if (req.kind === 'market') {
+      const halts = this.halts;
       ref = await this.hub.marketPrice(req.coin, req.buy, g.slippage);
+      if (this.halts !== halts) return HALTED;
       wire = orderWire({ asset, buy: req.buy, price: ref, size: req.size, reduceOnly: req.reduceOnly, tif: 'Ioc', cloid: newCloid(true) });
     } else if (req.kind === 'limit') {
       ref = req.price ?? 0;
@@ -608,6 +613,7 @@ export class HlConn implements Conn {
 
   /** Cancels the orders, then closes the positions at the market: one coin's, or all. */
   async flatten(coin: string | null, g: Guards): Promise<string | null> {
+    if (coin === null) this.halts++;
     // One coin closed keeps its entries resting; the kill switch takes them first, so none fills while it closes.
     // The exits go last, once the close is through: cancelled first, a close then refused left the position
     // unprotected (testnet, 2026-11-15: "Price too far from oracle").

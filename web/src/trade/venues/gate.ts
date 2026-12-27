@@ -24,7 +24,7 @@
 import { baseOf, isSpot, LEFT, type AccountRef, type Fill, type FundingPay, type Guards, type Link, type MarketInfo, type Network, type OpenOrder, type OrderRequest, type PastOrder, type Position } from '../protocol';
 import { midOf, reprice } from '../reprice';
 import { alive } from './alive';
-import { clientId, emptyState, ENDED, Follows, guard, isMarketId, isPartial, KEPT, NO_SUCH, notNow, num, partialSize, Reading, SPOT_UNREAD, throttle, TF_MS, tpslOf, unanswered, type Candle, type Child, type ChildNow, type Conn, type Env, type Hub, type Look } from './common';
+import { clientId, emptyState, ENDED, Follows, guard, HALTED, isMarketId, isPartial, KEPT, NO_SUCH, notNow, num, partialSize, Reading, SPOT_UNREAD, throttle, TF_MS, tpslOf, unanswered, type Candle, type Child, type ChildNow, type Conn, type Env, type Hub, type Look } from './common';
 import { became, GateSpot, GateSpotHub, spotWords } from './gate-spot';
 import { Kids, OrderLists, Turns, type Asked } from './lists';
 import { asked, follows, GATE, login as loginOf, secs, signedHeaders } from './gate-api';
@@ -942,6 +942,9 @@ export class GateConn implements Conn {
     return `No REST route for ${channel}`;
   }
 
+  /** How often the kill switch was pressed. */
+  private halts = 0;
+
   /** `left`: told what a market order did not fill, in contracts, where Gate's answer says. */
   async place(req: OrderRequest, left?: (contracts: number) => void): Promise<string | null> {
     if (isSpot(req.coin)) {
@@ -951,7 +954,9 @@ export class GateConn implements Conn {
     const m = this.hub.byCoin.get(req.coin);
     if (!m) return `${req.coin} is not traded on Gate`;
     const g = req.guards;
+    const halts = this.halts;
     const book = await this.hub.best(req.coin).catch(() => this.hub.books[req.coin]);
+    if (this.halts !== halts) return HALTED;
     const size = this.contracts(m, req.size, req.buy);
     if (Math.abs(size) < m.minContracts) return `Below ${m.coin}'s smallest size on Gate, ${m.minContracts * m.q}`;
     const coins = Math.abs(size) * m.q;
@@ -1174,7 +1179,7 @@ export class GateConn implements Conn {
         const no = await this.cancel([o]);
         if (no && !NO_SUCH.test(no)) errors.push(no);
       });
-    if (coin === null) this.spot.halt();
+    if (coin === null) this.halts++, this.spot.halt();
     // The kill switch takes the entries off first, as Training and Hyperliquid do: one resting while the positions
     // closed could fill and open one again. Each step a few at a time: one after another, many orders took seconds;
     // all at once, Gate takes a request per order, and hundreds would run into its rate limit.
