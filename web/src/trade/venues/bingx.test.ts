@@ -52,16 +52,16 @@ test('an entry’s TP / SL goes with it, at the mark price', async () => {
 
 test('an order not from here is read from the list as well: the stream does not say whether it only closes', async () => {
   const r = rig('bingx');
-  let read = 0;
-  r.c.readOpen = async () => void read++;
+  const read = () => r.sent.filter((s) => /GET .*openOrders/.test(s.op)).length;
   const push = (i: string, c: string) => r.c.hear({ e: 'ORDER_TRADE_UPDATE', E: 1, T: 1, o: { s: 'BTC-USDT', S: 'BUY', o: 'LIMIT', q: '0.002', p: '44000', x: 'NEW', X: 'NEW', i, l: '0', z: '0', L: '0', n: '0', N: 'USDT', T: 1, c, sp: '0', ps: 'BOTH', rp: '0' } });
+  answers(r, /openOrders/, [moved({ orders: [{ symbol: 'BTC-USDT', orderId: '900', side: 'BUY', positionSide: 'BOTH', type: 'LIMIT', origQty: '0.002', executedQty: '0', price: '44000', status: 'NEW', reduceOnly: true, time: 1, updateTime: 1 }] })]);
   push('900', '');
   await new Promise((ok) => setTimeout(ok, 400));
-  assertEquals([r.state().orders.some((o) => o.price === 44_000), read], [true, 1]);
+  assertEquals([r.state().orders.map((o) => [o.price, o.reduceOnly]), read()], [[[44_000, true]], 1]);
   // Heard of already, it is not read each time.
   push('900', '');
   await new Promise((ok) => setTimeout(ok, 400));
-  assertEquals(read, 1);
+  assertEquals(read(), 1);
 });
 
 test('an order moved is the same order here, and the old one’s end is no news', async () => {
@@ -191,11 +191,12 @@ test('an entry stop waits on the last price, and never stands twice when moved',
 test('cancels go ten at a time by market, each refusal its own', async () => {
   const r = rig('bingx');
   for (let i = 1; i <= 12; i++) r.order({ ...rest, id: `${i}`, cid: `td${i}` });
+  const all = r.state().orders.toSorted((a, b) => Number(a.cloid!.slice(2)) - Number(b.cloid!.slice(2))).map((o) => ({ coin: 'BTC', oid: o.oid }));
   assertEquals(await r.c.cancel(r.state().orders.map((o) => ({ coin: 'BTC', oid: o.oid }))), null);
   // Side by side: whichever is signed first goes first.
   assertEquals(new Set(r.asked().map((s) => `${s.op} ${s.rows[0].orderIdList}`)), new Set(['DELETE /openApi/swap/v2/trade/batchOrders [1,2,3,4,5,6,7,8,9,10]', 'DELETE /openApi/swap/v2/trade/batchOrders [11,12]']));
   answers(r, /^DELETE .*batchOrders/, [moved({ success: [{ orderId: '1' }], failed: [{ orderId: '2', errorCode: 109201, errorMsg: 'x' }] })]);
-  assertMatch((await r.c.cancel(['1', '2'].map((id) => ({ coin: 'BTC', oid: r.c.idOf(id) }))))!, /under this id already/);
+  assertMatch((await r.c.cancel(all.slice(0, 2)))!, /under this id already/);
 });
 
 test('orders BingX passes over in its answer may stand: they are not sent again', async () => {
@@ -209,24 +210,25 @@ test('orders BingX passes over in its answer may stand: they are not sent again'
 
 test('a stream that says nothing of an order BingX took is opened again, and the account read whole', async () => {
   const r = rig('bingx');
-  let [opened, read] = [0, 0];
+  let opened = 0;
+  // Only a whole read asks for the position mode.
+  const read = () => r.sent.filter((s) => /positionSide/.test(s.op)).length;
   r.c.word.within = 60;
-  r.c.user.restart = () => void opened++;
-  r.c.snapshot = async () => void read++;
+  r.c.user.restart = r.c.user.reopen = () => void opened++;
   const pushed = (id: string) => ({ e: 'TRADE_UPDATE', o: { s: 'BTC-USDT', i: '7', c: id, S: 'BUY', o: 'LIMIT', q: '0.01', p: '44000', x: 'NEW', X: 'NEW', z: '0', ps: 'BOTH', T: 1 } });
   await r.c.place(req({}));
   r.c.hear(pushed(r.asked()[0]!.rows[0].clientOrderId));
   await new Promise((done) => setTimeout(done, 100));
-  assertEquals([opened, read], [0, 0]);
+  assertEquals([opened, read()], [0, 0]);
   // The key is no longer good: BingX leaves the stream open, and silent.
   await r.c.place(req({}));
   await new Promise((done) => setTimeout(done, 100));
-  assertEquals([opened, read], [1, 1]);
+  assertEquals([opened, read()], [1, 1]);
   // One that was refused is not waited for.
   r.refuse(/order/, 101204);
   await r.c.place(req({}));
   await new Promise((done) => setTimeout(done, 100));
-  assertEquals([opened, read], [1, 1]);
+  assertEquals([opened, read()], [1, 1]);
 });
 
 test('a kind of request BingX has shut is not asked again until it opens, and another way is used', async () => {
@@ -249,6 +251,20 @@ test('so many a second and no more, each kind by itself', async () => {
   const t1 = Date.now();
   await pace.turn('b', 2);
   assert(Date.now() - t1 < 50);
+});
+
+test('an entry that waits for its turn as the kill switch is pressed does not go; a close does', async () => {
+  const r = rig('bingx');
+  r.order(rest);
+  r.position(0.02);
+  const asked = Array.from({ length: 10 }, () => r.c.place(req({})));
+  await new Promise((ok) => setTimeout(ok, 60));
+  const over = r.c.flatten(null, DEFAULT_GUARDS);
+  const said = await Promise.all(asked);
+  assertEquals(said.map((no) => no && /kill switch was pressed/.test(no)), [...Array(8).fill(null), true, true]);
+  await over;
+  const sent = r.asked().filter((s) => /POST .*trade\/order$/.test(s.op)).flatMap((s) => s.rows);
+  assertEquals([sent.filter((o) => !o.reduceOnly).length, sent.some((o) => o.reduceOnly)], [8, true]);
 });
 
 test('spot: an order moved stays the same one, and a fill on the stream is the wallet’s', async () => {

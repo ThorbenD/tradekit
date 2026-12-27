@@ -31,6 +31,12 @@ pub trait Desk {
     fn watches(&self) -> bool {
         false
     }
+    /// How many fives of seconds between two whole reads until its stream first is up, or would not be.
+    fn patience(&self) -> u32 {
+        1
+    }
+    /// Every five seconds for as long as the account is followed, for what of it goes by a stream of its own.
+    fn beat(&self, _a: &Account) {}
     /// Whether the account's stream is up.
     fn streaming(&self, a: &Account) -> bool;
     /// A line opened, and is logged in; or would not, and why (`first`: of a row of tries).
@@ -107,6 +113,11 @@ pub trait Desk {
     }
     #[cfg(feature = "checks")]
     fn poke(&self, _a: &Account, _what: &str, _v: &Json) {}
+    /// Whether something of the account that is read by itself is being read.
+    #[cfg(feature = "checks")]
+    fn reads(&self) -> bool {
+        false
+    }
 }
 
 /// After so long with no word, a read asked for as something changed is asked for again; each longer than the last.
@@ -182,7 +193,7 @@ pub struct Account {
 impl Account {
     pub fn new(hub: Rc<Hub>, id: Name, user: Name, label: String, trades: bool, until: f64) -> Rc<Account> {
         let desk = hub.own.desk();
-        let mut ledger = Ledger::new(hub.name());
+        let (mut ledger, patience) = (Ledger::new(hub.name()), desk.patience());
         desk.begins(&mut ledger);
         Rc::new_cyclic(|me| Account {
             me: me.clone(),
@@ -198,7 +209,7 @@ impl Account {
             stopped: Cell::new(true),
             loaded: Cell::new(false),
             turn: Cell::new(0),
-            down_every: Cell::new(1),
+            down_every: Cell::new(patience),
             up_at: Cell::new(f64::NEG_INFINITY),
             page: RefCell::default(),
             why: RefCell::default(),
@@ -411,6 +422,7 @@ impl Account {
                     return;
                 }
                 n += 1;
+                a.desk.beat(&a);
                 let busy = || {
                     let l = a.ledger.borrow();
                     !l.positions.is_empty() || !l.open.is_empty()
@@ -613,7 +625,7 @@ impl Account {
     #[cfg(feature = "checks")]
     pub fn inner(&self) -> String {
         let ours = self.ledger.borrow().ours.iter().fold(Row::default(), |row, (name, cid)| row.text(name, cid)).end();
-        Row::default().raw("ours", &ours).yes("loaded", self.loaded.get()).num("unreadUntil", self.unread_until.get()).yes("reading", self.reading.get()).yes("stopped", self.stopped()).end()
+        Row::default().raw("ours", &ours).yes("loaded", self.loaded.get()).num("unreadUntil", self.unread_until.get()).yes("reading", self.reading.get() || self.desk.reads()).yes("stopped", self.stopped()).end()
     }
 
     #[cfg(feature = "checks")]

@@ -80,7 +80,7 @@ const inUsdc = (row: any): any => JSON.parse(JSON.stringify(row).replaceAll(row.
 export function venue(name: Name, env: unknown, usdc = false): { hub: any; conn: () => any } {
   const ref = { id: 'acct', venue: name, network: 'mainnet', owner: 'key', label: `${name} 1`, mode: 'trade', agent: 'key', validUntil: 0, created: 0 } as AccountRef;
   const all = (row: any) => (usdc ? [row, inUsdc(row)] : [row]);
-  if (onCore(name)) return coreVenue(name, 'mainnet', env, all(BY_PERP), [BY_SPOT], ref);
+  if (onCore(name)) return name === 'bingx' ? coreVenue(name, 'mainnet', env, all(BX_PERP), [BX_SPOT], ref) : coreVenue(name, 'mainnet', env, all(BY_PERP), [BY_SPOT], ref);
   const Hub = { binance: BinanceHub, bybit: BybitHub, okx: OkxHub, bingx: BingxHub, bitunix: BitunixHub }[name] as any;
   const Conn = { binance: BinanceConn, bybit: BybitConn, okx: OkxConn, bingx: BingxConn, bitunix: BitunixConn }[name] as any;
   const hub = new Hub('mainnet', env);
@@ -165,6 +165,7 @@ export function rig(name: Name): Rig {
     start() {},
     stop() {},
     restart() {},
+    reopen() {},
     tell() {},
     ask: async (_id: string, said: any) => {
       const m = typeof said === 'string' ? JSON.parse(said) : said;

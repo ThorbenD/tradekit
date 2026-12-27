@@ -14,6 +14,11 @@ checks = ["tradoor-order/checks"]
 
 # The modules: examples to cargo, so that all of them are made of the one library.
 [[example]]
+name = "order-bingx"
+path = "modules/bingx.rs"
+crate-type = ["cdylib"]
+
+[[example]]
 name = "order-bitget"
 path = "modules/bitget.rs"
 crate-type = ["cdylib"]

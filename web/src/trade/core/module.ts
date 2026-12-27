@@ -31,6 +31,7 @@ export type Act =
   | { do: 'read'; id: number; path: string; body: string }
   | { do: 'afresh'; id: number }
   | { do: 'lines'; account: string; on: boolean }
+  | { do: 'reopen'; account: string; line: number }
   | { do: 'ready'; id: number; account: string; line: number }
   | { do: 'ask'; id: number; account: string; line: number; op: string; text: string }
   | { do: 'tell'; account: string; line: number; text: string }

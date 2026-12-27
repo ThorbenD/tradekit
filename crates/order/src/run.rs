@@ -57,6 +57,8 @@ pub enum Act {
     Afresh { id: u32 },
     /// An account's sockets opened, or closed for good.
     Lines { account: Name, on: bool },
+    /// One of an account's sockets closed and opened afresh, now.
+    Reopen { account: Name, line: usize },
     /// Whether a line is open, or is within a moment.
     Ready { id: u32, account: Name, line: usize },
     /// Something asked on a line, `text` its parameters: the host says it as the exchange wants it said, with the time and

@@ -565,6 +565,8 @@ export interface Way {
   readonly live: boolean;
   start(): void;
   stop(): void;
+  /** Closed, and opened as if for the first time, now. */
+  reopen(): void;
   soon(): Promise<boolean>;
   ask(id: string, m: unknown): Promise<any>;
   tell(m: unknown): void;
@@ -604,6 +606,7 @@ export class Trunk extends Feed {
         if (trunk.live) (told.link('open'), told.up());
       },
       stop: () => void this.branches.delete(told),
+      reopen: () => this.restart(),
       soon: () => this.asked.soon(),
       ask: (id, m) => this.ask(id, m),
       tell: (m) => this.send(m),
@@ -664,6 +667,10 @@ export class Line extends Wire<LineOptions> implements Way {
 
   tell(m: unknown): void {
     this.send(m);
+  }
+
+  reopen(): void {
+    this.restart();
   }
 
   protected override told(m: any) {

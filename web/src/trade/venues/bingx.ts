@@ -238,6 +238,7 @@ export class BingxConn extends CexConn<BingxHub> {
       own: (list, asked) => this.own(list, { asked }),
       filled: (list) => this.filled(list),
       usdOf: (asset, coin, at) => this.usdOf(asset, coin, at),
+      still: this.still,
       known: () => ((this.spotKnown = true), this.changed()),
       unread: () => this.unread(),
       reopen: () => this.reopen(),
@@ -546,9 +547,10 @@ export class BingxConn extends CexConn<BingxHub> {
   private limitOf = (a: Ask): Params => ({ ...this.limit(a.m, a.buy, a.size, a.price, a.tif, a.reduceOnly, a.id), ...(a.tp ? { takeProfit: this.leg(a.m, true, a.tp) } : {}), ...(a.sl ? { stopLoss: this.leg(a.m, false, a.sl) } : {}) });
 
   protected async send(asks: Ask[]): Promise<(string | null)[]> {
-    if (isSpot(asks[0]!.m.coin)) return pooled(asks, AT_ONCE, (a) => this.spot.place(a));
+    const still = asks.every((a) => a.reduceOnly) ? undefined : this.still();
+    if (isSpot(asks[0]!.m.coin)) return pooled(asks, AT_ONCE, (a) => this.spot.place(a, still));
     const since = Date.now();
-    const no = asks.length === 1 ? [(await this.api.ask('order', this.limitOf(asks[0]!))).error] : (await pooled(chunks(asks, BATCH), 4, (list) => this.batch(list))).flat();
+    const no = asks.length === 1 ? [(await this.api.ask('order', this.limitOf(asks[0]!), false, still)).error] : (await pooled(chunks(asks, BATCH), 4, (list) => this.batch(list, still))).flat();
     if (!this.streaming()) void this.snapshot();
     // A TP / SL that went with its entry is an order of its own once that fills.
     else if (asks.some((a) => a.tp || a.sl)) this.openSoon();
@@ -556,8 +558,8 @@ export class BingxConn extends CexConn<BingxHub> {
     return no;
   }
 
-  private async batch(asks: Ask[]): Promise<(string | null)[]> {
-    const r = await this.api.ask('orders', { batchOrders: json(asks.map(this.limitOf)) });
+  private async batch(asks: Ask[], still?: () => boolean): Promise<(string | null)[]> {
+    const r = await this.api.ask('orders', { batchOrders: json(asks.map(this.limitOf)) }, false, still);
     const rows = (r.result?.orders ?? []) as any[];
     const bad = (r.result?.errors ?? r.result?.failed ?? []) as any[];
     if (r.error && !rows.length && !bad.length) return asks.map(() => r.error);
@@ -576,8 +578,8 @@ export class BingxConn extends CexConn<BingxHub> {
   }
 
   /** A stop placed: `rise`, where BingX would not say which way it waits. */
-  private async stop(params: Params, rise?: boolean): Promise<string | null> {
-    const r = await this.api.ask('order', params);
+  private async stop(params: Params, rise?: boolean, still?: () => boolean): Promise<string | null> {
+    const r = await this.api.ask('order', params, false, still);
     const id = idIn(r.result?.order);
     if (!r.error && id && rise !== undefined) this.rising.set(id, rise);
     return r.error;
@@ -586,7 +588,7 @@ export class BingxConn extends CexConn<BingxHub> {
   /** An entry waits on BingX's plain trigger, by the last price; a stop that closes is one of its TP / SL kinds. */
   protected async sendStop(a: StopAsk): Promise<string | null> {
     const type = a.reduceOnly ? `${a.tp ? 'TAKE_PROFIT' : 'STOP'}${a.limit ? '' : '_MARKET'}` : `TRIGGER_${a.limit ? 'LIMIT' : 'MARKET'}`;
-    const no = await this.stop(this.stopOf(a.m, a.buy, type, a.trigger, a.size, a.limit ? a.price : 0, a.reduceOnly, 'CONTRACT_PRICE'), a.rise);
+    const no = await this.stop(this.stopOf(a.m, a.buy, type, a.trigger, a.size, a.limit ? a.price : 0, a.reduceOnly, 'CONTRACT_PRICE'), a.rise, a.reduceOnly ? undefined : this.still());
     this.openSoon();
     return no;
   }
@@ -610,13 +612,15 @@ export class BingxConn extends CexConn<BingxHub> {
     const [id, since] = [this.childId(r.m.coin), Date.now()];
     if (cid) this.ours.set(id, cid);
     if (from) this.moving.set(from, null), this.asked.add(from), this.instead.set(id, from);
-    const params = { ...this.limit(r.m, buy, left, price, tif, sent?.reduceOnly ?? !!r.order?.reduceOnly, id), cancelReplaceMode: 'STOP_ON_FAILURE', ...(from ? { cancelOrderId: from } : { cancelClientOrderId: wire! }) };
+    const reduce = sent?.reduceOnly ?? !!r.order?.reduceOnly;
+    const still = reduce ? undefined : this.still();
+    const params = { ...this.limit(r.m, buy, left, price, tif, reduce, id), cancelReplaceMode: 'STOP_ON_FAILURE', ...(from ? { cancelOrderId: from } : { cancelClientOrderId: wire! }) };
     // Filled in part on the way, it is left alone: the size asked for would be more than the rest.
-    const only = async (cancelRestrictions: string) => movedOf(await this.api.ask('move', { ...params, cancelRestrictions }));
+    const only = async (cancelRestrictions: string) => movedOf(await this.api.ask('move', { ...params, cancelRestrictions }, false, still));
     const partly = !!r.order && r.order.size < r.order.origSize;
     // One filling already may fill more on the way: off first, and what its cancel says is left goes on.
     let done = await (partly
-      ? offOn(r, price, () => this.api.ask('cancel', { symbol: r.m.symbol, ...(from ? { orderId: from } : { clientOrderId: wire! }) }), (rest) => this.api.ask('order', this.limit(r.m, buy, rest, price, tif, sent?.reduceOnly ?? !!r.order?.reduceOnly, id)))
+      ? offOn(r, price, () => this.api.ask('cancel', { symbol: r.m.symbol, ...(from ? { orderId: from } : { clientOrderId: wire! }) }), (rest) => this.api.ask('order', this.limit(r.m, buy, rest, price, tif, reduce, id), false, still))
       : only(this.resting));
     if (!partly && !done.off && done.why !== GONE && !unanswered(done.why!) && !KEY_REFUSED.test(done.why!) && !/fewer requests|was not sent/.test(done.why!)) {
       const other = this.resting === 'ONLY_PENDING' ? 'ONLY_NEW' : 'ONLY_PENDING';
@@ -695,13 +699,11 @@ export class BingxConn extends CexConn<BingxHub> {
   /** The TP or SL of all of a position: at its mark price, at the market, whatever its size is by then. */
   private async whole(m: Market, buy: boolean, tp: boolean, at: number, size: number, old?: Leg): Promise<string | null> {
     const on = (t: number) => this.stop(this.stopOf(m, buy, tp ? 'TAKE_PROFIT_MARKET' : 'STOP_MARKET', t, size, 0, true, 'MARK_PRICE', true));
-    const off = async () => (await this.drop([{ m, id: old!.id, cid: null, order: old!.order }]))[0]!;
     const no = await on(at);
     this.openSoon();
     // Where BingX keeps one: refused for the one there, that one gives way.
-    if (no === TAKEN && old) return this.swap(off, () => on(at), () => on(old.order.trigger!));
-    if (!no && old) await off();
-    return no;
+    if (no === TAKEN && old) return this.swap(async () => (await this.drop([{ m, id: old.id, cid: null, order: old.order }]))[0]!, () => on(at), () => on(old.order.trigger!));
+    return no || !old ? no : this.standIn(m, [old]);
   }
 
   protected async setExits(m: Market, p: Held, tp: number | null, sl: number | null, there: { tp?: Leg; sl?: Leg }): Promise<string | null> {

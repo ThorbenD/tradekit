@@ -325,7 +325,9 @@ async function story(name: Any, seed: number, nature: Nature): Promise<string[]>
   let at = 0;
   try {
     out.push(...(await run(name, seed, nature, STEPS, ({ c, net }, said) => {
-      const moments = Map.groupBy(net.wrote.slice(at), (l) => parseFloat(l));
+      // A query as it reads: an id in it stands by itself.
+      const wrote = net.wrote.slice(at).map((l) => l.replace(/%[0-9A-F]{2}/g, decodeURIComponent));
+      const moments = Map.groupBy(wrote, (l) => parseFloat(l));
       for (const l of moments.values()) out.push(...l.map((l) => [l.replace(ID, ''), l] as const).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)).map(([, l]) => l));
       out.push(`answered ${JSON.stringify(said)}`, `shown ${JSON.stringify({ ...c.state, at: c.state.at > 0, orders: apart(c.state.orders), fills: apart(c.state.fills) }, sorted)}`);
       at = net.wrote.length;

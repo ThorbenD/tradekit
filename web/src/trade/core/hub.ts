@@ -347,7 +347,7 @@ export class CoreConn implements Conn {
 
   creds = (quiet = false): Promise<Creds> => credsOf(this.hub.env, this.is.id, quiet);
 
-  act(a: With<'fresh' | 'lines' | 'unlock' | 'ready' | 'ask' | 'tell' | 'rest'>): void {
+  act(a: With<'fresh' | 'lines' | 'reopen' | 'unlock' | 'ready' | 'ask' | 'tell' | 'rest'>): void {
     switch (a.do) {
       case 'fresh':
         return this.hub.env.say({ t: 'state', account: this.is.id, state: this.state });
@@ -355,6 +355,9 @@ export class CoreConn implements Conn {
         this.on = a.on;
         for (const l of this.lines) a.on ? l.start() : l.stop();
         return;
+      case 'reopen':
+        // One that is not there is of a part the network has none of.
+        return this.lines[a.line]?.reopen();
       case 'unlock':
         return void this.hub.answer(a.id, withKey(this.hub.env, this.is.id, false, () => ''));
       case 'ready':

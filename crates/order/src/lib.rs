@@ -12,7 +12,7 @@
 //!   an account on it, its orders and the way out; `ledger`: what it holds.
 //! - `exchanges`: a folder for each, that says only how it words things.
 //! - `limits`, `grid`, `price`, `figures`: the sums an order's money hangs on.
-//! - `run`, `json`, `map`, `time`, `words`, `kinds`: what they are made with.
+//! - `run`, `pace`, `json`, `digits`, `map`, `time`, `words`, `kinds`: what they are made with.
 //!
 //! It is being moved here from the TypeScript in `web/src/trade`, an exchange
 //! at a time, and answers as that does until the last of it is gone.
@@ -23,6 +23,7 @@ pub mod account;
 #[cfg(feature = "checks")]
 pub mod check;
 mod close;
+mod digits;
 pub mod door;
 pub mod exchanges;
 pub mod figures;
@@ -34,6 +35,7 @@ pub mod ledger;
 pub mod limits;
 mod map;
 mod orders;
+mod pace;
 pub mod price;
 pub mod run;
 mod time;

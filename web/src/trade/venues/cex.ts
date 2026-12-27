@@ -912,6 +912,11 @@ export abstract class CexConn<H extends CexHub = CexHub> implements Conn {
 
   /** How often the kill switch was pressed. */
   private halts = 0;
+  /** Whether it was not since now, asked of an entry whose turn comes later. */
+  protected still = (): (() => boolean) => {
+    const { halts } = this;
+    return () => this.halts === halts;
+  };
 
   async place(req: OrderRequest): Promise<string | null> {
     const { name } = this.hub;

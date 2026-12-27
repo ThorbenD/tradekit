@@ -10,7 +10,7 @@ use std::rc::Rc;
 
 use tradoor_core::sort::insertion_sort_by;
 
-use crate::figures::{fixed, least, most, print, round_to, some};
+use crate::figures::{least, most, print, round_to, some};
 use crate::hub::Markets;
 use crate::json::Row;
 use crate::kinds::{base_of, is_spot, is_usdc, rows, spot_pair, ChildNow, Fill, Held, Holding, Market, Name, Order, Paid, Past, Room, Told, SPOT_QUOTE};
@@ -752,7 +752,7 @@ fn undone(exchange: &str, o: &Order, why: &str) -> String {
 
 /// A size less what filled of it, never below none, in a market's decimals.
 pub fn left(size: f64, filled: f64, decimals: i32) -> f64 {
-    most(0.0, fixed(size - filled, decimals).parse().unwrap_or(0.0))
+    most(0.0, round_to(size - filled, decimals))
 }
 
 /// What a fill did, in words; `closing` none: the exchange does not say, and it is the buy or the sell it was.

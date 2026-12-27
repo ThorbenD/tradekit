@@ -3,6 +3,7 @@
 
 use std::rc::Rc;
 
+use crate::digits::read;
 use crate::figures::{print, round_to};
 use crate::json::{at, num, Json, Row};
 use crate::kinds::{Held, Market, Name, Order, Past, StopAsk, Told};
@@ -45,7 +46,7 @@ pub fn coins(m: &Market, contracts: f64) -> f64 {
 
 /// Coins as signed whole contracts.
 pub fn contracts(m: &Market, size: f64, buy: bool) -> f64 {
-    let n: f64 = m.grid.qty(size).parse().unwrap_or(0.0);
+    let n: f64 = read(&m.grid.qty(size)).unwrap_or(0.0);
     if buy { n } else { -n }
 }
 

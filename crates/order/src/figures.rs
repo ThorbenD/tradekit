@@ -3,6 +3,8 @@
 //! formatting takes an exact half to the even digit where JavaScript's
 //! `toFixed` takes it up, so it is worked out here in whole numbers, exactly.
 
+use crate::digits::shortest;
+
 /// The most decimals a number is written with.
 pub const MOST: i32 = 20;
 
@@ -11,7 +13,7 @@ const fn ten(d: u32) -> u128 {
 }
 
 /// `|v|` as `m · 2^e`, exactly.
-fn parts(v: f64) -> (u128, i32) {
+pub fn parts(v: f64) -> (u128, i32) {
     let bits = v.to_bits();
     let (e, m) = (((bits >> 52) & 0x7ff) as i32, u128::from(bits & ((1 << 52) - 1)));
     if e == 0 { (m, -1074) } else { (m | 1 << 52, e - 1075) }
@@ -32,15 +34,13 @@ fn scaled(v: f64, d: u32) -> u128 {
 }
 
 /// A whole number's digits.
-fn written(mut n: u128) -> String {
-    // 2^128 has 39.
-    let (mut b, mut i) = ([b'0'; 39], 39);
-    while n > 0 && i > 0 {
-        i -= 1;
-        b[i] = b'0' + (n % 10) as u8;
-        n /= 10;
+fn written(n: u128) -> String {
+    const HALF: u128 = ten(19);
+    match u64::try_from(n) {
+        Ok(n) => n.to_string(),
+        // Two divisions of 128 bits, where a digit at a time it would be one for each.
+        Err(_) => format!("{}{:019}", written(n / HALF), (n % HALF) as u64),
     }
-    b[i.min(38)..].iter().map(|c| *c as char).collect()
 }
 
 /// The whole number some digits write.
@@ -95,19 +95,20 @@ pub fn round_to(v: f64, d: i32) -> f64 {
     if v < 0.0 { -near } else { near }
 }
 
-/// The number nearest to `n / 10^d`, as reading its digits gives it; `d` at most 20.
-fn over_ten(n: u128, d: u32) -> f64 {
+/// The number nearest to `n / 10^d`, as reading its digits gives it; `d` at most 31.
+pub fn over_ten(n: u128, d: u32) -> f64 {
     if n == 0 {
         return 0.0;
     }
-    // As far left as it goes: at least 60 bits are left of it after the division, 53 of them the number's.
+    // By 5^d, the twos of it left to the exponent. As far left as it goes: at least 55 bits are left of it after the
+    // division, 53 of them the number's.
     let shift = n.leading_zeros() as i32;
-    let (n, by) = (n << shift, ten(d));
+    let (n, by) = (n << shift, 5u128.pow(d));
     let (q, rest) = (n / by, n % by);
     let drop = 128 - q.leading_zeros() as i32 - 53;
     let (kept, low, half) = (q >> drop, q & ((1 << drop) - 1), 1 << (drop - 1));
     let up = low > half || (low == half && (rest != 0 || kept & 1 == 1));
-    (kept + u128::from(up)) as f64 * f64::from_bits(((1023 + drop - shift) as u64) << 52)
+    (kept + u128::from(up)) as f64 * f64::from_bits(((1023 + drop - shift - d as i32) as u64) << 52)
 }
 
 /// `Math.round`: a half goes up, -2.5 to -2, and what is just under zero stays under it, as -0.
@@ -130,84 +131,68 @@ pub fn some(v: f64) -> bool {
     v != 0.0 && !v.is_nan()
 }
 
-/// The fewest digits that read back as `v`, `d.ddde±x`. Of two just as near, JavaScript writes the even one and Rust
-/// the upper: 76967680697321.125 ends in `.12` there and `.13` here.
-fn shortest(v: f64) -> String {
-    let mut text = format!("{v:e}");
-    let Some((digits, x)) = text.split_once('e') else { return text };
-    let end = digits.len().wrapping_sub(1);
-    // Decimals the text has; below zero, the noughts a whole number ends in.
-    let after = digits.trim_start_matches('-').len().saturating_sub(2) as i32 - x.parse::<i32>().unwrap_or(0);
-    let Some(&last) = digits.as_bytes().get(end) else { return text };
-    let (m, e) = parts(v);
-    let m = m as u64;
-    // Halfway: written out in full, `v` has one digit more, and that a 5.
-    let halfway = last % 2 == 1 && e + m.trailing_zeros() as i32 == -(after + 1) && 5u64.checked_pow((-after).max(0) as u32).is_some_and(|by| m % by == 0);
-    if halfway {
-        let even: String = text.char_indices().map(|(i, c)| if i == end { (last - 1) as char } else { c }).collect();
-        // The numbers under a power of two lie closer: there the even one may be another number's.
-        if even.parse() == Ok(v) {
-            text = even;
-        }
-    }
-    text
-}
-
 /// `String(v)`: the fewest digits that read back as it, an exponent under 0.000001 and from 1e21.
 pub fn print(v: f64) -> String {
     let a = v.abs();
     if v.is_nan() {
-        "NaN".into()
-    } else if a.is_infinite() {
-        if v > 0.0 { "Infinity".into() } else { "-Infinity".into() }
+        return "NaN".into();
     } else if a == 0.0 {
-        "0".into()
-    } else if a >= 1e21 {
-        shortest(v).replace('e', "e+")
-    } else if a < 1e-6 {
-        shortest(v)
-    } else {
-        spread(&shortest(v))
+        return "0".into();
     }
+    let mut out = String::new();
+    if v < 0.0 {
+        out.push('-');
+    }
+    if a.is_infinite() {
+        out.push_str("Infinity");
+        return out;
+    }
+    let (n, x) = shortest(a);
+    let digits = written(n.into());
+    if (-6..21).contains(&x) {
+        spread(&mut out, &digits, x);
+        return out;
+    }
+    let (first, rest) = digits.split_at(1);
+    out.push_str(first);
+    if !rest.is_empty() {
+        out.push('.');
+        out.push_str(rest);
+    }
+    out.push_str(if x < 0 { "e-" } else { "e+" });
+    out.push_str(&written(x.unsigned_abs().into()));
+    out
 }
 
-/// `d.ddde±x` written out: noughts in place of the exponent.
-fn spread(text: &str) -> String {
-    let (digits, x) = text.split_once('e').unwrap_or((text, "0"));
-    let x = x.parse::<i32>().unwrap_or(0);
-    let mut out = String::new();
-    let digits = digits.strip_prefix('-').map_or(digits, |d| {
-        out.push('-');
-        d
-    });
+/// Digits written out, the first of them at `10^x`: noughts in place of an exponent.
+fn spread(out: &mut String, digits: &str, x: i32) {
     if x < 0 {
         out.push_str("0.");
         (1..-x).for_each(|_| out.push('0'));
     }
-    let digits = digits.bytes().filter(|c| *c != b'.');
-    let mut n = 0;
-    for c in digits {
-        if x >= 0 && n == x + 1 {
-            out.push('.');
-        }
-        out.push(c as char);
-        n += 1;
+    let int = (x + 1).max(0) as usize;
+    let (whole, frac) = digits.split_at_checked(int).unwrap_or((digits, ""));
+    out.push_str(whole);
+    (digits.len()..int).for_each(|_| out.push('0'));
+    if !whole.is_empty() && !frac.is_empty() {
+        out.push('.');
     }
-    (n..=x).for_each(|_| out.push('0'));
-    out
+    out.push_str(frac);
 }
 
-/// `Number(v.toPrecision(6))`: six figures of it.
+/// `Number(v.toPrecision(6))`: six figures of it, for a `v` above zero.
 pub fn six(v: f64) -> f64 {
-    format!("{v:.5e}").parse().unwrap_or(v)
+    let (n, x) = shortest(v);
+    if n < 1_000_000 { v } else { round_to(v, 5 - x) }
 }
 
 /// The decimals a number carries, those under 0.000001 included.
 pub fn decimals_of(v: f64) -> i32 {
-    let text = print(v);
-    let (digits, e) = text.split_once('e').unwrap_or((&text, "0"));
-    let after = digits.split_once('.').map_or(0, |(_, d)| d.len() as i32);
-    (after - e.parse::<i32>().unwrap_or(0)).max(0)
+    if !some(v) || v.is_infinite() {
+        return 0;
+    }
+    let (n, x) = shortest(v.abs());
+    (written(n.into()).len() as i32 - 1 - x).max(0)
 }
 
 /// `v.toLocaleString('en-US')`: thousands apart, three decimals at most.
@@ -215,7 +200,13 @@ pub fn grouped(v: f64) -> String {
     if !v.is_finite() {
         return if v.is_nan() { "NaN".into() } else if v > 0.0 { "∞".into() } else { "-∞".into() };
     }
-    let text = spread(&shortest(v.abs()));
+    let mut text = String::new();
+    if v == 0.0 {
+        text.push('0');
+    } else {
+        let (n, x) = shortest(v.abs());
+        spread(&mut text, &written(n.into()), x);
+    }
     let (int, frac) = text.split_once('.').unwrap_or((&text, ""));
     let (mut int, mut frac) = (int.to_string(), frac.to_string());
     if frac.len() > 3 {

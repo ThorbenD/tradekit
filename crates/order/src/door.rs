@@ -335,6 +335,7 @@ fn act(a: &Act) -> Row {
         Act::Read { id, path, body } => of("read").num("id", n(*id)).text("path", path).text("body", body),
         Act::Afresh { id } => of("afresh").num("id", n(*id)),
         Act::Lines { account, on } => of("lines").text("account", account).yes("on", *on),
+        Act::Reopen { account, line } => of("reopen").text("account", account).num("line", *line as f64),
         Act::Ready { id, account, line } => of("ready").num("id", n(*id)).text("account", account).num("line", *line as f64),
         Act::Ask { id, account, line, op, text } => of("ask").num("id", n(*id)).text("account", account).num("line", *line as f64).text("op", op).text("text", text),
         Act::Tell { account, line, text } => of("tell").text("account", account).num("line", *line as f64).text("text", text),

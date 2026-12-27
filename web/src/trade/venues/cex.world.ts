@@ -642,7 +642,7 @@ const RAW = /"#(\d+)"/g;
 const wire = (m: unknown): string => (typeof m === 'string' ? m : JSON.stringify(m).replace(RAW, '$1'));
 
 /** A request without what is new each time: its time, its signature, tradoor's own ids. */
-const plain = (text: string): string => text.replace(/\btdx?[0-9a-z]{9,}|\b10[23]\d{12}\b|\b0x7d0a[0-9a-f]{28}|"id":\d+|\b\d{13}\b|\b[0-9a-f]{64}\b/g, '');
+const plain = (text: string): string => text.replace(/%[0-9A-F]{2}/g, decodeURIComponent).replace(/\btdx?[0-9a-z]{9,}|\b10[23]\d{12}\b|\b0x7d0a[0-9a-f]{28}|"id":\d+|\b\d{13}\b|\b[0-9a-f]{64}\b/g, '');
 
 export class Net {
   socks = new Set<Sock>();
@@ -770,7 +770,7 @@ export class Net {
     let { method = 'GET', body } = init;
     this.wrote.push(`${this.clock.now} ${method} ${url} ${body ?? ''}`);
     const { nature } = this.x;
-    const what = JSON.stringify([method, url.pathname, url.search, url.pathname.startsWith('/api/trade/') && body ? [JSON.parse(body).method, JSON.parse(body).path, JSON.parse(body).query] : '']);
+    const what = plain(JSON.stringify([method, url.pathname, url.search, url.pathname.startsWith('/api/trade/') && body ? [JSON.parse(body).method, JSON.parse(body).path, JSON.parse(body).query] : '']));
     const [random, delay] = [this.x.luck.from(`${what} lost`), () => this.delay(what)];
     // A name the network blocks fails at once; one it does not says so to whoever asks, answer or not.
     if (!url.pathname.startsWith('/api/relay/') && !url.pathname.startsWith('/api/trade/') && (this.blocked || init.mode === 'no-cors')) {

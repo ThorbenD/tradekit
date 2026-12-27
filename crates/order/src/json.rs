@@ -5,6 +5,7 @@
 
 use std::borrow::Cow;
 
+use crate::digits::read;
 use crate::figures::print;
 
 #[derive(Clone, Debug, PartialEq)]
@@ -59,9 +60,9 @@ impl<'a> Json<'a> {
     /// A number, sent as one or in words as exchanges do; nothing there is 0, and what is no number is none.
     pub fn num(&self) -> f64 {
         match self {
-            Json::Num(n) => n.parse().unwrap_or(f64::NAN),
+            Json::Num(n) => read(n).unwrap_or(f64::NAN),
             Json::Str(s) if s.is_empty() => 0.0,
-            Json::Str(s) if plain(s) => s.parse().unwrap_or(f64::NAN),
+            Json::Str(s) => read(s).unwrap_or(f64::NAN),
             Json::Null => 0.0,
             _ => f64::NAN,
         }
@@ -111,11 +112,6 @@ impl Json<'_> {
             }
         }
     }
-}
-
-/// Digits, a point, signs and an exponent alone: Rust reads "inf" and "nan" as numbers, no exchange means one.
-fn plain(s: &str) -> bool {
-    s.bytes().all(|c| matches!(c, b'0'..=b'9' | b'.' | b'-' | b'+' | b'e' | b'E'))
 }
 
 struct Reader<'a> {

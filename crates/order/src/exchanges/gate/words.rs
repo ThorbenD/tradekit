@@ -1,6 +1,7 @@
 //! Gate's refusals, in words for the person. It names each by a label; the
 //! perpetuals and spot share some, and mean them for their own keys.
 
+use crate::digits;
 use crate::json::{at, Json};
 use crate::run::Reply;
 use crate::words::{own_fault, says, PAST};
@@ -89,7 +90,7 @@ pub fn login(said: &str) -> String {
 /// The most slippage a market takes, where it refused an order for asking more: `valid range: (0, 0.01] (INVALID_SLIP_RATIO)`.
 pub fn slip_limit(no: &str) -> Option<f64> {
     let (_, range) = no.split_once("(0,").filter(|_| no.contains("INVALID_SLIP_RATIO"))?;
-    range.split_once(']')?.0.trim().parse().ok().filter(|v| *v > 0.0)
+    digits::read(range.split_once(']')?.0.trim()).filter(|v| *v > 0.0)
 }
 
 /// It is the price it does not take: refused here, it is refused again.

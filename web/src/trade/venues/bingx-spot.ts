@@ -25,6 +25,8 @@ export interface SpotAccount {
   own(list: { asset: string; amount: number; available: number; value: number }[], asked: number): void;
   filled(list: ToldFill[]): void;
   usdOf(asset: string, coin: string, at: number): number;
+  /** Whether the kill switch was not pressed since now. */
+  still(): () => boolean;
   /** Its open orders were read, or it has none tradoor may see. */
   known(): void;
   /** Something of it could not be read: the account is read again in a while. */
@@ -241,10 +243,10 @@ export class BingxSpot {
     return { symbol: m.symbol, side: buy ? 'BUY' : 'SELL', type: 'LIMIT', timeInForce: TIF_IN[tif], quantity: qty(m, size), price: px(m, price), newClientOrderId: id };
   }
 
-  async place(a: Ask): Promise<string | null> {
+  async place(a: Ask, still?: () => boolean): Promise<string | null> {
     this.touched.add(a.m.symbol), this.ordered.add(a.m.symbol);
     const since = Date.now();
-    const { error } = await this.api.ask('spotOrder', this.wording(a.m, a.buy, a.size, a.price, a.tif, a.id));
+    const { error } = await this.api.ask('spotOrder', this.wording(a.m, a.buy, a.size, a.price, a.tif, a.id), false, still);
     if (!this.line.live) this.read();
     this.word.due(since, [error]);
     return error;
@@ -280,11 +282,12 @@ export class BingxSpot {
     const tif = (wire ? this.sent.get(wire)?.tif : undefined) ?? ((r.order?.tif ?? 'Gtc') as Ask['tif']);
     const params = { ...this.wording(r.m, buy, left, price, tif, id), cancelReplaceMode: 'STOP_ON_FAILURE', ...(from ? { cancelOrderId: from } : { cancelClientOrderId: wire! }) };
     // Filled in part on the way, it is left alone: the size asked for would be more than the rest.
-    const only = async (cancelRestrictions: string) => movedOf(await this.api.ask('spotMove', { ...params, cancelRestrictions }));
+    const still = this.account.still();
+    const only = async (cancelRestrictions: string) => movedOf(await this.api.ask('spotMove', { ...params, cancelRestrictions }, false, still));
     const partly = !!r.order && r.order.size < r.order.origSize;
     // One filling already may fill more on the way: off first, and what its cancel says is left goes on.
     let done = await (partly
-      ? offOn(r, price, () => this.api.ask('spotCancel', { symbol: r.m.symbol, ...(from ? { orderId: from } : { clientOrderId: wire! }) }), (rest) => this.api.ask('spotOrder', this.wording(r.m, buy, rest, price, tif, id)))
+      ? offOn(r, price, () => this.api.ask('spotCancel', { symbol: r.m.symbol, ...(from ? { orderId: from } : { clientOrderId: wire! }) }), (rest) => this.api.ask('spotOrder', this.wording(r.m, buy, rest, price, tif, id), false, still))
       : only(this.resting));
     if (!partly && !done.off && done.why !== GONE && !/check the order|fewer requests|was not sent|answered|reached/.test(done.why!) && !KEY_REFUSED.test(done.why!)) {
       const other = this.resting === 'PENDING' ? 'NEW' : 'PENDING';

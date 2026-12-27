@@ -8,7 +8,7 @@
  * a cancel never finds its door shut by tradoor's own doing.
  */
 import type { Network, Tif } from '../protocol';
-import { ownFault, unanswered, type Env } from './common';
+import { HALTED, ownFault, unanswered, type Env } from './common';
 import { restOf, type Creds, type Ref } from './cex';
 import { askedLess, Pace } from './pace';
 import type { Reach } from './reach';
@@ -145,7 +145,7 @@ export const WORDS: Record<string, string> = {
 };
 /** The key itself refused: asking again changes nothing. */
 export const KEY_REFUSED = /refused this API key|does not know this API key|Wrong secret|may not do this/;
-const BUSY = new Set(['100410', '109429']);
+export const BUSY = new Set(['100410', '109429']);
 
 /** What a refusal says in words alone, where BingX gives no code of its own for it. */
 function said(msg: string): string | null {
@@ -164,7 +164,7 @@ export function refusal(e: any): string {
 }
 
 /** When BingX takes a kind of request again: it says so to the millisecond, or it is five minutes for one asked too often. */
-const freeAt = (code: string, msg: string): number => {
+export const freeAt = (code: string, msg: string): number => {
   const at = Number(/\d{13}/.exec(msg)?.[0]);
   return at > Date.now() ? at : Date.now() + (code === '100410' ? 300_000 : 60_000);
 };
@@ -197,9 +197,10 @@ export class Api {
     private creds: (quiet: boolean) => Promise<Creds>,
   ) {}
 
-  async ask(op: Op, params: Params = {}, quiet = OPS[op][0] === 'GET'): Promise<Answer> {
+  /** `still`: whether it is to go once its turn comes, for one that opens a position. */
+  async ask(op: Op, params: Params = {}, quiet = OPS[op][0] === 'GET', still = () => true): Promise<Answer> {
     const [method, path, most] = OPS[op];
-    const held = await this.pace.turn(op, most);
+    const held = (await this.pace.turn(op, most)) ?? (still() ? null : HALTED);
     if (held) return { error: held, result: null };
     const c = await this.creds(quiet);
     const r = await this.reach.signed(this.env, HOSTS[this.reach.demo ? 'testnet' : 'mainnet'].rest, { method, path, query: await signedQuery(c, params, this.reach.now()), headers: { 'X-BX-APIKEY': c.k } });

@@ -24,10 +24,15 @@ test('a step is read to its last decimal, however small, and the steps of every 
 
 // What a limit order's price is called in each exchange's own message.
 const PRICE: Partial<Record<Name, string>> = { binance: 'price', bybit: 'price', okx: 'px', bingx: 'price' };
+/** The pair as an exchange the core runs lists it. */
+const SMALL: Partial<Record<Name, unknown>> = {
+  bybit: { symbol: 'BTCUSDT', status: 'Trading', baseCoin: 'BTC', quoteCoin: 'USDT', lotSizeFilter: { basePrecision: '1', minOrderQty: '1', minOrderAmt: '1' }, priceFilter: { tickSize: '0.0000000000001' } },
+  bingx: { symbol: 'BTC-USDT', status: 1, apiStateBuy: true, apiStateSell: true, tickSize: 1e-13, stepSize: 1, minQty: 1, minNotional: 1 },
+};
 for (const [name, key] of Object.entries(PRICE) as [Name, string][]) {
   test(`${name}: a spot order at 0.0000000002283 goes out at that price`, async () => {
     const r = rig(name);
-    if (onCore(name)) r.hub.listed([{ symbol: 'BTCUSDT', status: 'Trading', baseCoin: 'BTC', quoteCoin: 'USDT', lotSizeFilter: { basePrecision: '1', minOrderQty: '1', minOrderAmt: '1' }, priceFilter: { tickSize: '0.0000000000001' } }], true);
+    if (onCore(name)) r.hub.listed([SMALL[name]], true);
     else Object.assign(r.hub.byCoin.get('BTC/USDT'), small);
     r.hub.books['BTC/USDT'] = BOOK;
     assertEquals(await r.c.place({ coin: 'BTC/USDT', buy: true, size: 1e11, kind: 'limit', price: 2.283e-10, tif: 'Gtc', guards: DEFAULT_GUARDS }), null);
