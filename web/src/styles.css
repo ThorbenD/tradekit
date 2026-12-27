@@ -1312,6 +1312,8 @@ table.venues tr.off td { color: var(--dim); }
 .dinput.dwidth { width: 74px; }
 .dinput.dpattern { width: 82px; }
 .dinput.dscale { width: 96px; }
+/* A phone: a line's scale on a row of its own when its name, value, colour and width take the first. */
+@media (max-width: 520px) { .dplot { flex-wrap: wrap; row-gap: 4px; } .dplot > .dscale { margin-left: auto; } }
 .dplot-name { white-space: nowrap; }
 .dnote.warn { color: var(--warn); }
 .dsubtabs { flex-shrink: 0; }
