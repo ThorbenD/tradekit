@@ -261,23 +261,24 @@ export function Basket(props: { account: AccountRef; coin: string }) {
     toast({ tone: 'warn', title: !done.length ? tl('Basket refused') : stuck.length ? tl('Basket open in part: closing it failed') : tl('Basket undone'), body: (done.length && !stuck.length ? `${tl('The legs that filled were sent back.')} ` : '') + failed.join('; ') }, 12_000);
   };
 
-  // Not the coins' whole positions: what the basket sent, and no more (basket-plan's closeOrder).
+  // Not the coins' whole positions: what the basket sent, no more, and never into a newer position (basket-plan's closeOrder).
   const closeBasket = async (b: OpenBasket) => {
     setBusy(true);
     const errors: string[] = [];
+    const gone: string[] = [];
     const left: OpenLeg[] = [];
     await Promise.all(
       b.legs.map(async (l) => {
         if (!isRead(l.account)) return void (left.push(l), errors.push(tlf('{0}: its account has not loaded yet', legName(l))));
         const o = closeOrder(l, heldOf(l.account, l.coin, l.buy));
-        if (!o) return;
-        const no = await order(l.account, { coin: l.coin, buy: o.buy, size: o.size, kind: 'market', reduceOnly: o.reduceOnly });
+        if (!o) return void gone.push(tlf('{0}: no longer held, nothing sent', legName(l)));
+        const no = await order(l.account, { coin: l.coin, kind: 'market', ...o });
         if (no) (left.push(l), errors.push(`${legName(l)}: ${no}`));
       }),
     );
     setOpen(openBaskets().flatMap((x) => (x.id !== b.id ? [x] : left.length ? [{ ...x, legs: left }] : [])));
     setBusy(false);
-    toast({ tone: errors.length ? 'warn' : 'info', title: errors.length ? tl('Closed in part') : tl('Basket closed'), body: errors.join('; ') || b.name });
+    toast({ tone: errors.length ? 'warn' : 'info', title: errors.length ? tl('Closed in part') : tl('Basket closed'), body: [...(errors.length ? errors : [b.name]), ...gone].join('; ') });
   };
   const closeAll = async () => {
     for (const b of openBaskets()) await closeBasket(b);

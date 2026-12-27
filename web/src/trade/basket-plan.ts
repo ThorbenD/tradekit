@@ -16,14 +16,13 @@ export const roundDown = (size: number, decimals: number): number => {
 };
 
 /**
- * How a leg closes, given the coin's position now (signed): reduce-only where it is held on the leg's side,
- * no more than is held; where the leg only made a position of the other side smaller, the same order the
- * other way, which gives that position back. Null where nothing is held: closed already, by hand.
+ * How a leg closes, given the coin's position now (signed): reduce-only, and no more than is held on the leg's
+ * side. Null where nothing is: closed already, by hand, and a position the other way is a newer one, never the
+ * basket's (the form refuses a leg against a position held), which a close must not add to.
  */
-export function closeOrder(l: OpenLeg, held: number): { buy: boolean; size: number; reduceOnly: boolean } | null {
-  if (held === 0) return null;
-  const ours = l.buy ? held > 0 : held < 0;
-  return { buy: !l.buy, size: ours ? Math.min(l.size, Math.abs(held)) : l.size, reduceOnly: ours };
+export function closeOrder(l: OpenLeg, held: number): { buy: boolean; size: number; reduceOnly: true } | null {
+  const ours = l.buy ? held : -held;
+  return ours > 0 ? { buy: !l.buy, size: Math.min(l.size, ours), reduceOnly: true } : null;
 }
 
 /** What the legs are worth now and have made since sent, at `price` (0 where a coin has none yet: then not known). */
