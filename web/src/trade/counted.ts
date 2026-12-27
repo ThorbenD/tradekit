@@ -56,3 +56,17 @@ export function fillRows(a: AccountRef, fills: Fill[]): FillRow[] {
     .filter((f) => ours(a.venue, f.cloid))
     .map((f) => ({ venue: a.venue, network: a.network, account: accountKey(a), tid: f.xid ?? String(f.tid), at: f.time, notional: Math.abs(f.price * f.size), fee: f.fee, taker: f.crossed }));
 }
+
+/** An account, as sent. */
+export interface AccountRow {
+  venue: Venue;
+  network: string;
+  account: string;
+}
+export const accountRow = (a: AccountRef): AccountRow => ({ venue: a.venue, network: a.network, account: accountKey(a) });
+
+/** Of the accounts this browser had, those it has no more. */
+export function takenOut(had: Iterable<AccountRow>, now: AccountRow[]): AccountRow[] {
+  const there = new Set(now.map((r) => JSON.stringify(r)));
+  return [...had].filter((r) => !there.has(JSON.stringify(r)));
+}

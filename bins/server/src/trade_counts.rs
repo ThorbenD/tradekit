@@ -61,9 +61,10 @@ pub struct Fill {
 pub struct Counts {
     #[serde(default)]
     accounts: Vec<Account>,
-    /// `accounts` is every account this browser has: the others it sent before were taken out.
+    /// Those taken out in this browser. The keys are each browser's own: one that lacks an account says
+    /// nothing of it, as the phone lacks what is connected at the desk.
     #[serde(default)]
-    all: bool,
+    gone: Vec<Account>,
     #[serde(default)]
     fills: Vec<Fill>,
 }
@@ -97,15 +98,15 @@ fn fill_ok(f: &Fill, now: i64) -> bool {
         && f.fee.abs() < 1e8
 }
 
-/// `POST /api/trade/counts` `{accounts: [{venue, network, account}], all, fills: [{venue, network, account, tid, at, notional, fee, taker}]}`:
-/// the accounts the order system has connected, and fills of tradoor's own orders.
+/// `POST /api/trade/counts` `{accounts: [{venue, network, account}], gone: [the same], fills: [{venue, network, account, tid, at, notional, fee, taker}]}`:
+/// the accounts the order system has connected, those taken out, and fills of tradoor's own orders.
 /// For the order system's accounts alone, like the rest of it.
 pub async fn report(State(state): State<AppState>, headers: HeaderMap, Json(body): Json<Counts>) -> ApiResult<Json<Value>> {
     if !crate::presence::may_trade(&state, &headers, None).await {
         return Err(ApiError::forbidden("sign in to use the order system"));
     }
     let who = owner(&headers)?;
-    if body.accounts.len() > MAX_ACCOUNTS || body.fills.len() > MAX_FILLS {
+    if body.accounts.len() > MAX_ACCOUNTS || body.gone.len() > MAX_ACCOUNTS || body.fills.len() > MAX_FILLS {
         return Err(ApiError::bad_request(format!("at most {MAX_ACCOUNTS} accounts and {MAX_FILLS} fills a call")));
     }
     let mut client = state.pool.get().await?;
@@ -126,7 +127,6 @@ async fn keep(client: &mut tokio_postgres::Client, who: &str, body: &Counts, now
         .iter()
         .map(|r| r.get(0))
         .collect();
-    let mut kept = Vec::with_capacity(body.accounts.len());
     for a in &body.accounts {
         if !place(&a.venue, &a.network)? {
             continue;
@@ -143,14 +143,16 @@ async fn keep(client: &mut tokio_postgres::Client, who: &str, body: &Counts, now
                 &[&a.venue, &a.network, &account, &who, &now],
             )
             .await?;
-        held.insert(key.clone());
-        kept.push(key);
+        held.insert(key);
     }
-    if body.all {
+    for a in &body.gone {
+        if !place(&a.venue, &a.network)? {
+            continue;
+        }
         client
             .execute(
-                "UPDATE trade_account SET removed_at = $2 WHERE owner = $1 AND removed_at IS NULL AND NOT (venue || ':' || network || ':' || account = ANY($3))",
-                &[&who, &now, &kept],
+                "UPDATE trade_account SET removed_at = $2 WHERE owner = $1 AND removed_at IS NULL AND venue = $3 AND network = $4 AND account = $5",
+                &[&who, &now, &a.venue, &a.network, &hashed(&a.venue, &a.network, &a.account)?],
             )
             .await?;
     }
@@ -307,7 +309,7 @@ mod tests {
         let mut client = pool.get().await.unwrap();
         let account = |n: usize| Account { venue: "gate".into(), network: "mainnet".into(), account: format!("{now}-{n}") };
         let fills = |from: usize, to: usize| (from..to).map(|n| Fill { account: format!("{now}-0"), ..fill(&n.to_string(), now, 10.0) }).collect::<Vec<_>>();
-        let counts = |accounts, fills| Counts { accounts, all: false, fills };
+        let counts = |accounts, fills| Counts { accounts, gone: vec![], fills };
 
         // Five fills are the most, two accounts: a third is passed over and the two still seen.
         assert_eq!(keep(&mut client, &who, &counts((0..3).map(account).collect(), fills(0, 3)), now, 2, 5).await.unwrap(), 3);
@@ -357,14 +359,22 @@ mod tests {
             rows.iter().find(|r| r.get::<_, &str>(0) == "bitunix").map_or((0, 0, 0.0), |r| (r.get(9), r.get(3), r.get(6)))
         }
         let before = read(&client, now).await;
-        let both = Counts { accounts: vec![account(0), account(1)], all: true, fills: vec![of(0, "1"), of(0, "2"), of(1, "3")] };
+        let both = Counts { accounts: vec![account(0), account(1)], gone: vec![], fills: vec![of(0, "1"), of(0, "2"), of(1, "3")] };
         keep(&mut client, &who, &both, now, 10, 100).await.unwrap();
         assert_eq!(read(&client, now).await, (before.0 + 2, before.1 + 3, before.2 + 30.0));
+        // Another browser of theirs has the first alone, or none: both are still connected.
+        for accounts in [vec![account(0)], vec![]] {
+            keep(&mut client, &who, &Counts { accounts, gone: vec![], fills: vec![] }, now, 10, 100).await.unwrap();
+            assert_eq!(read(&client, now).await.0, before.0 + 2);
+        }
+        // Nobody takes out another's.
+        keep(&mut client, "counts-someone-else", &Counts { accounts: vec![], gone: vec![account(0), account(1)], fills: vec![] }, now, 10, 100).await.unwrap();
+        assert_eq!(read(&client, now).await.0, before.0 + 2);
         // The second is removed in tradoor: one account is left that traded, and all three fills.
-        keep(&mut client, &who, &Counts { accounts: vec![account(0)], all: true, fills: vec![] }, now, 10, 100).await.unwrap();
+        keep(&mut client, &who, &Counts { accounts: vec![account(0)], gone: vec![account(1)], fills: vec![] }, now, 10, 100).await.unwrap();
         assert_eq!(read(&client, now).await, (before.0 + 1, before.1 + 3, before.2 + 30.0));
         // Connected again, it is back.
-        keep(&mut client, &who, &Counts { accounts: vec![account(0), account(1)], all: true, fills: vec![] }, now, 10, 100).await.unwrap();
+        keep(&mut client, &who, &Counts { accounts: vec![account(0), account(1)], gone: vec![], fills: vec![] }, now, 10, 100).await.unwrap();
         assert_eq!(read(&client, now).await.0, before.0 + 2);
 
         client.execute("DELETE FROM trade_fill f USING trade_account a WHERE f.account = a.account AND a.owner = $1", &[&who]).await.unwrap();
