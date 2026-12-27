@@ -317,6 +317,8 @@ const sorted = (_: string, v: unknown): unknown => (v && typeof v === 'object' &
 const apart = (list: any[]) => list.map(({ oid: _, tid: __, xid: ___, ...o }) => o).sort((a, b) => b.time - a.time || (JSON.stringify(a, sorted).replace(ID, '') < JSON.stringify(b, sorted).replace(ID, '') ? -1 : 1));
 /** tradoor's ids and the pretend exchange's. */
 const ID = /\btdx?[0-9a-z]{9,}|\b7000000\d{12}\b/g;
+/** What Bitunix has signed with each request, new each time. */
+const ONCE = /(?<="nonce":")[0-9a-f]{32}/;
 /** All that was sent, said and shown on one run. What differs of itself is evened out: which of two sent in one moment went first, and the ids, by the order they came in. */
 async function story(name: Any, seed: number, nature: Nature): Promise<string[]> {
   const out: string[] = [];
@@ -326,7 +328,7 @@ async function story(name: Any, seed: number, nature: Nature): Promise<string[]>
   try {
     out.push(...(await run(name, seed, nature, STEPS, ({ c, net }, said) => {
       // A query as it reads: an id in it stands by itself.
-      const wrote = net.wrote.slice(at).map((l) => l.replace(/%[0-9A-F]{2}/g, decodeURIComponent));
+      const wrote = net.wrote.slice(at).map((l) => l.replace(/%[0-9A-F]{2}/g, decodeURIComponent).replace(ONCE, ''));
       const moments = Map.groupBy(wrote, (l) => parseFloat(l));
       for (const l of moments.values()) out.push(...l.map((l) => [l.replace(ID, ''), l] as const).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)).map(([, l]) => l));
       out.push(`answered ${JSON.stringify(said)}`, `shown ${JSON.stringify({ ...c.state, at: c.state.at > 0, orders: apart(c.state.orders), fills: apart(c.state.fills) }, sorted)}`);

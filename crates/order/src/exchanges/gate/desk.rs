@@ -8,9 +8,9 @@ use std::rc::Rc;
 
 use super::waits::{coins, contracts, Wait};
 use super::words::{self, ended, no_spot, of_price, read, slip_limit, NOT_OPEN, NOT_YET, NO_FUTURES, NO_MARGIN, NO_ORDER, NO_WORD, ON_POSITION, THERE};
-use super::{of, or, Slips, PERPS, SPOT};
+use super::{of, Slips, PERPS, SPOT};
 use crate::account::{Account, Desk};
-use crate::figures::{least, most, print, some};
+use crate::figures::{least, most, or, print, some};
 use crate::hub::Markets;
 use crate::json::{at, num, Json, Query, Row};
 use crate::kinds::{base_of, is_market_id, is_spot, Ask, Fill, Held, Holding, Leg, Legs, Market, Name, No, Order, Paid, Past, Ref, Request, StopAsk, Tif, Told};

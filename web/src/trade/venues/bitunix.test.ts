@@ -6,13 +6,16 @@
  */
 import { assert, assertEquals, assertMatch } from 'jsr:@std/assert';
 import { DEFAULT_GUARDS, type OrderRequest } from '../protocol.ts';
+import { onCore } from '../core/checks.ts';
 import { login, loginRefusal, signedHeaders } from './bitunix-api.ts';
-import { readFunding, readPairs } from './bitunix.ts';
+import { readPairs } from './bitunix.ts';
 import { rig, type Rig } from './cex.harness.ts';
 
 const test = (name: string, fn: () => Promise<void> | void) => Deno.test({ name: `bitunix: ${name}`, fn, sanitizeOps: false, sanitizeResources: false });
 const req = (o: Partial<OrderRequest>): OrderRequest => ({ coin: 'BTC', buy: true, size: 0.01, kind: 'limit', price: 44_000, guards: DEFAULT_GUARDS, ...o });
 const rest = { id: '1', cid: 'td1', buy: true, price: 44_000, size: 0.01, state: 'open' as const };
+/** Told by hand what the core has inside: held to the same by its own tests (crates/order, `ledger.rs`). */
+const inside = () => onCore('bitunix');
 const settle = (ms: number) => new Promise((r) => setTimeout(r, ms));
 /** Bitunix's answers to a kind of request, one after another, the last one kept; the harness's own for the rest. */
 const answers = (r: Rig, op: RegExp, list: any[]) => {
@@ -192,7 +195,7 @@ test('a fill is read from the list until it is there, and counted once', async (
   assertEquals(r.c.childState({ id: cid }).filled, 0.01);
   await settle(1600);
   assertEquals(r.state().fills.map((f) => [f.size, f.price, f.fee, f.crossed, f.dir, f.cloid]), [[0.01, 44_000, 0.088, false, 'Buy', cid]]);
-  assertEquals(r.c.owed.size, 0);
+  if (!inside()) assertEquals(r.c.owed.size, 0);
 });
 
 test('a position told on the stream shows at once, at its last fill’s price', () => {
@@ -259,13 +262,57 @@ test('a list a moment behind the stream undoes nothing it said, and is read agai
   assertEquals(r.state().positions, []);
 });
 
-test('funding is what each position came to', () => {
+test('a TP / SL of a position turned over is not taken for one of the side it was on', async () => {
   const r = rig('bitunix');
-  assertEquals(readFunding({ symbol: 'BTCUSDT', funding: '-0.2' }, 5, r.hub), { coin: 'BTC', time: 5, amount: -0.2, rate: NaN, size: 0 });
-  assertEquals(readFunding({ symbol: 'BTCUSDT', funding: '0' }, 5, r.hub), null);
+  const row = { positionId: 'p1', symbol: 'BTCUSDT', side: 'LONG', qty: '0.02', leverage: '10', marginMode: 'CROSS', margin: '45', unrealizedPNL: '0', funding: '0', avgOpenPrice: '45000', liqPrice: '40000' };
+  // The second list tells of the new position: until a third agrees, the old one shows still.
+  answers(r, /get_pending_positions/, [[row], [{ ...row, positionId: 'p7', side: 'SHORT', qty: '0.01' }]]);
+  answers(r, EXITS, [[], [{ ...both, positionId: 'p7', tpPrice: '43000', slPrice: '47000' }]]);
+  r.c.lag = 200;
+  await r.c.readAll();
+  await r.c.readAll();
+  await settle(1_200);
+  assertEquals(r.state().positions.map((p) => p.size), [-0.01]);
+  assertEquals(r.state().orders.map((o) => [o.kind, o.buy, o.triggerCondition]), [['Take Profit Market', true, '≤ 43000'], ['Stop Market', true, '≥ 47000']]);
+});
+
+test('funding is what each position came to: those closed as they closed, those open now', async () => {
+  const r = rig('bitunix');
+  const past = { symbol: 'BTCUSDT', funding: '-0.2', ctime: 1_700_000_000_000, mtime: 1_700_000_005_000 };
+  answers(r, /get_history_positions/, [{ positionList: [past, { ...past, funding: '0' }, { ...past, symbol: 'NONEUSDT' }] }]);
+  answers(r, /get_pending_positions/, [[{ symbol: 'BTCUSDT', funding: '0.1' }]]);
+  const [now, before, ...more] = await r.c.fundingHistory(1_690_000_000_000);
+  assertEquals([now.coin, now.amount, now.time > Date.now() - 5_000, more], ['BTC', 0.1, true, []]);
+  assertEquals(before, { coin: 'BTC', time: 1_700_000_004_000, amount: -0.2, rate: NaN, size: 0 });
+});
+
+test('an entry that waits for its turn as the kill switch is pressed does not go; a close does', async () => {
+  const r = rig('bitunix');
+  r.order(rest);
+  r.position(0.02);
+  const asked = Array.from({ length: 20 }, () => r.c.place(req({})));
+  await settle(60);
+  const over = r.c.flatten(null, DEFAULT_GUARDS);
+  const said = await Promise.all(asked);
+  assertEquals(said.map((no) => no && /kill switch was pressed/.test(no)), [...Array(18).fill(null), true, true]);
+  await over;
+  const sent = r.asked().filter((s) => /trade\/place_order$/.test(s.op)).flatMap((s) => s.rows);
+  assertEquals([sent.filter((o) => !o.reduceOnly).length, sent.some((o) => o.reduceOnly)], [18, true]);
+});
+
+test('an entry asked again for being busy does not go once the kill switch was pressed', async () => {
+  const r = rig('bitunix');
+  r.refuse(/place_order/, 10009, '', 1);
+  const asked = r.c.place(req({}));
+  await settle(60);
+  const over = r.c.flatten(null, DEFAULT_GUARDS);
+  assertMatch((await asked)!, /kill switch was pressed/);
+  await over;
+  assertEquals(r.asked().filter((s) => /trade\/place_order$/.test(s.op)).length, 1);
 });
 
 test('an order learnt to be over by asking about it is not brought back by a list that trails behind', () => {
+  if (inside()) return;
   const r = rig('bitunix');
   r.order({ id: '71', cid: 'td71', buy: true, price: 44_000, size: 0.01, state: 'open' });
   const row = { id: '72', open: true, order: { ...r.state().orders[0]!, cloid: 'td72', status: 'new', statusTime: 0 } };
@@ -278,6 +325,7 @@ test('an order learnt to be over by asking about it is not brought back by a lis
 });
 
 test('what an algo’s order filled is counted from a list, though it was shown resting a moment before', () => {
+  if (inside()) return;
   const r = rig('bitunix');
   r.order({ id: '71', cid: 'td71', buy: true, price: 44_000, size: 0.01, state: 'open' });
   const row = { id: '72', open: true, order: { ...r.state().orders[0]!, cloid: 'td72', status: 'new', statusTime: 0 } };
@@ -290,6 +338,7 @@ test('what an algo’s order filled is counted from a list, though it was shown 
 });
 
 test('an order that filled before any list showed it is not brought on by one from a moment before', () => {
+  if (inside()) return;
   const r = rig('bitunix');
   r.order({ id: '71', cid: 'td71', buy: true, price: 44_000, size: 0.01, state: 'open' });
   const row = { id: '90', open: true, order: { ...r.state().orders[0]!, cloid: null, price: 44_300, status: 'new', statusTime: 0 } };
@@ -305,6 +354,7 @@ test('an order that filled before any list showed it is not brought on by one fr
 });
 
 test('two lists asked for together that say an order differently: a third settles it', async () => {
+  if (inside()) return;
   const r = rig('bitunix');
   r.order({ id: '71', cid: 'td71', buy: true, price: 44_000, size: 0.01, state: 'open' });
   await settle(2_100);
@@ -319,6 +369,7 @@ test('two lists asked for together that say an order differently: a third settle
 });
 
 test('with the line down, a list asked for just after one that showed a fill does not take the position back', async () => {
+  if (inside()) return;
   const r = rig('bitunix');
   const row = (qty: string) => r.c.held({ positionId: 'p1', symbol: 'BTCUSDT', side: 'LONG', qty, leverage: '10', marginMode: 'CROSS', margin: '45', unrealizedPNL: '0', funding: '0', avgOpenPrice: '45000', liqPrice: '40000' });
   r.c.hold(row('0.01'), { asked: r.c.asking() });

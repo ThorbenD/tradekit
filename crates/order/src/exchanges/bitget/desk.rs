@@ -9,7 +9,7 @@ use std::rc::Rc;
 use super::words::{answer, key_refused, MODE, NOT_SENT, NO_MARGIN, NO_STOPS};
 use super::{category, KINDS};
 use crate::account::{Account, Desk};
-use crate::figures::{least, most, print, round, some};
+use crate::figures::{least, most, or, print, round, some};
 use crate::hub::Markets;
 use crate::json::{at, num, Json, Query, Row};
 use crate::kinds::{is_market_id, is_usdc, kind_of, Ask, Fill, Held, Holding, Legs, Market, MarketKind, Name, No, Order, Paid, Past, Ref, Request, StopAsk, Tif, Told};
@@ -146,11 +146,6 @@ fn either(j: &Json, key: &str, rest: &str) -> f64 {
         Some(v) if *v != Json::Null => v.num(),
         _ => num(j, rest),
     }
-}
-
-/// The first of two that is something.
-fn or(v: f64, other: f64) -> f64 {
-    if some(v) { v } else { other }
 }
 
 fn side(buy: bool) -> &'static str {

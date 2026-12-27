@@ -70,6 +70,7 @@ const LOADERS: Record<Venue, () => Promise<VenueModule>> = {
 const ON_CORE: Partial<Record<Venue, () => Promise<VenueModule>>> = {
   bingx: async () => (await import('../core/index')).ON_CORE.bingx,
   bitget: async () => (await import('../core/index')).ON_CORE.bitget,
+  bitunix: async () => (await import('../core/index')).ON_CORE.bitunix,
   bybit: async () => (await import('../core/index')).ON_CORE.bybit,
   gate: async () => (await import('../core/index')).ON_CORE.gate,
   hyperliquid: async () => (await import('../core/index')).ON_CORE.hyperliquid,

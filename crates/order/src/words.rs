@@ -72,6 +72,11 @@ pub fn astray(no: &str) -> bool {
     no.contains("clock is off") || no.contains("could not be reached")
 }
 
+/// The key itself refused: asking again changes nothing.
+pub fn key_refused(no: &str) -> bool {
+    says(no, &["refused this API key", "does not know this API key", "Wrong secret", "may not do this"])
+}
+
 pub fn locked(no: &str) -> bool {
     no.contains("locked")
 }

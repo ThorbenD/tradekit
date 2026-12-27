@@ -131,6 +131,11 @@ pub fn some(v: f64) -> bool {
     v != 0.0 && !v.is_nan()
 }
 
+/// The first of two that is something.
+pub fn or(v: f64, other: f64) -> f64 {
+    if some(v) { v } else { other }
+}
+
 /// `String(v)`: the fewest digits that read back as it, an exponent under 0.000001 and from 1e21.
 pub fn print(v: f64) -> String {
     let a = v.abs();

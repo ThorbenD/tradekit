@@ -5,12 +5,12 @@
 
 use super::api::{id_in, query, yes, Got, Op, Params};
 use super::desk::BingxDesk;
-use super::words::{key_refused, refusal, GONE, REST_SMALL};
+use super::words::{refusal, GONE, REST_SMALL};
 use crate::account::Account;
 use crate::json::{at, num, Json};
 use crate::kinds::{Name, No, Ref, Tif};
 use crate::run::Soon;
-use crate::words::{not_now, own_fault, says, unanswered};
+use crate::words::{key_refused, not_now, own_fault, says, unanswered};
 
 /// What became of an order put in another's place: the old one off, the new one on, and why where one was not.
 #[derive(Debug, Default, PartialEq)]

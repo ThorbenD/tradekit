@@ -5,7 +5,7 @@
  * An answer of "Success" says that a request was taken, not what became of
  * the order: that comes on the account's stream.
  */
-import { ownFault, type Env } from './common';
+import { HALTED, ownFault, type Env } from './common';
 import type { Creds } from './cex';
 import { Pace } from './pace';
 import type { Reach } from './reach';
@@ -149,12 +149,13 @@ export class Api {
     private creds: (quiet: boolean) => Promise<Creds>,
   ) {}
 
-  async ask(op: Op, params: Params = {}, quiet = OPS[op][0] === 'GET'): Promise<Answer> {
+  /** `still`: whether it is to go once its turn comes, for one that opens a position. */
+  async ask(op: Op, params: Params = {}, quiet = OPS[op][0] === 'GET', still = () => true): Promise<Answer> {
     const [method, path, most] = OPS[op];
     const given = Object.entries(params).filter(([, v]) => v !== undefined && v !== '').sort(([a], [b]) => (a < b ? -1 : 1));
     const [query, signed, body] = method === 'GET' ? [given.map(([k, v]) => `${k}=${encodeURIComponent(String(v))}`).join('&'), given.map(([k, v]) => `${k}${v}`).join(''), ''] : ['', '', JSON.stringify(Object.fromEntries(given))];
     for (let tried = 0; ; tried++) {
-      const held = await this.pace.turn(op, most);
+      const held = (await this.pace.turn(op, most)) ?? (still() ? null : HALTED);
       if (held) return { error: held, result: null };
       const c = await this.creds(quiet);
       const r = await this.reach.signed(this.env, HOSTS.rest, { method, path, query, body, headers: await signedHeaders(c, signed, body, this.reach.now()) });

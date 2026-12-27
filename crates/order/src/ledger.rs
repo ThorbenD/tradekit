@@ -172,15 +172,16 @@ impl Ledger {
         self.pushes
     }
 
-    fn asked_at(&self, asked: u64) -> Option<f64> {
-        self.asks.iter().find(|a| a.0 == asked).map(|a| a.1)
+    /// What a list tells is of this time at the oldest: the exchange's own lists may be a moment behind.
+    pub fn as_of(&self, asked: u64) -> f64 {
+        self.asks.iter().find(|a| a.0 == asked).map_or(self.now, |a| a.1) - self.lag
     }
 
     /// Pushed since a list was asked for, or a moment before it, or told by a list asked for later: the newer word.
     /// The wallet's list says all of it, its push only what it was sent for: a moment's lead does not count there.
     pub fn newer(&self, id: &str, asked: u64) -> bool {
         let trails = self.lag > 0.0 && id != "wallet";
-        self.pushed.get(id).is_some_and(|&(n, at)| n > asked || (trails && at > self.asked_at(asked).unwrap_or(self.now) - self.lag))
+        self.pushed.get(id).is_some_and(|&(n, at)| n > asked || (trails && at > self.as_of(asked)))
     }
 
     /// `news`: a list said it, and it was news, as late as it came. Where lists trail, one asked for after it may still be of before.

@@ -35,6 +35,13 @@ pub trait Desk {
     fn patience(&self) -> u32 {
         1
     }
+    /// Where its lists trail, what was heard is held against them: they are read as soon as something changed all the same.
+    /// Else they are read once they have surely caught up.
+    fn at_once(&self) -> bool {
+        false
+    }
+    /// A list said other than what was heard: such a desk has its own way to read it again.
+    fn behind(&self, _a: &Account) {}
     /// Every five seconds for as long as the account is followed, for what of it goes by a stream of its own.
     fn beat(&self, _a: &Account) {}
     /// Whether the account's stream is up.
@@ -103,6 +110,10 @@ pub trait Desk {
     }
     /// The kill switch was pressed: orders waiting for their turn are not to go.
     fn halt(&self, _a: &Account) {}
+    /// A move there could add to an order what filled on the way: an algo takes it off and places another instead.
+    fn anew(&self) -> bool {
+        false
+    }
     /// It takes a reduce-only order of any size: under its smallest, and for more than is held.
     fn reduces_any(&self) -> bool {
         false
@@ -277,13 +288,13 @@ impl Account {
     fn follow(&self) {
         let (wants, trails) = {
             let l = &mut *self.ledger.borrow_mut();
-            (std::mem::take(&mut l.wants), l.lag > 0.0)
+            (std::mem::take(&mut l.wants), l.lag > 0.0 && !self.desk.at_once())
         };
         for w in wants {
             match w {
                 Want::Changed => self.changed(),
                 Want::Refresh if !trails => self.refresh(),
-                Want::Behind if !trails => {}
+                Want::Behind if !trails => self.desk.behind(self),
                 Want::Third | Want::Refresh | Want::Behind => self.third(),
                 Want::SetUp(m) => self.desk.read_set_up(self, m),
                 Want::Undone(what, why) => self.note(Some(what)).tell(self, "refused", why, true),
@@ -466,7 +477,7 @@ impl Account {
         if self.refreshing.replace(true) {
             return;
         }
-        let trails = self.ledger.borrow().lag;
+        let trails = if self.desk.at_once() { 0.0 } else { self.ledger.borrow().lag };
         self.later(most(REFRESH_MS, trails), move |a| {
             a.refreshing.set(false);
             // Asked for again meanwhile: what that moved may not be in a list that trails.
@@ -625,7 +636,7 @@ impl Account {
     #[cfg(feature = "checks")]
     pub fn inner(&self) -> String {
         let ours = self.ledger.borrow().ours.iter().fold(Row::default(), |row, (name, cid)| row.text(name, cid)).end();
-        Row::default().raw("ours", &ours).yes("loaded", self.loaded.get()).num("unreadUntil", self.unread_until.get()).yes("reading", self.reading.get() || self.desk.reads()).yes("stopped", self.stopped()).end()
+        Row::default().raw("ours", &ours).yes("hedge", self.ledger.borrow().hedge).yes("loaded", self.loaded.get()).num("unreadUntil", self.unread_until.get()).yes("reading", self.reading.get() || self.desk.reads()).yes("stopped", self.stopped()).end()
     }
 
     #[cfg(feature = "checks")]

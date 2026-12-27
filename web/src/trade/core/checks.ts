@@ -8,6 +8,7 @@ import type { LighterSign } from '../lighter-signer.ts';
 import type { Signer } from '../signer.ts';
 import { BINGX } from './bingx.ts';
 import { BITGET } from './bitget.ts';
+import { BITUNIX } from './bitunix.ts';
 import { BYBIT } from './bybit.ts';
 import { GATE } from './gate.ts';
 import { CoreConn, CoreHub, type Exchange } from './hub.ts';
@@ -23,9 +24,9 @@ const NOBODY = { hyperliquid: () => ({ r: new Uint8Array(32), s: new Uint8Array(
 /** What it was to sign, in the place of what it signs: read by the pretend exchange. */
 const UNSIGNED: LighterSign = ({ key: _, ...of }) => (of.op === 'auth' ? { authToken: `pass ${of.account}` } : { txType: 14, txInfo: JSON.stringify(of) });
 /** The exchanges the core runs, and whether the tests at hand are to run on it: `deno test … -- core=rust`. */
-export const OWN: Record<string, Exchange> = { bingx: BINGX, bitget: BITGET, bybit: BYBIT, gate: GATE, get hyperliquid() { return hyperliquid(async () => NOBODY); }, get lighter() { return lighter(async () => UNSIGNED); } };
+export const OWN: Record<string, Exchange> = { bingx: BINGX, bitget: BITGET, bitunix: BITUNIX, bybit: BYBIT, gate: GATE, get hyperliquid() { return hyperliquid(async () => NOBODY); }, get lighter() { return lighter(async () => UNSIGNED); } };
 /** A list of markets as each answers with it. */
-const LISTED: Record<string, (rows: unknown[]) => unknown> = { bingx: (rows) => ({ code: 0, data: rows.length && 'tickSize' in (rows[0] as object) ? { symbols: rows } : rows }), bitget: (data) => ({ code: '00000', data }), bybit: (list) => ({ retCode: 0, result: { list } }), gate: (rows) => rows, hyperliquid: (universe) => ({ universe }), lighter: (order_book_details) => ({ code: 200, order_book_details }) };
+const LISTED: Record<string, (rows: unknown[]) => unknown> = { bingx: (rows) => ({ code: 0, data: rows.length && 'tickSize' in (rows[0] as object) ? { symbols: rows } : rows }), bitget: (data) => ({ code: '00000', data }), bitunix: (rows) => ({ code: 0, data: rows, tickers: rows.map((r: any) => ({ symbol: r.symbol, lastPrice: '45000' })) }), bybit: (list) => ({ retCode: 0, result: { list } }), gate: (rows) => rows, hyperliquid: (universe) => ({ universe }), lighter: (order_book_details) => ({ code: 200, order_book_details }) };
 let asked = args.includes('core=rust');
 export const onCore = (name: string): boolean => asked && name in OWN;
 /** Run on the core, or on the TypeScript, whatever was asked for. */
@@ -50,6 +51,11 @@ class Hub extends CoreHub {
     if (what === 'sent') this.onSent(id, no);
     else super.act(a);
   }
+  /** What its perpetuals' feed says, as that would have it. */
+  hear = (m: unknown): void => {
+    const { o } = this.feeds[0] as any;
+    if (!o.take(JSON.stringify(m))) o.hear(m);
+  };
   /** Markets as the exchange lists them. */
   listed(rows: unknown[], spot: boolean): void {
     this.poke('markets', JSON.stringify(LISTED[this.venue]!(rows)), spot);
@@ -66,7 +72,7 @@ class Hub extends CoreHub {
     this.poke('marks', marks);
   }
   get marks(): Record<string, number> {
-    return {};
+    return this.core.look({ of: 'marks' });
   }
   set followed(coins: Set<string>) {
     this.poke('followed', [...coins]);
@@ -123,6 +129,9 @@ export class AccountConn extends CoreConn {
   }
   hear = (m: unknown) => this.line(1).hear(JSON.stringify(m));
   setHedge = (on: boolean) => this.poke('hedge', on);
+  get hedge(): boolean {
+    return this.inner().hedge;
+  }
   balance = (...v: number[]) => this.poke('balance', v);
   complain = (...v: unknown[]) => this.poke('complain', v);
   readAll = () => this.do('readAll');
@@ -138,18 +147,8 @@ export class AccountConn extends CoreConn {
   }
 }
 
-/** BingX's: its perpetuals tell on the first line, its spot wallet on the second, and it says nothing of what an order was asked with. */
-class BingxConn extends AccountConn {
-  /** What is known of an order by its client id: as it was sent. */
-  readonly sent = { set: (cid: string, o: { tif: string | null; reduceOnly?: boolean }) => this.poke('sent', [cid, o.tif, !!o.reduceOnly]) };
-  /** The id an order goes by there now. */
-  readonly latest = { get: (cid: string): string | undefined => Object.entries(this.inner().ours ?? {}).findLast(([, ours]) => ours === cid)?.[0] };
-  /** How long its stream has to tell of an order. */
-  readonly word = ((poke) => ({ set within(ms: number) { poke('within', ms); } }))(this.poke);
-  readonly spot = { hear: (m: unknown) => this.line(1).hear(JSON.stringify(m)), sent: this.sent, latest: this.latest };
-  hedge = false;
-  /** tradoor's own id of an order, by the one it goes by there. */
-  mine = (cid: string): string => this.inner().ours?.[cid] ?? cid;
+/** One whose orders go over REST: its first line only tells. What a list has is read by the core, so a row goes to it as it is. */
+class ByRest extends AccountConn {
   /** It takes none over a line. */
   override get orders(): any {
     return undefined;
@@ -158,21 +157,40 @@ class BingxConn extends AccountConn {
     return this.lines[0];
   }
   override hear = (m: unknown) => this.line(0).hear(JSON.stringify(m));
-  override setHedge = (on: boolean) => ((this.hedge = on), this.poke('hedge', on));
-  // Read by the core: a row goes to it as it is.
-  rowOf = (o: unknown) => o;
   told = (o: unknown) => o;
   held = (x: unknown) => x;
   tell = (list: unknown[]) => this.poke('tell', list);
   hold = (list: unknown) => this.poke('hold', [list].flat());
+  /** Read of itself, which nothing says the end of. */
+  protected soon = (what: string) => (this.poke(what, 0), new Promise((done) => setTimeout(done, 20)));
+}
+
+/** BingX's: its spot wallet tells on the second line, and it says nothing of what an order was asked with. */
+class BingxConn extends ByRest {
+  /** What is known of an order by its client id: as it was sent. */
+  readonly sent = { set: (cid: string, o: { tif: string | null; reduceOnly?: boolean }) => this.poke('sent', [cid, o.tif, !!o.reduceOnly]) };
+  /** The id an order goes by there now. */
+  readonly latest = { get: (cid: string): string | undefined => Object.entries(this.inner().ours ?? {}).findLast(([, ours]) => ours === cid)?.[0] };
+  /** How long its stream has to tell of an order. */
+  readonly word = ((poke) => ({ set within(ms: number) { poke('within', ms); } }))(this.poke);
+  readonly spot = { hear: (m: unknown) => this.line(1).hear(JSON.stringify(m)), sent: this.sent, latest: this.latest };
+  /** tradoor's own id of an order, by the one it goes by there. */
+  mine = (cid: string): string => this.inner().ours?.[cid] ?? cid;
+  rowOf = (o: unknown) => o;
   own = (list: unknown[]) => this.poke('own', list);
-  readFills = () => (this.poke('readFills', 0), new Promise((done) => setTimeout(done, 20)));
+  readFills = () => this.soon('readFills');
   override rigged(line: () => any): void {
     super.rigged(line);
     this.poke('fillsRead', true);
   }
 }
-const CONNS: Record<string, typeof AccountConn> = { bingx: BingxConn };
+
+/** Bitunix's: its stream leaves out what an order reduces, so what was sent says it. */
+class BitunixConn extends ByRest {
+  readonly sent = { set: (cid: string, o: { buy: boolean; reduceOnly: boolean }) => this.poke('sent', [cid, o.buy, o.reduceOnly]) };
+  readOpen = () => this.soon('readOpen');
+}
+const CONNS: Record<string, typeof AccountConn> = { bingx: BingxConn, bitunix: BitunixConn };
 
 /** An exchange's hub on the core with its markets listed, nothing opened, and an account on it. */
 export function coreVenue(name: string, network: Network, env: any, perps: unknown[], spots: unknown[], ref: AccountRef, Conn = CONNS[name] ?? AccountConn): { hub: any; conn: () => any } {

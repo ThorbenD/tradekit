@@ -32,7 +32,7 @@ const SYMBOL: Record<string, string> = { binance: 'BTCUSDC', bybit: 'BTCPERP', b
 /** An account on an exchange with both markets, and answers to the reads that matter: by what is asked, and with what. */
 function with2(name: Name, answer: (path: string, q: Record<string, string>) => unknown): Rig {
   const r = rig(name);
-  if (onCore(name)) r.hub.listed(both<unknown>(name === 'bingx' ? bx : by), false);
+  if (onCore(name)) r.hub.listed(both<unknown>({ bingx: bx, bitunix: bu }[name as string] ?? by), false);
   else r.hub.list(MARKETS[name]!(), r.hub.bySymbol);
   r.hub.books = { ...r.hub.books, 'BTC-USDC': { bid: 45_000, ask: 45_000.1 } };
   r.hub.marks = { ...r.hub.marks, 'BTC-USDC': 45_000 };

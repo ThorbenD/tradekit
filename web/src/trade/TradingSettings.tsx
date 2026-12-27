@@ -111,7 +111,7 @@ export default function TradingSettings() {
               </Group>
               <Show when={trying()}>
                 <Group title="Being tried out">
-                  <Line title="Order core in Rust" desc="BingX, Bitget, Bybit, Gate, Hyperliquid and Lighter so far; the other exchanges stay as they are. The page opens again when this changes, and running algos stop.">
+                  <Line title="Order core in Rust" desc="BingX, Bitget, Bitunix, Bybit, Gate, Hyperliquid and Lighter so far; the other exchanges stay as they are. The page opens again when this changes, and running algos stop.">
                     <Switch on={rustCore()} label="Order core in Rust" onChange={setRustCore} />
                   </Line>
                 </Group>

@@ -199,6 +199,8 @@ impl Door {
         match text(&j, "of") {
             "books" => return self.hub.books_json(),
             "markets" => return self.hub.markets_json(),
+            #[cfg(feature = "checks")]
+            "marks" => return self.hub.markets.borrow().marks.iter().fold(Row::default(), |row, (coin, v)| row.num(coin, *v)).end(),
             // The smallest change of a price around this one.
             "tick" => return self.hub.markets.borrow().by_coin.get(text(&j, "coin")).map_or(String::new(), |m| print(m.grid.tick_at(num(&j, "price")))),
             // What a line's login was refused with.
@@ -220,6 +222,7 @@ impl Door {
                 quote(&mut out, &a.client_id(yes(&j, "market")));
                 out
             }
+            "anew" => a.desk.anew().to_string(),
             #[cfg(feature = "checks")]
             "inner" => a.inner(),
             _ => String::new(),

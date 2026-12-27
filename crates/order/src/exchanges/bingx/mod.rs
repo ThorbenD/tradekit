@@ -17,7 +17,7 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use crate::account::Desk;
-use crate::figures::{least, most, print, some};
+use crate::figures::{least, most, or, print};
 use crate::grid::{decimals, Grid};
 use crate::hub::{Exchange, Hub};
 use crate::json::{at, num, Json, Query};
@@ -41,11 +41,6 @@ struct Worths {
 
 #[derive(Clone, Default)]
 pub struct Bingx(Rc<Worths>);
-
-/// The first of two that is something.
-fn or(v: f64, other: f64) -> f64 {
-    if some(v) { v } else { other }
-}
 
 /// Its demo trades made-up dollars, on the perpetuals alone.
 fn demo(hub: &Hub) -> bool {

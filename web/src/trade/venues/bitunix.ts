@@ -154,7 +154,7 @@ export class BitunixConn extends CexConn<BitunixHub> {
   private sent = new Map<string, Sent>();
   private asked = new Set<string>();
   /** Each open position's id, by the key it is held under: a close names it in hedge mode, a TP / SL always. */
-  private pids = new Map<string, string>();
+  private pids = new Map<string, { id: string; side: 'long' | 'short' }>();
   private exitRows = new Map<string, Exit>();
   /** Its lists come from another place than its stream and may be a moment behind: what was just heard outweighs them. */
   protected override lag = 2000;
@@ -253,7 +253,7 @@ export class BitunixConn extends CexConn<BitunixHub> {
       for (const [key, h] of this.fresh(this.heardSizes, asked)) {
         const now = this.positions.get(key);
         if ((rows.get(key)?.size ?? 0) === h.size || (h.size && now?.size !== h.size)) continue;
-        if (h.size) rows.set(key, now!), this.pids.set(key, h.pid);
+        if (h.size) rows.set(key, now!), this.pids.set(key, { id: h.pid, side: h.size < 0 ? 'short' : 'long' });
         else rows.delete(key), this.pids.delete(key);
         this.catchUp();
       }
@@ -288,18 +288,21 @@ export class BitunixConn extends CexConn<BitunixHub> {
     const [entry, pnl, leverage, margin] = [num(x.avgOpenPrice), num(x.unrealizedPNL), num(x.leverage), num(x.margin)];
     const cross = x.marginMode !== 'ISOLATION';
     const key = this.keyOf(m.symbol, side);
-    this.pids.set(key, String(x.positionId));
+    this.pids.set(key, { id: String(x.positionId), side });
     this.setUp.set(m.symbol, { leverage, cross });
     return [[key, { coin: m.coin, size, side, entry, value: Math.abs(size * entry + pnl), pnl, roe: margin > 0 ? pnl / margin : 0, liquidation: num(x.liqPrice) > 0 ? num(x.liqPrice) : null, leverage, cross, margin, funding: num(x.funding), maint: this.hub.maintOf(m.symbol, Math.abs(size * entry + pnl)) }]];
   }
 
-  /** The position of an id, where it is held. */
+  /** The position of an id, where it is held: one turned over may be known by its new id before it shows. */
   private held1(pid: string): Held | undefined {
-    for (const [key, id] of this.pids) if (id === pid) return this.positions.get(key);
+    for (const [key, { id, side }] of this.pids) if (id === pid) return this.positions.get(key)?.side === side ? this.positions.get(key) : undefined;
     return undefined;
   }
 
-  private pidOf = (m: Market, p: { side: 'long' | 'short' }): string | undefined => this.pids.get(this.keyOf(m.symbol, p.side));
+  private pidOf(m: Market, { side }: { side: 'long' | 'short' }): string | undefined {
+    const is = this.pids.get(this.keyOf(m.symbol, side));
+    return is?.side === side ? is.id : undefined;
+  }
 
   protected async readAll(): Promise<boolean> {
     const asked = this.asking();
@@ -440,8 +443,8 @@ export class BitunixConn extends CexConn<BitunixHub> {
     const key = this.keyOf(m.symbol, side);
     const amount = d.event === 'CLOSE' ? 0 : Math.abs(num(d.qty));
     // One-way, a position turned over: the old one's end is not the new one's.
-    if (!amount && this.pids.get(key) !== String(d.positionId)) return;
-    if (amount) this.pids.set(key, String(d.positionId));
+    if (!amount && this.pids.get(key)?.id !== String(d.positionId)) return;
+    if (amount) this.pids.set(key, { id: String(d.positionId), side });
     else this.pids.delete(key);
     this.heardSizes.set(key, { at: Date.now(), size: side === 'short' ? -amount : amount, pid: String(d.positionId) });
     const was = this.positions.get(key)?.side === side ? this.positions.get(key) : undefined;
@@ -517,19 +520,20 @@ export class BitunixConn extends CexConn<BitunixHub> {
 
   protected async send(asks: Ask[]): Promise<(string | null)[]> {
     // One by one: twenty go in a second so, and ten in its batches of five.
-    const no = await pooled(asks, AT_ONCE, (a) => this.sendOne(a));
+    const still = this.still();
+    const no = await pooled(asks, AT_ONCE, (a) => this.sendOne(a, a.reduceOnly ? undefined : still));
     if (!this.streaming()) void this.snapshot();
     return no;
   }
 
-  private async sendOne(a: Ask): Promise<string | null> {
+  private async sendOne(a: Ask, still?: () => boolean): Promise<string | null> {
     this.sent.set(a.id, { buy: a.buy, reduceOnly: a.reduceOnly, at: Date.now() });
     if (this.sent.size > 1000) this.sent.delete(this.sent.keys().next().value!);
     const pid = this.hedge && a.reduceOnly ? this.pidOf(a.m, { side: a.buy ? 'short' : 'long' }) : undefined;
     if (this.hedge && a.reduceOnly && !pid) return NO_POSITION;
     // In hedge mode a close goes by its position's side: a long is closed with BUY and CLOSE.
     const way: Params = this.hedge ? { side: a.buy === a.reduceOnly ? 'SELL' : 'BUY', tradeSide: a.reduceOnly ? 'CLOSE' : 'OPEN', positionId: pid } : { side: a.buy ? 'BUY' : 'SELL' };
-    const r = await this.api.ask('order', { symbol: a.m.symbol, ...way, ...(a.reduceOnly ? { reduceOnly: true } : {}), qty: qty(a.m, a.size), price: px(a.m, a.price), orderType: 'LIMIT', effect: TIF_IN[a.tif as keyof typeof TIF_IN], clientId: a.id, ...(a.tp ? this.leg(a.m, 'tp', a.tp) : {}), ...(a.sl ? this.leg(a.m, 'sl', a.sl) : {}) });
+    const r = await this.api.ask('order', { symbol: a.m.symbol, ...way, ...(a.reduceOnly ? { reduceOnly: true } : {}), qty: qty(a.m, a.size), price: px(a.m, a.price), orderType: 'LIMIT', effect: TIF_IN[a.tif as keyof typeof TIF_IN], clientId: a.id, ...(a.tp ? this.leg(a.m, 'tp', a.tp) : {}), ...(a.sl ? this.leg(a.m, 'sl', a.sl) : {}) }, false, still);
     // It may be a mode or a position changed elsewhere: read again, so the next goes right.
     if (r.error && !unanswered(r.error)) this.refresh();
     return r.error;
@@ -721,7 +725,7 @@ export class BitunixConn extends CexConn<BitunixHub> {
 const exitOf = (x: any): Exit => ({ id: String(x.id ?? x.orderId), pid: String(x.positionId), symbol: x.symbol, legs: legsOf(x), at: when(x.ctime) });
 
 /** What funding came to over one position: taken above zero, paid below. */
-export function readFunding(x: any, time: number, hub: { bySymbol: Map<string, Market> }): FundingPay | null {
+function readFunding(x: any, time: number, hub: { bySymbol: Map<string, Market> }): FundingPay | null {
   const m = hub.bySymbol.get(x.symbol);
   return m && num(x.funding) ? { coin: m.coin, time, amount: num(x.funding), rate: NaN, size: 0 } : null;
 }

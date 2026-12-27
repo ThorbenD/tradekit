@@ -24,6 +24,11 @@ path = "modules/bitget.rs"
 crate-type = ["cdylib"]
 
 [[example]]
+name = "order-bitunix"
+path = "modules/bitunix.rs"
+crate-type = ["cdylib"]
+
+[[example]]
 name = "order-bybit"
 path = "modules/bybit.rs"
 crate-type = ["cdylib"]

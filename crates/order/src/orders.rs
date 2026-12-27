@@ -229,7 +229,7 @@ impl Account {
     }
 
     /// One order's moves go one after another: each may be known by an id the last one gave it, or be a new order in its place.
-    async fn shift<'a>(&'a self, r: Ref, run: impl FnOnce(Ref) -> Soon<'a, No> + 'a) -> No {
+    pub(crate) async fn shift<'a>(&'a self, r: Ref, run: impl FnOnce(Ref) -> Soon<'a, No> + 'a) -> No {
         let (name, over) = (name_of(&r), Over::default());
         let before = self.under_way(&r);
         self.shifting.borrow_mut().set(&name, over.clone());

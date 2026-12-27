@@ -9,10 +9,10 @@ use std::rc::Rc;
 use super::api::{cid_in, id_in, is_open, json, query, side, status_of, tif_in, unsaid, why_not, yes, Got, Op, Params};
 use super::moves::by;
 use super::spot::Wallet;
-use super::words::{key_refused, margin_mode, GONE, MODE, TAKEN};
-use super::{demo, or, Bingx};
+use super::words::{margin_mode, GONE, MODE, TAKEN};
+use super::{demo, Bingx};
 use crate::account::{Account, Desk};
-use crate::figures::{fixed, least, most, print, round_to, some};
+use crate::figures::{fixed, least, most, or, print, round_to, some};
 use crate::hub::Markets;
 use crate::json::{at, num, Json, Query};
 use crate::kinds::{is_market_id, is_spot, is_usdc, waits, Ask, Fill, Held, Leg, Legs, Market, Name, No, Order, Paid, Past, Ref, StopAsk, Tif, Told};
@@ -21,6 +21,7 @@ use crate::map::{Map, Set};
 use crate::pace::Pace;
 use crate::run::{all, pooled, Act, Soon};
 use crate::time::iso;
+use crate::words::key_refused;
 
 /// Its lines: the perpetuals' stream, and spot's.
 const USER: usize = 0;

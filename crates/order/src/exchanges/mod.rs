@@ -6,18 +6,20 @@ use crate::hub::Exchange;
 
 mod bingx;
 mod bitget;
+mod bitunix;
 mod bybit;
 mod gate;
 mod hyperliquid;
 mod lighter;
 
-pub use {bingx::Bingx, bitget::Bitget, bybit::Bybit, gate::Gate, hyperliquid::Hyperliquid, lighter::Lighter};
+pub use {bingx::Bingx, bitget::Bitget, bitunix::Bitunix, bybit::Bybit, gate::Gate, hyperliquid::Hyperliquid, lighter::Lighter};
 
 /// Any of them by name: for a program that trades on them all.
 pub fn exchange(id: &str) -> Option<Box<dyn Exchange>> {
     Some(match id {
         "bingx" => Box::new(bingx::Bingx::default()),
         "bitget" => Box::new(bitget::Bitget),
+        "bitunix" => Box::new(bitunix::Bitunix::default()),
         "bybit" => Box::new(bybit::Bybit),
         "gate" => Box::new(gate::Gate::default()),
         "hyperliquid" => Box::new(hyperliquid::Hyperliquid),

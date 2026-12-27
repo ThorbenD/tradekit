@@ -120,11 +120,6 @@ pub fn margin_mode(no: String) -> String {
     if no == NOT_FLAT { "The margin mode cannot change while the coin has a position or an order open".into() } else { no }
 }
 
-/// The key itself refused: asking again changes nothing.
-pub fn key_refused(no: &str) -> bool {
-    says(no, &["refused this API key", "does not know this API key", "Wrong secret", "may not do this"])
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

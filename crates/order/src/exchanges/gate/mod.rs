@@ -13,7 +13,7 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use crate::account::Desk;
-use crate::figures::{most, some};
+use crate::figures::{most, or};
 use crate::grid::{decimals, Grid};
 use crate::hub::{Exchange, Hub};
 use crate::json::{at, num, Json, Query};
@@ -33,11 +33,6 @@ type Slips = Rc<RefCell<Map<f64>>>;
 #[derive(Default)]
 pub struct Gate {
     slips: Slips,
-}
-
-/// The first of two that is something.
-fn or(v: f64, other: f64) -> f64 {
-    if some(v) { v } else { other }
 }
 
 fn perp(c: &Json) -> Option<(Market, f64)> {
