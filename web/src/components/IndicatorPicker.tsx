@@ -7,7 +7,7 @@
  * settings. A study's identity is its parameters, so another of the same takes
  * other ones.
  */
-import { MOST_STUDIES, veloLeftOut, veloView } from '../workspace/boards';
+import { MOST_STUDIES, veloView } from '../workspace/boards';
 import { createEffect, createMemo, createResource, createSignal, For, onMount, Show } from 'solid-js';
 import { setOverlay, setStudyEditing } from '../app/ui';
 import { studyCatalog } from '../engine/client';
@@ -155,7 +155,7 @@ export function IndicatorPicker(props: { panel: ChartPanelState; onClose(): void
   };
   const add = (id: string, studyStyles?: StudyStyles): boolean => {
     if (active().length >= MOST_STUDIES) {
-      toast({ tone: 'warn', title: tlf('A chart holds {0} indicators', MOST_STUDIES), body: 'Remove one from the chart’s legend first.' });
+      full();
       return false;
     }
     patchPanel(props.panel.id, { studies: [...active(), id].join(','), ...(studyStyles && { studyStyles }) });
@@ -185,12 +185,12 @@ export function IndicatorPicker(props: { panel: ChartPanelState; onClose(): void
     else if (e.def) void addFresh(e, false);
     input.select();
   };
-  /** Velo's panes at once; those with no room left are named in a toast, as one indicator past the limit is. */
+  const full = () => toast({ tone: 'warn', title: tlf('A chart holds {0} indicators', MOST_STUDIES), body: 'Remove one from the chart’s legend first.' });
+  /** Velo's panes at once; the chart filled to the limit, the toast one indicator past it has. */
   const addVeloView = () => {
-    const now = active().join(',');
-    const left = veloLeftOut(now);
-    patchPanel(props.panel.id, { studies: veloView(now) });
-    if (left > 0) toast({ tone: 'warn', title: tlf('A chart holds {0} indicators', MOST_STUDIES), body: tlf('{0} of Velo’s panes did not fit. Remove some from the chart’s legend first.', left) });
+    const next = veloView(active().join(','));
+    patchPanel(props.panel.id, { studies: next });
+    if (next.split(',').length >= MOST_STUDIES) full();
     props.onClose();
   };
   const another = (e: Entry) => void addFresh(e, true).then((id) => id && settings(id));

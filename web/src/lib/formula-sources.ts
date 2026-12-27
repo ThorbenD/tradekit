@@ -108,8 +108,8 @@ export const BUILT_IN: Record<string, { name: string; about: string; keywords: s
   'tradoor.htflevels': {
     name: 'HTF Levels',
     where: 'on price',
-    about: 'The levels a day or swing trade is measured against: the previous day’s and week’s high and low, and the day’s, week’s and month’s opens, each drawn from where its period began with its name at the right. Only the current ones, so the chart stays quiet. From the chart’s own bars, UTC days and weeks from Monday. A Frost Script.',
-    keywords: 'htf levels previous day high low pdh pdl pwh pwl weekly monthly daily open do wo mo key levels support resistance frost script',
+    about: 'The previous day’s and week’s high and low, and the day’s, week’s and month’s opens: only the current ones, each from where its period began, named at the right. UTC days, weeks from Monday. A Frost Script.',
+    keywords: 'htf previous day week high low pdh pdl pwh pwl daily weekly monthly open key levels frost script',
   },
   'tradoor.velopremium': {
     name: 'Velo · Aggregated Premium',

@@ -110,12 +110,8 @@ export function openBoard(doc: WorkspaceDoc, board: Board, now = Date.now()): { 
   // Open already: its desktop is switched to, so one board is one desktop; a second copy is Duplicate's.
   // Known by its name, so one renamed is the reader's own and the board opens anew.
   const open = doc.desktops.find((d) => d.name === board.name);
-  if (open) {
-    // The desktop on screen keeps its layout in the document's own root and panels.
-    const panels = open.panels ?? doc.panels;
-    const root = open.root ?? doc.root;
-    return { desktop: open.id, main: placed(root).find((p) => panels[p]?.type === 'chart') ?? '' };
-  }
+  // Its main chart is the new board's alone to name: one open already is only switched to.
+  if (open) return { desktop: open.id, main: '' };
   const layout = board.build();
   const main = placed(layout.root).find((p) => layout.panels[p]?.type === 'chart')!;
   const free = !followed(doc, BOARD_LINK);
@@ -142,10 +138,3 @@ export function veloView(studies: string): string {
   return out.join(',');
 }
 
-/** How many of Velo's view the chart has no room left for. */
-export function veloLeftOut(studies: string): number {
-  const before = studies.split(',').filter(Boolean);
-  const kinds = new Set(before.map((t) => t.split(':')[0]));
-  const missing = VELO_VIEW.filter((t) => !kinds.has(t.split(':')[0])).length;
-  return missing - (veloView(studies).split(',').filter(Boolean).length - before.length);
-}
