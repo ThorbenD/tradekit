@@ -33,6 +33,7 @@ use crate::api::{ApiError, ApiResult, AppState};
 use crate::archive::{self, Fold, DAY, HOUR, MINUTE};
 use crate::liquidations::now_ms;
 use crate::open_interest::{self as oi, Coin, Http, OiVenue};
+use crate::predicted;
 
 /// Velo's eight perpetuals, in the order of the stored columns.
 pub const VENUES: [OiVenue; 8] = [OiVenue::BinanceUsdt, OiVenue::BybitUsdt, OiVenue::OkxUsdt, OiVenue::Deribit, OiVenue::Hyperliquid, OiVenue::BinanceUsd, OiVenue::BybitUsd, OiVenue::OkxUsd];
@@ -569,6 +570,17 @@ impl Weights {
                     any = true;
                 }
         }
+        // Where others weigh, a venue with no figure before `t` at all, one whose open interest
+        // was recorded only from later on (Deribit, Hyperliquid: no history to fill from),
+        // weighs with its first hour rather than drop out.
+        if any {
+            for (c, slot) in out.iter_mut().enumerate() {
+                if slot.is_nan() && !self.0[..i].iter().any(|(_, r)| r[c].is_finite())
+                    && let Some((_, row)) = self.0[i..].iter().find(|(_, r)| r[c].is_finite()) {
+                        *slot = row[c];
+                    }
+            }
+        }
         any.then_some(out)
     }
 }
@@ -773,12 +785,6 @@ pub fn premiums(mark: &[(i64, f64)], index: &[(i64, f64)], index_mult: f64) -> V
     mark.iter().filter_map(|(t, m)| index.get(t).map(|i| (*t, (m - i) / i * 100.0, i * index_mult))).collect()
 }
 
-/// The funding running at `t`, percent an hour, from rates settled (percent per 8 h, funding.rs's terms).
-pub fn running(settled: &[(i64, f64)], t: i64) -> Option<f64> {
-    let i = settled.partition_point(|p| p.0 <= t);
-    settled.get(i).map(|p| p.1 / 8.0)
-}
-
 /// Deribit's hourly funding history: `(the hour paid for, percent)`.
 pub fn parse_deribit_history(v: &Value) -> Vec<(i64, f64)> {
     v["result"].as_array().map(|r| r.iter().filter_map(|h| Some((int(&h["timestamp"])? - HOUR, num(&h["interest_1h"]) * 100.0)).filter(|p| p.1.is_finite())).collect()).unwrap_or_default()
@@ -879,6 +885,37 @@ impl Recorder {
         Ok(out)
     }
 
+    /// A venue's premium minutes over `[from, until)`, oldest first; Err only when a page failed for good.
+    async fn premium_minutes(&self, venue: OiVenue, coin: &Coin, from: i64, until: i64) -> Result<Vec<(i64, f64)>, String> {
+        let mut out = Vec::new();
+        let mut pages = 0;
+        let okx = matches!(venue, OiVenue::OkxUsdt | OiVenue::OkxUsd);
+        // Binance and Bybit page forward from `from`, OKX back from `until`.
+        let (mut at, mut before) = (from, until);
+        while at < until && before > from {
+            let Some(url) = predicted::url(venue, coin, at, before) else { return Ok(out) };
+            let page = match self.get_patiently(&url).await {
+                Ok(v) => predicted::parse(venue, &v),
+                Err(e) if unlisted(&e, pages) => return Ok(out),
+                Err(e) => return Err(e),
+            };
+            pages += 1;
+            if okx {
+                let Some(oldest) = page.first().map(|p| p.0) else { break };
+                before = oldest;
+            } else {
+                at += predicted::page(venue) * MINUTE;
+            }
+            out.extend(page);
+            tokio::time::sleep(PAGE_PAUSE).await;
+        }
+        out.retain(|p| p.0 >= from && p.0 < until);
+        // A minute two pages share: the newer page's, read first back from OKX, holds its last reading.
+        out.sort_by_key(|p| p.0);
+        out.dedup_by_key(|p| p.0);
+        Ok(out)
+    }
+
     /// A venue's rates settled since `from`, per 8 h in percent (funding.rs's terms), oldest
     /// first, and whether they reach back to `from`: a venue settling every hour can have
     /// more than the pages asked hold, and its history is then not whole.
@@ -963,18 +1000,12 @@ impl Recorder {
                     }
                     // Hourly, 744 hours a page; no mark history, so funding only.
                     let mut start = from - from.rem_euclid(HOUR);
+                    let mut hours: BTreeMap<i64, f64> = BTreeMap::new();
                     while start < until {
                         let end = (start + 744 * HOUR).min(until + HOUR);
                         let url = format!("{}/api/v2/public/get_funding_rate_history?instrument_name={}-PERPETUAL&start_timestamp={start}&end_timestamp={end}", oi::DERIBIT, coin.bare);
                         match self.get_patiently(&url).await {
-                            Ok(v) => {
-                                let hours: HashMap<i64, f64> = parse_deribit_history(&v).into_iter().collect();
-                                for t in times(step).filter(|t| *t >= start && *t < end) {
-                                    if let Some(r) = hours.get(&(t - t.rem_euclid(HOUR))) {
-                                        Filled::set(&mut f.funding, t, c, *r);
-                                    }
-                                }
-                            }
+                            Ok(v) => hours.extend(parse_deribit_history(&v)),
                             Err(e) => {
                                 tracing::warn!(coin = %coin.name, venue = venue.id(), error = %e, "funding history failed");
                                 f.whole = false;
@@ -983,6 +1014,12 @@ impl Recorder {
                         }
                         start = end;
                         tokio::time::sleep(PAGE_PAUSE).await;
+                    }
+                    // The hour now running is not paid yet: it takes the last one's rate.
+                    for t in times(step) {
+                        if let Some(r) = predicted::hourly(&hours, t) {
+                            Filled::set(&mut f.funding, t, c, r);
+                        }
                     }
                 }
                 OiVenue::Hyperliquid => {
@@ -1017,14 +1054,17 @@ impl Recorder {
                         }
                         tokio::time::sleep(PAGE_PAUSE).await;
                     }
+                    let rates: BTreeMap<i64, f64> = hours.iter().map(|(h, (_, r))| (*h, *r)).collect();
                     for t in times(step) {
-                        if let Some((p, r)) = hours.get(&(t - t.rem_euclid(HOUR))) {
-                            Filled::set(&mut f.funding, t, c, *r);
-                            // Its premium is the hour's: kept for hours only, not spread over minutes.
-                            if step >= HOUR {
+                        // The hour now running is not paid yet: it takes the last one's rate.
+                        if let Some(r) = predicted::hourly(&rates, t) {
+                            Filled::set(&mut f.funding, t, c, r);
+                        }
+                        // Its premium is the hour's: kept for hours only, not spread over minutes.
+                        if step >= HOUR
+                            && let Some((p, _)) = hours.get(&(t - t.rem_euclid(HOUR))) {
                                 Filled::set(&mut f.premium, t, c, *p);
                             }
-                        }
                     }
                 }
                 _ => {
@@ -1050,10 +1090,21 @@ impl Recorder {
                                 tracing::warn!(coin = %coin.name, venue = venue.id(), "settled funding reaches back less far than asked: done again at the next start");
                                 f.whole = false;
                             }
-                            for t in times(step) {
-                                if let Some(r) = running(&settled, t) {
-                                    Filled::set(&mut f.funding, t, c, r);
-                                }
+                            // At a minute, the rate as it ran, from the premium; where that cannot be
+                            // had, the rate settled, and past the last settlement the last one.
+                            let premium = match predicted::window(venue) {
+                                Some(window) if step == MINUTE => match self.premium_minutes(venue, coin, from - 8 * HOUR, until).await {
+                                    Ok(minutes) => Some((minutes, window)),
+                                    Err(error) => {
+                                        tracing::warn!(coin = %coin.name, venue = venue.id(), error, "premium history failed");
+                                        f.whole = false;
+                                        None
+                                    }
+                                },
+                                _ => None,
+                            };
+                            for (t, r) in predicted::funding(&settled, premium.as_ref().map(|(m, w)| (&m[..], *w)), times(step)) {
+                                Filled::set(&mut f.funding, t, c, r);
                             }
                         }
                         Err(e) => {
@@ -1249,7 +1300,9 @@ async fn answer(state: AppState, p: Params, metric: Metric, default: Agg) -> Api
     }
     let steps = steps(&state, &recorder, &coin.name, metric, from, to, p.step).await?;
     let w = match agg {
-        Agg::OiWeighted => Some(weights(&state, &coin.name, from, to).await?),
+        // Read on to now, so that a venue whose open interest was recorded only after `to` still
+        // has its first hour to weigh with (Weights::at).
+        Agg::OiWeighted => Some(weights(&state, &coin.name, from, now_ms().max(to)).await?),
         Agg::Average => None,
     };
     let out = aggregate(&steps, &pick, |t| w.as_ref().and_then(|w| w.at(t)), agg);
@@ -1404,9 +1457,9 @@ mod tests {
     fn backfilled_funding_is_the_rate_running_then_in_percent_an_hour() {
         // Settled at 8:00 and 16:00, each for the eight hours before it.
         let settled = crate::funding::settled(vec![(8 * HOUR, 0.0001), (16 * HOUR, 0.0002)], false);
-        let at = |t| running(&settled, t);
+        let at = |t| predicted::carried(&settled, t);
         assert!(close(at(9 * HOUR).unwrap(), 0.0002 / 8.0 * 100.0), "between them: the one settling next");
-        assert!(at(17 * HOUR).is_none(), "after the last: not known yet");
+        assert!(close(at(17 * HOUR).unwrap(), 0.0002 / 8.0 * 100.0), "after the last, the period still running: the last one");
         let deribit = parse_deribit_history(&v(r#"{"result":[{"timestamp":1798304400000,"index_price":49319.15,"interest_8h":6.303185886005676e-5,"interest_1h":8.15667409692907e-6}]}"#));
         assert_eq!(deribit.len(), 1);
         assert!(close(deribit[0].1, 8.15667409692907e-6 * 100.0) && deribit[0].0 == 1798304400000 - HOUR, "the hour it was paid for");
@@ -1483,6 +1536,18 @@ mod tests {
         let got = aggregate(&s, &[0, 1], |_| Some([3.0, 1.0, X, X, X, X, X, X]), Agg::OiWeighted);
         assert!(close(got[0].2, (0.0001 * 3.0 + 0.0003) / 4.0 / 8.0 * 100.0) && got[0].3 == 2);
         assert!(close(got[0].2, 0.001875), "the plan's 0.0075 was mis-added: (0.0003 + 0.0003) / 4 / 8 × 100");
+    }
+
+    #[test]
+    fn a_venue_recorded_only_since_weighs_back_with_its_first_hour() {
+        // Deribit (column 3) and Hyperliquid (4) keep no open interest history: on a server started at
+        // 5 h they have figures from then on, the others from the backfill. Before 5 h they weigh with
+        // their first hour rather than drop out.
+        let w = Weights(vec![(0, [3.0, 1.0, X, X, X, X, X, X]), (HOUR, [3.0, 1.0, X, X, X, X, X, X]), (5 * HOUR, [3.0, 1.0, X, 4.0, 2.0, X, X, X])]);
+        let at = w.at(HOUR).unwrap();
+        assert_eq!((at[0], at[1], at[3], at[4]), (3.0, 1.0, 4.0, 2.0), "carried back");
+        assert!(w.at(HOUR).unwrap()[2].is_nan(), "a venue with no figure at all stays out");
+        assert!(w.at(-1).is_none(), "no venue with a figure then: none");
     }
 
     #[test]
