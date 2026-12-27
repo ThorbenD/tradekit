@@ -895,7 +895,10 @@ impl Recorder {
         while at < until && before > from {
             let Some(url) = predicted::url(venue, coin, at, before) else { return Ok(out) };
             let page = match self.get_patiently(&url).await {
-                Ok(v) => predicted::parse(venue, &v),
+                Ok(v) => match predicted::refused(venue, &v) {
+                    Some(e) => return Err(e),
+                    None => predicted::parse(venue, &v),
+                },
                 Err(e) if unlisted(&e, pages) => return Ok(out),
                 Err(e) => return Err(e),
             };

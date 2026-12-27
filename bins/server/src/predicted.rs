@@ -154,6 +154,15 @@ pub fn funding(settled: &[(i64, f64)], premium: Option<(&[(i64, f64)], Window)>,
     times.into_iter().filter_map(|t| put.get(&t).copied().filter(|_| trusted(t)).or_else(|| carried(settled, t)).map(|r| (t, r))).collect()
 }
 
+/// An error a venue answers with as a page (HTTP 200): Bybit's `retCode`, OKX's `code`.
+pub fn refused(venue: OiVenue, v: &Value) -> Option<String> {
+    match venue {
+        OiVenue::BybitUsdt | OiVenue::BybitUsd if v["retCode"] != 0 => Some(format!("retCode {}: {}", v["retCode"], v["retMsg"])),
+        OiVenue::OkxUsdt | OiVenue::OkxUsd if v["code"] != "0" => Some(format!("code {}: {}", v["code"], v["msg"])),
+        _ => None,
+    }
+}
+
 /// Minutes (Binance, Bybit) or readings (OKX, about one a minute) a page holds.
 pub fn page(venue: OiVenue) -> i64 {
     match venue {
@@ -389,6 +398,15 @@ mod tests {
         let r = funding(&settled, Some((&m, Window::Rolling)), [P8 + 30 * MINUTE, 2 * P8 + 60 * MINUTE]);
         assert_eq!(r[1], (2 * P8 + 60 * MINUTE, 0.002 / 8.0), "the last settled, as it missed: {r:?}");
         assert_eq!(r[0], (P8 + 30 * MINUTE, 0.002 / 8.0), "and the period it missed: {r:?}");
+    }
+
+    #[test]
+    fn an_error_answered_as_a_page_is_an_error() {
+        assert!(refused(OiVenue::BybitUsdt, &json!({"retCode": 10006, "retMsg": "Too many visits"})).is_some());
+        assert!(refused(OiVenue::BybitUsdt, &json!({"retCode": 0, "result": {"list": []}})).is_none());
+        assert!(refused(OiVenue::OkxUsd, &json!({"code": "50011", "msg": "Too Many Requests", "data": []})).is_some());
+        assert!(refused(OiVenue::OkxUsd, &json!({"code": "0", "data": []})).is_none());
+        assert!(refused(OiVenue::BinanceUsdt, &json!([])).is_none());
     }
 
     #[test]
