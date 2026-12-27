@@ -84,3 +84,68 @@ fn a_hidden_pinned_line_leaves_no_scale() {
     c.render(NOW);
     assert!(c.pins.is_empty());
 }
+
+#[test]
+fn the_left_axis_appears_while_used() {
+    let mut c = chart();
+    let full = c.plot_width();
+    two_lines(&mut c, "", false);
+    assert_eq!(c.other_width, 0.0, "nothing on the other side: no gutter");
+    assert_eq!(c.plot_width(), full);
+    two_lines(&mut c, "scale\t1\t1\n", false);
+    assert!(c.other_width > 30.0 && c.other_width < 80.0, "a gutter: {}", c.other_width);
+    assert!((c.plot_width() - (full - c.other_width)).abs() < 0.5, "the plot narrower by it");
+    c.set_styles("fx-two:1/p1=,,1");
+    c.render(NOW);
+    assert_eq!(c.other_width, 0.0, "the line hidden, the gutter gone");
+    two_lines(&mut c, "scale\t1\t2\n", false);
+    assert_eq!(c.other_width, 0.0, "a line on no scale has no axis");
+}
+
+#[test]
+fn left_ticks_tags_and_crosshair_read_the_left_scale() {
+    let mut c = chart();
+    two_lines(&mut c, "scale\t1\t1\n", false);
+    let pane = own_pane(&c);
+    let gutter = c.other_width;
+    assert!((c.chart_x(gutter + 10.0) - 10.0).abs() < 1e-3, "the plot starts after the gutter");
+    assert!((c.page_x(10.0) - (gutter + 10.0)).abs() < 1e-3);
+    let frame = c.render(NOW).clone();
+    let in_gutter: Vec<&str> = frame.texts.iter().filter(|t| t.x < gutter && t.y > pane.plot.y && t.y < pane.plot.bottom()).map(|t| t.text.as_str()).collect();
+    let last = 5e6 + (c.candles().len() - 1) as f64 * 1e4;
+    let tag = c.format_value(Group::Formula(0), last);
+    assert!(in_gutter.contains(&tag.as_str()), "the spot line's tag {tag} in the left gutter: {in_gutter:?}");
+    assert!(in_gutter.len() >= 3, "and ticks beside it: {in_gutter:?}");
+    let y = pane.plot.y + pane.plot.h / 2.0;
+    c.pointer_move(c.chart_x(gutter + 200.0), y);
+    let frame = c.render(NOW).clone();
+    let left = c.pinned_scale(pane.group, index(&c), "p1").unwrap();
+    let want = c.format_value(Group::Formula(0), left.price(f64::from(y)));
+    assert!(frame.texts.iter().any(|t| t.x < gutter && t.text == want), "the crosshair's value on the left scale: {want}");
+    let right = c.format_value(Group::Formula(0), pane.scale.price(f64::from(y)));
+    assert!(frame.texts.iter().any(|t| t.x > c.page_x(c.plot_width()) && t.text == right), "and on the right one: {right}");
+}
+
+#[test]
+fn with_the_axis_left_the_other_side_is_right() {
+    let mut c = chart();
+    c.set_axis_left(true);
+    two_lines(&mut c, "scale\t1\t1\n", false);
+    let pane = own_pane(&c);
+    let (gutter, width) = (c.other_width, c.width);
+    let frame = c.render(NOW).clone();
+    let last = 5e6 + (c.candles().len() - 1) as f64 * 1e4;
+    let tag = c.format_value(Group::Formula(0), last);
+    assert!(frame.texts.iter().any(|t| t.x > width - gutter && t.text == tag && t.y > pane.plot.y), "the spot tag at the right edge");
+    assert!((c.chart_x(c.axis_width + 10.0) - 10.0).abs() < 1e-3, "the plot after the price axis");
+    assert!((c.page_x(c.plot_width() + c.axis_width + 3.0) - (width - gutter + 3.0)).abs() < 1e-3, "the gutter at the right");
+}
+
+#[test]
+fn the_gutter_is_no_price_axis_to_drag() {
+    let mut c = chart();
+    two_lines(&mut c, "scale\t1\t1\n", false);
+    let pane = own_pane(&c);
+    let x = c.chart_x(5.0);
+    assert_eq!(c.zone(x, pane.plot.y + 20.0), Zone::Outside);
+}

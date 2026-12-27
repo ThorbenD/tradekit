@@ -169,6 +169,48 @@ impl Frame {
         }
     }
 
+    /// As `swap_sides`, with a third part: laid out as the plot (`plot` wide), the price axis
+    /// (`axis` wide) and the other side's axis after them, it goes on the page as the other axis,
+    /// the plot and the price axis; or, `axis_first`, as the price axis, the plot and the other axis.
+    pub fn arrange_sides(&mut self, plot: f32, axis: f32, axis_first: bool) {
+        let width = self.width;
+        let other = width - plot - axis;
+        let (dp, da, d_o) = if axis_first { (axis, -plot, 0.0) } else { (other, other, -(plot + axis)) };
+        let shift = move |lo: f32, hi: f32| {
+            let mid = (lo + hi) / 2.0;
+            if lo < 1.0 && hi > width - 1.0 { 0.0 } else if mid < plot { dp } else if mid < plot + axis { da } else { d_o }
+        };
+        let side = |clip: &mut Option<Rect>| {
+            let r = clip.as_mut().filter(|r| r.x >= 1.0 || r.right() <= width - 1.0)?;
+            let d = shift(r.x, r.right());
+            r.x += d;
+            Some(d)
+        };
+        for b in &mut self.batches {
+            let whole = side(&mut b.clip);
+            let (from, to) = (b.first as usize * 2, (b.first + b.count) as usize * 2);
+            for tri in self.positions[from..to].chunks_exact_mut(6) {
+                let d = whole.unwrap_or_else(|| shift(tri[0].min(tri[2]).min(tri[4]), tri[0].max(tri[2]).max(tri[4])));
+                tri[0] += d;
+                tri[2] += d;
+                tri[4] += d;
+            }
+        }
+        for t in &mut self.texts {
+            t.x += side(&mut t.clip).unwrap_or_else(|| {
+                let d = shift(t.x, t.x);
+                // A label the plot's edge cut must not run on into an axis beside it now.
+                if t.x < plot && t.clip.is_none() {
+                    t.clip = Some(Rect { x: dp, y: 0.0, w: plot, h: self.height });
+                }
+                d
+            });
+        }
+        for i in &mut self.icons {
+            i.x += side(&mut i.clip).unwrap_or_else(|| shift(i.x, i.x));
+        }
+    }
+
     fn vertex(&mut self, x: f32, y: f32, c: Color) {
         self.positions.extend_from_slice(&[x, y]);
         self.colors.extend_from_slice(&[c.r, c.g, c.b, c.a]);
