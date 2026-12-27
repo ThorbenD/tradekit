@@ -30,7 +30,7 @@ import { recordable, recordedMarkets, recordedNow, recorderSettings } from '../l
 type FpKit = typeof import('../lib/fp-kit');
 /** The kit once loaded: a chart shown again has it from its first run. */
 let kitLoaded: FpKit | null = null;
-import { FOOTPRINT_EXTRAS, FOOTPRINT_MODES, FOOTPRINT_STATS, footprintStatOn, toggleFootprintStat } from '../workspace/model';
+import { FOOTPRINT_EXTRAS, FOOTPRINT_MODES, FOOTPRINT_STATS, footprintMoreText, footprintStatOn, toggleFootprintStat } from '../workspace/model';
 import { useDismiss } from '../lib/dismiss';
 import { decimalsOf, formatPrice, marketPrice, mostDecimals } from '../lib/format';
 import type { LastPrice } from '../lib/last-price';
@@ -48,6 +48,8 @@ const ScaleMenu = lazy(() => import('../components/ScaleMenu'));
 const PlusMenu = lazy(() => import('../components/PlusMenu'));
 /** The TPO quick settings, loaded the first time they are opened. */
 const TpoMenu = lazy(() => import('../components/TpoMenu'));
+/** The footprint's own settings, likewise. */
+const FootprintMenu = lazy(() => import('../components/FootprintMenu'));
 /** The camera's menu, loaded the first time it opens. */
 const SnapshotMenu = lazy(() => import('../components/SnapshotMenu'));
 import { VenueTag } from '../lib/exchanges';
@@ -397,6 +399,9 @@ function ChartPanelMount(props: ChartPanelProps & { lost: () => void }) {
   /** The rows of the footprint's table to show, open at this x in the panel. */
   const [statsMenu, setStatsMenu] = createSignal<number | null>(null);
   useDismiss(statsMenu, () => setStatsMenu(null));
+  /** The footprint's own settings, open at this x in the panel. */
+  const [footprintMore, setFootprintMore] = createSignal<number | null>(null);
+  useDismiss(footprintMore, () => setFootprintMore(null));
   useDismiss(menu, () => setMenu(null));
   useDismiss(alertMenu, () => setAlertMenu(null));
   /** The drawing a right-click landed on, and where its menu opens. */
@@ -1374,7 +1379,7 @@ function ChartPanelMount(props: ChartPanelProps & { lost: () => void }) {
     send({
       t: 'footprintOptions',
       id: sid,
-      value: [props.panel.footprintMode, props.panel.footprintValueArea, props.panel.footprintStats, props.panel.footprintProfile, props.panel.footprintStatsRow ?? '', FOOTPRINT_STATS.reduce((bits, s, i) => (props.panel.footprintStatsOff?.includes(s.key) ? bits | (1 << i) : bits), 0)]
+      value: [props.panel.footprintMode, props.panel.footprintValueArea, props.panel.footprintStats, props.panel.footprintProfile, props.panel.footprintStatsRow ?? '', FOOTPRINT_STATS.reduce((bits, s, i) => (props.panel.footprintStatsOff?.includes(s.key) ? bits | (1 << i) : bits), 0), footprintMoreText(props.panel)]
         .map((v) => (v === true ? '1' : v === false ? '0' : v))
         .join(';'),
     }),
@@ -2263,6 +2268,21 @@ function ChartPanelMount(props: ChartPanelProps & { lost: () => void }) {
           patchPanel(id, { footprintTicks: Number.isFinite(ticks) && ticks >= 0 ? Math.min(1_000, Math.round(ticks)) : 0 });
         }}
       />
+      <button
+        class="tb"
+        aria-haspopup="menu"
+        aria-expanded={footprintMore() !== null}
+        data-tip="Where the candle stands, what counts as an imbalance, and naked levels"
+        onPointerDown={(e) => e.stopPropagation()}
+        onClick={(e) => {
+          const left = e.currentTarget.getBoundingClientRect().left - bar.getBoundingClientRect().left;
+          setFootprintMenu(null);
+          setStatsMenu(null);
+          setFootprintMore((v) => (v === null ? left : null));
+        }}
+      >
+        <Icon name="settings" size={13} />
+      </button>
     </>
   );
   const isMaximized = () => tabsOf(doc.root, id)?.panels.includes(maximized() ?? '') === true;
@@ -2437,6 +2457,10 @@ function ChartPanelMount(props: ChartPanelProps & { lost: () => void }) {
             </For>
           </div>
         )}
+      </Show>
+
+      <Show when={footprintMore()} keyed>
+        {(left) => <FootprintMenu ref={fitMenu} left={left} panel={props.panel} onChange={(footprintMore) => patchPanel(id, { footprintMore })} onValueArea={(footprintValueArea) => patchPanel(id, { footprintValueArea })} />}
       </Show>
 
       <Show when={snapMenu()}>{(under) => <SnapshotMenu under={under()} keys onPick={(act) => (setSnapMenu(null), capture(act))} onClose={() => setSnapMenu(null)} />}</Show>

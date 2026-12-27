@@ -192,7 +192,7 @@ pub struct Range {
 }
 
 /// The range as [start, end): whole UTC days, the last 30 when none is asked for, `to` never before `from`.
-fn span(q: &Range, now: i64) -> (i64, i64) {
+pub(crate) fn span(q: &Range, now: i64) -> (i64, i64) {
     let day = |ms: i64| ms - ms.rem_euclid(DAY_MS);
     let today = day(now);
     let end = q.to.map_or(today, day) + DAY_MS;

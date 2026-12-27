@@ -1,0 +1,8 @@
+.menu.fpm { width: max-content; min-width: 224px; max-width: calc(100% - 8px); max-height: calc(100% - 29px); overflow-y: auto; }
+.menu.fpm button > span, .fpm-row > span { text-box: trim-both cap alphabetic; }
+.menu.fpm button { height: 24px; }
+.menu.fpm .group button { height: 20px; padding: 0 10px; }
+.fpm-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; height: 26px; padding: 0 8px; font-size: .6875rem; white-space: nowrap; }
+.fpm-row.off { color: var(--dim); }
+.fpm-row input.box { flex: none; width: 84px; height: 20px; text-align: right; }
+@media (pointer: coarse) { .menu.fpm button { height: 34px; } .fpm-row { height: 38px; } .fpm-row input.box { width: 96px; height: 30px; font-size: 1rem; } }

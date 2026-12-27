@@ -883,6 +883,7 @@
   for (const id of ['tc-from', 'tc-to']) $(id).addEventListener('change', () => tcPick(-1));
   async function trading() {
     tradingRead = Date.now();
+    void gateCount();
     const res = await admin(`/api/admin/trade-counts${tcQuery()}`).catch(() => null);
     const body = res?.ok ? await res.json().catch(() => null) : null;
     if (!body) {
@@ -934,6 +935,54 @@
       return [[i], 'tc-bar'];
     };
     $('tc-days').replaceChildren(...(days.length ? days.map((d) => tr([[label(d.day)], [place(d), 'left'], [n(d.fills)], [usd(d.volume)], bar(d)])) : [tr([['No fills in these days.', 'zero', 5]])]));
+  }
+
+  // ---- Gate's own count of what came in under tradoor's channel id, for the same days.
+  let gateAsked = 0;
+  let gateAgain = 0;
+  async function gateCount() {
+    clearTimeout(gateAgain);
+    const asked = ++gateAsked;
+    const res = await admin(`/api/admin/gate-channel${tcQuery()}`).catch(() => null);
+    const body = res?.ok ? await res.json().catch(() => null) : null;
+    // Other days were asked for since.
+    if (asked !== gateAsked) return;
+    if (!body) return set('gc-state', res ? `● the server answered ${res.status}` : '● no answer', 'bad');
+    // Before Gate has answered once there is nothing to show, not noughts.
+    $('gc-on').hidden = !body.configured || !body.readAt;
+    $('gc-off').hidden = body.configured;
+    if (!body.configured) return set('gc-state', '');
+    if (body.reading) set('gc-state', '● reading Gate…', 'warn');
+    else if (body.error) set('gc-state', `● ${body.error}`, 'bad');
+    else set('gc-state', body.readAt ? `● read ${clock(body.readAt)}` : '', 'ok');
+    // Shown again once Gate has been read, while this section is on screen.
+    if (body.reading && tab === 'trading') gateAgain = setTimeout(() => void gateCount(), 3_000);
+
+    const rows = body.sources ?? [];
+    const days = body.days ?? [];
+    const sum = (list, k) => list.reduce((a, r) => a + (r[k] ?? 0), 0);
+    const [volume, fees, rebate, own] = [sum(rows, 'volume'), sum(rows, 'fees'), sum(rows, 'rebate'), sum(days, 'ownVolume')];
+    const share = (a, b) => (b > 0 ? `${((100 * a) / b).toFixed(1)}%` : '–');
+    const stat = (id, value, text, sub) => {
+      set(`gc-${id}`, text);
+      $(`gc-${id}`).classList.toggle('none', !value);
+      set(`gc-${id}-sub`, sub);
+    };
+    const withToday = tcDays !== 1 && (body.to ?? 0) >= Date.now() - (Date.now() % DAY);
+    stat('rebate', rebate, usd(rebate), `${withToday ? `${usd(body.rebateToday)} today · ` : ''}${usd(body.rebateEver)} since the start`);
+    stat('volume', volume, usd(volume), withToday ? `${usd(body.volumeToday)} today` : '');
+    stat('fees', fees, usd(fees), fees > 0 ? `${share(rebate, fees)} of them paid back` : '');
+    stat('traders', body.traders, n(body.traders), `${n(sum(rows, 'trades'))} trades`);
+    set('gc-check', own > 0 ? `tradoor counted ${usd(own)} on Gate in these days; Gate’s own count is ${share(volume, own)} of that.` : 'tradoor counted no volume on Gate in these days.');
+    const dim = (v, text) => [text ?? n(v), v ? '' : 'zero'];
+    const name = (s) => s.charAt(0).toUpperCase() + s.slice(1);
+    $('gc-rows').replaceChildren(
+      ...(rows.length ? rows.map((r) => tr([[name(r.source)], dim(r.traders), dim(r.trades), dim(r.volume, usd(r.volume)), dim(r.fees, usd(r.fees)), dim(r.rebate, usd(r.rebate))])) : [tr([['Gate has no trades in these days.', 'zero', 6]])]),
+    );
+    const label = (ms) => new Date(ms).toLocaleDateString('en-GB', { weekday: 'short', day: '2-digit', month: 'short', timeZone: 'UTC' });
+    $('gc-days').replaceChildren(
+      ...(days.length ? days.map((d) => tr([[label(d.day)], dim(d.trades), dim(d.volume, usd(d.volume)), dim(d.ownVolume, usd(d.ownVolume)), dim(d.fees, usd(d.fees)), dim(d.rebate, usd(d.rebate))])) : [tr([['No trades in these days.', 'zero', 6]])]),
+    );
   }
 
   // ---- the sections, one shown at a time, kept in the address's #.

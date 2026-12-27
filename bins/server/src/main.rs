@@ -47,6 +47,7 @@ mod long_short;
 mod open_interest;
 mod archive;
 mod funding;
+mod gate_channel;
 mod history_import;
 mod presence;
 mod push;
@@ -347,7 +348,9 @@ async fn main() -> anyhow::Result<()> {
             training::start(work.clone(), doh.clone(), training.clone());
             let presence = presence::Presence::start(&cli.admin_key, work.clone());
             let liq_map = if open_interest.is_some() { Some(liq_map::LiqMap::new(&doh, DataDir::new(&cli.data_dir))?) } else { None };
+            let gate_channel = gate_channel::Channel::start(work.clone(), &doh)?;
             let state = api::AppState {
+                gate_channel,
                 liq_map,
                 screener,
                 econ,

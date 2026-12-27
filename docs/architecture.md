@@ -601,13 +601,21 @@ The chart folds those minutes into its own bars and groups them onto ONE price
 grid for the screen, since a row that does not line up with its neighbour has
 nothing to compare against. A level reads as Split (the two sides apart),
 Delta, Total, Cluster (a bar as long as the level was busy, with its volume
-where it fits) or Ladder (the delta added up from the foot of the bar); the
-candle stays underneath. Every number is written in black or white, whichever
+where it fits), Ladder (the delta added up from the foot of the bar) or
+Two-sided (a bar a side, sold to the left and bought to the right); the candle
+stands at the left of the cells or, on Bid × Ask and Split where asked and on
+Two-sided always, in a gap between the two sides. Every number is written in black or white, whichever
 stands out more from the colour its cell actually shows. A side
-that took two and a half times what the other side took one level away — the
+that took so many times what the other side took one level away — the
 diagonal, since a buyer lifts the offer where a seller hits the bid beneath it
-— is ringed, and three in a row are marked as one run. Each bar outlines the
-rows holding seventy per cent of its volume and rings the one that traded most;
+— is ringed, and so many in a row are marked as one run: two and a half times
+and three rows unless the reader sets their own, and never a side under the
+least they set, else a twenty-fifth of the bar's loudest. A bar's busiest level,
+and each such run, can be carried to the right until a later bar trades in it
+(`Naked` in `crates/render/src/footprint.rs`): worked out bar by bar as they
+close and kept, so a trade costs nothing. Each bar outlines the
+rows holding seventy per cent of its volume and rings the one that traded most,
+either left out where the reader says so;
 its volume and delta are written under it, and every visible bar summed by
 price is drawn against the right edge, each row with what traded there.
 

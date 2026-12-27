@@ -778,6 +778,8 @@ pub struct Chart {
     footprint_options: footprint::Options,
     /// How tall a row of the footprint's table stands.
     footprint_table_row: f32,
+    /// The footprint's levels price has not been back to, where the options ask for them.
+    footprint_naked: footprint::Naked,
     /// The highest and lowest price of every bar held, worked out once the bars change.
     extent: Option<(f64, f64)>,
     /// The bars joined in blocks, for a chart zoomed out past a bar a pixel (`Blocks`).
@@ -919,6 +921,7 @@ impl Chart {
             footprint_shown: false,
             footprint_options: footprint::Options::default(),
             footprint_table_row: footprint::TABLE_ROW,
+            footprint_naked: footprint::Naked::default(),
             extent: None,
             blocks: None,
             precision: 2,
@@ -1079,6 +1082,7 @@ impl Chart {
         let kept = held - cut;
         let appended = kept > 0 && candles.len() > kept && candles[..kept] == self.candles[cut..];
         self.candles = candles;
+        self.footprint_naked.stale();
         self.extent = None;
         self.blocks = None;
         self.times = self.candles.iter().map(|c| c.open_time as f64).collect();
@@ -1630,7 +1634,9 @@ impl Chart {
     /// Volume by price inside each bar: what the page fetched of what the
     /// server recorded, its minutes folded into the bars on screen.
     pub fn set_footprint(&mut self, bars: Vec<footprint::Bar>, grid: f64, fitted: bool) {
-        if self.footprint != bars || self.footprint_grid != grid || self.footprint_fitted != fitted {
+        let same = self.footprint.iter().zip(&bars).take_while(|(a, b)| a == b).count();
+        if same < bars.len().max(self.footprint.len()) || self.footprint_grid != grid || self.footprint_fitted != fitted {
+            self.footprint_naked.keep(same, &bars);
             self.footprint = bars;
             self.footprint_grid = grid;
             self.footprint_fitted = fitted;
@@ -1668,6 +1674,17 @@ impl Chart {
         footprint::row_step(&y, middle, self.footprint_grid, self.footprint_fitted, footprint::row_target(self.time.bar_spacing as f32))
     }
 
+    /// The footprint's untested levels as the bars and the rows now stand; none where they are not asked for.
+    fn refresh_naked(&mut self) {
+        let options = self.footprint_options;
+        let Some(pane) = self.panes.first().filter(|_| (options.naked_poc || options.naked_stacks) && self.footprint_drawn()) else {
+            self.footprint_naked = footprint::Naked::default();
+            return;
+        };
+        let step = self.footprint_step(pane);
+        self.footprint_naked.update(&self.footprint, &self.candles, options, step);
+    }
+
     /// Whether those columns are drawn at all: a chart style, as TPO is. Turned
     /// on, the bars widen to where a cell can carry its number, the newest held
     /// where it is: a footprint zoomed out is stripes nobody can read.
@@ -1682,19 +1699,32 @@ impl Chart {
     }
 
     /// How a level reads — `split`, `delta`, `total`, `cluster`, `ladder` —
-    /// and what else a column carries, as `mode;va;stats;profile;tableRow;hidden`,
-    /// the last a bit for each row of the table left out.
+    /// `sides` — and what else a column carries, as `mode;va;stats;profile;tableRow;hidden;centre;ratio;minimum;stack;naked`:
+    /// `hidden` a bit for each row of the table left out, `naked` one for points
+    /// of control and one for runs of imbalances.
     pub fn set_footprint_options(&mut self, raw: &str) {
         let mut parts = raw.split(';');
-        let on = |part: Option<&str>| part != Some("0");
-        let mut options = footprint::Options {
-            mode: footprint::Mode::parse(parts.next().unwrap_or_default()),
-            value_area: on(parts.next()),
-            stats: if on(parts.next()) { footprint::ALL_ROWS } else { 0 },
-            profile: on(parts.next()),
+        let mode = footprint::Mode::parse(parts.next().unwrap_or_default());
+        // The rest are numbers, each its default where it is left empty or not sent.
+        let mut n = [1.0, 1.0, 1.0, f64::from(footprint::TABLE_ROW), 0.0, 0.0, footprint::IMBALANCE, 0.0, footprint::STACKED as f64, 0.0];
+        for (n, sent) in n.iter_mut().zip(parts) {
+            *n = tradoor_core::format::parse_number(sent).unwrap_or(*n);
+        }
+        let [value_area, stats, profile, row, hidden, centre, ratio, minimum, stack, naked] = n;
+        let options = footprint::Options {
+            mode,
+            value_area: value_area != 0.0,
+            stats: if stats != 0.0 { footprint::ALL_ROWS & !(hidden as u8) } else { 0 },
+            profile: profile != 0.0,
+            centre: centre != 0.0,
+            ratio,
+            minimum,
+            stack: (stack as usize).max(1),
+            naked_poc: naked as u8 & 1 != 0,
+            naked_stacks: naked as u8 & 2 != 0,
+            poc: naked as u8 & 4 == 0,
         };
-        let row = parts.next().and_then(tradoor_core::format::parse_number).map_or(footprint::TABLE_ROW, |v| footprint::table_row(v as f32));
-        options.stats &= !parts.next().and_then(tradoor_core::format::parse_number).map_or(0, |v| v as u8);
+        let row = footprint::table_row(row as f32);
         if self.footprint_options != options || self.footprint_table_row != row {
             self.footprint_options = options;
             self.footprint_table_row = row;
@@ -1729,7 +1759,7 @@ impl Chart {
         let newest = self.newest_time();
         for bar in self.footprint.iter().filter(|bar| bar.time <= newest) {
             let Some(logical) = time_to_logical(&self.times, bar.time as f64) else { continue };
-            let s = footprint::slot(self.time.x(logical) as f32, self.time.bar_spacing as f32);
+            let s = footprint::slot(self.time.x(logical) as f32, self.time.bar_spacing as f32, self.footprint_options.centred());
             if x < s.left || x > s.left + s.width {
                 continue;
             }
@@ -2904,6 +2934,7 @@ impl Chart {
             // Profiles first: the time scale is warped to their widths.
             self.refresh_tpo();
             self.layout();
+            self.refresh_naked();
             if self.total_bars() == 0 {
                 let message = self.message.clone().unwrap_or_else(|| "Loading…".to_string());
                 frame.text(self.width / 2.0, self.height / 2.0, message, self.theme.text, Align::Center, Baseline::Middle, self.theme.font_px, None, None);
@@ -3557,20 +3588,26 @@ impl Chart {
         marks.done(f);
         f.polyline(&closes, line.width.unwrap_or(2.0), line.color.unwrap_or(Color::hex(0x2962ff)));
         if foot {
-            // A thin candle at the left of every slot, the cells beside it: a
-            // bar the server never recorded still says where it went.
+            // A thin candle at the left of every slot, or in its middle, the cells beside
+            // it: a bar the server never recorded still says where it went. One the chart's
+            // own colour would hide, white on white, is outlined in what can be seen.
+            let seen = [t.bear, t.bull].map(|c| (c, c.readable_on(t.background)));
             for i in i0..=i1 {
                 let Some(b) = self.bar(i) else { continue };
-                let s = footprint::slot(self.time.x(i as f64) as f32, self.time.bar_spacing as f32);
+                let s = footprint::slot(self.time.x(i as f64) as f32, self.time.bar_spacing as f32, self.footprint_options.centred());
                 if s.candle_width <= 0.0 {
                     continue;
                 }
                 let sc = &price.scale;
-                let color = if b.close >= b.open { t.bull } else { t.bear };
+                let (color, line) = seen[usize::from(b.close >= b.open)];
                 let (yh, yl, yo, yc) = (sc.y(b.high) as f32, sc.y(b.low) as f32, sc.y(b.open) as f32, sc.y(b.close) as f32);
                 let x = f.snap(s.candle);
-                f.vline(x, yh, yl, 1.0, color);
-                f.crisp_rect(x - s.candle_width / 2.0, yo.min(yc), s.candle_width, (yo - yc).abs().max(1.0), color);
+                f.vline(x, yh, yl, 1.0, line);
+                let (left, top, h) = (x - s.candle_width / 2.0, yo.min(yc), (yo - yc).abs().max(1.0));
+                f.crisp_rect(left, top, s.candle_width, h, color);
+                if line != color {
+                    f.stroke_rect(left, top, s.candle_width, h, 1.0 / f.dpr, line);
+                }
             }
             let x = |l: f64| self.time.x(l) as f32;
             let y = |p: f64| price.scale.y(p) as f32;
@@ -3580,6 +3617,8 @@ impl Chart {
             let newest = self.newest_time();
             let placed: Vec<(f64, &footprint::Bar)> =
                 self.footprint.iter().filter(|bar| bar.time <= newest).filter_map(|bar| time_to_logical(&self.times, bar.time as f64).map(|l| (l, bar))).collect();
+            let live = self.live.map(|l| (self.candles.len(), l.low, l.high));
+            footprint::paint_naked(f, &view, &self.footprint_naked.levels, live, self.footprint_options.profile);
             footprint::paint(f, &view, &placed, self.footprint_options, self.footprint_step(&price));
             // Its top edge lights up when it is about to be taken, or is held.
             if let Some(top) = self.table_top().filter(|_| matches!(self.drag, Drag::Table { .. }) || pointed.table) {
@@ -10028,6 +10067,71 @@ mod tests {
         assert_eq!(c.footprint_at(x, low).map(|cell| (cell.buy, cell.sell)), Some((1.0, 2.0)));
         assert_eq!(c.footprint_at(x, up).map(|cell| (cell.buy, cell.sell)), Some((3.0, 0.5)));
         assert_eq!(c.footprint_at(x - 400.0, low), None, "and a bar away from it is not it");
+    }
+
+    #[test]
+    fn a_footprint_s_options_are_read_as_the_page_writes_them() {
+        let mut c = chart();
+        c.set_footprint_options("split;1;1;1;14;0");
+        let plain = footprint::Options { mode: footprint::Mode::Split, ..footprint::Options::default() };
+        assert_eq!(c.footprint_options, plain, "a chart from before says nothing of the rest: as it was drawn");
+        c.set_footprint_options("split;1;1;1;14;0;;;;;");
+        assert_eq!(c.footprint_options, plain, "nor does one that left them alone");
+        c.set_footprint_options("split;1;1;1;14;0;1;10;250.5;4;3");
+        assert_eq!(c.footprint_options, footprint::Options { centre: true, ratio: 10.0, minimum: 250.5, stack: 4, naked_poc: true, naked_stacks: true, ..plain });
+        c.set_footprint_options("split;1;1;1;14;0;;0;;;2");
+        assert_eq!(c.footprint_options, footprint::Options { ratio: 0.0, naked_stacks: true, ..plain }, "0 marks no imbalance");
+        c.set_footprint_options("split;1;1;1;14;0;;;;;4");
+        assert_eq!(c.footprint_options, footprint::Options { poc: false, ..plain }, "the box round the busiest row left out");
+    }
+
+    #[test]
+    fn a_footprint_s_untested_levels_follow_the_bars_and_go_with_the_option() {
+        let mut c = chart();
+        let (at, bars) = (440usize, c.candles().to_vec());
+        // A row over every bar held but its own: nothing after it trades there.
+        let top = bars.iter().map(|b| b.high).fold(0.0, f64::max).ceil() + 2.0;
+        let own = |price: f64| vec![footprint::Bar { time: bars[at].open_time, levels: vec![(price, 5.0, 1.0)], ..Default::default() }];
+        c.set_footprint(own(top), 1.0, false);
+        c.set_footprint_shown(true);
+        c.render(1_800_000_000_000);
+        assert!(c.footprint_naked.levels.is_empty(), "off until it is asked for");
+        c.set_footprint_options("delta;0;0;0;;;;;;;1");
+        c.render(1_800_000_000_000);
+        assert_eq!(c.footprint_naked.levels, [footprint::Untested { from: at, to: None, low: top, high: top + 1.0, bought: None }]);
+        // Bars put before it move it along; one that trades up there ends it.
+        let hour = bars[1].open_time - bars[0].open_time;
+        let mut more: Vec<Candle> = (1..=5).rev().map(|k| Candle { open_time: bars[0].open_time - k * hour, ..bars[0] }).collect();
+        more.extend(&bars);
+        c.set_candles(more.clone());
+        c.render(1_800_000_000_000);
+        assert_eq!(c.footprint_naked.levels.first().map(|l| (l.from, l.to)), Some((at + 5, None)));
+        more[at + 9].high = top + 0.5;
+        c.set_candles(more);
+        c.render(1_800_000_000_000);
+        assert_eq!(c.footprint_naked.levels.first().map(|l| l.to), Some(Some(at + 9)), "as many bars as before, one of them mended");
+        c.set_footprint(own(top + 5.0), 1.0, false);
+        c.render(1_800_000_000_000);
+        assert_eq!(c.footprint_naked.levels.first().map(|l| (l.low, l.to)), Some((top + 5.0, None)), "the bar read again leaves another");
+        c.set_footprint_options("delta;0;0;0");
+        c.render(1_800_000_000_000);
+        assert!(c.footprint_naked.levels.is_empty(), "turned off, nothing is kept");
+    }
+
+    #[test]
+    fn a_footprint_s_white_candle_on_a_white_chart_is_outlined() {
+        // How much a chart whose candles are one colour writes, on a background of another or the same.
+        let written = |candles: u32| {
+            let mut c = chart();
+            (c.theme.background, c.theme.bull, c.theme.bear) = (Color::hex(0xffffff), Color::hex(candles), Color::hex(candles));
+            let bar = c.candles()[440];
+            c.set_footprint(vec![footprint::Bar { time: bar.open_time, levels: vec![(bar.low.floor(), 5.0, 1.0)], ..Default::default() }], 1.0, false);
+            c.set_footprint_shown(true);
+            let f = c.render(1_800_000_000_000);
+            (f.positions.len(), f.colors.iter().filter(|c| c[..3] == [0x0f; 3]).count())
+        };
+        let ((plain, none), (outlined, black)) = (written(0x2962ff), written(0xffffff));
+        assert!(outlined > plain && black > none, "white on white, a line round each: {plain} {outlined}, {none} {black}");
     }
 
     #[test]

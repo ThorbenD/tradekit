@@ -2,7 +2,7 @@
 /** Moving panels: onto a group, beside it, and among a strip's tabs. */
 import { assertEquals } from 'jsr:@std/assert@1';
 import { addDocked, dockPanel, undock } from './dock.ts';
-import { defaultWorkspace, FOOTPRINT_STATS, footprintStatOn, inDock, movePanel, newPanel, panelTimeframe, removePanel, shares, tabsOf, toggleFootprintStat, validate, type ChartPanelState, type FlowPanelState, type LayoutNode, type SplitNode, type WatchlistPanelState, type WorkspaceDoc } from './model.ts';
+import { defaultWorkspace, FOOTPRINT_STATS, footprintMoreText, footprintStatOn, inDock, movePanel, newPanel, panelTimeframe, removePanel, shares, tabsOf, toggleFootprintStat, validate, type ChartPanelState, type FlowPanelState, type LayoutNode, type SplitNode, type WatchlistPanelState, type WorkspaceDoc } from './model.ts';
 
 const types = (doc: WorkspaceDoc, n: LayoutNode): string => (n.kind === 'tabs' ? `[${n.panels.map((p) => doc.panels[p]!.type).join(',')}]` : `${n.dir}(${n.children.map((c) => types(doc, c)).join(' ')})`);
 const idOf = (doc: WorkspaceDoc, type: string) => Object.values(doc.panels).find((p) => p.type === type)!.id;
@@ -40,6 +40,21 @@ Deno.test('the height dragged on a footprint table comes back with the layout, i
   assertEquals(row(undefined), undefined, 'a chart saved before there was one has none');
   assertEquals(row(500), undefined);
   assertEquals(row('tall'), undefined);
+});
+
+Deno.test('a footprint keeps its own settings, and the chart is told them in the order it reads them', () => {
+  const doc = defaultWorkspace();
+  const chart = Object.values(doc.panels).find((p) => p.type === 'chart')!;
+  const back = (footprintMore: unknown, footprintUnit = 'usd') => validate(JSON.parse(JSON.stringify({ ...doc, panels: { ...doc.panels, [chart.id]: { ...chart, footprintUnit, footprintMore } } })))!.panels[chart.id] as ChartPanelState;
+  assertEquals(footprintMoreText(back(undefined)), ';;;;0', 'left alone, every place is the engine’s default');
+  const all = { centre: true, ratio: 4, minUsd: 250_000, minCoins: 3, stack: 5, nakedPoc: true, nakedStacks: true };
+  assertEquals(back(all).footprintMore, all);
+  assertEquals(footprintMoreText(back(all)), '1;4;250000;5;3');
+  assertEquals(footprintMoreText(back(all, 'coins')), '1;4;3;5;3', 'the least is kept for each of what it can count in');
+  assertEquals(footprintMoreText(back({ pocOff: true })), ';;;;4', 'no box round the busiest row');
+  assertEquals(footprintMoreText(back({ ...all, imbalancesOff: true })), '1;0;250000;5;3', 'off is a ratio of none, the one set kept for when it is on again');
+  assertEquals(back({ centre: 'yes', ratio: 0.2, stack: 90, minUsd: -1, minCoins: 'x', other: 1 }).footprintMore, {}, 'nothing the chart could not draw');
+  assertEquals(back('text').footprintMore, undefined);
 });
 
 Deno.test('the rows of a footprint table hide one by one, and come back with the layout', () => {

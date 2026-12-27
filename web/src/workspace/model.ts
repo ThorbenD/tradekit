@@ -25,6 +25,7 @@ export const FOOTPRINT_MODES: readonly { value: string; label: string }[] = [
   { value: 'total', label: 'Total' },
   { value: 'cluster', label: 'Cluster' },
   { value: 'ladder', label: 'Ladder' },
+  { value: 'sides', label: 'Two-sided' },
 ];
 
 /** What a footprint column carries besides its cells. */
@@ -33,6 +34,40 @@ export const FOOTPRINT_EXTRAS: readonly { key: 'footprintValueArea' | 'footprint
   { key: 'footprintStats', label: 'Stats', tip: 'A table under the bars: each one’s volume, delta, delta %, and the most and least its delta reached, read at each minute’s close. Drag its top edge to make it taller or shorter' },
   { key: 'footprintProfile', label: 'Profile', tip: 'Every visible bar summed by price, against the right edge' },
 ];
+
+/** A footprint's own settings (components/FootprintMenu), each left out while it is at its default. */
+export interface FootprintMore {
+  /** The candle between what was sold and what was bought, where the mode tells the two apart. */
+  centre?: boolean;
+  imbalancesOff?: boolean;
+  /** How many times the other side a side must take to be an imbalance. */
+  ratio?: number;
+  /** The least a side must have traded for that, in what the chart counts in. */
+  minUsd?: number;
+  minCoins?: number;
+  /** Imbalances in a row that make a stack. */
+  stack?: number;
+  /** Points of control and stacks carried on until price is back. */
+  nakedPoc?: boolean;
+  nakedStacks?: boolean;
+  /** No box round each bar's busiest row. */
+  pocOff?: boolean;
+}
+export const FOOTPRINT_LIMITS = { ratio: [1, 100], minUsd: [0, 1e12], minCoins: [0, 1e12], stack: [1, 20] } as const;
+
+function readFootprintMore(raw: unknown): FootprintMore | undefined {
+  if (!isObj(raw)) return undefined;
+  const out: Record<string, unknown> = {};
+  for (const k of ['centre', 'imbalancesOff', 'nakedPoc', 'nakedStacks', 'pocOff']) if (raw[k] === true) out[k] = true;
+  for (const [k, [least, most]] of Object.entries(FOOTPRINT_LIMITS)) if (Number(raw[k]) >= least && Number(raw[k]) <= most) out[k] = Number(raw[k]);
+  return out;
+}
+
+/** The same as the engine reads them (`set_footprint_options`): an empty place is the default. */
+export function footprintMoreText(p: Pick<ChartPanelState, 'footprintUnit' | 'footprintMore'>): string {
+  const m = p.footprintMore ?? {};
+  return [m.centre ? 1 : '', m.imbalancesOff ? 0 : m.ratio, p.footprintUnit === 'usd' ? m.minUsd : m.minCoins, m.stack, (m.nakedPoc ? 1 : 0) + (m.nakedStacks ? 2 : 0) + (m.pocOff ? 4 : 0)].join(';');
+}
 
 /** The rows of that table, top to bottom, as the engine draws them: `TABLE_ROWS` in footprint.rs. */
 export const FOOTPRINT_STATS: readonly { key: string; label: string }[] = [
@@ -130,7 +165,7 @@ export interface ChartPanelState extends PanelBase {
   tpo: string;
   /** Volume by price in place of the candles, where the server records it. */
   footprint: boolean;
-  /** How a footprint level reads: `split`, `delta` or `total`. */
+  /** How a footprint level reads: one of `FOOTPRINT_MODES`. */
   footprintMode: string;
   /** What a footprint counts in: `coins` or `usd`. */
   footprintUnit: string;
@@ -146,6 +181,7 @@ export interface ChartPanelState extends PanelBase {
   footprintStatsOff?: string[];
   /** Every visible bar summed by price, against the right edge. */
   footprintProfile: boolean;
+  footprintMore?: FootprintMore;
   /** TPO options changed from the defaults; see lib/tpo-settings. */
   tpoSettings: Record<string, string>;
   /** Profiles expanded, merged and split by hand, `e=t,t;m=t;s=t`; see lib/tpo-edits. */
@@ -592,6 +628,7 @@ function readPanel(id: string, raw: unknown): Panel | null {
       if (Number.isFinite(row) && row >= 10 && row <= 40) p.footprintStatsRow = row;
       const off = raw.footprintStatsOff;
       if (Array.isArray(off)) p.footprintStatsOff = FOOTPRINT_STATS.map((s) => s.key).filter((k) => off.includes(k));
+      p.footprintMore = readFootprintMore(raw.footprintMore);
       if (isObj(raw.backtest) && JSON.stringify(raw.backtest).length <= 64_000) p.backtest = raw.backtest;
     }
     else p.tpo = '1w';

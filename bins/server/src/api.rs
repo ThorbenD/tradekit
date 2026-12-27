@@ -21,6 +21,8 @@ pub struct AppState {
     pub pool: deadpool_postgres::Pool,
     /// Connections for the work in the background, read here only for the status page.
     pub work: deadpool_postgres::Pool,
+    /// Gate's own count of what comes in under tradoor's channel id; absent without its key.
+    pub gate_channel: Option<Arc<crate::gate_channel::Channel>>,
     /// Who has the site on screen, for the owner's status page.
     pub presence: Arc<crate::presence::Presence>,
     /// What the owner tells every reader, from the status page.
@@ -164,6 +166,7 @@ pub fn router(state: AppState, data_dir: PathBuf, web_dir: Option<PathBuf>) -> R
         .route("/admin/messenger-mode", axum::routing::post(crate::messenger::moderate_mode))
         .route("/admin/status", get(crate::presence::status))
         .route("/admin/trade-counts", get(crate::trade_counts::admin))
+        .route("/admin/gate-channel", get(crate::gate_channel::admin))
         .route("/admin/gate", get(crate::presence::gate))
         .route("/announcement", get(crate::announce::current))
         .route("/admin/announcement", get(crate::announce::read).put(crate::announce::publish).delete(crate::announce::take_down))

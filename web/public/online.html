@@ -172,6 +172,10 @@
   .tc-bar i { display: block; height: 8px; min-width: 2px; background: color-mix(in oklab, var(--bull) 55%, transparent); }
   .tc-bar i.test { background: color-mix(in oklab, var(--warn) 50%, transparent); }
   @media (max-width: 620px) { .tc-split { grid-template-columns: 1fr; } .tc-bar { width: 60px; } .tc-stats b { font-size: 20px; } }
+  /* Gate's own count: as the order system's card, the state beside its name in its own letters. */
+  #gc-state { letter-spacing: 0; text-transform: none; }
+  #gc .tc-table { margin-top: 12px; }
+  #gc a { color: var(--bull); }
   [hidden] { display: none !important; }
 </style>
 </head>
@@ -447,6 +451,34 @@
         <tbody id="tc-rows"><tr><td colspan="8" class="zero">–</td></tr></tbody>
       </table>
       <p class="note">Active, fills, volume, fees and taker: in the days chosen above. Active: still connected, and placed an order through tradoor in those days. Fills, volume and fees keep those of accounts removed since. Taker: the share of fills that took the book's price (the rest waited on it, as a maker).</p>
+    </div>
+    <div class="card" id="gc">
+      <h2>Gate, by its own count <span id="gc-state"></span></h2>
+      <div id="gc-on" hidden>
+        <div class="tc-side real">
+          <div class="tc-stats">
+            <div><span>Paid back to you</span><b id="gc-rebate">–</b><small id="gc-rebate-sub"></small></div>
+            <div><span>Volume</span><b id="gc-volume">–</b><small id="gc-volume-sub"></small></div>
+            <div><span>Fees</span><b id="gc-fees">–</b><small id="gc-fees-sub"></small></div>
+            <div><span>Traders</span><b id="gc-traders">–</b><small id="gc-traders-sub"></small></div>
+          </div>
+        </div>
+        <p class="note" id="gc-check"></p>
+        <table class="days tc-table">
+          <thead><tr><th>market</th><th>traders</th><th>trades</th><th>volume</th><th>fees</th><th>paid back</th></tr></thead>
+          <tbody id="gc-rows"></tbody>
+        </table>
+        <details class="fold">
+          <summary>Each day, UTC</summary>
+          <table class="days tc-table">
+            <thead><tr><th>day</th><th>trades</th><th>volume</th><th>tradoor’s count</th><th>fees</th><th>paid back</th></tr></thead>
+            <tbody id="gc-days"></tbody>
+          </table>
+        </details>
+        <p class="note">For the days chosen above. Gate settles every hour, so the last hour or so is still missing. Its count well under tradoor’s means orders it does not credit; over it, orders from copies of tradoor run elsewhere, or from a browser that has not sent its fills. Fees and what is paid back fall on the day Gate paid; a fee taken in a coin is turned into dollars at Gate’s own rate. Gate does not say what a spot trade’s amount is in: it is read as dollars.</p>
+      </div>
+      <p class="note" id="gc-off" hidden>Not set up. On Gate, signed in to the account your channel id belongs to, make an API v4 key: read-only, no withdrawals, limited to this server’s address. Put it in the server’s .env as TRADOOR_GATE_KEY and TRADOOR_GATE_SECRET, then start the server again.</p>
+      <p class="note"><a href="https://www.gate.com/referral/broker" target="_blank" rel="noopener noreferrer">Gate’s own dashboard</a></p>
     </div>
     <div class="card">
       <h2>Volume a day, UTC</h2>
