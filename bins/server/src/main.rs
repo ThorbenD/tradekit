@@ -49,6 +49,7 @@ mod long_short;
 mod open_interest;
 mod archive;
 mod funding;
+mod funding_check;
 mod volume;
 mod perp_metrics;
 mod history_import;

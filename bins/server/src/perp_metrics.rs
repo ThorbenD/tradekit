@@ -269,7 +269,7 @@ const MERGE: &str = "INSERT INTO perp_minute (coin, time, premium_avg, premium_l
        samples = ARRAY(SELECT CASE WHEN n = 'NaN' THEN o ELSE n END FROM UNNEST(EXCLUDED.samples, perp_minute.samples) AS z(n, o))";
 
 /// Rows in one statement: each coin-minute's eight venues, NaN where a venue had none.
-async fn write(pool: &deadpool_postgres::Pool, rows: &[(String, i64, [Option<Row>; N])]) -> Result<(), String> {
+pub(crate) async fn write(pool: &deadpool_postgres::Pool, rows: &[(String, i64, [Option<Row>; N])]) -> Result<(), String> {
     if rows.is_empty() {
         return Ok(());
     }
@@ -298,6 +298,16 @@ fn okx_wait(k: u32) -> Duration {
 }
 /// OKX's funding is read every this many polls: it moves slowly, and each read is a request a swap.
 const FUNDING_EVERY: u64 = 8;
+/// OKX's funding last read stands for this long: five reads missed, and the rate is no longer the venue's.
+const OKX_FUNDING_FOR: i64 = 10 * MINUTE;
+
+/// OKX's funding rate, period in hours, and when it was read.
+type OkxFunding = (f64, f64, i64);
+
+/// OKX's funding as last read at `read_at`, if still fresh at `now`.
+fn okx_funding_at(last: Option<OkxFunding>, now: i64) -> Option<(f64, f64)> {
+    last.filter(|(_, _, read_at)| now - read_at <= OKX_FUNDING_FOR).map(|(rate, hours, _)| (rate, hours))
+}
 /// A venue that does not list a coin is asked again after this long.
 const UNLISTED_FOR: Duration = Duration::from_secs(3_600);
 
@@ -310,8 +320,8 @@ pub struct Recorder {
     /// so the load on the exchanges is what that list makes it.
     coins: Vec<String>,
     archive: Arc<archive::Archive>,
-    /// OKX's funding last read, per coin and venue: rate and period.
-    okx_funding: Mutex<HashMap<(String, OiVenue), (f64, f64)>>,
+    /// OKX's funding last read, per coin and venue: rate, period, and when read.
+    okx_funding: Mutex<HashMap<(String, OiVenue), OkxFunding>>,
     /// Binance's tether symbols whose funding period is not eight hours.
     binance_periods: Mutex<HashMap<String, f64>>,
     unlisted: crate::unlisted::Unlisted<(String, OiVenue)>,
@@ -347,6 +357,7 @@ impl Recorder {
         tokio::spawn(recorder.clone().poll());
         tokio::spawn(recorder.clone().fill(holding));
         tokio::spawn(recorder.clone().trim());
+        crate::funding_check::Check::start(recorder.pool.clone(), recorder.coins.clone(), doh)?;
         Ok(recorder)
     }
 
@@ -426,7 +437,7 @@ impl Recorder {
                     if funding {
                         let v = self.http.get(&format!("{}/api/v5/public/funding-rate?instId={inst}-SWAP", oi::OKX)).await?;
                         if let (Some(f), Ok(mut all)) = (parse_okx_funding(&v), self.okx_funding.lock()) {
-                            all.insert((name.clone(), venue), f);
+                            all.insert((name.clone(), venue), (f.0, f.1, now_ms()));
                         }
                     }
                     // A swap missing from a whole answer is not listed; no answer at all says nothing.
@@ -434,7 +445,7 @@ impl Recorder {
                         return if marks.is_empty() { Err("OKX marks not read".to_string()) } else { Ok(None) };
                     };
                     let index = self.http.get(&format!("{}/api/v5/market/index-tickers?instId={inst}", oi::OKX)).await?;
-                    let f = self.okx_funding.lock().ok().and_then(|all| all.get(&(name.clone(), venue)).copied());
+                    let f = okx_funding_at(self.okx_funding.lock().ok().and_then(|all| all.get(&(name.clone(), venue)).copied()), now_ms());
                     // OKX counts a thousand-coin contract's index per single coin.
                     parse_okx(Some(mark), &index, f).map(|r| Reading { mark: r.mark * coin.mult, index: r.index * coin.mult, ..r })
                 }
@@ -1297,6 +1308,14 @@ mod tests {
         assert!(unlisted("500 Internal Server Error: null", 0));
         assert!(!unlisted("500 Internal Server Error: null", 1));
         assert!(!unlisted("400 Bad Request: {}", 3));
+    }
+
+    #[test]
+    fn okx_funding_not_read_again_for_ten_minutes_is_no_longer_stored() {
+        let read = Some((0.0001, 8.0, 1_000_000));
+        assert_eq!(okx_funding_at(read, 1_000_000 + 10 * MINUTE), Some((0.0001, 8.0)));
+        assert_eq!(okx_funding_at(read, 1_000_001 + 10 * MINUTE), None, "an old rate is not the venue's: no funding rather than a wrong one");
+        assert_eq!(okx_funding_at(None, 0), None);
     }
 
     #[test]

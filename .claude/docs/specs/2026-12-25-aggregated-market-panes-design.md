@@ -246,6 +246,14 @@ Branch (e1961fc) against the baseline before the new recorders (c7d5f25), both `
   comes out lower: per-venue rates match, but Velo appears to leave Hyperliquid out or give it
   less weight (results.md, 2026-12-27).
 - A comparison with Velo counts as within tolerance where the gap is explained by these two.
+- An hourly funding check (`funding_check.rs`, at :30) reads every venue's running rate again by
+  a second road (the period from next settlement less last settled; Hyperliquid's period from
+  `predictedFundings`) and holds it against the last stored reading. It warns on a venue apart
+  (more than 0.00005 %/h and 20 %), on a rate the venue has and nothing stored, and on a stored
+  rate it could not read again; one summary line an hour. First live runs, 9 coins: 58 agree,
+  0 apart, 14 not listed.
+- OKX's funding, read every two minutes, stands for ten at most: a rate no longer read is not
+  stored as the venue's.
 
 ### 5.6b Load after the review fixes (2026-12-27, details in results.md)
 - Volume and perp metrics keep `TRADOOR_OPEN_INTEREST`'s coins only (Thorben), so the load is
