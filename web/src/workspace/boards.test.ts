@@ -1,0 +1,86 @@
+/// <reference lib="deno.ns" />
+import { assert, assertEquals } from 'jsr:@std/assert@1';
+import { addDesktop, freshLayout } from './desktop-edits.ts';
+import { unpack } from './desktops.ts';
+import { defaultWorkspace, MAX_DESKTOPS, validate, type ChartPanelState, type LayoutNode, type WorkspaceDoc } from './model.ts';
+import { BOARD_LINK, BOARDS, openBoard, VELO8_OI } from './boards.ts';
+
+const board = (id: string) => BOARDS.find((b) => b.id === id)!;
+const placed = (node: LayoutNode): string[] => (node.kind === 'tabs' ? node.panels : node.children.flatMap(placed));
+const fresh = (): WorkspaceDoc => unpack(defaultWorkspace(), null).doc;
+/** The board's charts in the order the layout shows them. */
+const chartsOf = (id: string): ChartPanelState[] => {
+  const { root, panels } = board(id).build();
+  return placed(root).map((p) => panels[p]!).filter((p): p is ChartPanelState => p.type === 'chart');
+};
+const studies = (c: ChartPanelState) => c.studies.split(',');
+const hidden = (c: ChartPanelState) => c.hidden.split(',');
+
+Deno.test('opening a board adds a desktop named after it and leaves the others as they were', () => {
+  const doc = fresh();
+  const before = structuredClone(doc);
+  const got = openBoard(doc, board('swing-btc'));
+  assert(got !== 'full');
+  assertEquals(doc.desktops.length, before.desktops.length + 1);
+  const added = doc.desktops.find((d) => d.id === got)!;
+  assertEquals(added.name, 'Swing BTC');
+  assertEquals([doc.root, doc.panels, doc.sync], [before.root, before.panels, before.sync], 'the desktop on screen and the shared sync untouched');
+  for (const d of before.desktops) assertEquals(doc.desktops.find((x) => x.id === d.id), d);
+});
+
+Deno.test('a board takes the board link to BTC only while no panel anywhere follows that link', () => {
+  const doc = fresh();
+  doc.links[BOARD_LINK] = { market: 'binance-perp:ETHUSDT', timeframe: '1h' };
+  openBoard(doc, board('day-btc'));
+  assertEquals(doc.links[BOARD_LINK].market, 'binance-perp:BTCUSDT', 'a link no one follows is the board’s');
+
+  const used = fresh();
+  const chart = Object.values(used.panels).find((p) => p.type === 'chart')!;
+  chart.link = BOARD_LINK;
+  used.links[BOARD_LINK] = { market: 'binance-perp:ETHUSDT', timeframe: '1h' };
+  openBoard(used, board('day-btc'));
+  assertEquals(used.links[BOARD_LINK].market, 'binance-perp:ETHUSDT', 'a chart already on it keeps its ticker');
+});
+
+Deno.test('ten desktops: a board is refused and nothing changes', () => {
+  const doc = fresh();
+  while (addDesktop(doc, freshLayout(), 1));
+  assertEquals(doc.desktops.length, MAX_DESKTOPS);
+  const before = structuredClone(doc);
+  assertEquals(openBoard(doc, board('swing-btc')), 'full');
+  assertEquals(doc, before);
+});
+
+Deno.test('swing board: a daily chart over its flow and positioning, a 4h chart beside it', () => {
+  const [daily, four] = chartsOf('swing-btc');
+  assertEquals(chartsOf('swing-btc').map((c) => c.timeframe), ['1d', '4h']);
+  assert(chartsOf('swing-btc').every((c) => c.link === BOARD_LINK), 'one ticker for the board');
+  for (const s of [`oi:${VELO8_OI}`, 'fx-tradoor.velofunding:1:1:1:1:1:1:1:1:1:1', 'fx-tradoor.wavetrendmtf', 'vpvr:800:70:24', 'vwaplevels', 'liqmap:5']) assert(studies(daily!).includes(s), `daily holds ${s}`);
+  assert(!hidden(daily!).includes('ema200'), 'the 200 EMA shows');
+  for (const s of ['supertrend:10:3', 'fx-tradoor.velopremium', 'fx-tradoor.veloliquidations', 'fx-tradoor.wavetrendmtf', 'rsi:14', 'macd:12:26:9']) assert(studies(four!).includes(s), `4h holds ${s}`);
+  assert(hidden(four!).includes('macd:12:26:9'), 'MACD there, hidden');
+  assertEquals([daily!.legendShut, four!.legendShut], [false, true]);
+});
+
+Deno.test('day board: a 15m chart with the heatmap, a 5m footprint and a 1h chart for context', () => {
+  const charts = chartsOf('day-btc');
+  assertEquals(charts.map((c) => c.timeframe), ['15m', '5m', '1h']);
+  const [main, footprint, hour] = charts as [ChartPanelState, ChartPanelState, ChartPanelState];
+  assertEquals(main.heat, true);
+  for (const s of ['sessions', 'svp:1', 'vwap:0:1:2', 'liqmap:1', `oi:${VELO8_OI}`, 'fx-tradoor.velofunding', 'fx-tradoor.velopremium', 'fx-tradoor.veloliquidations', 'fx-tradoor.wavetrendmtf']) assert(studies(main).includes(s), `15m holds ${s}`);
+  assertEquals([footprint.footprint, footprint.footprintProfile, footprint.footprintValueArea], [true, true, true]);
+  assert(studies(hour).includes('supertrend:10:3') && !hidden(hour).includes('ema200'), '1h: SuperTrend and the 200 EMA');
+});
+
+Deno.test('every board reads back whole, every panel placed', () => {
+  for (const b of BOARDS) {
+    const doc = fresh();
+    const id = openBoard(doc, b);
+    assert(id !== 'full');
+    const back = validate(JSON.parse(JSON.stringify(doc)))!;
+    const desk = back.desktops.find((d) => d.id === id)!;
+    assert(desk.root && desk.panels, `${b.id} kept its layout`);
+    assertEquals(placed(desk.root).sort(), Object.keys(desk.panels).sort(), `${b.id}: every panel placed`);
+    for (const p of Object.values(desk.panels)) if (p.type === 'chart') assert(p.studies.split(',').length <= 12, `${b.id}: within a chart's twelve studies`);
+  }
+});

@@ -1,0 +1,98 @@
+/**
+ * Boards: a fixed set of charts and indicators for reading the state of a
+ * market, each opened as a desktop of its own from the Layouts menu, so the
+ * desktop in use stays as it is. Swing BTC reads the day and four hours;
+ * Day BTC fifteen minutes beside a five-minute footprint and the hour.
+ *
+ * Every chart of a board follows one link (`BOARD_LINK`): a ticker picked on
+ * one is the board's, while each keeps its timeframe. Links and the sync
+ * switches belong to the whole workspace, so a board only takes its link to
+ * BTC while nothing else follows it, and never changes the sync.
+ *
+ * Indicators that do not exist yet (CVD split, DVOL and basis, HTF levels,
+ * the state strip) are left out, not shown empty; see
+ * .claude/docs/specs/2026-12-27-market-boards-design.md.
+ */
+import { DEFAULT_MARKET } from '../lib/markets';
+import { addDesktop } from './desktop-edits';
+import { bareChart, uid, type ChartPanelState, type LayoutNode, type LinkColor, type Panel, type WorkspaceDoc } from './model';
+
+export interface Board {
+  id: string;
+  name: string;
+  /** What it is, for the menu. */
+  note: string;
+  build(): { root: LayoutNode; panels: Record<string, Panel> };
+}
+
+/** The link a board's charts follow: the one the layouts leave free. */
+export const BOARD_LINK: LinkColor = 'yellow';
+/** Velo's eight derivative venues, chosen explicitly (bit 15) so no saved default widens them. */
+export const VELO8_OI = (1 << 15) | 255;
+
+const OI = `oi:${VELO8_OI}`;
+/** Velo funding: its eight venues, then Scaled Per and View (8 hours and Average); left out, 1 hour and Close. */
+const FUNDING_8H_AVG = 'fx-tradoor.velofunding:1:1:1:1:1:1:1:1:1:1';
+const FUNDING = 'fx-tradoor.velofunding';
+const PREMIUM = 'fx-tradoor.velopremium';
+const LIQUIDATIONS = 'fx-tradoor.veloliquidations';
+const WAVETREND = 'fx-tradoor.wavetrendmtf';
+const SUPERTREND = 'supertrend:10:3';
+const MACD = 'macd:12:26:9';
+
+const split = (dir: 'row' | 'column', sizes: number[], children: LayoutNode[]): LayoutNode => ({ kind: 'split', id: uid('split'), dir, sizes, children });
+const cell = (p: Panel): LayoutNode => ({ kind: 'tabs', id: uid('tabs'), panels: [p.id], active: p.id });
+const byId = (...panels: Panel[]): Record<string, Panel> => Object.fromEntries(panels.map((p) => [p.id, p]));
+
+/** A chart of a board: on its link, at its timeframe, the 200 EMA shown, the ribbon and liquidation bubbles off. */
+function chart(timeframe: string, studies: string[], more: Partial<ChartPanelState> = {}): ChartPanelState {
+  return { ...bareChart({ link: BOARD_LINK, market: DEFAULT_MARKET, timeframe }), studies: studies.join(','), hidden: 'ribbon,liquidations', legendShut: true, ...more };
+}
+
+export const BOARDS: readonly Board[] = [
+  {
+    id: 'swing-btc',
+    name: 'Swing BTC',
+    note: 'The day over open interest, funding and WaveTrend, with its levels and liquidation zones; four hours beside it with premium, liquidations and RSI',
+    build: () => {
+      const daily = chart('1d', ['vwaplevels', 'vpvr:800:70:24', 'liqmap:5', OI, FUNDING_8H_AVG, WAVETREND], { legendShut: false, paneWeights: 'price:4,oi:1,fx0:0.8,fx1:1' });
+      const four = chart('4h', [SUPERTREND, PREMIUM, LIQUIDATIONS, WAVETREND, 'rsi:14', MACD], { hidden: `ribbon,liquidations,${MACD}`, paneWeights: 'price:3,fx0:0.8,fx1:0.8,fx2:1,pct:0.7,macd:0.7' });
+      return { root: split('row', [0.62, 0.38], [cell(daily), cell(four)]), panels: byId(daily, four) };
+    },
+  },
+  {
+    id: 'day-btc',
+    name: 'Day BTC',
+    note: 'Fifteen minutes on the order book heatmap, sessions and their profiles, over open interest, funding, premium, liquidations and WaveTrend; a five-minute footprint and the hour beside it',
+    build: () => {
+      const main = chart('15m', ['sessions', 'svp:1', 'vwap:0:1:2', 'liqmap:1', OI, FUNDING, PREMIUM, LIQUIDATIONS, WAVETREND], { legendShut: false, heat: true, paneWeights: 'price:4,oi:1,fx0:0.7,fx1:0.7,fx2:0.8,fx3:1' });
+      const footprint = chart('5m', [], { footprint: true, footprintProfile: true, footprintValueArea: true });
+      const hour = chart('1h', [SUPERTREND, WAVETREND], { paneWeights: 'price:3,fx0:1' });
+      return { root: split('row', [0.58, 0.42], [cell(main), split('column', [0.6, 0.4], [cell(footprint), cell(hour)])]), panels: byId(main, footprint, hour) };
+    },
+  },
+];
+
+/** Whether any panel on any desktop follows `link`. */
+function followed(doc: WorkspaceDoc, link: LinkColor): boolean {
+  const panels = [doc.panels, ...doc.desktops.map((d) => d.panels ?? {})];
+  return panels.some((ps) => Object.values(ps).some((p) => p.link === link));
+}
+
+/**
+ * `board` as a new desktop at the end of the list, named after it; its id to
+ * switch to, or 'full' at ten desktops with nothing changed. The desktop on
+ * screen and the shared sync stay as they are.
+ */
+export function openBoard(doc: WorkspaceDoc, board: Board, now = Date.now()): string | 'full' {
+  const layout = board.build();
+  const free = !followed(doc, BOARD_LINK);
+  const id = addDesktop(doc, layout, now);
+  if (id === null) return 'full';
+  doc.desktops.find((d) => d.id === id)!.name = board.name;
+  if (free) {
+    const first = Object.values(layout.panels).find((p) => p.type === 'chart');
+    doc.links[BOARD_LINK] = { market: DEFAULT_MARKET, timeframe: first?.timeframe ?? '1h' };
+  }
+  return id;
+}

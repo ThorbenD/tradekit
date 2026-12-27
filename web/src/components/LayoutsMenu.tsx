@@ -17,7 +17,8 @@ import { tradingOpen } from '../trade/present';
 import { toast } from '../lib/toasts';
 import { validate, type WorkspaceDoc } from '../workspace/model';
 import { applyLayout, keepWatchlists, LAYOUTS, watchlists } from '../workspace/presets';
-import { doc, update } from '../workspace/store';
+import { BOARDS, openBoard } from '../workspace/boards';
+import { doc, switchDesktop, update } from '../workspace/store';
 import { tl, tlf } from '../lib/i18n';
 
 /** What a layout file or a saved layout brings: all of it but when it was saved — and the watchlists, which stay the reader's. */
@@ -40,6 +41,19 @@ export function LayoutsMenu(props: { onClose?(): void; inSettings?: boolean }) {
     const preset = LAYOUTS.find((l) => l.id === id)!;
     if (!confirm(tlf('Lay the workspace out as {0}? The layout in use is replaced; save it first to keep it.', tl(preset.name)))) return;
     update((d) => applyLayout(d, preset));
+    done();
+  };
+
+  /** A board on a desktop of its own: the one in use stays as it is. */
+  const board = (id: string) => {
+    const b = BOARDS.find((x) => x.id === id)!;
+    let got: string = 'full';
+    update((d) => void (got = openBoard(d, b)));
+    if (got === 'full') {
+      toast({ tone: 'warn', title: tlf('{0} not opened', tl(b.name)), body: 'Ten desktops are open, the most there can be. Close one first.' });
+      return;
+    }
+    switchDesktop(got);
     done();
   };
 
@@ -120,6 +134,16 @@ export function LayoutsMenu(props: { onClose?(): void; inSettings?: boolean }) {
           <button class="lo-row" onClick={() => pick(l.id)}>
             <span class="lo-name">{l.name}</span>
             <span class="lo-note">{tl(l.note)}</span>
+          </button>
+        )}
+      </For>
+
+      <div class="cap">{tl('Boards')}</div>
+      <For each={BOARDS}>
+        {(b) => (
+          <button class="lo-row" onClick={() => board(b.id)}>
+            <span class="lo-name">{b.name}</span>
+            <span class="lo-note">{tl(b.note)} · {tl('on a desktop of its own')}</span>
           </button>
         )}
       </For>
