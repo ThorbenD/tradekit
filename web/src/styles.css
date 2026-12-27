@@ -1311,6 +1311,7 @@ table.venues tr.off td { color: var(--dim); }
 .dplot-name.indent { padding-left: 21px; }
 .dinput.dwidth { width: 74px; }
 .dinput.dpattern { width: 82px; }
+.dinput.dscale { width: 96px; }
 .dplot-name { white-space: nowrap; }
 .dnote.warn { color: var(--warn); }
 .dsubtabs { flex-shrink: 0; }

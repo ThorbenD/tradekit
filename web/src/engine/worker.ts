@@ -1617,7 +1617,7 @@ class Slot {
         post({ t: 'legend', id: this.id, value: legend });
       }
       const e = this.engine;
-      this.heat?.postMessage([e.visible_from(), e.right_room(), e.bar_time_at(0) ?? NaN, e.bar_time_at(1e9) ?? NaN, e.price_at(0), e.price_at(500), e.price_at(1000), legend.axisX, legend.panes[legend.panes.findIndex((p: { group: string }) => p.group === 'price') + 1]?.top]);
+      this.heat?.postMessage([e.visible_from(), e.right_room(), e.bar_time_at(0) ?? NaN, e.bar_time_at(1e9) ?? NaN, e.price_at(0), e.price_at(500), e.price_at(1000), legend.axisX, legend.panes[legend.panes.findIndex((p: { group: string }) => p.group === 'price') + 1]?.top, legend.plotX]);
       this.askOlderFootprint();
       this.flushEvents();
     }
@@ -1975,6 +1975,10 @@ function handle(msg: ToWorker): void {
       break;
     case 'studyStyles':
       slot.engine.set_styles(msg.value);
+      slot.markMeta();
+      break;
+    case 'studyPanes':
+      slot.engine.set_study_panes(msg.value);
       slot.markMeta();
       break;
     case 'log':

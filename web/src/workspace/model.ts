@@ -7,7 +7,7 @@
  * reconciles, so the tree functions stay plain and testable.
  */
 import { DEFAULT_MARKET, isChartMarket, isMarket, VENUES, type Venue } from '../lib/markets';
-import { readStyles, type StudyStyles } from '../lib/study-style';
+import { readStudyPanes, readStyles, type StudyStyles } from '../lib/study-style';
 import { parseView } from '../lib/chart-view';
 import { FLAGS, isSection, SECTION_NAME_MAX, sectionName } from '../lib/watchlist';
 
@@ -124,6 +124,8 @@ export interface ChartPanelState extends PanelBase {
   legendShut: boolean;
   /** Stoch RSI in a pane of its own rather than in RSI's. */
   pctApart?: boolean;
+  /** Studies moved out of their own pane, `id=price;id=hostId`; see lib/study-style. */
+  studyPanes?: string;
   /** Lower panes folded to their legend's height, by group: `oi,cvd`. */
   paneShut?: string;
   /** The one pane over the others, which fold to their legends. */
@@ -510,6 +512,7 @@ function readPanel(id: string, raw: unknown): Panel | null {
     p.axisLeft = raw.axisLeft === true || undefined;
     p.legendShut = raw.legendShut === true;
     p.pctApart = raw.pctApart === true;
+    p.studyPanes = readStudyPanes(raw.studyPanes);
     p.paneShut = typeof raw.paneShut === 'string' && raw.paneShut.length < 200 ? raw.paneShut : undefined;
     p.paneMax = typeof raw.paneMax === 'string' && raw.paneMax.length < 40 ? raw.paneMax : undefined;
     p.line = raw.line === true;

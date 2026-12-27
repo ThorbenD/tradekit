@@ -522,6 +522,8 @@ class Chart {
     const lead = this.shown[0];
     if (!lead) return;
     ctx.save();
+    // Laid out from the plot's left edge, past an axis on its left.
+    ctx.translate(v[9] ?? 0, 0);
     ctx.beginPath();
     ctx.rect(0, 0, v[7]!, foot);
     ctx.clip();

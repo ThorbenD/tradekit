@@ -18,6 +18,8 @@ export interface Legend {
   cursor: { y: number; price: number } | null;
   /** Where the price axis starts, in CSS pixels from the chart's left. */
   axisX: number;
+  /** Where the plot starts, in the same pixels: past an axis on its left. */
+  plotX: number;
   /** Where the bar under the pointer stands, in the same pixels. */
   barX: number | null;
   /** The alert line under the pointer. */
@@ -352,6 +354,8 @@ export type ToWorker =
   | { t: 'depth'; id: string; bars: number }
   | { t: 'hidden'; id: string; value: string }
   | { t: 'studyStyles'; id: string; value: string }
+  /** Studies moved out of their own pane: `id=price;id=hostId`. */
+  | { t: 'studyPanes'; id: string; value: string }
   | { t: 'log'; id: string; value: number }
   /** A TPO period — `1d`, `london`, `custom`… — drawn as profiles of the loaded bars. Empty: candles. */
   | { t: 'tpo'; id: string; value: string }

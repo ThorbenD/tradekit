@@ -41,6 +41,19 @@ Deno.test('the height dragged on a footprint table comes back with the layout, i
   assertEquals(row('tall'), undefined);
 });
 
+Deno.test('a study moved to another pane comes back with the layout; a layout from before has none', () => {
+  const moved = (saved: unknown) => {
+    const doc = defaultWorkspace();
+    const chart = Object.values(doc.panels).find((p) => p.type === 'chart')!;
+    const back = validate(JSON.parse(JSON.stringify({ ...doc, panels: { ...doc.panels, [chart.id]: { ...chart, studyPanes: saved } } })))!;
+    return (back.panels[chart.id] as ChartPanelState).studyPanes;
+  };
+  assertEquals(moved('rsi:14=price;atr:14=rsi:14'), 'rsi:14=price;atr:14=rsi:14');
+  assertEquals(moved(undefined), undefined);
+  assertEquals(moved('Bad=price'), undefined);
+  assertEquals(moved(12), undefined);
+});
+
 Deno.test('linked charts share a market and keep their own timeframes; a linked side panel goes by the group', () => {
   const d = defaultWorkspace();
   const chart = newPanel('chart', { link: 'green', market: 'binance-perp:BTCUSDT', timeframe: '5m' });

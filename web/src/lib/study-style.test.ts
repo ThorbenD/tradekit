@@ -1,6 +1,6 @@
 /// <reference lib="deno.ns" />
 import { assertEquals } from 'jsr:@std/assert@1';
-import { dropOwner, numberOf, plotStyle, readStyles, renameOwner, replaceStudy, serializeStyles, withLayer, withNumber, withoutLayer, withPlot } from './study-style.ts';
+import { dropOwner, dropStudyPane, numberOf, paneOf, plotStyle, readStudyPanes, readStyles, renameOwner, replaceStudy, serializeStyles, withLayer, withNumber, withoutLayer, withPlot, withStudyPane } from './study-style.ts';
 
 Deno.test('a removed layer stays undrawn and comes back drawn, its settings gone', () => {
   const chart = { hidden: 'ema200,rsi:14', removed: '', studyStyles: { 'ribbon/fast': '9', 'ema200/length': '100' } };
@@ -73,4 +73,38 @@ Deno.test('a line’s value is taken out of the legend and the line stays drawn'
   assertEquals(withPlot(styles, 'rsi:14', 'rsi', { unlisted: false }), {}, 'back at its default, forgotten');
   // The fields before it keep their places, as the engine reads them.
   assertEquals(withPlot(styles, 'rsi:14', 'rsi', { color: '#ff0000', pattern: '2' }), { 'rsi:14/rsi': '#ff0000,,,2,1' });
+});
+
+Deno.test('a line pinned to a scale keeps the fields before it, and an old style reads with none', () => {
+  let s = withPlot({}, 'fx-v:1', 'p1', { scale: '1' });
+  assertEquals(s, { 'fx-v:1/p1': ',,,,,1' });
+  assertEquals(plotStyle(s, 'fx-v:1', 'p1').scale, '1');
+  s = withPlot(s, 'fx-v:1', 'p1', { unlisted: true, pattern: '2' });
+  assertEquals(s, { 'fx-v:1/p1': ',,,2,1,1' });
+  s = withPlot(s, 'fx-v:1', 'p1', { scale: '' });
+  assertEquals(s, { 'fx-v:1/p1': ',,,2,1' }, 'exactly as before the field');
+  assertEquals(plotStyle({ 'ema:50/ema': '#ff0000,2,1,2' }, 'ema:50', 'ema'), { color: '#ff0000', width: '2', off: true, pattern: '2' });
+  assertEquals(plotStyle({ 'ema:50/ema': '#ff0000,2,1,2' }, 'ema:50', 'ema').scale, undefined);
+  assertEquals(withPlot(s, 'fx-v:1', 'p1', { unlisted: false, pattern: '' }), {});
+  assertEquals(readStyles({ 'fx-v:1/p1': ',,,,,2' }), { 'fx-v:1/p1': ',,,,,2' }, 'stored and read back');
+});
+
+Deno.test('a study moved into another pane, and back, and gone', () => {
+  let p = withStudyPane(undefined, 'rsi:14', 'fx-velovolume:1');
+  assertEquals(p, 'rsi:14=fx-velovolume:1');
+  p = withStudyPane(p, 'atr:14', 'price');
+  assertEquals([paneOf(p, 'rsi:14'), paneOf(p, 'atr:14'), paneOf(p, 'ema:50')], ['fx-velovolume:1', 'price', undefined]);
+  assertEquals(withStudyPane(p, 'rsi:14', undefined), 'atr:14=price', 'back in its own pane');
+  assertEquals(dropStudyPane(p, 'fx-velovolume:1'), 'atr:14=price', 'its host removed: no guest left pointing at it');
+  assertEquals(dropStudyPane(p, 'atr:14'), 'rsi:14=fx-velovolume:1');
+  assertEquals(dropStudyPane('rsi:14=price', 'rsi:14'), undefined, 'nothing left: nothing stored');
+  assertEquals(readStudyPanes('rsi:14=price;bad id=price;x=;=y;atr:14=Fx;ema:5=ema:5;cvd=rsi:14'), 'rsi:14=price;cvd=rsi:14');
+  assertEquals(readStudyPanes(7), undefined);
+  assertEquals(readStudyPanes(undefined), undefined);
+});
+
+Deno.test('a study given other parameters keeps its pane and its guests', () => {
+  const panel = { studies: 'rsi:14,atr:14', hidden: '', studyStyles: {}, studyPanes: 'rsi:14=price;atr:14=rsi:14' };
+  assertEquals(replaceStudy(panel, 'rsi:14', 'rsi:21').studyPanes, 'rsi:21=price;atr:14=rsi:21');
+  assertEquals(replaceStudy({ studies: 'rsi:14', hidden: '' }, 'rsi:14', 'rsi:21').studyPanes, undefined);
 });
