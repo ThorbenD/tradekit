@@ -5,7 +5,7 @@ import { createSignal, For, Show } from 'solid-js';
 import { useDismiss } from '../lib/dismiss';
 import { StyleMenu } from './StyleMenu';
 import type { Drawing } from '../lib/api';
-import { KIND_NAMES } from '../lib/drawing-options';
+import { KIND_NAMES, recolored } from '../lib/drawing-options';
 import { defaultStyle, type Style } from '../lib/drawing-style';
 import { Icon } from '../lib/icons';
 import { ColorField } from './ColorField';
@@ -20,7 +20,7 @@ export function DrawingToolbar(props: { drawing: Drawing; onRestyle(patch: Style
     <div class="dtoolbar" onPointerDown={(e) => e.stopPropagation()} onDblClick={(e) => e.stopPropagation()} onContextMenu={(e) => e.stopPropagation()}>
       <span class="name">{tl(KIND_NAMES[d().kind] ?? d().kind)}</span>
       <Show when={!locked() && !['long', 'short', 'text', 'measure'].includes(d().kind)}>
-        <ColorField value={String(d().style.color ?? defaultStyle(d().kind).color ?? '#2962ff')} onChange={(v) => props.onRestyle({ color: v })} title={tl('Line colour')} />
+        <ColorField value={String(d().style.color ?? defaultStyle(d().kind).color ?? '#2962ff')} onChange={(v) => props.onRestyle(recolored(d().kind, d().style, v))} title={tl('Line colour')} />
         <select class="dinput narrow" data-tip="Thickness" value={String(d().style.width ?? defaultStyle(d().kind).width ?? 1.5)} onChange={(e) => props.onRestyle({ width: Number(e.currentTarget.value) })}>
           <For each={[1, 1.5, 2, 3, 4, 6, 8]}>{(w) => <option value={w}>{w}{tl('px')}</option>}</For>
         </select>

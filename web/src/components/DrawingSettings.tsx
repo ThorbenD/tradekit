@@ -12,6 +12,7 @@ import {
   isPosition,
   KIND_NAMES,
   parseLevels,
+  recolored,
   parseProfileLine,
   rememberSize,
   resetDefaultStyle,
@@ -703,7 +704,7 @@ function FibStyle(props: {
       </div>
       <SettingRow label="Use one color">
         <span class="onecolor">
-          <ColorField value={levels().find((l) => l.on)?.color || '#787b86'} title={tl('Use one color')} onChange={(c) => props.merge({ color: c, levels: serializeLevels(levels().map((l) => ({ ...l, color: c }))) })} />
+          <ColorField value={levels().find((l) => l.on)?.color || '#787b86'} title={tl('Use one color')} onChange={(c) => props.merge(recolored('fib', props.style, c))} />
         </span>
       </SettingRow>
       <div class="drow">

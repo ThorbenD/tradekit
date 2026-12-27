@@ -124,6 +124,15 @@ export function parseLevels(raw: unknown, kind: string): Level[] {
   });
 }
 
+/** One colour for a whole drawing. A fib's levels each have a colour of their
+ *  own, and their values are written in it, so they are all set with it. */
+export function recolored(kind: string, style: Style, color: string): Style {
+  const fib = kind === 'fib' || kind === 'fibext';
+  if (!fib && style.tool !== 'fibchannel') return { color };
+  const levels = parseLevels(style.levels, kind);
+  return { color, levels: serializeLevels((fib ? fibSlots(levels) : levels).map((l) => ({ ...l, color }))), ...(fib && style.textColor !== undefined ? { textColor: color } : {}) };
+}
+
 /** One of a volume profile's lines, as the engine reads it: `on,color,width,dash`. */
 export interface ProfileLine {
   on: boolean;
