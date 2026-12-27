@@ -177,3 +177,22 @@ A reading at more decimals, or Velo's funding with one venue at a time, would te
 - against Velo's 312.3K low, within the cursor's accuracy.
 
 Liquidations need the per-venue minutes recorded for ≥ 3 days (Task 3.3), so they were not compared.
+
+**Funding, one venue at a time** (Thorben, 1D close, 09:22 UTC):
+
+| venue(s) | Velo | tradoor, 09:15 bar |
+|---|---|---|
+| Hyperliquid alone | 0.0013 | 0.00125 |
+| Bybit USD alone | 0.0002 | 0.000215 |
+| all eight | 0.0002 | 0.00041 |
+
+The per-venue rates match. The weighted average that fits both of Velo's readings (0.0003 at 09:02, 0.0002 at 09:22) is not tradoor's:
+
+| weighting | 09:00 | 09:15 |
+|---|---|---|
+| tradoor's (one-sided OI) | 0.00047 | 0.00041 |
+| Bybit two-sided | 0.00035 | 0.00030 |
+| without Hyperliquid | 0.00030 | 0.00022 |
+| Bybit two-sided, Hyperliquid at half weight | 0.00027 | 0.00022 |
+
+Only the last two fit both readings. Hyperliquid's +0.00125 %/h is what moves tradoor up.
