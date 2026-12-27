@@ -8,7 +8,7 @@
 //! inside the exchange's own band: so the guard holds on every exchange, and
 //! both sides of a spot order take coins.
 
-use std::cell::{Cell, RefCell};
+use std::cell::{Cell, RefCell, RefMut};
 use std::future::Future;
 use std::rc::{Rc, Weak};
 
@@ -27,6 +27,10 @@ use crate::words::{astray, locked, LOCKED, WATCHING};
 pub trait Desk {
     /// What is so of every account there, before anything is read of it.
     fn begins(&self, _l: &mut Ledger) {}
+    /// An account is there for anyone to see: one with no key is followed too.
+    fn watches(&self) -> bool {
+        false
+    }
     /// Whether the account's stream is up.
     fn streaming(&self, a: &Account) -> bool;
     /// A line opened, and is logged in; or would not, and why (`first`: of a row of tries).
@@ -129,6 +133,8 @@ pub struct Account {
     pub hub: Rc<Hub>,
     pub desk: Box<dyn Desk>,
     pub label: RefCell<String>,
+    /// Its name on the exchange, where it is asked for by that: an address, a number.
+    pub user: Name,
     /// It has a key; else it is only watched.
     trades: Cell<bool>,
     /// The day its key stops, or 0.
@@ -159,6 +165,8 @@ pub struct Account {
     figures_missed: Cell<u32>,
     /// When all of it is read again, a part of the last read not come (or 0); and how many reads in a row missed one.
     unread_until: Cell<f64>,
+    /// How often the kill switch was pressed.
+    pub(crate) halts: Cell<u32>,
     misses: Cell<u32>,
     reading: Cell<bool>,
     read_again: Cell<bool>,
@@ -172,7 +180,7 @@ pub struct Account {
 }
 
 impl Account {
-    pub fn new(hub: Rc<Hub>, id: Name, label: String, trades: bool, until: f64) -> Rc<Account> {
+    pub fn new(hub: Rc<Hub>, id: Name, user: Name, label: String, trades: bool, until: f64) -> Rc<Account> {
         let desk = hub.own.desk();
         let mut ledger = Ledger::new(hub.name());
         desk.begins(&mut ledger);
@@ -182,6 +190,7 @@ impl Account {
             hub,
             desk,
             label: RefCell::new(label),
+            user,
             trades: Cell::new(trades),
             until: Cell::new(until),
             ledger: RefCell::new(ledger),
@@ -200,6 +209,7 @@ impl Account {
             third: Cell::new(false),
             figures_missed: Cell::new(0),
             unread_until: Cell::new(0.0),
+            halts: Cell::new(0),
             misses: Cell::new(0),
             reading: Cell::new(false),
             read_again: Cell::new(false),
@@ -220,6 +230,11 @@ impl Account {
         self.trades.get()
     }
 
+    /// It can be read: with its key, or by anyone.
+    pub fn reads(&self) -> bool {
+        self.trades() || self.desk.watches()
+    }
+
     /// Its positions and open orders were read once.
     pub fn loaded(&self) -> bool {
         self.loaded.get()
@@ -235,12 +250,23 @@ impl Account {
 
     /// Something done to what it holds, and what follows from it done after. Never inside another.
     pub fn keep<T>(&self, run: impl FnOnce(&mut Ledger, &Markets) -> T) -> T {
-        let (out, wants, trails) = {
+        let out = run(&mut self.begin(), &self.hub.markets.borrow());
+        self.follow();
+        out
+    }
+
+    /// The ledger, as of now. Apart from `keep`, which is there once for each use of it.
+    fn begin(&self) -> RefMut<'_, Ledger> {
+        let mut l = self.ledger.borrow_mut();
+        l.now = self.now();
+        l.asks_set_up = self.trades() && !self.stopped();
+        l
+    }
+
+    fn follow(&self) {
+        let (wants, trails) = {
             let l = &mut *self.ledger.borrow_mut();
-            l.now = self.now();
-            l.asks_set_up = self.trades() && !self.stopped();
-            let out = run(l, &self.hub.markets.borrow());
-            (out, std::mem::take(&mut l.wants), l.lag > 0.0)
+            (std::mem::take(&mut l.wants), l.lag > 0.0)
         };
         for w in wants {
             match w {
@@ -252,7 +278,6 @@ impl Account {
                 Want::Undone(what, why) => self.note(Some(what)).tell(self, "refused", why, true),
             }
         }
-        out
     }
 
     /// Something that goes on by itself.
@@ -370,7 +395,7 @@ impl Account {
     }
 
     pub fn subscribe(&self) {
-        if !self.stopped.replace(false) || !self.trades() {
+        if !self.stopped.replace(false) || !self.reads() {
             return;
         }
         self.hub.run.act(Act::Lines { account: self.id.clone(), on: true });
@@ -488,7 +513,7 @@ impl Account {
     }
 
     pub(crate) async fn read_whole(&self) {
-        if !self.trades() {
+        if !self.reads() {
             return;
         }
         if self.reading.get() {
@@ -587,7 +612,8 @@ impl Account {
 
     #[cfg(feature = "checks")]
     pub fn inner(&self) -> String {
-        Row::default().yes("loaded", self.loaded.get()).num("unreadUntil", self.unread_until.get()).yes("reading", self.reading.get()).yes("stopped", self.stopped()).end()
+        let ours = self.ledger.borrow().ours.iter().fold(Row::default(), |row, (name, cid)| row.text(name, cid)).end();
+        Row::default().raw("ours", &ours).yes("loaded", self.loaded.get()).num("unreadUntil", self.unread_until.get()).yes("reading", self.reading.get()).yes("stopped", self.stopped()).end()
     }
 
     #[cfg(feature = "checks")]

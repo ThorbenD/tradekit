@@ -13,7 +13,6 @@ pub const THERE: &str = "Gate has one for the whole position already";
 pub const NO_FUTURES: &str = "This account has no futures account on Gate yet: open one there first";
 pub const NO_ORDER: &str = "Gate has no such order";
 pub const NOT_OPEN: &str = "That order is no longer open";
-pub const HALTED: &str = "Not sent: the kill switch was pressed while it waited its turn";
 /// Its lists may be a moment behind: one not found is asked for once more before it is taken as never there.
 pub const NOT_YET: &str = "Gate does not show this order yet: try again in a moment";
 pub const NO_WORD: &str = "Gate does not say how this order stands";

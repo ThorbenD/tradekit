@@ -7,7 +7,7 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use super::waits::{coins, contracts, Wait};
-use super::words::{self, ended, no_spot, of_price, read, slip_limit, HALTED, NOT_OPEN, NOT_YET, NO_FUTURES, NO_MARGIN, NO_ORDER, NO_WORD, ON_POSITION, THERE};
+use super::words::{self, ended, no_spot, of_price, read, slip_limit, NOT_OPEN, NOT_YET, NO_FUTURES, NO_MARGIN, NO_ORDER, NO_WORD, ON_POSITION, THERE};
 use super::{of, or, Slips, PERPS, SPOT};
 use crate::account::{Account, Desk};
 use crate::figures::{least, most, print, some};
@@ -18,7 +18,7 @@ use crate::ledger::{dir_of, Ledger, Whole};
 use crate::limits::Kind;
 use crate::map::Map;
 use crate::run::{all, pooled, Method, Reply, Soon};
-use crate::words::{gone, no_such, not_now, says, unanswered};
+use crate::words::{gone, no_such, not_now, says, unanswered, HALTED};
 
 /// Its lines: the perpetuals', and spot's.
 const PERP_LINE: usize = 0;

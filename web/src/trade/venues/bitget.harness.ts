@@ -40,7 +40,7 @@ class Core extends AccountConn {
     if (a.do === 'lines' || a.do === 'tell') return;
     if (a.do === 'ready') return reply(true, '');
     if (a.do === 'ask') {
-      const m = JSON.parse(this.hub.own.frame('1', a.op, a.text, () => 0, this.creds) as string);
+      const m = JSON.parse(this.hub.own.frame('1', a.op, a.text, this) as string);
       this.sent.push(m);
       return queueMicrotask(() => reply(true, JSON.stringify(this.answer(m))));
     }

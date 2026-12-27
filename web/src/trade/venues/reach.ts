@@ -14,7 +14,8 @@
  * a page what is public: only what is signed goes that way (`'signed'`).
  *
  * Beside it, what keeps a socket: `Feed`, a public one that follows topics,
- * and `Line`, an account's, whose requests find their answers.
+ * `Line`, an account's, whose requests find their answers, and `Trunk`, one
+ * that is both, for an exchange where every account shares it.
  */
 import { onWake } from '../../engine/reach';
 import type { Link } from '../protocol';
@@ -413,7 +414,7 @@ abstract class Wire<O extends WireOptions> {
 
   private read(raw: unknown) {
     this.heard = Date.now();
-    if (this.o.take?.(String(raw))) return;
+    if (this.takes(String(raw))) return;
     const m = parse(raw);
     const back = this.o.pong?.(String(raw), m);
     if (back !== undefined) this.send(back);
@@ -443,6 +444,10 @@ abstract class Wire<O extends WireOptions> {
     this.lost();
   }
 
+  /** A message as it came, unread: true where that is all there is to do with it. */
+  protected takes(raw: string): boolean {
+    return this.o.take?.(raw) ?? false;
+  }
   protected told(m: any): void {
     this.o.hear(m);
   }
@@ -466,27 +471,167 @@ export class Feed extends Wire<WireOptions & { ask: (on: boolean, topics: string
     this.followed = Date.now();
     const had = this.topics;
     this.topics = next;
-    this.ask(false, [...had].filter((t) => !next.has(t)));
-    this.ask(true, [...next].filter((t) => !had.has(t)));
+    this.say(false, [...had].filter((t) => !next.has(t)));
+    this.say(true, [...next].filter((t) => !had.has(t)));
     if (next.size || this.o.always) this.start();
     else this.stop();
   }
 
   /** `most` of them a message; one that goes `apart` has its own. */
-  private ask(on: boolean, all: string[]) {
+  private say(on: boolean, all: string[]) {
     const topics = this.o.apart ? all.filter((t) => !this.o.apart!(t) || this.send(this.o.ask(on, [t]))) : all;
     for (let i = 0; i < topics.length; i += this.o.most) this.send(this.o.ask(on, topics.slice(i, i + this.o.most)));
   }
 
   protected opened() {
     if (this.o.hello) this.send(this.o.hello);
-    this.ask(true, [...this.topics]);
+    this.say(true, [...this.topics]);
   }
 }
 
 /** What stands for an answer that never came. */
 export interface Lost {
   lost: string;
+}
+
+/** What is asked over a line and waits for its answer there, by the id it was asked with. */
+class Asked {
+  private waiting = new Map<string, (m: any) => void>();
+  private ready!: Promise<void>;
+  private readyNow!: () => void;
+
+  constructor(
+    private name: string,
+    private line: { readonly live: boolean },
+    /** One of them waits no more. */
+    private freed: () => void,
+  ) {
+    this.renew();
+  }
+
+  private renew() {
+    this.ready = new Promise((r) => (this.readyNow = r));
+  }
+
+  get none(): boolean {
+    return !this.waiting.size;
+  }
+
+  /** The line is up, or it is within 100 ms. */
+  async soon(): Promise<boolean> {
+    if (this.line.live) return true;
+    await Promise.race([this.ready, new Promise((r) => setTimeout(r, SOCKET_WAIT_MS))]);
+    return this.line.live;
+  }
+
+  /** One request and its answer: a request that got none may have been taken all the same, so it is never sent again. */
+  ask(id: string, send: () => void): Promise<any> {
+    return new Promise((resolve) => {
+      const timer = setTimeout(() => {
+        if (!this.waiting.delete(id)) return;
+        resolve({ lost: `${this.name} did not answer in 10 s: check the order before sending it again` } satisfies Lost);
+        this.freed();
+      }, ANSWER_MS);
+      this.waiting.set(id, (answer) => (clearTimeout(timer), resolve(answer)));
+      send();
+    });
+  }
+
+  /** An answer: false where nothing was asked under its id. */
+  took(id: string | undefined, m: unknown): boolean {
+    const w = id === undefined ? undefined : this.waiting.get(id);
+    if (!w) return false;
+    this.waiting.delete(id!);
+    w(m);
+    this.freed();
+    return true;
+  }
+
+  up(): void {
+    this.readyNow();
+  }
+
+  /** The line closed: none of them is answered any more. */
+  lost(): void {
+    this.renew();
+    const waiting = [...this.waiting.values()];
+    this.waiting.clear();
+    for (const w of waiting) w({ lost: `The line to ${this.name} closed: check the order before sending it again` } satisfies Lost);
+  }
+}
+
+/** An account's way to its exchange: a line of its own, or its part of the one they all share. */
+export interface Way {
+  readonly live: boolean;
+  start(): void;
+  stop(): void;
+  soon(): Promise<boolean>;
+  ask(id: string, m: unknown): Promise<any>;
+  tell(m: unknown): void;
+}
+
+/** What an account is told of its part of a shared line. */
+export interface Told {
+  link: (l: Link) => void;
+  up: () => void;
+  down: (why: string, first: boolean) => void;
+}
+
+/** One line for all there is: what a feed follows, and the requests of every account beside it. An answer is given as it came, unread. */
+export class Trunk extends Feed {
+  private asked: Asked;
+  private branches = new Set<Told>();
+
+  constructor(private t: ConstructorParameters<typeof Feed>[0] & { name: string; id: (raw: string) => string | undefined }) {
+    super(t);
+    this.asked = new Asked(t.name, this, () => this.mover.take());
+  }
+
+  ask(id: string, m: unknown): Promise<any> {
+    return this.asked.ask(id, () => this.send(m));
+  }
+
+  /** An account's part of it: there from `start` until `stop`. */
+  branch(told: Told): Way {
+    const trunk = this;
+    return {
+      get live() {
+        return trunk.live;
+      },
+      start() {
+        if (trunk.branches.has(told)) return;
+        trunk.branches.add(told);
+        if (trunk.live) (told.link('open'), told.up());
+      },
+      stop: () => void this.branches.delete(told),
+      soon: () => this.asked.soon(),
+      ask: (id, m) => this.ask(id, m),
+      tell: (m) => this.send(m),
+    };
+  }
+
+  protected override takes(raw: string): boolean {
+    return this.asked.took(this.t.id(raw), raw) || super.takes(raw);
+  }
+
+  protected override idle() {
+    return this.asked.none;
+  }
+
+  protected override opened() {
+    super.opened();
+    this.asked.up();
+    for (const b of [...this.branches]) (b.link('open'), b.up());
+  }
+
+  protected override failed(why: string, first: boolean) {
+    for (const b of [...this.branches]) b.down(why, first);
+  }
+
+  protected override lost() {
+    this.asked.lost();
+    for (const b of [...this.branches]) b.link('closed');
+  }
 }
 
 interface LineOptions extends WireOptions {
@@ -500,39 +645,21 @@ interface LineOptions extends WireOptions {
 }
 
 /** An account's socket: opened and logged in by `open`, its requests matched with their answers. */
-export class Line extends Wire<LineOptions> {
+export class Line extends Wire<LineOptions> implements Way {
   protected readonly waits = [5_000, 15_000, 30_000, 60_000];
-  private waiting = new Map<string, (m: any) => void>();
-  private ready!: Promise<void>;
-  private readyNow!: () => void;
+  private asked: Asked;
 
   constructor(o: LineOptions) {
     super(o);
-    this.renew();
+    this.asked = new Asked(o.name, this, () => this.mover.take());
   }
 
-  private renew() {
-    this.ready = new Promise((r) => (this.readyNow = r));
+  soon(): Promise<boolean> {
+    return this.asked.soon();
   }
 
-  /** Logged in, or it is within 100 ms. */
-  async soon(): Promise<boolean> {
-    if (this.live) return true;
-    await Promise.race([this.ready, new Promise((r) => setTimeout(r, SOCKET_WAIT_MS))]);
-    return this.live;
-  }
-
-  /** One request and its answer: a request that got none may have been taken all the same, so it is never sent again. */
   ask(id: string, m: unknown): Promise<any> {
-    return new Promise((resolve) => {
-      const timer = setTimeout(() => {
-        if (!this.waiting.delete(id)) return;
-        resolve({ lost: `${this.o.name} did not answer in 10 s: check the order before sending it again` } satisfies Lost);
-        this.mover.take();
-      }, ANSWER_MS);
-      this.waiting.set(id, (answer) => (clearTimeout(timer), resolve(answer)));
-      this.send(m);
-    });
+    return this.asked.ask(id, () => this.send(m));
   }
 
   tell(m: unknown): void {
@@ -540,20 +667,15 @@ export class Line extends Wire<LineOptions> {
   }
 
   protected override told(m: any) {
-    const id = this.o.id(m);
-    const w = id === undefined ? undefined : this.waiting.get(id);
-    if (!w) return this.o.hear(m);
-    this.waiting.delete(id!);
-    w(m);
-    this.mover.take();
+    if (!this.asked.took(this.o.id(m), m)) this.o.hear(m);
   }
 
   protected override idle() {
-    return !this.waiting.size;
+    return this.asked.none;
   }
 
   protected opened() {
-    this.readyNow();
+    this.asked.up();
     this.o.up?.();
   }
 
@@ -562,10 +684,7 @@ export class Line extends Wire<LineOptions> {
   }
 
   protected override lost() {
-    this.renew();
-    const waiting = [...this.waiting.values()];
-    this.waiting.clear();
-    for (const w of waiting) w({ lost: `The line to ${this.o.name} closed: check the order before sending it again` } satisfies Lost);
+    this.asked.lost();
   }
 }
 

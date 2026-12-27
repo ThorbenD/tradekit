@@ -1,8 +1,10 @@
 //! What a refusal means, read from its words: each exchange has its own, and so
 //! have the browser's failed requests.
 
-pub const WATCHING: &str = "Watching only: this account has no API key";
+pub const WATCHING: &str = "Watching only: this account has no key";
 pub const LOCKED: &str = "The keys are locked: unlock them to trade";
+/// The kill switch pressed after an order was asked for, and before it went out: it stays here.
+pub const HALTED: &str = "Not sent: the kill switch was pressed before it went out";
 /// The kill switch pressed before spot orders were read: what it could not cancel is said, never taken for done.
 pub const SPOT_UNREAD: &str = "Its spot orders are not read yet, none of them was cancelled. Try again in a moment";
 pub const USDC_UNREAD: &str = "Its positions priced in USDC are not read yet, none of them was closed. Try again in a moment";

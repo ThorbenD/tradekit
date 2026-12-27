@@ -11,7 +11,7 @@ use crate::kinds::{is_spot, Ask, Child, ChildNow, Held, Leg, Legs, Look, Market,
 use crate::ledger::Whole;
 use crate::limits::{guard, is_partial, market_bound, partial_size, spot_refusal, tpsl_of, Exit, Floor, Kind, SPOT_REDUCE};
 use crate::run::{all, Over, Soon};
-use crate::words::{gone, no_such, not_now, unanswered};
+use crate::words::{gone, no_such, not_now, unanswered, HALTED};
 
 /// An entry's position is shown by the account's stream within this, and looked for so often.
 const FILLED_MS: f64 = 1_000.0;
@@ -137,10 +137,14 @@ impl Account {
         if let Some(no) = cannot {
             return Err(no);
         }
+        let halts = self.halts.get();
         let book = match self.hub.best(&req.coin).await {
             Ok(b) => Some(b),
             Err(_) => self.hub.markets.borrow().best(&req.coin),
         };
+        if self.halts.get() != halts {
+            return Err(HALTED.into());
+        }
         // No more than there is to reduce: an exchange may refuse the whole order for it.
         let any = req.reduce_only && self.desk.reduces_any();
         let held = if req.reduce_only && !any { self.ledger.borrow().positions.values().filter(|p| p.coin == req.coin && (p.size < 0.0) == req.buy).fold(0.0, |s, p| s + p.size.abs()) } else { 0.0 };
@@ -189,6 +193,9 @@ impl Account {
     /// A client order id of tradoor's own: letters and digits, 32 at most. A market order's has an x after the mark: it
     /// goes as a limit, and the exchange calls it a limit; this is how tradoor knows it again, after a refresh too.
     pub fn client_id(&self, market: bool) -> Name {
+        if let Some(id) = self.hub.own.own_id(&self.hub.run, market) {
+            return id;
+        }
         let mut id = format!("{}{}", self.hub.own.prefix(), if market { "tdx" } else { "td" });
         base36(&mut id, self.now().max(0.0) as u64);
         base36(&mut id, self.hub.run.chance().into());
@@ -201,6 +208,11 @@ impl Account {
     fn under_way(&self, r: &Ref) -> Option<Over> {
         let name = name_of(r);
         self.shifting.borrow().get(&name).cloned().or_else(|| self.sending.borrow().get(&name).filter(|_| r.order.is_none()).map(|s| s.1.clone()))
+    }
+
+    /// Whether it is on its way to another price.
+    pub(crate) fn moving(&self, r: &Ref) -> bool {
+        self.shifting.borrow().has(&name_of(r))
     }
 
     /// An order as it is by now: moved, some exchanges have it under another id.
@@ -377,16 +389,19 @@ impl Account {
     /// The TP / SL that covers all of a position: set as the whole one's, or else a part that has come to be all of it.
     pub(crate) fn whole_legs(&self, p: &Held) -> Legs {
         let mut there = Legs::default();
-        for (id, o) in self.ledger.borrow().open.iter() {
-            if o.coin != p.coin || o.trigger.is_none() || !o.reduce_only || o.buy != (p.size < 0.0) || is_partial(o.size, o.of_position, p.size) {
-                continue;
-            }
-            let leg = if o.takes_profit() { &mut there.tp } else { &mut there.sl };
-            if leg.as_ref().is_none_or(|l| o.of_position && !l.order.of_position) {
-                *leg = Some(Leg { id: id.clone(), order: o.clone() });
+        for l in self.whole_exits(p) {
+            let leg = if l.order.takes_profit() { &mut there.tp } else { &mut there.sl };
+            if leg.as_ref().is_none_or(|was| l.order.of_position && !was.order.of_position) {
+                *leg = Some(l);
             }
         }
         there
+    }
+
+    /// Every TP and SL there is for the whole of a position: more than one of a kind where the exchange takes that.
+    pub(crate) fn whole_exits(&self, p: &Held) -> Vec<Leg> {
+        let is = |o: &Order| o.coin == p.coin && o.trigger.is_some() && o.reduce_only && o.buy == (p.size < 0.0) && !is_partial(o.size, o.of_position, p.size);
+        self.ledger.borrow().open.iter().filter(|(_, o)| is(o)).map(|(id, o)| Leg { id: id.clone(), order: o.clone() }).collect()
     }
 
     /// The position's TP or SL (or both): for all of it, taking the place of the one there; or, with a `share`, a part
@@ -445,7 +460,7 @@ impl Account {
 
     pub async fn history(&self) -> Vec<Past> {
         let mut list = self.ledger.borrow().closed.clone();
-        if self.trades() {
+        if self.reads() {
             for p in self.desk.past(self).await {
                 match list.iter_mut().find(|x| x.order.oid == p.order.oid) {
                     Some(x) => *x = p,

@@ -71,21 +71,24 @@ export interface Creds {
   p?: string;
 }
 
-/** An account's key for one use: read, parsed, and its bytes wiped. */
-export async function credsOf(env: Env, account: string, quiet = false): Promise<Creds> {
+/** An account's key for one use: read, used there and then, and its bytes wiped. */
+export async function withKey<T>(env: Env, account: string, quiet: boolean, use: (key: Uint8Array) => T): Promise<T> {
   let raw: Uint8Array | null;
   try {
     raw = await env.secret(account, quiet);
   } catch {
     throw new Error('The keys are locked: unlock them to trade');
   }
-  if (!raw) throw new Error('This account has no API key');
+  if (!raw) throw new Error('This account has no key');
   try {
-    return JSON.parse(new TextDecoder().decode(raw)) as Creds;
+    return use(raw);
   } finally {
     raw.fill(0);
   }
 }
+
+/** The same for an API key, parsed. */
+export const credsOf = (env: Env, account: string, quiet = false): Promise<Creds> => withKey(env, account, quiet, (raw) => JSON.parse(new TextDecoder().decode(raw)) as Creds);
 
 /** An answer left as it came, for the order core to read. tradoor's own refusal, `{error}` alone, is read; what is no JSON is none. */
 export function asItCame(text: string): any {

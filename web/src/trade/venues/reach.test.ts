@@ -9,7 +9,7 @@ import { assert, assertEquals, assertMatch, assertRejects } from 'jsr:@std/asser
 import { FakeTime } from 'jsr:@std/testing@1/time';
 import { wake } from '../../engine/reach.ts';
 import type { Env } from './common.ts';
-import { Feed, Line, loggedIn, Reach } from './reach.ts';
+import { Feed, Line, loggedIn, Reach, Trunk } from './reach.ts';
 
 const test = (name: string, fn: () => Promise<void> | void) => Deno.test({ name: `reach: ${name}`, fn, sanitizeOps: false, sanitizeResources: false });
 const env = { say() {}, auth: () => ({ 'x-tradoor-session': 'browser' }), secret: async () => null, activity: () => () => {} } as unknown as Env;
@@ -212,6 +212,38 @@ test('the line’s time shown is never its opening’s, nor its waking’s', asy
   s.say('pong');
   assertEquals([told.length, told[1]! < 100], [2, true]);
   f.stop();
+});
+
+test('one line for the prices and every account: each answer to its own request, and each account told as it opens and closes', async () => {
+  const [one, two] = [socket(), socket()];
+  const list = [one, two];
+  const [heard, told]: [string[], string[]] = [[], []];
+  const t = new Trunk({ name: 'Hyperliquid', open: async () => list.shift()!.ws as unknown as WebSocket, ping, ask: (on, [topic]) => ({ on, topic }), most: 1, always: true, id: (raw) => /"id":(\d+)/.exec(raw)?.[1], take: (raw) => (heard.push(raw), true), hear: () => {} });
+  const account = (who: string) => t.branch({ link: (l) => told.push(`${who} ${l}`), up: () => told.push(`${who} up`), down: (why) => told.push(`${who} ${why}`) });
+  const [a, b] = [account('a'), account('b')];
+  t.start();
+  a.start();
+  await a.soon();
+  assertEquals(told.splice(0), ['a open', 'a up']);
+  // One that comes later finds it open.
+  b.start();
+  b.start();
+  assertEquals(told.splice(0), ['b open', 'b up']);
+  const [mine, its, feed] = [a.ask('1', { id: 1 }), b.ask('2', { id: 2 }), t.ask('3', { id: 3 })];
+  one.say({ channel: 'news' });
+  one.say({ id: 2, ok: 'b' });
+  one.say({ id: 1, ok: 'a' });
+  // As they came, unread.
+  assertEquals([await mine, await its, heard], ['{"id":1,"ok":"a"}', '{"id":2,"ok":"b"}', ['{"channel":"news"}']]);
+  const [late] = [a.ask('4', { id: 4 })];
+  b.stop();
+  one.drop();
+  for (const x of [await feed, await late]) assertMatch(x.lost, /line to Hyperliquid closed: check the order/);
+  assertEquals([told.splice(0), a.live], [['a closed'], false]);
+  await new Promise((r) => setTimeout(r, 1100));
+  // Back, nothing goes twice, and one that has stopped is told nothing.
+  assertEquals([told, a.live, two.sent.filter((m) => m !== 'ping')], [['a open', 'a up'], true, []]);
+  t.stop();
 });
 
 test('a login refused is said in the exchange’s words, and the socket let go', async () => {

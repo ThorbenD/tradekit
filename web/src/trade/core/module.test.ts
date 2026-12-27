@@ -12,7 +12,7 @@ import { midOf, reprice } from '../reprice.ts';
 import { decimals, fixed, onStep, px, pxWithin, qty, restOf, type Market } from '../venues/cex.ts';
 import { rng } from '../venues/cex.world.ts';
 import { guard, isPartial, marketBound, partialSize, spotRefusal, tpslOf, triggerLimit } from '../venues/common.ts';
-import { compiled } from './checks.ts';
+import { compiled, OWN } from './checks.ts';
 import { Core } from './module.ts';
 
 const arg = (k: string, or: number) => Number(Deno.args.find((a) => a.startsWith(`${k}=`))?.slice(k.length + 1) ?? or);
@@ -112,12 +112,22 @@ const QUESTIONS: Record<string, () => [unknown[], unknown]> = {
   },
 };
 
-Deno.test('the module imports nothing', () => {
-  const shipped = new WebAssembly.Module(Deno.readFileSync(new URL('../../wasm/order/order.wasm', import.meta.url)));
-  for (const m of [shipped, compiled()]) assertEquals(WebAssembly.Module.imports(m), []);
-  // The tests' ways into it stay in the tests' build.
+Deno.test('each module imports nothing, knows its own exchange alone and has none of the tests’ ways in', () => {
   const has = (m: WebAssembly.Module) => WebAssembly.Module.exports(m).some((x) => x.name === 'or_check');
-  assertEquals([has(shipped), has(compiled())], [false, true]);
+  assertEquals([WebAssembly.Module.imports(compiled()), has(compiled())], [[], true]);
+  const names = Object.keys(OWN);
+  for (const name of names) {
+    const shipped = new WebAssembly.Module(Deno.readFileSync(new URL(`../../wasm/order/order-${name}.wasm`, import.meta.url)));
+    assertEquals([WebAssembly.Module.imports(shipped), has(shipped)], [[], false]);
+    const knows = (exchange: string) => {
+      try {
+        return !!new Core(shipped, { exchange, network: 'mainnet' }, () => {}, () => {});
+      } catch {
+        return false;
+      }
+    };
+    assertEquals(names.filter(knows), [name]);
+  }
   let no = '';
   try {
     opened('nowhere');

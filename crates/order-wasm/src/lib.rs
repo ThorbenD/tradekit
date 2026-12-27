@@ -1,6 +1,7 @@
-//! The order core (crates/order) in the browser: one exchange on one network
-//! to a copy of this module, so a fault in one leaves the others trading. It
-//! imports nothing, so it cannot reach the page, the network or storage, and
+//! The order core (crates/order) in the browser: a module for each exchange
+//! (`modules/`), so only the ones traded on are downloaded, and a copy of it
+//! for each network, so a fault in one leaves the others trading. It imports
+//! nothing, so it cannot reach the page, the network or storage, and
 //! no key is ever written into it: what is to be signed it hands to the trade
 //! worker, which signs it.
 //!
@@ -9,7 +10,7 @@
 //!
 //! - `or_room(len)`: where to write so many bytes, for the next call alone.
 //! - `or_start(len, a, b)`: opens it, `{"exchange","network"}`, `a` and `b` 64
-//!   bits of chance; 0 for an exchange the core does not know.
+//!   bits of chance; 0 for an exchange that is not this module's.
 //! - `or_ask(now, len)`: something asked, answered with a `done`.
 //! - `or_look(now, len)`: something looked at as it is; its length out.
 //! - `or_feed(now, feed, len)`, `or_line(now, account, line, len)`: a message
@@ -23,6 +24,7 @@
 use std::cell::UnsafeCell;
 
 use tradoor_order::door::Door;
+use tradoor_order::hub::Exchange;
 use tradoor_order::json::Json;
 
 #[derive(Default)]
@@ -78,14 +80,27 @@ pub extern "C" fn or_out() -> *const u8 {
     all().said.as_ptr()
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn or_start(len: usize, a: u32, b: u32) -> u32 {
+/// The module of an exchange: its name and what makes it. All the rest of its doors are here.
+#[macro_export]
+macro_rules! module {
+    ($find:expr) => {
+        #[unsafe(no_mangle)]
+        pub extern "C" fn or_start(len: usize, a: u32, b: u32) -> u32 {
+            $crate::start(len, a, b, $find)
+        }
+    };
+    ($name:literal, $make:expr) => {
+        $crate::module!(|name| (name == $name).then(|| Box::new($make) as _));
+    };
+}
+
+pub fn start(len: usize, a: u32, b: u32, find: impl FnOnce(&str) -> Option<Box<dyn Exchange>>) -> u32 {
     #[cfg(feature = "checks")]
     std::panic::set_hook(Box::new(|p| all().said = p.to_string().into_bytes()));
     let all = all();
     let of = Json::read(All::text(&all.read, len));
     let word = |key: &str| of.as_ref().and_then(|j| j.get(key)).map_or("", Json::text);
-    let door = Door::open(word("exchange"), word("network"), u64::from(a) << 32 | u64::from(b));
+    let door = find(word("exchange")).map(|x| Door::open(x, word("network"), u64::from(a) << 32 | u64::from(b)));
     all.door = door;
     u32::from(all.door.is_some())
 }
@@ -162,12 +177,15 @@ mod tests {
 
     #[test]
     fn it_starts_asks_and_answers() {
-        assert_eq!(or_start(write(r#"{"exchange":"nowhere","network":"mainnet"}"#), 1, 2), 0);
+        use tradoor_order::exchanges::{exchange, Bybit};
+        let bybit = |name: &str| (name == "bybit").then(|| Box::new(Bybit) as _);
+        assert_eq!(start(write(r#"{"exchange":"nowhere","network":"mainnet"}"#), 1, 2, exchange), 0);
+        assert_eq!(start(write(r#"{"exchange":"gate","network":"mainnet"}"#), 1, 2, bybit), 0);
         assert_eq!(or_turn(5.0), 0);
-        assert_eq!(or_start(write(r#"{"exchange":"bybit","network":"mainnet"}"#), 1, 2), 1);
+        assert_eq!(start(write(r#"{"exchange":"bybit","network":"mainnet"}"#), 1, 2, bybit), 1);
         or_ask(10.0, write(r#"{"do":"start","id":7}"#));
         assert!(or_turn(10.0) > 0);
-        assert_eq!(said(), r#"[{"do":"read","id":1,"path":"/v5/market/instruments-info?category=linear&limit=1000"}]"#);
+        assert_eq!(said(), r#"[{"do":"read","id":1,"path":"/v5/market/instruments-info?category=linear&limit=1000","body":""}]"#);
         or_reply(20.0, 1, 0, 0, write("no way there"));
         assert!(or_turn(20.0) > 0);
         assert_eq!(said(), r#"[{"do":"done","id":7,"answer":"no way there"}]"#);

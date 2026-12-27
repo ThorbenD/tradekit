@@ -55,7 +55,10 @@ export const BYBIT: Exchange = {
     ];
   },
 
-  sign: async (c, now, { method, query, body }) => ({ headers: await signedHeaders(c, now, query || body), ...(PARTNER.bybit && method === 'POST' ? { partner: { 'X-Referer': PARTNER.bybit } } : {}) }),
+  async sign(conn, { method, query, body, quiet }) {
+    const c = await conn.creds(quiet);
+    return { headers: await signedHeaders(c, conn.hub.reach.now(), query || body), ...(PARTNER.bybit && method === 'POST' ? { partner: { 'X-Referer': PARTNER.bybit } } : {}) };
+  },
 
-  frame: (id, op, params, now) => `{"reqId":${JSON.stringify(id)},"header":${JSON.stringify({ 'X-BAPI-TIMESTAMP': String(now()), 'X-BAPI-RECV-WINDOW': '5000', ...(PARTNER.bybit ? { Referer: PARTNER.bybit } : {}) })},"op":${JSON.stringify(op)},"args":[${params}]}`,
+  frame: (id, op, params, { hub }) => `{"reqId":${JSON.stringify(id)},"header":${JSON.stringify({ 'X-BAPI-TIMESTAMP': String(hub.reach.now()), 'X-BAPI-RECV-WINDOW': '5000', ...(PARTNER.bybit ? { Referer: PARTNER.bybit } : {}) })},"op":${JSON.stringify(op)},"args":[${params}]}`,
 };

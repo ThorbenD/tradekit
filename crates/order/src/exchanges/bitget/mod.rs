@@ -52,10 +52,12 @@ fn market(i: &Json, spot: bool) -> Option<Market> {
     Some(Market {
         coin: if spot { spot_pair(base) } else if usdc { usdc_perp(base) } else { symbol.strip_suffix("USDT").unwrap_or(symbol).into() },
         symbol: symbol.into(),
+        number: 0,
         grid: Grid {
             tick: or(if spot { 0.0 } else { num(i, "priceMultiplier") }, unit(px_decimals)),
             step: or(if spot { 0.0 } else { num(i, "quantityMultiplier") }, unit(sz_decimals)),
             px_decimals,
+            figures: 0,
             sz_decimals,
             lot: 1.0,
             digits: sz_decimals,

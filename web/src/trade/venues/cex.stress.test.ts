@@ -60,18 +60,21 @@ const fullOf = (x: Exchange, side: Side) => {
 };
 
 /** A refusal that is the right answer to what was asked. */
-const FAIR = /smallest size|already cover|No BTC(-USDC)? position|already past this trigger|wrong side|would have crossed|Not enough free|take profit and the stop on either side|nothing for it to reduce|no position (left )?for this|no such order|smallest order|place it from the position once the entry fills|on that side for it to guard|There is no position$|takes no stop that opens a position|Stop orders on Bitget are not in tradoor|best (bid|ask) is refused here|can only decrease the position|is too small for \w+ to place again/i;
+const FAIR = /smallest size|already cover|No BTC(-USDC)? position|already past this trigger|wrong side|would have crossed|Not enough free|take profit and the stop on either side|nothing for it to reduce|no position for it to reduce|no position (left )?for this|no such order|smallest order|place it from the position once the entry fills|on that side for it to guard|There is no position$|takes no stop that opens a position|Stop orders on Bitget are not in tradoor|best (bid|ask) is refused here|can only decrease the position|is too small for \w+ to place again/i;
 
 async function run(name: Any, seed: number, nature: Nature, steps: number, each: (t: Trip, said: (string | null)[]) => void = () => {}): Promise<string[]> {
   const t = await open(name, seed, nature);
   const { c, x, coin, net, clock, problems, notes, until, price } = t;
   const random = rng(seed ^ 0x5eed);
   const over = new Set<string>();
+  let two = false;
   const rough = nature.lose > 0;
   const g = { ...DEFAULT_GUARDS, maxUsd: 0 };
   const pick = <T>(xs: T[]): T => xs[Math.floor(random() * xs.length)]!;
   const sides = () => SIDES.filter((k) => x.pos[k].size > 0);
-  const away = (up: boolean) => r1(x.mark * (1 + (up ? 1 : -1) * (0.003 + random() * 0.017)));
+  // Hyperliquid takes five figures: whole dollars, here.
+  const px = name === 'hyperliquid' ? Math.round : r1;
+  const away = (up: boolean) => px(x.mark * (1 + (up ? 1 : -1) * (0.003 + random() * 0.017)));
   const spot = t.hub.spotBySymbol.size > 0;
   const kinds = ['entry', 'entry', 'entry', 'exits', 'exits', 'part', 'cancel', 'cancel', 'move', 'move', 'close', 'reduce', 'reduce', 'price', 'price', 'price', 'price', 'kill', 'reread', 'scale', 'stop', 'stopIn', ...(spot ? ['spot', 'spot', 'spotMove'] : [])];
   try {
@@ -90,7 +93,7 @@ async function run(name: Any, seed: number, nature: Nature, steps: number, each:
         const buy = random() < 0.5;
         const market = random() < 0.4;
         const tif = random() < 0.2 ? 'Alo' : 'Gtc';
-        const at = market ? undefined : random() < 0.1 ? r1(x.mark + (buy ? 5 : -5)) : away(!buy);
+        const at = market ? undefined : random() < 0.1 ? px(x.mark + (buy ? 5 : -5)) : away(!buy);
         const size = q8(0.002 * (1 + Math.floor(random() * 10)));
         const [tp, sl] = random() < 0.35 ? [away(buy), away(!buy)] : [];
         return { what: `${buy ? 'buy' : 'sell'} ${size} ${market ? 'market' : `@${at} ${tif}`}${tp ? ` tp ${tp} sl ${sl}` : ''}`, no: c.place({ coin, buy, size, kind: market ? 'market' : 'limit', price: at, tif, ...(tp ? { tp, sl } : {}), guards: g }) };
@@ -154,7 +157,7 @@ async function run(name: Any, seed: number, nature: Nature, steps: number, each:
         const trigger = away(random() < 0.7 ? buy : !buy);
         const limit = random() < 0.4;
         const size = q8(side ? Math.max(0.002, Math.floor((x.pos[side].size / 2) * 1000) / 1000) : 0.004);
-        return { what: `${buy ? 'buy' : 'sell'} stop ${size} at ${trigger}${reduceOnly ? ' reduce' : ''}${limit ? ' limit' : ''}`, no: c.place({ coin, buy, size, kind: limit ? 'stopLimit' : 'stop', trigger, ...(limit ? { price: r1(trigger * (buy ? 1.001 : 0.999)) } : {}), reduceOnly, guards: g }) };
+        return { what: `${buy ? 'buy' : 'sell'} stop ${size} at ${trigger}${reduceOnly ? ' reduce' : ''}${limit ? ' limit' : ''}`, no: c.place({ coin, buy, size, kind: limit ? 'stopLimit' : 'stop', trigger, ...(limit ? { price: px(trigger * (buy ? 1.001 : 0.999)) } : {}), reduceOnly, guards: g }) };
       }
       if (kind === 'price') {
         const to = r1(x.mark * (1 + (random() - 0.5) * 0.03));
@@ -209,12 +212,15 @@ async function run(name: Any, seed: number, nature: Nature, steps: number, each:
       for (const a of acts) said.push(await until(a.no).catch((e) => `threw: ${e.message}`));
       // The pushes and the reads after it land, and a line that dropped is back.
       await clock.advance(rough ? 60_000 : 1_500 + 2 * nature.lag);
+      // Where no server is in between, the network has to let it through again.
+      while (ALONE.includes(name) && net.blocked) await clock.advance(20_000);
       // A read that never came is asked for again, for as long as it takes: it is not lost while tradoor knows of it.
       for (let i = 0; i < 8 && (c.unreadUntil || c.reading || c.spot?.reading); i++) await clock.advance(20_000);
       const no = said.find((v) => v) ?? null;
       const where = `${name} seed ${seed}${nature.hedge ? ' hedge' : ''} step ${step}${what}${no ? ` → "${said.filter(Boolean).join('" "')}"` : ''}`;
-      const tell = (s: string) => problems.push(`${where}: ${s}\n    ${x.log.slice(Number(arg("log") ?? (rough ? -14 : -8))).join(' | ')}${arg('wrote') ? `\n      ${net.wrote.slice(-Number(arg('wrote'))).join('\n      ')}` : ''}`);
-      for (let i = known; i < problems.length; i++) problems[i] = `${where}: ${problems[i]}\n    ${x.log.slice(-8).join(' | ')}`;
+      const came = () => `\n    ${x.log.slice(Number(arg("log") ?? (rough ? -14 : -8))).join(' | ')}${arg('wrote') ? `\n      ${net.wrote.slice(-Number(arg('wrote'))).join('\n      ')}` : ''}`;
+      const tell = (s: string) => problems.push(`${where}: ${s}${came()}`);
+      for (let i = known; i < problems.length; i++) problems[i] = `${where}: ${problems[i]}${came()}`;
       for (const v of said) if (v?.startsWith('threw')) tell(v);
       each(t, said);
       const off = mirror(t);
@@ -230,7 +236,10 @@ async function run(name: Any, seed: number, nature: Nature, steps: number, each:
         const filled = q8(all.reduce((sum, y) => sum + y.filled, 0));
         if (filled > first.first + (rough ? (first.unheard ?? 0) : 0) + 1e-9 && !over.has(cid)) over.add(cid), tell(`an order for ${first.first} filled ${filled}`);
       }
-      for (const side of SIDES) if (fullOf(x, side).most > 1) tell(`more than one TP or SL for the whole ${side}`);
+      // The one before could not be taken off, or it is not known, and that was said: two stand until the next is set.
+      if (ALONE.includes(name) && said.some((v) => v && /one there before could not be cancelled|check the order before/.test(v))) two = true;
+      else if (SIDES.every((side) => fullOf(x, side).most < 2)) two = false;
+      if (!two) for (const side of SIDES) if (fullOf(x, side).most > 1) tell(`more than one TP or SL for the whole ${side}`);
       // A close the book had too little for leaves the rest, and that is said.
       const last = acts.at(-1);
       // Nor is a cancel the exchange refused twice left unsaid, among what else came of it.
@@ -238,7 +247,7 @@ async function run(name: Any, seed: number, nature: Nature, steps: number, each:
       if (last?.kill && !said.some((v) => v && open.test(v)) && said.every((v) => !v || v.split('; ').every((w) => FAIR.test(w))) && !notes.length && (x.pos.long.size || x.pos.short.size || x.orders.size || x.algos.size)) tell(`the kill switch left ${x.pos.long.size}/${x.pos.short.size}, ${x.orders.size} orders, ${x.algos.size} stops`);
       if (rough || acts.length !== 1) continue;
       const a = acts[0]!;
-      if (a.kept && !no && x.pos[a.kept.side].size > 0) {
+      if (a.kept && !no && !two && x.pos[a.kept.side].size > 0) {
         const now = fullOf(x, a.kept.side);
         // One as large as the position does as well, where the exchange refused one for all of it.
         const is = (k: 'tp' | 'sl', at: number | null) => at === null || now[k] === at || (nature.refuse > 0 && [...x.algos.values()].some((o) => o.reduce && o.side === a.kept!.side && o[k]?.trigger === at && o[k]!.size >= x.pos[o.side].size));
@@ -268,7 +277,7 @@ async function run(name: Any, seed: number, nature: Nature, steps: number, each:
     const off = nature.block ? mirror(t) : [];
     if (off.length) problems.push(`${name} seed ${seed}: back on its own lines: ${off.join('; ')}`);
   } catch (e) {
-    problems.push(`${name} seed ${seed}: ${(e as Error).stack}`);
+    problems.push(`${name} seed ${seed}: ${(e as Error).stack}${arg('wrote') ? `\n      ${net.wrote.slice(-Number(arg('wrote'))).join('\n      ')}` : ''}`);
   } finally {
     t.close();
   }
@@ -284,7 +293,9 @@ const KINDS: [string, Partial<Nature>][] = [
 /** Those with a pretend exchange that knows all of this. */
 const SHARED: Any[] = NAMES.filter((name) => name in DIALECTS);
 /** Written anew in the core, not from cex.ts: its random orders run there, and there is no other version to hold it against. */
-const CORE_ONLY: Any[] = ['bitget', 'gate'];
+const CORE_ONLY: Any[] = ['bitget', 'gate', 'hyperliquid'];
+/** Its own way: a coin held one way alone, no server in between, and any number of TP / SL for a whole position. */
+const ALONE: Any[] = ['hyperliquid'];
 for (const name of [...SHARED, ...CORE_ONLY]) {
   const here = <T>(does: () => Promise<T>) => (CORE_ONLY.includes(name) ? onCore(true, does) : does());
   if (arg('only') && arg('only') !== name) continue;
@@ -292,7 +303,7 @@ for (const name of [...SHARED, ...CORE_ONLY]) {
     if (arg('kind') && !what.includes(arg('kind')!)) continue;
     test(`${name} stress, ${what}: what tradoor shows is what the exchange holds, nothing lost unsaid`, async () => {
       const all: string[] = [];
-      for (const hedge of [false, true]) for (let i = 0; i < RUNS; i++) all.push(...(await here(() => run(name, (FROM + i) * 7919 + (hedge ? 1 : 0), { ...CALM, ...OWN[name], ...nature, hedge, tidy: (FROM + i) % 2 === 1, stays: !!OWN[name].stays && (FROM + i) % 3 === 1, usdc: IN_USDC.includes(name) && (FROM + i) % 3 === 0 }, STEPS))));
+      for (const hedge of ALONE.includes(name) ? [false] : [false, true]) for (let i = 0; i < RUNS; i++) all.push(...(await here(() => run(name, (FROM + i) * 7919 + (hedge ? 1 : 0), { ...CALM, ...OWN[name], ...nature, hedge, tidy: (FROM + i) % 2 === 1, stays: !!OWN[name].stays && (FROM + i) % 3 === 1, usdc: IN_USDC.includes(name) && (FROM + i) % 3 === 0 }, STEPS))));
       if (all.length) throw new Error(`${all.length} problems:\n${all.slice(0, Number(arg('show') ?? 12)).join('\n')}`);
     });
   }

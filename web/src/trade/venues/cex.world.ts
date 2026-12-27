@@ -339,7 +339,7 @@ export class Exchange {
     if (!this.pos[side].size) return;
     const [tp, sl] = [o.tp, o.sl];
     o.tp = o.sl = 0;
-    this.sure(() => this.say.attach(side, tp, sl, o.filled));
+    this.sure(() => this.say.attach(side, tp, sl, o.filled, o.cid));
   }
 
   /** What the book takes of an order at once: none, part or all of it. */
@@ -385,7 +385,7 @@ export class Exchange {
     this.rest(o, true);
   }
 
-  private make(o: Omit<Ord, 'id' | 'first' | 'filled' | 'at' | 'upd' | 'state' | 'why' | 'root'> & { id?: string }): Ord {
+  private make(o: Omit<Ord, 'id' | 'first' | 'filled' | 'at' | 'upd' | 'state' | 'why' | 'root'> & { id?: string; root?: Ord }): Ord {
     const made: Ord = { root: null, ...o, first: o.size, id: o.id ?? this.id(), filled: 0, at: this.clock.now, upd: this.clock.now, state: 'open', why: '' };
     this.all.push(made);
     return made;
@@ -487,6 +487,23 @@ export class Exchange {
       this.cross(o);
     }
     if (o.spot) this.say.wallet();
+    this.keep();
+    return null;
+  }
+
+  /** Another in an order's place, under its name: post only, for so much. Would it trade, the first stays or is gone too. */
+  anew(by: { id?: string; cid?: string }, price: number, size: number, crossed: 'refuse' | 'cancel'): Why | null {
+    if (this.no()) return 'chance';
+    const old = this.find(by);
+    if (!old) return 'gone';
+    if (old.buy ? price >= this.ask : price <= this.bid) {
+      if (crossed === 'cancel') this.end(old, 'cross'), this.keep();
+      return 'cross';
+    }
+    this.note(`move ${old.buy ? 'buy' : 'sell'} ${old.size} @${old.price} to ${price} size ${size}`);
+    const { cid, spot, buy, side, reduce, tp, sl } = old;
+    this.end(old, 'moved');
+    this.rest(this.make({ cid, spot, buy, side, reduce, price, size, tif: 'Alo', tp, sl, root: old.root ?? old }));
     this.keep();
     return null;
   }
@@ -606,7 +623,7 @@ export interface Dialect extends Teller {
   /** The line whose address says whose it is: it hears the account from the start. */
   readonly keyed?: string;
   /** An entry's own TP / SL, once it filled so much. */
-  attach(side: Side, tp: number, sl: number, size: number): void;
+  attach(side: Side, tp: number, sl: number, size: number, cid: string): void;
   /** What came over a socket: its answers go through `net.tell`. */
   heard(s: Sock, text: string): void;
   rest(method: string, path: string, query: Record<string, string>, body: any): unknown;
@@ -620,7 +637,7 @@ const RAW = /"#(\d+)"/g;
 const wire = (m: unknown): string => (typeof m === 'string' ? m : JSON.stringify(m).replace(RAW, '$1'));
 
 /** A request without what is new each time: its time, its signature, tradoor's own ids. */
-const plain = (text: string): string => text.replace(/\btdx?[0-9a-z]{9,}|\b\d{13}\b|\b[0-9a-f]{64}\b/g, '');
+const plain = (text: string): string => text.replace(/\btdx?[0-9a-z]{9,}|\b0x7d0a[0-9a-f]{28}|"id":\d+|\b\d{13}\b|\b[0-9a-f]{64}\b/g, '');
 
 export class Net {
   socks = new Set<Sock>();
@@ -752,7 +769,7 @@ export class Net {
     const [random, delay] = [this.x.luck.from(`${what} lost`), () => this.delay(what)];
     // A name the network blocks fails at once; one it does not says so to whoever asks, answer or not.
     if (!url.pathname.startsWith('/api/relay/') && !url.pathname.startsWith('/api/trade/') && (this.blocked || init.mode === 'no-cors')) {
-      return new Promise((resolve, reject) => this.clock.set(() => (this.blocked ? reject(new TypeError('Failed to fetch')) : resolve({ ok: false, status: 0 })), delay()));
+      return new Promise((resolve, reject) => this.clock.set(() => (this.blocked || init.mode !== 'no-cors' ? reject(new TypeError('Failed to fetch')) : resolve({ ok: false, status: 0 })), delay()));
     }
     if (url.pathname.endsWith('/ticket')) return Promise.resolve({ ok: true, status: 200, text: async () => '{"ticket":"t"}', json: async () => ({ ticket: 't' }) });
     if (url.pathname.startsWith('/api/trade/')) {
@@ -762,7 +779,8 @@ export class Net {
     } else if (url.pathname === '/api/relay/rest') url = new URL(url.searchParams.get('url')!);
     return new Promise((resolve, reject) => {
       init.signal?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')));
-      const read = method === 'GET';
+      // Hyperliquid's reads are asked in a body.
+      const read = method === 'GET' || url.pathname === '/info';
       if (!read && random() < nature.miss) return void this.clock.set(() => reject(new TypeError('Failed to fetch')), delay() * 2);
       this.clock.set(() => {
         this.asked.push({ what: `${method} ${url.pathname}`, at: this.clock.now });
@@ -796,6 +814,9 @@ export function put(clock: Clock, net: Net): () => void {
     clock.set(() => abort.abort(), ms);
     return abort.signal;
   };
+  // Ids made up here are the same on every run of one seed.
+  const chance = net.x.luck.from('ids');
+  Object.defineProperty(crypto, 'getRandomValues', { value: (a: Uint8Array | Uint32Array) => (a.forEach((_, i) => (a[i] = Math.floor(chance() * 2 ** 32))), a), configurable: true });
   // Signed for nobody: a signature takes real time, and nothing here reads one.
   for (const [k, v] of Object.entries({ sign: async () => new ArrayBuffer(32), importKey: async () => ({}), digest: async () => new ArrayBuffer(32) })) Object.defineProperty(crypto.subtle, k, { value: v, configurable: true });
   return () => {
@@ -804,6 +825,7 @@ export function put(clock: Clock, net: Net): () => void {
     Date.now = now;
     performance.now = perf;
     AbortSignal.timeout = timeout;
+    delete (crypto as any).getRandomValues;
     for (const k of ['sign', 'importKey', 'digest']) delete (crypto.subtle as any)[k];
   };
 }

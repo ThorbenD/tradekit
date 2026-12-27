@@ -10,6 +10,8 @@ pub struct Grid {
     pub tick: f64,
     pub step: f64,
     pub px_decimals: i32,
+    /// The most figures a price has, where the exchange counts them (5: 44123, 4412.3), whole numbers aside; 0 for any.
+    pub figures: i32,
     pub sz_decimals: i32,
     /// Coins in one of the exchange's units (a contract's on OKX, 1 elsewhere), and the decimals its sizes are written with.
     pub lot: f64,
@@ -43,15 +45,27 @@ impl Grid {
         fixed(self.steps(size) / self.lot, self.digits)
     }
 
+    /// The smallest change of a price around this one.
+    pub fn tick_at(&self, price: f64) -> f64 {
+        if self.figures == 0 || !(price > 0.0) {
+            return self.tick;
+        }
+        // A whole number is taken always, however long it is.
+        let decimals = (0..self.px_decimals).find(|d| price * 10f64.powi(*d) >= 10f64.powi(self.figures - 1)).unwrap_or(self.px_decimals);
+        most(self.tick, 1.0 / 10f64.powi(decimals))
+    }
+
     /// A price as the exchange takes it: the nearest there is.
     pub fn px(&self, price: f64) -> String {
-        fixed(round(price / self.tick) * self.tick, self.px_decimals)
+        let tick = self.tick_at(price);
+        fixed(round(price / tick) * tick, self.px_decimals)
     }
 
     /// A market order's worst price on the grid: rounded towards the book, never past the guard.
     pub fn px_within(&self, price: f64, buy: bool) -> f64 {
-        let n = price / self.tick;
-        round_to(if buy { (n + 1e-9).floor() } else { (n - 1e-9).ceil() } * self.tick, self.px_decimals)
+        let tick = self.tick_at(price);
+        let n = price / tick;
+        round_to(if buy { (n + 1e-9).floor() } else { (n - 1e-9).ceil() } * tick, self.px_decimals)
     }
 
     /// What goes on again of an order taken off to move it, by what its cancel says had filled: 0, too little for one
@@ -66,7 +80,7 @@ impl Grid {
 mod tests {
     use super::*;
 
-    const BTC: Grid = Grid { tick: 0.1, step: 0.001, px_decimals: 1, sz_decimals: 3, lot: 1.0, digits: 3, min_qty: 0.001, min_usd: 5.0 };
+    const BTC: Grid = Grid { tick: 0.1, step: 0.001, px_decimals: 1, figures: 0, sz_decimals: 3, lot: 1.0, digits: 3, min_qty: 0.001, min_usd: 5.0 };
 
     #[test]
     fn a_size_never_grows() {
@@ -82,6 +96,17 @@ mod tests {
     fn a_market_orders_worst_price_stays_inside_the_guard() {
         assert_eq!((BTC.px_within(100.19, true), BTC.px_within(100.11, false)), (100.1, 100.2));
         assert_eq!(BTC.px(100.15), "100.2");
+    }
+
+    #[test]
+    fn a_price_of_five_figures() {
+        // As Hyperliquid takes them: five figures, six decimals less the size's, and any whole number.
+        let g = |px_decimals: i32| Grid { tick: 10f64.powi(-px_decimals), px_decimals, figures: 5, ..BTC };
+        let of = |d: i32, p: f64| g(d).px(p);
+        assert_eq!([of(1, 45_123.46), of(1, 9_876.54), of(1, 123_456.7), of(4, 1.234_567), of(6, 0.001_234_56), of(5, 99.999_6)], ["45123.0", "9876.5", "123457.0", "1.2346", "0.001235", "100.00000"]);
+        assert_eq!([g(1).tick_at(45_000.0), g(1).tick_at(9_999.0), g(4).tick_at(1.2), g(6).tick_at(0.001), g(2).tick_at(150_000.0)], [1.0, 0.1, 0.0001, 0.000_001, 1.0]);
+        // Inside the guard still.
+        assert_eq!((g(1).px_within(45_100.9, true), g(1).px_within(45_100.1, false)), (45_100.0, 45_101.0));
     }
 
     #[test]

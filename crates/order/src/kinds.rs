@@ -62,6 +62,8 @@ pub struct Market {
     pub coin: Name,
     /// The exchange's name for it.
     pub symbol: Name,
+    /// And its number for it, where orders go by that; or 0.
+    pub number: u32,
     pub grid: Grid,
     pub max_leverage: Cell<f64>,
     /// How far from the mark a limit may be, a fraction; 0 where the exchange brings it inside itself.

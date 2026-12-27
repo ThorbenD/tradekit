@@ -4,19 +4,23 @@
  * (crates/order, `checks`). So the same tests hold for both. Never in the app.
  */
 import type { AccountRef, Network } from '../protocol.ts';
+import type { Signer } from '../signer.ts';
 import { BITGET } from './bitget.ts';
 import { BYBIT } from './bybit.ts';
 import { GATE } from './gate.ts';
 import { CoreConn, CoreHub, type Exchange } from './hub.ts';
+import { hyperliquid } from './hyperliquid.ts';
 import type { Act } from './module.ts';
 
 // Deno's own, which the page's type check knows nothing of.
 const { args, readFileSync } = (globalThis as any).Deno;
 
+/** Signs for nobody: what is signed is read, never the signature. */
+const NOBODY = { hyperliquid: () => ({ r: new Uint8Array(32), s: new Uint8Array(32), v: 27 }) } as unknown as Signer;
 /** The exchanges the core runs, and whether the tests at hand are to run on it: `deno test … -- core=rust`. */
-export const OWN: Record<string, Exchange> = { bitget: BITGET, bybit: BYBIT, gate: GATE };
+export const OWN: Record<string, Exchange> = { bitget: BITGET, bybit: BYBIT, gate: GATE, get hyperliquid() { return hyperliquid(async () => NOBODY); } };
 /** A list of markets as each answers with it. */
-const LISTED: Record<string, (rows: unknown[]) => unknown> = { bitget: (data) => ({ code: '00000', data }), bybit: (list) => ({ retCode: 0, result: { list } }), gate: (rows) => rows };
+const LISTED: Record<string, (rows: unknown[]) => unknown> = { bitget: (data) => ({ code: '00000', data }), bybit: (list) => ({ retCode: 0, result: { list } }), gate: (rows) => rows, hyperliquid: (universe) => ({ universe }) };
 let asked = args.includes('core=rust');
 export const onCore = (name: string): boolean => asked && name in OWN;
 /** Run on the core, or on the TypeScript, whatever was asked for. */
@@ -85,6 +89,11 @@ export class AccountConn extends CoreConn {
   }
   set loaded(v: boolean) {
     this.poke('loaded', v);
+  }
+  /** What an order that went in another's place is known by. */
+  get ours() {
+    const ours = this.inner().ours ?? {};
+    return { get: (cid: string): string | undefined => ours[cid] };
   }
   get unreadUntil(): number {
     return this.inner().unreadUntil;

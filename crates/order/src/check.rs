@@ -39,7 +39,7 @@ fn one(q: &[Json]) -> Option<Said> {
     let n = |i: usize| v(i) as i32;
     let yes = |i: usize| q.get(i).is_some_and(Json::yes);
     let book = |i: usize| q.get(i).filter(|b| **b != Json::Null).map(|_| Best { bid: v(i), ask: v(i + 1) });
-    let grid = |i: usize| Grid { tick: v(i), step: v(i + 1), px_decimals: n(i + 2), sz_decimals: n(i + 3), lot: v(i + 4), digits: n(i + 5), min_qty: v(i + 6), min_usd: v(i + 7) };
+    let grid = |i: usize| Grid { tick: v(i), step: v(i + 1), px_decimals: n(i + 2), figures: 0, sz_decimals: n(i + 3), lot: v(i + 4), digits: n(i + 5), min_qty: v(i + 6), min_usd: v(i + 7) };
     let text = |s: Option<String>| s.map_or(Said::Nothing, Said::Text);
     Some(match q.first()?.text() {
         "json" => text(Json::read(q.get(1)?.text()).map(|j| {

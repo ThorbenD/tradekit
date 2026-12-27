@@ -9,7 +9,7 @@ use tradoor_core::sort::insertion_sort_by;
 
 use crate::account::Account;
 use crate::figures::print;
-use crate::json::{num, Json, Row};
+use crate::json::{Json, Row};
 use crate::kinds::{is_spot, rows, Candle, Market, Name};
 use crate::map::{Map, Set};
 use crate::price::Best;
@@ -35,6 +35,19 @@ pub trait Exchange {
     }
     /// The topics that give a market's prices, each with its feed; with `ladder`, its book too.
     fn topics(&self, m: &Market, ladder: bool) -> Vec<(usize, String)>;
+    /// The topics that tell of an account, by its name there, where the public feed carries them; `tickets`, the coins its
+    /// tickets have open.
+    fn account_topics(&self, _user: &str, _tickets: &[Name]) -> Vec<(usize, String)> {
+        Vec::new()
+    }
+    /// Its feed tells a price only as it changes: a coin newly followed is asked for once.
+    fn tells_late(&self) -> bool {
+        false
+    }
+    /// A name for an order in the exchange's own form, where tradoor's (`td…`) is none there.
+    fn own_id(&self, _run: &Run, _market: bool) -> Option<Name> {
+        None
+    }
     /// A feed's message.
     fn heard(&self, hub: &Hub, feed: usize, m: &Json);
     /// A feed is gone, with the prices it gave.
@@ -102,6 +115,8 @@ struct Follows {
     /// The panels' coins and the tickets', and those with a DOM.
     coins: Vec<Name>,
     ladders: Vec<Name>,
+    /// Each ticket's account and coin.
+    tickets: Vec<(Name, Name)>,
     /// Each algo's own.
     wanted: Map<Vec<Name>>,
 }
@@ -134,6 +149,8 @@ const AFRESH_MS: f64 = 10_000.0;
 const LIST_AGAIN_MS: f64 = 30_000.0;
 const BOOKS_MS: f64 = 80.0;
 const DEPTH_MS: f64 = 100.0;
+/// So many coins newly followed are asked for their price at once.
+const FIRST: usize = 12;
 /// The levels a DOM is given, a side.
 const DEEP: usize = 30;
 
@@ -227,12 +244,12 @@ impl Hub {
         }
     }
 
-    /// The markets as the page has them; `tick` too, for the algos that still run beside the core.
+    /// The markets as the page has them.
     pub fn markets_json(&self) -> String {
         let ms = self.markets.borrow();
         rows(ms.by_coin.values().map(|m| {
             let (sz, px) = (f64::from(m.grid.sz_decimals), f64::from(m.grid.px_decimals));
-            Row::default().text("coin", &m.coin).num("szDecimals", sz).num("pxDecimals", px).num("maxLeverage", m.max_leverage.get()).num("minUsd", m.grid.min_usd).num("tick", m.grid.tick)
+            Row::default().text("coin", &m.coin).num("szDecimals", sz).num("pxDecimals", px).num("maxLeverage", m.max_leverage.get()).num("minUsd", m.grid.min_usd)
         }))
     }
 
@@ -242,7 +259,12 @@ impl Hub {
 
     /// Public REST: its text, or the refusal in words.
     pub async fn read(&self, path: String) -> Result<String, String> {
-        let Reply { ok, text, .. } = self.run.ask(|id| Act::Read { id, path }).await;
+        self.posted(path, String::new()).await
+    }
+
+    /// The same, for an exchange that is asked in a body.
+    pub async fn posted(&self, path: String, body: String) -> Result<String, String> {
+        let Reply { ok, text, .. } = self.run.ask(|id| Act::Read { id, path, body }).await;
         if ok { Ok(text) } else { Err(text) }
     }
 
@@ -265,7 +287,7 @@ impl Hub {
 
     // ---- accounts ----
 
-    fn each(&self, mut to: impl FnMut(&Rc<Account>)) {
+    pub fn each(&self, mut to: impl FnMut(&Rc<Account>)) {
         let list: Vec<_> = self.accounts.borrow().values().cloned().collect();
         list.iter().for_each(&mut to);
     }
@@ -277,12 +299,21 @@ impl Hub {
     pub fn add(&self, a: Rc<Account>) {
         self.accounts.borrow_mut().set(&a.id.clone(), a.clone());
         a.subscribe();
+        self.follow_account(&a);
     }
 
     pub fn remove(&self, id: &str) {
         let gone = self.accounts.borrow_mut().take(id);
         if let Some(a) = gone {
             a.unsubscribe();
+            self.follow_account(&a);
+        }
+    }
+
+    /// One came or went whose news is on the public feed.
+    fn follow_account(&self, a: &Account) {
+        if !self.own.account_topics(&a.user, &[]).is_empty() {
+            self.refollow();
         }
     }
 
@@ -309,7 +340,11 @@ impl Hub {
                 self.usdc_there.set(self.usdc_there.get() || list.iter().any(Market::usdc));
                 self.list(list, spot);
             }
-            "followed" => v.list().iter().for_each(|c| self.markets.borrow_mut().followed.set(&c.text().into(), ())),
+            "followed" => {
+                let coins: Vec<Name> = v.list().iter().map(|c| c.text().into()).collect();
+                coins.iter().for_each(|c| self.markets.borrow_mut().followed.set(c, ()));
+                self.follows.borrow_mut().coins = coins;
+            }
             "books" => each(&|ms, c, v| {
                 let side = |k: &str| v.get(k).map_or(0.0, Json::num);
                 ms.books.set(&c, Best { bid: side("bid"), ask: side("ask") });
@@ -344,6 +379,31 @@ impl Hub {
         for c in old {
             ms.books.take(&c);
             ms.sides.take(&c);
+        }
+    }
+
+    /// A side of its book is empty: the price from before is none, and an order asks for it.
+    pub fn unpriced(&self, m: &Market) {
+        self.markets.borrow_mut().books.take(&m.coin);
+    }
+
+    /// The coins followed that have no price yet are asked for it, on an exchange that tells one only as it changes.
+    pub fn first_prices(&self) {
+        let Some(hub) = self.me.upgrade().filter(|h| h.own.tells_late()) else { return };
+        let new: Vec<Rc<Market>> = {
+            let ms = self.markets.borrow();
+            ms.followed.iter().filter(|(c, ())| ms.best(c).is_none()).filter_map(|(c, ())| ms.by_coin.get(c).cloned()).take(FIRST).collect()
+        };
+        for m in new {
+            let hub = hub.clone();
+            self.run.spawn(async move {
+                // What the feed has said since is the newer word.
+                if let Ok(b) = hub.own.best(&hub, m.clone()).await
+                    && hub.markets.borrow().best(&m.coin).is_none()
+                {
+                    hub.quote(&m, b.bid, b.ask);
+                }
+            });
         }
     }
 
@@ -411,9 +471,10 @@ impl Hub {
                 }
                 for level in list {
                     // A price and a size, side by side or by name.
+                    let by = |names: [&str; 3]| names.iter().find_map(|k| level.get(k)).map_or(0.0, Json::num);
                     let (p, q) = match level.list() {
                         [p, q, ..] => (p.num(), q.num()),
-                        _ => (num(level, "p"), num(level, "s")),
+                        _ => (by(["p", "px", "price"]), by(["s", "sz", "size"])),
                     };
                     let size = q * m.grid.lot;
                     if !(p > 0.0) {
@@ -456,11 +517,12 @@ impl Hub {
     // ---- what is followed ----
 
     /// The panels' coins with the tickets', and those with a DOM.
-    pub fn follow(&self, coins: Vec<Name>, ladders: Vec<Name>) {
+    pub fn follow(&self, coins: Vec<Name>, ladders: Vec<Name>, tickets: Vec<(Name, Name)>) {
         {
             let mut f = self.follows.borrow_mut();
             f.coins = coins;
             f.ladders = ladders;
+            f.tickets = tickets;
         }
         self.refollow();
     }
@@ -506,10 +568,19 @@ impl Hub {
                 }
             }
             ms.followed = next;
+            for a in self.accounts.borrow().values() {
+                let tickets: Vec<Name> = f.tickets.iter().filter(|(id, c)| *id == a.id && ms.by_coin.has(c)).map(|(_, c)| c.clone()).collect();
+                for (feed, topic) in self.own.account_topics(&a.user, &tickets) {
+                    if !by[feed].contains(&topic) {
+                        by[feed].push(topic);
+                    }
+                }
+            }
         }
         for (feed, topics) in by.into_iter().enumerate() {
             self.run.act(Act::Follow { feed, topics });
         }
+        self.first_prices();
     }
 
     pub async fn candles(&self, coin: &str, tf: String, count: usize) -> Result<Vec<Candle>, String> {

@@ -58,10 +58,11 @@ export const BITGET: Exchange = {
     return [new Line({ name: 'Bitget', open: () => open(conn), ping: ping(25_000), id: (m) => m.id || undefined, take: news(hear), hear: () => {}, link, up, down })];
   },
 
-  async sign(c, now, { method, path, query, body }) {
+  async sign(conn, { method, path, query, body, quiet }) {
+    const c = await conn.creds(quiet);
     // Signed, and so sent, sorted and unencoded.
     const plain = [...new URLSearchParams(query)].sort(([a], [b]) => (a < b ? -1 : 1)).map((kv) => kv.join('=')).join('&');
-    return { query: plain, headers: await signedHeaders(c, now, `${method}${path}${plain && '?'}${plain}${body}`) };
+    return { query: plain, headers: await signedHeaders(c, conn.hub.reach.now(), `${method}${path}${plain && '?'}${plain}${body}`) };
   },
 
   /** The core names the category and the topic in one. */

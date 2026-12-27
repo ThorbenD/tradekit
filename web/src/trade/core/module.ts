@@ -28,7 +28,7 @@ export type Act =
   | { do: 'fresh'; account: string }
   | { do: 'unlock'; id: number; account: string }
   | { do: 'rest'; id: number; account: string; method: Method; path: string; query: string; body: string; quiet: boolean }
-  | { do: 'read'; id: number; path: string }
+  | { do: 'read'; id: number; path: string; body: string }
   | { do: 'afresh'; id: number }
   | { do: 'lines'; account: string; on: boolean }
   | { do: 'ready'; id: number; account: string; line: number }
@@ -45,7 +45,7 @@ export const FELL = "tradoor's order core stopped on a fault of its own: check t
 const enc = new TextEncoder();
 const dec = new TextDecoder();
 
-/** The module, compiled once however many exchanges run on it. */
+/** An exchange's module, compiled as it comes in. */
 export const compiled = (url: string): Promise<WebAssembly.Module> => WebAssembly.compileStreaming(fetch(url)).catch(async () => WebAssembly.compile(await (await fetch(url)).arrayBuffer()));
 
 export class Core {

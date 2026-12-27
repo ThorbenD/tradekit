@@ -6,16 +6,17 @@ import { venue, type Name } from './cex.harness.ts';
 import { BitgetConn, BitgetHub } from './bitget.ts';
 import { DIALECTS } from './cex.dialects.ts';
 import { GateConn, GateHub } from './gate.ts';
-import { Bitget, Gate, Q } from './own.dialects.ts';
+import { Bitget, Gate, Hyperliquid, Q } from './own.dialects.ts';
 import { Clock, Exchange, Luck, Net, put, q8, SIDES, type Nature, type Side } from './cex.world.ts';
 
-/** Those of `cex.ts`, and the two with a connection of their own. */
-export type Any = Name | 'bitget' | 'gate';
+/** Those of `cex.ts`, and those with a connection of their own. */
+export type Any = Name | 'bitget' | 'gate' | 'hyperliquid';
 
 /** What is each exchange's own. */
 export const OWN: Record<Any, Partial<Nature>> = {
   bitget: { lag: 600 },
   gate: { lag: 600 },
+  hyperliquid: { lag: 400, keepsId: true },
   // Nothing says which of the two it does.
   binance: { stays: true },
   bybit: { keepsId: true },
@@ -37,6 +38,9 @@ const BG_SPOT = { symbol: 'BTCUSDT', baseCoin: 'BTC', quoteCoin: 'USDT', status:
 /** Gate's. */
 const GT_PERP = { name: 'BTC_USDT', status: 'trading', in_delisting: false, quanto_multiplier: `${Q}`, order_price_round: '0.1', order_size_min: 1, leverage_max: '100', mark_price: '45000', market_order_slip_ratio: '0.05' };
 const GT_SPOT = { id: 'BTC_USDT', base: 'BTC', quote: 'USDT', trade_status: 'tradable', precision: 1, amount_precision: 5, min_base_amount: '0.00001', min_quote_amount: '1' };
+
+/** Hyperliquid's. */
+const HL_PERP = { name: 'BTC', szDecimals: 5, maxLeverage: 40 };
 
 /** Bitget's or Gate's hub with its markets listed, nothing opened, and an account on it. */
 function own(name: 'bitget' | 'gate', env: any): { hub: any; conn: () => any } {
@@ -74,7 +78,7 @@ export async function open(name: Any, seed: number, nature: Nature): Promise<Tri
   const clock = new Clock();
   const x = new Exchange(clock, nature, new Luck(seed));
   const net = new Net(clock, x);
-  net.dialect = new { ...DIALECTS, bitget: Bitget, gate: Gate }[name](x, net);
+  net.dialect = new { ...DIALECTS, bitget: Bitget, gate: Gate, hyperliquid: Hyperliquid }[name](x, net);
   const undo = put(clock, net);
   const problems: string[] = [];
   /** What the exchange undid after taking it, as the person is told. */
@@ -90,7 +94,7 @@ export async function open(name: Any, seed: number, nature: Nature): Promise<Tri
   };
   /** With an account of its own, not `cex.ts`'s nor the core's. */
   const older = (name === 'bitget' || name === 'gate') && !onCore(name);
-  const { hub, conn } = name === 'bitget' || name === 'gate' ? own(name, env) : venue(name, env, IN_USDC.includes(name));
+  const { hub, conn } = name === 'hyperliquid' ? coreVenue(name, 'mainnet', env, [HL_PERP], [], { id: 'acct', venue: name, network: 'mainnet', owner: '0xabc', label: 'Hyperliquid 1', mode: 'trade', agent: '0xagent', validUntil: 0, created: 0 }) : name === 'bitget' || name === 'gate' ? own(name, env) : venue(name, env, IN_USDC.includes(name));
   const coin = nature.usdc ? 'BTC-USDC' : 'BTC';
   const c = conn();
 
@@ -107,7 +111,9 @@ export async function open(name: Any, seed: number, nature: Nature): Promise<Tri
     const now = new Map<number, string>(st.orders.map((o: any) => [o.oid, words(o)]));
     for (const [id, what] of shown) if (!now.has(id)) gone.set(id, what), risen.delete(id);
     const held = (o: any) => [...x.algos.values()].some((a) => (a.tp ?? a.sl)!.trigger === o.trigger || a.sl?.trigger === o.trigger) || [...x.orders.values()].some((y) => o.trigger === null && y.price === o.price);
-    for (const o of st.orders) if (gone.get(o.oid) === words(o) && !held(o)) risen.has(o.oid) || risen.set(o.oid, { at: clock.now, as: words(o), what: `${time()}: an order gone came back: ${words(o)}` });
+    // There again and rightly so: gone from now on is another matter.
+    for (const o of st.orders) if (held(o)) gone.delete(o.oid);
+    for (const o of st.orders) if (gone.get(o.oid) === words(o)) risen.has(o.oid) || risen.set(o.oid, { at: clock.now, as: words(o), what: `${time()}: an order gone came back: ${words(o)}` });
     for (const [id, r] of risen) if (now.get(id) !== r.as) risen.delete(id);
     else if (clock.now - r.at > soon) problems.push(r.what), risen.delete(id), gone.delete(id);
     shown = now;
@@ -196,5 +202,7 @@ export async function open(name: Any, seed: number, nature: Nature): Promise<Tri
       return no;
     };
   }
-  return { c, hub, coin, x, net, clock, problems, notes, until, price, home, close: () => (c.unsubscribe(), leave(), nature.block && route.back(), undo()) };
+  // Its public lines too: they would wake in the runs after this one.
+  const shut = () => [hub.feeds, hub.feed].flat().forEach((f: any) => f?.stop?.());
+  return { c, hub, coin, x, net, clock, problems, notes, until, price, home, close: () => (c.unsubscribe(), shut(), leave(), nature.block && route.back(), undo()) };
 }

@@ -24,7 +24,7 @@ pub mod account;
 pub mod check;
 mod close;
 pub mod door;
-mod exchanges;
+pub mod exchanges;
 pub mod figures;
 pub mod grid;
 pub mod hub;

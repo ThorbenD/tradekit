@@ -70,6 +70,7 @@ const ON_CORE: Partial<Record<Venue, () => Promise<VenueModule>>> = {
   bitget: async () => (await import('../core/index')).ON_CORE.bitget,
   bybit: async () => (await import('../core/index')).ON_CORE.bybit,
   gate: async () => (await import('../core/index')).ON_CORE.gate,
+  hyperliquid: async () => (await import('../core/index')).ON_CORE.hyperliquid,
 };
 
 const loaded = new Map<Venue, Promise<VenueModule>>();

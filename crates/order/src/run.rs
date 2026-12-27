@@ -13,6 +13,7 @@ use std::sync::{Arc, Mutex};
 use std::task::{Context, Poll, Wake, Waker};
 
 use crate::kinds::Name;
+use crate::map::Map;
 
 /// Something on its way.
 pub type Soon<'a, T> = Pin<Box<dyn Future<Output = T> + 'a>>;
@@ -50,8 +51,8 @@ pub enum Act {
     Unlock { id: u32, account: Name },
     /// A request signed with an account's key. The host signs none but those it knows.
     Rest { id: u32, account: Name, method: Method, path: String, query: String, body: String, quiet: bool },
-    /// A public read, by its path.
-    Read { id: u32, path: String },
+    /// A public read, by its path; with a `body`, posted.
+    Read { id: u32, path: String, body: String },
     /// The exchange's clock and the way to it, read again.
     Afresh { id: u32 },
     /// An account's sockets opened, or closed for good.
@@ -333,6 +334,36 @@ impl Over {
     }
 }
 
+/// One at a time by a name: the next waits until the one before it is through.
+#[derive(Clone, Default)]
+pub struct Turns(Rc<RefCell<Map<Over>>>);
+
+/// A turn, over once it is dropped.
+pub struct Turn {
+    of: Turns,
+    name: Name,
+}
+
+impl Turns {
+    pub async fn turn(&self, name: &Name) -> Turn {
+        loop {
+            let Some(before) = self.0.borrow().get(name).cloned() else { break };
+            before.came().await;
+        }
+        self.0.borrow_mut().set(name, Over::default());
+        Turn { of: self.clone(), name: name.clone() }
+    }
+}
+
+impl Drop for Turn {
+    fn drop(&mut self) {
+        let mine = self.of.0.borrow_mut().take(&self.name);
+        if let Some(over) = mine {
+            over.set();
+        }
+    }
+}
+
 /// All of them at once, what each came to in their order.
 pub async fn all<T>(mut list: Vec<Soon<'_, T>>) -> Vec<T> {
     let mut out: Vec<Option<T>> = list.iter().map(|_| None).collect();
@@ -401,7 +432,7 @@ mod tests {
         let run = Run::new(1);
         let r = run.clone();
         run.spawn(async move {
-            let ask = |path: &str| r.ask(|id| Act::Read { id, path: path.into() });
+            let ask = |path: &str| r.ask(|id| Act::Read { id, path: path.into(), body: String::new() });
             let both = all(vec![Box::pin(ask("a")) as Soon<Reply>, Box::pin(ask("b"))]).await;
             say(&r, &format!("{} {}", both[0].text, both[1].text));
         });
@@ -415,6 +446,25 @@ mod tests {
         run.reply(ids[0], Reply { ok: true, status: 200, text: "other".into() });
         run.turn();
         assert_eq!(said(&run), ["one two"]);
+    }
+
+    #[test]
+    fn what_takes_turns_goes_one_after_another() {
+        let (run, turns) = (Run::new(1), Turns::default());
+        for (name, on) in [("a", "BTC"), ("b", "BTC"), ("c", "ETH"), ("d", "BTC")] {
+            let (r, turns) = (run.clone(), turns.clone());
+            run.spawn(async move {
+                let _mine = turns.turn(&on.into()).await;
+                say(&r, &format!("{name} on"));
+                r.sleep(10.0).await;
+                say(&r, &format!("{name} off"));
+            });
+        }
+        for ms in [0.0, 10.0, 20.0, 30.0] {
+            run.at(ms);
+            run.turn();
+        }
+        assert_eq!(said(&run), ["a on", "c on", "a off", "b on", "c off", "b off", "d on", "d off"]);
     }
 
     #[test]

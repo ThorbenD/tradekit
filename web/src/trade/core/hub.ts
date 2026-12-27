@@ -10,8 +10,8 @@
  */
 import { VENUE_INFO, type AccountRef, type AccountState, type Books, type FundingPay, type Guards, type Link, type MarketInfo, type Network, type OpenOrder, type OrderRequest, type PastOrder, type Venue } from '../protocol';
 import { clientId, emptyState, type Candle, type Child, type ChildNow, type Conn, type Env, type Hub, type Look } from '../venues/common';
-import { Reach, words, type Feed, type Line, type Signed } from '../venues/reach';
-import { asItCame, carry, credsOf, type Creds } from '../venues/rest';
+import { Reach, words, type Feed, type Signed, type Way } from '../venues/reach';
+import { asItCame, carry, credsOf, withKey, type Creds } from '../venues/rest';
 import { Core, FELL, type Act, type Method } from './module';
 
 /** What of an exchange is not in the core: where it is, how a request is signed, and which ones may be. */
@@ -19,22 +19,30 @@ export interface Exchange {
   venue: Venue;
   /** Its REST address. */
   host(network: Network): string;
-  /** Which of its REST goes through tradoor's server always, where the exchange answers a page some of it. */
-  relayed?: 'signed';
+  /** Which of its REST goes through tradoor's server always, where the exchange answers a page some of it; false: none, it answers a page all of it. */
+  relayed?: 'signed' | false;
   /** Its public reads go through tradoor's server with the signed ones where the network blocks it, and on its testnet always. */
   carried?: true;
-  /** What tradoor's own ids of orders begin with there. */
+  /** What tradoor's own ids of orders begin with there; or the whole of one, where it takes none of that kind. */
   prefix?: string;
+  id?(market: boolean): string;
+  /** An account's name on the exchange, where it is asked for by that. */
+  user?(ref: AccountRef): string;
   /** All the core may have signed: by how it is asked, a `{}` for one id or name in a path; and what goes over a line. */
   may: Partial<Record<Method, readonly string[]>> & { ask: readonly string[] };
   clock(hub: CoreHub): Promise<void>;
+  /** A public read that is asked in a body. */
+  read?(hub: CoreHub, path: string, body: string): Promise<string>;
   /** Its public sockets, the perpetuals' first: that one's line is the hub's. */
   feeds(hub: CoreHub): Feed[];
-  /** An account's own sockets, by the core's numbers for them. */
-  lines(conn: CoreConn): Line[];
-  sign(c: Creds, now: number, req: { method: Method; path: string; query: string; body: string }): Promise<Pick<Signed, 'headers' | 'partner' | 'query'>>;
+  /** An account's own sockets, by the core's numbers for them, or its parts of one they share. */
+  lines(conn: CoreConn): Way[];
+  /** What signing a request puts on it, or in its body's place. */
+  sign(conn: CoreConn, req: { method: Method; path: string; query: string; body: string; quiet: boolean }): Promise<Pick<Signed, 'headers' | 'partner' | 'query' | 'body'>>;
+  /** The name a request goes under over a line, where tradoor's own is none there. */
+  number?(): string;
   /** A request as it goes over a line, under the name its answer comes back with; signed with the key where each is. */
-  frame(id: string, op: string, params: string, now: () => number, creds: () => Promise<Creds>): string | Promise<string>;
+  frame(id: string, op: string, params: string, conn: CoreConn): string | Promise<string>;
 }
 
 /** Said of whatever was under way as the exchange was let go of. */
@@ -46,7 +54,7 @@ export const listed = (list: readonly string[] = [], path: string): boolean => l
 type With<K extends Act['do']> = Extract<Act, { do: K }>;
 
 export class CoreHub implements Hub {
-  markets = new Map<string, MarketInfo & { tick: number }>();
+  markets = new Map<string, MarketInfo>();
   link: Link = 'closed';
   readonly venue: Venue;
   readonly name: string;
@@ -54,7 +62,7 @@ export class CoreHub implements Hub {
   readonly reach: Reach;
   core!: Core;
   private module!: WebAssembly.Module;
-  private feeds: Feed[];
+  readonly feeds: Feed[];
   protected conns = new Map<string, CoreConn>();
   private notes = new Map<number, ReturnType<Env['activity']>>();
   /** Accounts are numbered for the core: what their lines say comes under it. */
@@ -160,7 +168,7 @@ export class CoreHub implements Hub {
       case 'say':
         return this.say(a.m);
       case 'read':
-        return void this.answer(a.id, this.read(`${this.host}${a.path}`));
+        return void this.answer(a.id, a.body ? this.own.read!(this, a.path, a.body) : this.read(`${this.host}${a.path}`));
       case 'afresh':
         return void this.answer(a.id, this.setClock().then(() => ''));
       case 'follow':
@@ -182,10 +190,7 @@ export class CoreHub implements Hub {
   }
 
   private say(m: any): void {
-    if (m.t === 'markets') {
-      this.markets = new Map((m.markets as (MarketInfo & { tick: number })[]).map((x) => [x.coin, x]));
-      m = { ...m, markets: m.markets.map(({ tick: _, ...x }: { tick: number }) => x) };
-    }
+    if (m.t === 'markets') this.markets = new Map((m.markets as MarketInfo[]).map((x) => [x.coin, x]));
     this.env.say(m);
   }
 
@@ -238,7 +243,7 @@ export class CoreHub implements Hub {
   // ---- what is followed, and prices ----
 
   follow(coins: string[], tickets: { account: string; coin: string }[], ladders: string[] = []): void {
-    this.follows = [{ do: 'follow', coins: [...coins, ...tickets.map((t) => t.coin)], ladders }];
+    this.follows = [{ do: 'follow', coins: [...coins, ...tickets.map((t) => t.coin)], ladders, tickets }];
     this.core.tell(this.follows[0]!);
   }
 
@@ -272,7 +277,7 @@ const thrown = (a: any): any => {
 
 export class CoreConn implements Conn {
   /** The account's sockets, by the core's numbers for them. */
-  lines: Line[];
+  lines: Way[];
   private n = 0;
   private on = false;
   private at = -1;
@@ -293,7 +298,7 @@ export class CoreConn implements Conn {
     this.is = ref;
     this.core.tell({ do: 'is', ...this.known() });
   }
-  private known = () => ({ account: this.is.id, label: this.is.label, trades: this.is.mode === 'trade', until: this.is.validUntil });
+  private known = () => ({ account: this.is.id, user: this.hub.own.user?.(this.is), label: this.is.label, trades: this.is.mode === 'trade', until: this.is.validUntil });
 
   protected get core(): Core {
     return this.hub.core;
@@ -351,7 +356,7 @@ export class CoreConn implements Conn {
         for (const l of this.lines) a.on ? l.start() : l.stop();
         return;
       case 'unlock':
-        return void this.hub.answer(a.id, this.creds().then(() => ''));
+        return void this.hub.answer(a.id, withKey(this.hub.env, this.is.id, false, () => ''));
       case 'ready':
         return void this.lines[a.line]!.soon().then((ok) => this.core.reply(a.id, ok, 0, ''));
       case 'tell':
@@ -370,10 +375,10 @@ export class CoreConn implements Conn {
   }
 
   private async asked(a: With<'ask'>): Promise<void> {
-    const { own, reach } = this.hub;
+    const { own } = this.hub;
     if (!own.may.ask.includes(a.op)) return this.refused(a.id, a.op);
-    const [id, line] = [clientId(), this.lines[a.line]!];
-    let frame = own.frame(id, a.op, a.text, reach.now, this.creds);
+    const [id, line] = [own.number?.() ?? clientId(), this.lines[a.line]!];
+    let frame = own.frame(id, a.op, a.text, this);
     if (typeof frame !== 'string') {
       const signed = await frame.catch((e) => (this.core.reply(a.id, false, 0, words(e)), null));
       if (signed === null) return;
@@ -382,7 +387,9 @@ export class CoreConn implements Conn {
       frame = signed;
     }
     const m = await line.ask(id, frame);
-    this.core.reply(a.id, m.lost === undefined, 0, m.lost ?? JSON.stringify(m));
+    // Read by the line already, or as it came.
+    if (typeof m === 'string') this.core.reply(a.id, true, 0, m);
+    else this.core.reply(a.id, m.lost === undefined, 0, m.lost ?? JSON.stringify(m));
   }
 
   /** One request, signed here with the account's key, which goes no further than this. */
@@ -391,7 +398,7 @@ export class CoreConn implements Conn {
     if (!listed(own.may[a.method], a.path)) return this.refused(a.id, `${a.method} ${a.path}`);
     const req = { method: a.method, path: a.path, query: a.query, body: a.body };
     try {
-      const r = await reach.signed(env, host, { ...req, ...(await own.sign(await this.creds(a.quiet), reach.now(), req)) }, !!this.is.bound, asItCame);
+      const r = await reach.signed(env, host, { ...req, ...(await own.sign(this, { ...req, quiet: a.quiet })) }, !!this.is.bound, asItCame);
       // Left as it came, for the core to read.
       const text = typeof r.json === 'string' ? r.json : JSON.stringify(r.json);
       this.core.reply(a.id, r.refused === null, r.status, r.refused ?? text);
@@ -418,8 +425,8 @@ export class CoreConn implements Conn {
   childLook = (child: Child): Promise<Look> => this.ask({ do: 'childLook', child }).then((l) => (l === FELL ? 'unanswered' : (l as Look)));
   childState = (child: Child): ChildNow => this.core.look({ of: 'child', account: this.is.id, id: child.id }) ?? { open: false, remaining: 0, filled: 0, avg: 0, known: false };
   // Never none: an algo keeps it, and may ask while the core starts again.
-  childId = (_coin: string, market = false): string => this.core.look({ of: 'id', account: this.is.id, market }) ?? clientId(this.hub.own.prefix, market);
-  tick = (coin: string): number => this.hub.markets.get(coin)?.tick ?? 0;
+  childId = (_coin: string, market = false): string => this.core.look({ of: 'id', account: this.is.id, market }) ?? this.hub.own.id?.(market) ?? clientId(this.hub.own.prefix, market);
+  tick = (coin: string, price: number): number => this.core.look({ of: 'tick', coin, price }) ?? 0;
   history = (): Promise<PastOrder[]> => this.core.ask({ do: 'history', account: this.is.id }).then(thrown);
   fundingHistory = (since: number): Promise<FundingPay[]> => this.core.ask({ do: 'funding', account: this.is.id, since }).then(thrown).then((list: FundingPay[]) => list.map((p) => ({ ...p, rate: p.rate ?? NaN })));
 }

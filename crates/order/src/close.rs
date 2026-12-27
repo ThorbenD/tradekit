@@ -41,6 +41,7 @@ impl Account {
             return (!said.is_empty()).then(|| said.join("; "));
         }
         let late: Vec<(Name, Rc<Market>, Over)> = self.sending.borrow().iter().map(|(cid, (m, over))| (cid.clone(), m.clone(), over.clone())).collect();
+        self.halts.set(self.halts.get() + 1);
         self.desk.halt(self);
         let moving: Vec<Over> = self.shifting.borrow().values().chain(self.guarding.borrow().iter()).cloned().collect();
         let mut said: Vec<String> = Vec::new();

@@ -116,17 +116,23 @@ if command -v wasm-opt >/dev/null 2>&1; then
   wasm-opt -Oz --converge --strip-target-features --strip-producers --strip-debug --enable-bulk-memory --enable-nontrapping-float-to-int --enable-sign-ext --enable-mutable-globals \
     -o web/src/wasm/lighter/lighter.wasm web/src/wasm/lighter/lighter.wasm
 fi
-# The order core, in the trade worker: no glue, nothing imported. First with the tests' ways into it, for them alone:
-# `checks.wasm` is in no download.
-cargo build -p tradoor-order-wasm --features checks --target wasm32-unknown-unknown --profile wasm
+# The order core, in the trade worker: no glue, nothing imported, a module for each exchange (crates/order-wasm/modules).
+# First all of them in one with the tests' ways into it, for them alone: `checks.wasm` is in no download.
 mkdir -p web/src/wasm/order
-cp target/wasm32-unknown-unknown/wasm/tradoor_order_wasm.wasm web/src/wasm/order/checks.wasm
-cargo build -p tradoor-order-wasm --target wasm32-unknown-unknown --profile wasm
-cp target/wasm32-unknown-unknown/wasm/tradoor_order_wasm.wasm web/src/wasm/order/order.wasm
-if command -v wasm-opt >/dev/null 2>&1; then
-  wasm-opt -Oz --converge --strip-target-features --strip-producers --strip-debug --enable-bulk-memory --enable-nontrapping-float-to-int --enable-sign-ext --enable-mutable-globals \
-    -o web/src/wasm/order/order.wasm web/src/wasm/order/order.wasm
-fi
-for f in web/src/wasm/pkg/tradoor_wasm_bg.wasm web/src/wasm/pkg/tradoor_wasm.js web/src/wasm/frost-script/frost-script.wasm web/src/wasm/footprint/footprint.wasm web/src/wasm/heatmap/heatmap.wasm web/src/wasm/tape/tape.wasm web/src/wasm/rules/rules.wasm web/src/wasm/trade/trade.wasm web/src/wasm/lighter/lighter.wasm web/src/wasm/order/order.wasm; do
+rm -f web/src/wasm/order/*.wasm
+made=target/wasm32-unknown-unknown/wasm/examples
+cargo build -p tradoor-order-wasm --example order-checks --features checks --target wasm32-unknown-unknown --profile wasm
+cp "$made/order_checks.wasm" web/src/wasm/order/checks.wasm
+cargo build -p tradoor-order-wasm --examples --target wasm32-unknown-unknown --profile wasm
+for f in crates/order-wasm/modules/*.rs; do
+  name=$(basename "$f" .rs)
+  [ "$name" = checks ] && continue
+  cp "$made/order_$name.wasm" "web/src/wasm/order/order-$name.wasm"
+  if command -v wasm-opt >/dev/null 2>&1; then
+    wasm-opt -Oz --converge --strip-target-features --strip-producers --strip-debug --enable-bulk-memory --enable-nontrapping-float-to-int --enable-sign-ext --enable-mutable-globals \
+      -o "web/src/wasm/order/order-$name.wasm" "web/src/wasm/order/order-$name.wasm"
+  fi
+done
+for f in web/src/wasm/pkg/tradoor_wasm_bg.wasm web/src/wasm/pkg/tradoor_wasm.js web/src/wasm/frost-script/frost-script.wasm web/src/wasm/footprint/footprint.wasm web/src/wasm/heatmap/heatmap.wasm web/src/wasm/tape/tape.wasm web/src/wasm/rules/rules.wasm web/src/wasm/trade/trade.wasm web/src/wasm/lighter/lighter.wasm web/src/wasm/order/order-*.wasm; do
   printf '%-45s %8d bytes  %7d gzip\n' "$f" "$(wc -c <"$f")" "$(gzip -9c "$f" | wc -c)"
 done

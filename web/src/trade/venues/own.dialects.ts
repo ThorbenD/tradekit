@@ -1,12 +1,12 @@
 /**
- * How Bitget and Gate speak, for the pretend exchange of the stress runs
- * (`cex.world.ts`), as `cex.dialects.ts` has the others: these two have an
- * account's connection of their own (`bitget.ts`, `gate.ts`).
+ * How Bitget, Gate and Hyperliquid speak, for the pretend exchange of the
+ * stress runs (`cex.world.ts`), as `cex.dialects.ts` has the others: these
+ * have an account's connection of their own (`bitget.ts`, `gate.ts`, `hl.ts`).
  *
  * What their pages leave open goes one way or the other, a run at a time.
  */
 import { Words } from './cex.dialects.ts';
-import { isWhole, q8, r1, SIDES, type Algo, type Dialect, type Fill, type Ord, type Side, type Sock, type Why } from './cex.world.ts';
+import { isWhole, q8, r1, SIDES, type Algo, type Dialect, type Fill, type Leg, type Ord, type Side, type Sock, type View, type Why } from './cex.world.ts';
 
 const n = Number;
 const s = String;
@@ -293,5 +293,249 @@ export class Gate extends Words implements Dialect {
   wallet() {
     const free = this.x.free();
     this.tell('spot', { channel: 'spot.balances', event: 'update', result: (['BTC', 'USDT'] as const).map((currency) => ({ currency, available: s(free[currency]), freeze: s(q8(this.x.owned[currency] - free[currency])) })) });
+  }
+}
+
+/** Who each action must be for there: anything else in it, and it is signed by nobody. */
+const HL_KEYS: Record<string, string> = { order: 'type,orders,grouping', cancel: 'type,cancels', cancelByCloid: 'type,cancels', modify: 'type,oid,order' };
+
+export class Hyperliquid extends Words implements Dialect {
+  readonly orders = /"type":"action"/;
+  override named = (_: string, text: string): string => text;
+  override astray = (): boolean => false;
+  private does = {
+    /** A post-only move that would trade: the order stays, or is gone already. */
+    crossed: this.x.random() < 0.5 ? ('refuse' as const) : ('cancel' as const),
+    /** A second TP or SL for the whole position: refused, or the first goes, or both stand. */
+    second: (['refuse', 'instead', 'both'] as const)[Math.floor(this.x.random() * 3)]!,
+    /** What a move is answered with. */
+    says: this.x.random() < 0.5,
+    unified: this.x.random() < 0.5,
+  };
+  private follows = new WeakMap<Sock, Set<string>>();
+  private no: Record<Why, string> = {
+    chance: 'refused by chance', gone: 'Order was never placed, already canceled, or filled. asset=0', reduce: 'Reduce only order would increase position. asset=0', past: 'Invalid TP/SL price. asset=0', taken: 'A TP/SL order of this kind is there already. asset=0',
+    cross: 'Post only order would have immediately matched, bbo was 45000@45001. asset=0', mode: '', poor: 'Insufficient margin to place order. asset=0', state: '', position: 'Reduce only order would increase position. asset=0',
+  };
+
+  constructor(...of: ConstructorParameters<typeof Words>) {
+    super(...of);
+    // Its ids are numbers a number holds.
+    let n = 70_000_000_000;
+    this.x.id = () => s(++n);
+  }
+
+  line = () => 'user';
+
+  heard(k: Sock, text: string) {
+    const m = JSON.parse(text);
+    const tell = (channel: string, data: unknown) => this.net.tell(k, { channel, data });
+    if (m.method === 'ping') return this.net.tell(k, { channel: 'pong' });
+    const on = this.follows.get(k) ?? new Set();
+    this.follows.set(k, on);
+    if (m.method === 'unsubscribe') return void on.delete(JSON.stringify(m.subscription));
+    if (m.method === 'subscribe') {
+      if (on.has(JSON.stringify(m.subscription))) throw new Error(`followed twice: ${text}`);
+      on.add(JSON.stringify(m.subscription));
+      k.hears = true;
+      tell('subscriptionResponse', m);
+      const { type } = m.subscription;
+      if (type === 'userFills') tell(type, { user: '0xAbC', isSnapshot: true, fills: this.x.view().fills.map(this.fillRow).reverse() });
+      const whole = () => {
+        if (k.readyState !== 1 || k.dead) return;
+        const [channel, data] = this.list(type);
+        tell(channel, data);
+        this.net.clock.set(whole, 4_000 + this.x.random() * 1_500);
+      };
+      if (/^(clearinghouseState|openOrders|spotState)$/.test(type)) whole();
+      return;
+    }
+    const { type, payload } = m.request;
+    const answer = (data: any) => this.net.tell(k, `{"channel":"post","data":${JSON.stringify({ id: m.id, response: { type, payload: data } })}}`);
+    if (type === 'info') return answer({ type: payload.type, data: this.info(payload) });
+    answer(this.act(payload));
+  }
+
+  rest(method: string, path: string, _: Record<string, string>, b: any): unknown {
+    if (method !== 'POST' || !/^\/(info|exchange)$/.test(path)) throw new Error(`Hyperliquid was asked ${method} ${path}`);
+    return path === '/info' ? this.info(b) : this.act(b);
+  }
+
+  // ---- what is done ----
+
+  private nonce = 0;
+  private act({ action, nonce, signature, vaultAddress }: any): unknown {
+    if (!signature || vaultAddress !== null || Object.keys(action).join() !== HL_KEYS[action.type]) throw new Error(`Hyperliquid was sent ${JSON.stringify(action)}`);
+    if (nonce === this.nonce) throw new Error('a nonce was used twice');
+    this.nonce = nonce;
+    const ok = (type: string, statuses: unknown[]) => ({ status: 'ok', response: { type, data: { statuses } } });
+    const over = (why: Why | null) => (why ? { error: this.no[why] } : 'success');
+    if (action.type === 'cancel') return ok('cancel', action.cancels.map((c: any) => over(this.off({ id: s(c.o) }))));
+    if (action.type === 'cancelByCloid') return ok('cancel', action.cancels.map((c: any) => over(this.off({ cid: c.cloid }))));
+    if (action.type === 'modify') return this.modify(action.oid, action.order);
+    const { orders, grouping } = action;
+    orders.forEach(this.right);
+    // One refused as it is looked at is an answer for them all.
+    if (this.x.no()) return this.x.random() < 0.5 ? ok('order', [{ error: this.no.chance }]) : { status: 'err', response: this.no.chance };
+    return ok('order', this.x.sure(() => (grouping === 'normalTpsl' ? this.entry(orders) : orders.map((o: any) => (o.t.trigger ? this.stop(o, grouping === 'positionTpsl') : this.limit(o))))));
+  }
+
+  /** Five figures, no more decimals than the coin takes, and nothing over in how it is written. */
+  private right = (o: any): void => {
+    const plain = (v: string) => v === s(n(v)) && n(v) > 0;
+    const price = (v: string) => plain(v) && (Number.isInteger(n(v)) || v.replace('.', '').replace(/^0+/, '').length <= 5);
+    const keys = Object.keys(o).join();
+    if (!/^a,b,p,s,r,t(,c)?$/.test(keys) || o.a !== 0 || !price(o.p) || !plain(o.s) || (o.t.trigger && !price(o.t.trigger.triggerPx)) || (o.c && !/^0x7d0a[0-9a-f]{28}$/.test(o.c))) throw new Error(`Hyperliquid was sent an order as ${JSON.stringify(o)}`);
+    if (o.c && (this.x.all.some((x) => x.cid === o.c) || this.x.stops.some((a) => a.cid === o.c)) && !this.moving) throw new Error(`the id ${o.c} was sent twice`);
+  };
+  private moving = false;
+
+  private limit(o: any, tp = 0, sl = 0): unknown {
+    if (o.t.limit.tif === 'Ioc' && (o.b ? n(o.p) < this.x.ask : n(o.p) > this.x.bid)) return { error: 'Order could not immediately match against any resting orders. asset=0' };
+    const r = this.x.place({ cid: o.c, spot: false, buy: o.b, reduce: o.r, price: n(o.p), size: n(o.s), tif: o.t.limit.tif, tp, sl, hedged: false }, 'refuse');
+    if ('no' in r) return { error: this.no[r.no] };
+    const { filled, id, state } = r.o;
+    return filled || state !== 'open' ? { filled: { totalSz: s(filled), avgPx: s(avgOf(r.o, this.x.fills)), oid: n(id) } } : { resting: { oid: n(id), ...(o.c ? { cloid: o.c } : {}) } };
+  }
+
+  /** An entry's TP / SL wait for all of it to fill, each an order with its own name. */
+  private entry([o, ...exits]: any[]): unknown[] {
+    const at = (kind: string) => exits.find((e) => e.t.trigger.tpsl === kind);
+    const [tp, sl] = [at('tp'), at('sl')];
+    if (exits.some((e) => !e.r || e.b === o.b || e.s !== o.s)) throw new Error('an exit that does not close its entry');
+    for (const [which, e] of [['tp', tp], ['sl', sl]] as const) if (e && this.x.past(e.b, which, n(e.t.trigger.triggerPx))) return [{ error: this.no.past }];
+    this.kids.set(o.c, { tp: tp?.c ?? '', sl: sl?.c ?? '' });
+    const first: any = this.limit(o, n(tp?.t.trigger.triggerPx ?? 0), n(sl?.t.trigger.triggerPx ?? 0));
+    return [first, ...exits.map(() => (first.error ? { error: this.no.chance } : first.filled ? 'waitingForTrigger' : 'waitingForFill'))];
+  }
+  private kids = new Map<string, { tp: string; sl: string }>();
+  attach(side: Side, tp: number, sl: number, size: number, cid: string) {
+    const kids = this.kids.get(cid)!;
+    const buy = side === 'short';
+    const leg = (trigger: number): Leg => ({ trigger, price: 0, size });
+    if (tp) this.x.algoOn({ cid: kids.tp, side, buy, reduce: true, tp: leg(tp), sl: null });
+    if (sl) this.x.algoOn({ cid: kids.sl, side, buy, reduce: true, tp: null, sl: leg(sl) });
+  }
+
+  private stop(o: any, whole: boolean): unknown {
+    const { x } = this;
+    const { isMarket, triggerPx, tpsl } = o.t.trigger;
+    const side: Side = o.b !== o.r ? 'long' : 'short';
+    const leg: Leg = { trigger: n(triggerPx), price: isMarket ? 0 : n(o.p), size: whole ? 0 : n(o.s) };
+    if (whole && n(o.s) !== x.pos[side].size && !x.nature.lose && x.pos[side].size) throw new Error(`the whole position's stop for ${o.s} of ${x.pos[side].size}`);
+    const old = whole && [...x.algos.values()].find((a) => a.reduce && a.side === side && a[tpsl as 'tp'] && isWhole(a));
+    const r = x.algoOn({ cid: o.c, side, buy: o.b, reduce: o.r, tp: null, sl: null, [tpsl]: leg }, whole && this.does.second === 'refuse' ? 'leg' : undefined);
+    if ('no' in r) return { error: this.no[r.no] };
+    if (old && this.does.second === 'instead') x.algoCancel(old.id);
+    return { resting: { oid: n(r.a.id) } };
+  }
+
+  private off(by: { id?: string; cid?: string }): Why | null {
+    const a = [...this.x.algos.values()].find((a) => (by.id ? a.id === by.id : a.cid === by.cid));
+    return a ? this.x.algoCancel(a.id) : this.x.cancel(by);
+  }
+
+  /** Another in its place under the same name, which is post only whatever it was. */
+  private modify(oid: number | string, o: any): unknown {
+    const { x } = this;
+    const by = typeof oid === 'string' ? { cid: oid } : { id: s(oid) };
+    const old = x.find(by);
+    this.moving = true;
+    this.right(o);
+    this.moving = false;
+    const refused = (no: string) => (this.does.says ? { status: 'ok', response: { type: 'order', data: { statuses: [{ error: no }] } } } : { status: 'err', response: no });
+    if (o.t.trigger || [...x.algos.values()].some((a) => a.id === by.id || a.cid === by.cid)) return refused('Cannot modify to or from a trigger order');
+    if (o.t.limit.tif === 'Ioc' || (old && (o.b !== old.buy || o.r !== old.reduce || (old.cid && o.c !== old.cid)))) throw new Error(`Hyperliquid was asked to move an order as ${JSON.stringify(o)}`);
+    // Those near the price are taken off and put on again; one with a TP / SL of its own is not.
+    if (old && (old.tp || old.sl)) (old.root ?? old).unheard = Math.max((old.root ?? old).unheard ?? 0, q8(n(o.s) - (old.size - old.filled)));
+    this.both = [];
+    const no = x.anew(by, n(o.p), n(o.s), this.does.crossed);
+    const list = this.both;
+    this.both = null;
+    if (list.length) this.send(list);
+    if (no) return refused(no === 'gone' ? 'Cannot modify canceled or filled order' : this.no[no]);
+    return this.does.says ? { status: 'ok', response: { type: 'order', data: { statuses: [{ resting: { oid: n(x.find({ cid: o.c })?.id ?? 0) } }] } } } : { status: 'ok', response: { type: 'default' } };
+  }
+
+  // ---- what is asked ----
+
+  private info(b: any): unknown {
+    const { x } = this;
+    if (b.user !== undefined && b.user !== '0xabc') throw new Error(`asked of ${b.user}`);
+    const v = x.view();
+    if (b.type === 'exchangeStatus') return { time: x.clock.now, specialStatuses: null };
+    if (b.type === 'l2Book') return { coin: 'BTC', time: x.clock.now, levels: [[{ px: s(x.bid), sz: '1', n: 1 }], [{ px: s(x.ask), sz: '1', n: 1 }]] };
+    if (b.type === 'userAbstraction') return this.does.unified ? 'unifiedAccount' : 'disabled';
+    if (b.type === 'clearinghouseState') return this.standing(v);
+    if (b.type === 'spotClearinghouseState') return this.dollars(v);
+    if (b.type === 'frontendOpenOrders') return this.open(v);
+    if (b.type === 'userFillsByTime') return v.fills.filter((f) => f.at >= b.startTime).slice(0, 2000).map(this.fillRow);
+    if (b.type === 'activeAssetData') return { user: b.user, coin: b.coin, leverage: { type: 'cross', value: 10 }, maxTradeSzs: ['20', '20'] };
+    if (b.type !== 'orderStatus') throw new Error(`Hyperliquid was asked ${JSON.stringify(b)}`);
+    // The latest by that name.
+    const by = typeof b.oid === 'string' ? { cid: b.oid as string } : { id: s(b.oid) };
+    const stop = [...v.algos, ...x.stops.filter((a) => a.at <= v.at)].find((a) => (by.id ? a.id === by.id : a.cid === by.cid));
+    if (stop && v.algos.includes(stop)) return { status: 'order', order: { order: this.stopRow(stop), status: 'open', statusTimestamp: stop.at } };
+    const o = by.id ? x.look(by) : (v.orders.find((o) => o.cid === by.cid) ?? [...x.all].reverse().find((o) => o.cid === by.cid && o.at <= v.at && o.state !== 'open'));
+    if (o) return { status: 'order', order: { order: this.row(o), status: this.how(o), statusTimestamp: o.upd } };
+    return stop ? { status: 'order', order: { order: this.stopRow(stop), status: 'reduceOnlyCanceled', statusTimestamp: x.clock.now } } : { status: 'unknownOid' };
+  }
+
+  private how = (o: Ord): string => (o.state !== 'canceled' ? o.state : ({ cross: 'badAloPxRejected', ioc: 'canceled', reduce: 'reduceOnlyCanceled', moved: 'canceled', user: 'canceled', '': 'canceled' } as const)[o.why]);
+  /** An order as `orderUpdates` has it: bare. */
+  private bare = (o: Ord): Row => ({ coin: 'BTC', side: o.buy ? 'B' : 'A', limitPx: s(o.price), sz: s(q8(o.size - o.filled)), oid: n(o.id), timestamp: o.at, origSz: s(o.size), ...(o.cid ? { cloid: o.cid } : {}) });
+  private row = (o: Ord): Row => ({ ...this.bare(o), cloid: o.cid || null, triggerCondition: 'N/A', isTrigger: false, triggerPx: '0.0', children: o.tp || o.sl ? [{}] : [], isPositionTpsl: false, reduceOnly: o.reduce, orderType: o.from ? (o.from.which === 'tp' ? 'Take Profit Limit' : 'Stop Limit') : 'Limit', tif: o.tif });
+  private stopRow = (a: Algo): Row => {
+    const [which, leg] = this.legOf(a);
+    const rises = this.rises(a, which);
+    return { ...this.bareStop(a), cloid: a.cid || null, triggerCondition: `Price ${rises ? 'above' : 'below'} ${leg.trigger}`, isTrigger: true, triggerPx: s(leg.trigger), children: [], isPositionTpsl: isWhole(a), reduceOnly: a.reduce, orderType: `${which === 'tp' ? 'Take Profit' : 'Stop'} ${leg.price ? 'Limit' : 'Market'}`, tif: null };
+  };
+  private bareStop = (a: Algo): Row => {
+    const leg = this.legOf(a)[1];
+    return { coin: 'BTC', side: a.buy ? 'B' : 'A', limitPx: s(leg.price || Math.round(leg.trigger * (a.buy ? 1.1 : 0.9))), sz: s(leg.size), oid: n(a.id), timestamp: a.at, origSz: s(leg.size), ...(a.cid ? { cloid: a.cid } : {}) };
+  };
+  private fillRow = (f: Fill): Row => ({ coin: 'BTC', px: s(f.price), sz: s(f.qty), side: f.order.buy ? 'B' : 'A', time: f.at, startPosition: '0', dir: 'Open Long', closedPnl: s(f.pnl), hash: '0x', oid: n(f.order.id), crossed: !f.maker, fee: '0', tid: n(f.id), feeToken: 'USDC', ...(f.order.cid ? { cloid: f.order.cid } : {}) });
+
+  private open = (v: View): Row[] => [...v.orders.map(this.row), ...v.algos.map(this.stopRow)];
+  private dollars = (_: View): Row => ({ balances: [{ coin: 'USDC', token: 0, total: '100000.0', hold: '0.0', entryNtl: '0' }, { coin: 'HYPE', token: 150, total: '3', hold: '0', entryNtl: '1' }] });
+  private standing = (v: View): Row => {
+    const sums = { accountValue: '100000', totalNtlPos: '0', totalRawUsd: '100000', totalMarginUsed: '0' };
+    const one = (side: Side) => ({ type: 'oneWay', position: { coin: 'BTC', szi: s(side === 'long' ? v.pos[side].size : -v.pos[side].size), leverage: { type: 'cross', value: 10 }, entryPx: s(v.pos[side].avg), positionValue: s(v.pos[side].size * this.x.mark), unrealizedPnl: '0', returnOnEquity: '0', liquidationPx: null, marginUsed: '10', maxLeverage: 40, cumFunding: { allTime: '1', sinceOpen: '0.5', sinceChange: '0' } } });
+    return { marginSummary: sums, crossMarginSummary: sums, crossMaintenanceMarginUsed: '0', withdrawable: '100000', assetPositions: SIDES.filter((k) => v.pos[k].size > 0).map(one), time: v.at };
+  };
+  /** A list as its stream has it, every few seconds. */
+  private list(type: string): [string, unknown] {
+    const v = this.x.view();
+    if (type === 'openOrders') return [type, { dex: '', user: '0xAbC', orders: this.open(v) }];
+    if (type === 'spotState') return [type, { user: '0xAbC', spotState: this.dollars(v) }];
+    return [type, { dex: '', user: '0xAbC', clearinghouseState: this.standing(v) }];
+  }
+
+  // ---- what it tells ----
+
+  /** Those of one action, told in one message. */
+  private both: unknown[] | null = null;
+  private send = (list: unknown[]) => this.net.news('user', { channel: 'orderUpdates', data: list });
+  private update(order: Row, status: string) {
+    const one = { order, status, statusTimestamp: this.x.clock.now };
+    if (this.both) this.both.push(one);
+    else this.send([one]);
+  }
+
+  order(o: Ord, f?: Fill) {
+    // One that goes with some of it left takes its TP / SL along.
+    if (o.state === 'canceled') o.tp = o.sl = 0;
+    const update = () => this.update(this.bare(o), this.how(o));
+    const fill = () => f && this.net.news('user', { channel: 'userFills', data: { user: '0xAbC', fills: [this.fillRow(f)] } });
+    // A fill that leaves some of it is told as a fill alone; one that fires at the market is never said to be open.
+    if (f && o.state === 'open') return void fill();
+    if (o.from && o.tif === 'Ioc' && o.state === 'open') return;
+    if (this.x.random() < 0.5) update(), fill();
+    else fill(), update();
+  }
+  position() {}
+  wallet() {}
+  algo(a: Algo, how: 'on' | 'off' | 'fired') {
+    this.update(this.bareStop(a), how === 'on' ? 'open' : how === 'fired' ? 'triggered' : this.x.pos[a.side].size ? 'canceled' : 'reduceOnlyCanceled');
   }
 }

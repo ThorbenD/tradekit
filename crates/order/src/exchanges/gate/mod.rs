@@ -46,8 +46,8 @@ fn perp(c: &Json) -> Option<(Market, f64)> {
         return None;
     }
     let (tick, least) = (or(num(c, "order_price_round"), 0.01), most(1.0, num(c, "order_size_min")));
-    let grid = Grid { tick, step: q, px_decimals: decimals(tick), sz_decimals: decimals(q), lot: q, digits: 0, min_qty: least * q, min_usd: least * q * num(c, "mark_price") };
-    let m = Market { coin: name.strip_suffix("_USDT")?.into(), symbol: name.into(), grid, max_leverage: Cell::new(or(num(c, "leverage_max"), 1.0)), band: 0.0 };
+    let grid = Grid { tick, step: q, px_decimals: decimals(tick), figures: 0, sz_decimals: decimals(q), lot: q, digits: 0, min_qty: least * q, min_usd: least * q * num(c, "mark_price") };
+    let m = Market { coin: name.strip_suffix("_USDT")?.into(), symbol: name.into(), number: 0, grid, max_leverage: Cell::new(or(num(c, "leverage_max"), 1.0)), band: 0.0 };
     Some((m, or(num(c, "market_order_slip_ratio"), SLIP)))
 }
 
@@ -57,8 +57,8 @@ fn pair(c: &Json) -> Option<Market> {
     }
     let (px_decimals, sz_decimals) = (num(c, "precision") as i32, num(c, "amount_precision") as i32);
     let unit = |d: i32| 1.0 / 10f64.powi(d);
-    let grid = Grid { tick: unit(px_decimals), step: unit(sz_decimals), px_decimals, sz_decimals, lot: 1.0, digits: sz_decimals, min_qty: num(c, "min_base_amount"), min_usd: or(num(c, "min_quote_amount"), 1.0) };
-    Some(Market { coin: spot_pair(at(c, "base").text()), symbol: at(c, "id").text().into(), grid, max_leverage: Cell::new(1.0), band: 0.0 })
+    let grid = Grid { tick: unit(px_decimals), step: unit(sz_decimals), px_decimals, figures: 0, sz_decimals, lot: 1.0, digits: sz_decimals, min_qty: num(c, "min_base_amount"), min_usd: or(num(c, "min_quote_amount"), 1.0) };
+    Some(Market { coin: spot_pair(at(c, "base").text()), symbol: at(c, "id").text().into(), number: 0, grid, max_leverage: Cell::new(1.0), band: 0.0 })
 }
 
 impl Gate {

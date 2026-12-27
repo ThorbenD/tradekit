@@ -1,5 +1,5 @@
 /**
- * The algorithms on the five exchanges of `cex.ts`, on Bitget and on Gate, under a price that moves
+ * The algorithms on the five exchanges of `cex.ts`, on Bitget, Gate and Hyperliquid, under a price that moves
  * and a line that fails: whatever is lost on the way, one never fills more
  * than it was asked for, leaves no order behind, and says what it filled.
  *
@@ -7,6 +7,7 @@
  */
 import './alone.ts';
 import { Runner } from '../algos.ts';
+import { run as onCore } from '../core/checks.ts';
 import { DEFAULT_GUARDS, type AlgoSpec, type AlgoState } from '../protocol.ts';
 import { NAMES } from './cex.harness.ts';
 import { CALM, IN_USDC, open, OWN, ROUGH, type Any } from './cex.trip.ts';
@@ -30,7 +31,7 @@ async function run(name: Any, seed: number, nature: Nature): Promise<string[]> {
   const runner = new Runner({ conn: () => c, books: () => hub.books, market: (_: string, coin: string) => hub.markets.get(coin) ?? hub.byCoin.get(coin), want: () => {}, candles: async () => [] }, (m) => m.t === 'algos' && (algos = m.algos));
   try {
     for (let n = 0; n < EACH; n++) {
-      const spot = random() < 0.3 && name !== 'bitunix';
+      const spot = random() < 0.3 && name !== 'bitunix' && name !== 'hyperliquid';
       const buy = spot ? random() < 0.5 : random() < 0.5;
       const coin = spot ? 'BTC/USDT' : t.coin;
       const size = q8(0.02 + Math.floor(random() * 30) / 1000);
@@ -69,17 +70,21 @@ async function run(name: Any, seed: number, nature: Nature): Promise<string[]> {
       const [how, why] = [end.status, end.detail];
       if (/running|paused/.test(how)) await t.until(runner.stop(id));
       await clock.advance(rough ? 60_000 : 5_000);
+      // Where no server is in between, the network has to let it through again.
+      while (name === 'hyperliquid' && net.blocked) await clock.advance(20_000);
       for (let i = 0; i < 8 && c.unreadUntil; i++) await clock.advance(20_000);
       const mine = x.all.filter((o) => !before.has(o.id));
       const filled = q8(mine.reduce((sum, o) => sum + o.filled, 0));
       const left = mine.filter((o) => o.state === 'open');
+      // One that was moved may be another there, in its place.
+      const asked = q8(mine.filter((o) => !o.root).reduce((sum, o) => sum + o.first, 0));
       const what = `${name} seed ${seed} ${kind} ${buy ? 'buy' : 'sell'} ${size}${spot ? ' spot' : ''} ${JSON.stringify({ ...spec, account: undefined, coin: undefined, buy: undefined, size: undefined, kind: undefined, reduceOnly: undefined })}: ${how} "${why}"`;
       const tell = (s: string) => problems.push(`${what}: ${s}\n    ${x.log.filter((l) => parseFloat(l) >= since).slice(-Number(arg('log') ?? 24)).join(' | ')}`);
       const off = 1e-7;
       if (filled > size + off) tell(`filled ${filled} of ${size}`);
       if (kind !== 'scale' && left.length) tell(`${left.length} orders left open`);
       if (kind !== 'scale' && Math.abs(state().filled - filled) > off) tell(`says ${q8(state().filled)}, the exchange filled ${filled}`);
-      if (end.status === 'done' && kind === 'scale' && Math.abs(mine.reduce((sum, o) => sum + o.first, 0) - size) > off) tell(`its orders come to ${q8(mine.reduce((sum, o) => sum + o.first, 0))}`);
+      if (end.status === 'done' && kind === 'scale' && Math.abs(asked - size) > off) tell(`its orders come to ${asked}`);
       const kept = await t.until(c.flatten(null, { ...DEFAULT_GUARDS, maxUsd: 0 }));
       await clock.advance(rough ? 30_000 : 3_000);
       if (!rough && kept === null && !notes.length && (x.pos.long.size || x.pos.short.size)) tell(`the kill switch left ${x.pos.long.size}/${x.pos.short.size}, nothing said`);
@@ -100,14 +105,16 @@ const KINDS: [string, Partial<Nature>][] = [
   ['a bad line', ROUGH],
   ['a network that blocks it at times', { ...ROUGH, block: 0.03 }],
 ];
-for (const name of [...NAMES, 'bitget', 'gate'] as Any[]) {
+for (const name of [...NAMES, 'bitget', 'gate', 'hyperliquid'] as Any[]) {
+  // There is no TypeScript of it that these could run on.
+  const here = <T>(does: () => Promise<T>) => (name === 'hyperliquid' ? onCore(true, does) : does());
   if (arg('only') && arg('only') !== name) continue;
   for (const [what, nature] of KINDS) {
     // Gate's lines have no way round.
     if ((arg('kind') && !what.includes(arg('kind')!)) || (name === 'gate' && nature.block)) continue;
     test(`${name} algos, ${what}: no more than asked, nothing left behind, and it says what it filled`, async () => {
       const all: string[] = [];
-      for (let i = 0; i < RUNS; i++) all.push(...(await run(name, (FROM + i) * 6151, { ...CALM, ...OWN[name], ...nature, hedge: (FROM + i) % 2 === 0, usdc: IN_USDC.includes(name) && (FROM + i) % 3 === 0 })));
+      for (let i = 0; i < RUNS; i++) all.push(...(await here(() => run(name, (FROM + i) * 6151, { ...CALM, ...OWN[name], ...nature, hedge: name !== 'hyperliquid' && (FROM + i) % 2 === 0, usdc: IN_USDC.includes(name) && (FROM + i) % 3 === 0 }))));
       if (all.length) throw new Error(`${all.length} problems:\n${all.slice(0, Number(arg('show') ?? 12)).join('\n')}`);
     });
   }

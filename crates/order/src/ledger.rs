@@ -65,6 +65,8 @@ pub struct Ledger {
     /// Goes up with every change of the fills: they cross to the page only then.
     pub fills_at: u32,
     pub rooms: Map<Room>,
+    /// The exchange says itself how much of a coin can be bought and sold: none is worked out here.
+    pub rooms_told: bool,
     holdings: Option<Vec<(Holding, Option<Name>)>>,
     two_sided: Option<bool>,
     /// The account's number there, where the exchange says it.
@@ -120,6 +122,8 @@ pub struct Ledger {
     /// What each has filled, by the exchange's id of every order it has been: a move may make another of it.
     got: Map<Map<f64>>,
     aka: Map<Aka>,
+    /// The names tradoor's orders were sent by in the place of others, and what each is known by here.
+    pub ours: Map<Name>,
 
     /// Funding is added up here from its payments, where the exchange does not say a position's.
     pub funding_apart: bool,
@@ -207,7 +211,10 @@ impl Ledger {
         if let Some(w) = whole {
             let mut there = Set::default();
             list.iter().for_each(|t| there.set(&t.id, ()));
-            let gone: Vec<Name> = self.open.iter().filter(|(id, o)| (w.of)(o) && !there.has(id) && !self.newer(id, w.asked)).map(|(id, _)| id.clone()).collect();
+            let (behind, gone): (Vec<Name>, Vec<Name>) = self.open.iter().filter(|(id, o)| (w.of)(o) && !there.has(id)).map(|(id, _)| id.clone()).partition(|id| self.newer(id, w.asked));
+            if !behind.is_empty() {
+                self.wants.push(Want::Behind);
+            }
             for id in gone {
                 self.over(&id);
                 self.heard(&id, Some(w.asked), true);
@@ -222,6 +229,7 @@ impl Ledger {
                 continue;
             }
             past.order.oid = self.id_of(&id);
+            past.order.cloid = self.known_as(past.order.cloid);
             // One over is over for good: a list still showing it open, asked for since, is behind.
             self.heard(&id, whole.filter(|_| open).map(|w| w.asked), news);
             let mut kid = false;
@@ -319,8 +327,11 @@ impl Ledger {
             }
             // A push does not say its maintenance: as last listed, until the next list.
             p.maint = p.maint.or(self.positions.get(&key).and_then(|was| was.maint));
-            let prev = self.rooms.get(&p.coin).copied().unwrap_or_default();
-            self.rooms.set(&p.coin, Room { leverage: if some(p.leverage) { p.leverage } else { prev.leverage }, cross: p.cross, ..prev });
+            let prev = self.rooms.get(&p.coin).copied();
+            if prev.is_some() || !self.rooms_told {
+                let prev = prev.unwrap_or_default();
+                self.rooms.set(&p.coin, Room { leverage: if some(p.leverage) { p.leverage } else { prev.leverage }, cross: p.cross, ..prev });
+            }
             self.positions.set(&key, p);
         }
         if was.is_some_and(|was| was != self.sizes_now()) {
@@ -465,7 +476,7 @@ impl Ledger {
             if self.fills.iter().chain(&fresh).any(|have| have.tid == f.tid) {
                 continue;
             }
-            f.cloid = f.cloid.or_else(|| self.cids.get(&f.order).cloned());
+            f.cloid = self.known_as(f.cloid).or_else(|| self.cids.get(&f.order).cloned());
             f.oid = self.id_of(&f.order);
             fresh.push(f);
         }
@@ -480,6 +491,35 @@ impl Ledger {
         self.fills = fresh;
         self.fills_at += 1;
         self.changed();
+    }
+
+    /// Open orders, by the exchange's ids, brought down by what filled of them, where the exchange tells of a fill and not
+    /// of what it leaves. One with nothing left is filled, told or not: those, given back.
+    pub fn eaten(&mut self, orders: &[Name]) -> Vec<Name> {
+        let mut whole: Vec<Told> = Vec::new();
+        for id in orders {
+            let Some(o) = self.open.get(id) else { continue };
+            let done = self.fills.iter().filter(|f| f.oid == o.oid).fold(0.0, |s, f| s + f.size);
+            let size = least(o.size, left(o.whole, done, 10));
+            if !some(done) || size >= o.size {
+                continue;
+            }
+            if !some(size) {
+                let past = Past { order: Order { size, ..o.clone() }, status: "filled".into(), at: self.now };
+                whole.push(Told { id: id.clone(), open: false, past, why: None, avg: 0.0 });
+                continue;
+            }
+            if let Some(o) = self.open.get_mut(id) {
+                o.size = size;
+            }
+            self.heard(id, None, true);
+            self.changed();
+        }
+        let over = whole.iter().map(|t| t.id.clone()).collect();
+        if !whole.is_empty() {
+            self.tell(whole, None);
+        }
+        over
     }
 
     // ---- prices ----
@@ -514,6 +554,9 @@ impl Ledger {
     /// The most a buy or a sell can be, in coins, for each priced market: what is free times the leverage; on spot,
     /// what USDT buys and what is owned.
     pub fn room(&mut self, ms: &Markets, force: bool) -> bool {
+        if self.rooms_told {
+            return false;
+        }
         let mut any = false;
         let owns = |coin: &str| self.owned.get(coin).map_or(0.0, |h| h.available);
         for (coin, b) in ms.books.iter() {
@@ -545,6 +588,12 @@ impl Ledger {
         any
     }
 
+    /// The same as the exchange tells it.
+    pub fn room_is(&mut self, coin: &Name, room: Room) {
+        self.rooms.set(coin, room);
+        self.changed();
+    }
+
     /// What is free to open a position of a coin with.
     fn free_for(&self, coin: &str) -> f64 {
         self.usdc_free.filter(|_| is_usdc(coin)).unwrap_or(self.withdrawable)
@@ -571,6 +620,30 @@ impl Ledger {
             all.set(id, most(had, filled));
         }
         self.got.keep(KIDS);
+    }
+
+    /// The order to go in another's place goes out under a name of its own, `name`: whatever is told of that is told of `cid`.
+    pub fn goes_as(&mut self, cid: &Name, name: &Name) {
+        self.ours.set(name, cid.clone());
+        self.ours.keep(KIDS);
+        self.renamed(cid, name, None, None);
+    }
+
+    /// It never got there: what is known by `cid` is what was before.
+    pub fn not_as(&mut self, cid: &Name, name: &Name) {
+        if let Some(a) = self.aka.get_mut(cid) {
+            a.names.retain(|n| n != name);
+        }
+    }
+
+    /// The name an order is known by here, by the one an exchange has it under.
+    pub fn known_as(&self, name: Option<Name>) -> Option<Name> {
+        name.map(|n| self.ours.get(&n).cloned().unwrap_or(n))
+    }
+
+    /// The name the exchange has it under last.
+    pub fn latest(&self, cid: &Name) -> Name {
+        self.aka.get(cid).and_then(|a| a.names.last()).unwrap_or(cid).clone()
     }
 
     /// Moved to another name, the order it was (`id`) forgotten with what that had filled; or none: asked to, and not answered.
@@ -716,6 +789,27 @@ mod tests {
         let asked = l.asking();
         l.tell(Vec::new(), Some(Whole { of: &|o| o.trigger.is_none(), asked }));
         assert!(open(&l).is_empty());
+    }
+
+    #[test]
+    fn an_order_in_anothers_place_is_known_by_the_first_ones_name() {
+        let mut l = Ledger::new("Bybit");
+        let cid: Name = "td1".into();
+        l.kids.set(&cid, ());
+        l.tell(vec![told("1", "td1", true)], None);
+        l.goes_as(&cid, &"td2".into());
+        assert_eq!((&*l.latest(&cid), l.names_of(&cid).len()), ("td2", 2));
+        // Told of by its own name: it is the same order's.
+        l.forget(&"1".into());
+        l.tell(vec![told("2", "td2", true)], None);
+        l.renamed(&cid, &"td2".into(), Some(&"1".into()), Some(0.004));
+        assert_eq!((open(&l), l.names_of(&cid).len()), (vec!["td1"], 1));
+        assert_eq!((l.child("td1").open, l.child("td1").filled), (true, 0.004));
+        // The next never got there: it is as it was.
+        l.goes_as(&cid, &"td3".into());
+        l.not_as(&cid, &"td3".into());
+        assert_eq!(&*l.latest(&cid), "td2");
+        assert_eq!(l.known_as(Some("other".into())).as_deref(), Some("other"));
     }
 
     #[test]

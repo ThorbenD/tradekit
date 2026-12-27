@@ -48,10 +48,12 @@ fn market(s: &Json, spot: bool) -> Option<Market> {
     Some(Market {
         coin: if spot { spot_pair(base) } else if usdc { usdc_perp(base) } else { base.into() },
         symbol: at(s, "symbol").text().into(),
+        number: 0,
         grid: Grid {
             tick,
             step,
             px_decimals: decimals(tick),
+            figures: 0,
             sz_decimals,
             lot: 1.0,
             digits: sz_decimals,

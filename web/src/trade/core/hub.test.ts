@@ -201,6 +201,34 @@ test('what is not on its list is not signed, whatever asks for it, and no list h
   for (const own of Object.values(OWN)) for (const list of Object.values(own.may)) for (const p of list) assert(!/withdraw|transfer|asset\/|sub[^s]|loan|borrow/i.test(p), p);
 });
 
+test('of Hyperliquid, the actions an order needs are signed as they were read, each with a number of its own; no other, and none with more in it', async () => {
+  const own = OWN.hyperliquid!;
+  const [keys, says]: [Uint8Array[], string[]] = [[], []];
+  const env = { say() {}, secret: async () => (keys.push(new Uint8Array(32).fill(7)), keys.at(-1)!), activity: () => () => {}, auth: () => ({}) };
+  const conn = { hub: { env, network: 'mainnet', name: 'Hyperliquid' }, ref: { id: 'h' } } as never;
+  const refused = async (op: string, action: unknown) => {
+    await assertRejects(async () => await own.frame('1', op, JSON.stringify(action), conn), Error, 'nothing was sent');
+    await assertRejects(async () => await own.sign(conn, { method: 'POST', path: '/exchange', query: '', body: JSON.stringify(action), quiet: false } as never), Error, 'nothing was sent');
+  };
+  const order = { type: 'order', orders: [{ a: 0, b: true, p: '45000', s: '0.01', r: false, t: { limit: { tif: 'Gtc' } } }], grouping: 'na' };
+  // Money sent off, another key let in, a fee for somebody: whatever name they go by.
+  for (const type of ['withdraw3', 'usdSend', 'spotSend', 'sendAsset', 'usdClassTransfer', 'vaultTransfer', 'approveAgent', 'approveBuilderFee', 'subAccountTransfer', 'cDeposit', 'tokenDelegate', 'convertToMultiSigUser', 'constructor', '__proto__', '']) {
+    await refused(type, { type, destination: '0x1', amount: '1' });
+    await assertRejects(async () => await own.frame('1', 'order', JSON.stringify({ ...order, type }), conn));
+  }
+  await refused('order', { ...order, builder: { b: '0x1', f: 100 } });
+  await refused('order', { type: 'order', orders: order.orders });
+  await refused('order', { orders: order.orders, type: 'order', grouping: 'na' });
+  await refused('modify', { type: 'modify', oid: 1, order: order.orders[0], a: true });
+  await refused('order', []);
+  await assertRejects(async () => await own.frame('1', 'order', 'null', conn));
+  assertEquals(keys.length, 0, 'the key is not even read for one');
+  const sent = await Promise.all(Array.from({ length: 5 }, async (_, i) => JSON.parse(await own.frame(String(i), 'order', JSON.stringify(order), conn) as string)));
+  for (const s of sent) says.push(s.request.payload.nonce), assertEquals([s.method, s.request.type, s.request.payload.action], ['post', 'action', order]);
+  assertEquals(new Set(says).size, 5);
+  assert(keys.length === 5 && keys.every((k) => k.every((b) => b === 0)), 'each key is wiped once it has signed');
+});
+
 test("a path with an order's id in it is on the list for one id, and for nothing put in its place", () => {
   const { DELETE, GET, POST } = OWN.gate!.may;
   const at = '/api/v4/futures/usdt';

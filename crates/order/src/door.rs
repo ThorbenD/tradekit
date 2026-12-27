@@ -10,8 +10,8 @@ use std::future::Future;
 use std::rc::Rc;
 
 use crate::account::Account;
-use crate::exchanges::exchange;
-use crate::hub::Hub;
+use crate::figures::print;
+use crate::hub::{Exchange, Hub};
 use crate::json::{quote, Json, Row};
 use crate::kinds::{no_json, read_guards, rows, Candle, Child, Name, No, Paid, Past, Request};
 use crate::run::{Act, Reply, Run, Soon};
@@ -52,11 +52,11 @@ fn error(why: &str) -> String {
 }
 
 impl Door {
-    /// The door of one exchange on one network; none for one the core does not know.
-    pub fn open(exchange_id: &str, network: &str, seed: u64) -> Option<Door> {
+    /// The door of one exchange on one network.
+    pub fn open(exchange: Box<dyn Exchange>, network: &str, seed: u64) -> Door {
         let run = Run::new(seed);
-        let hub = Hub::new(run.clone(), exchange(exchange_id)?, network.into());
-        Some(Door { run, hub, lines: RefCell::default() })
+        let hub = Hub::new(run.clone(), exchange, network.into());
+        Door { run, hub, lines: RefCell::default() }
     }
 
     // ---- what the host brings ----
@@ -124,7 +124,10 @@ impl Door {
         let account = || hub.account(text(j, "account"));
         let line = num(j, "line") as usize;
         match text(j, "do") {
-            "follow" => hub.follow(names(j, "coins"), names(j, "ladders")),
+            "follow" => {
+                let tickets = j.get("tickets").map_or(&[][..], Json::list).iter().map(|t| (text(t, "account").into(), text(t, "coin").into())).collect();
+                hub.follow(names(j, "coins"), names(j, "ladders"), tickets);
+            }
             "want" => hub.want(&text(j, "owner").into(), names(j, "coins")),
             "feedGone" => hub.own.gone(hub, line),
             "add" => {
@@ -132,7 +135,7 @@ impl Door {
                 self.lines.borrow_mut().retain(|l| l.1 != id);
                 self.lines.borrow_mut().push((num(j, "n") as u32, id.clone()));
                 hub.remove(&id);
-                hub.add(Account::new(hub.clone(), id, text(j, "label").into(), yes(j, "trades"), num(j, "until")));
+                hub.add(Account::new(hub.clone(), id, text(j, "user").into(), text(j, "label").into(), yes(j, "trades"), num(j, "until")));
             }
             "is" => {
                 if let Some(a) = account() {
@@ -196,6 +199,8 @@ impl Door {
         match text(&j, "of") {
             "books" => return self.hub.books_json(),
             "markets" => return self.hub.markets_json(),
+            // The smallest change of a price around this one.
+            "tick" => return self.hub.markets.borrow().by_coin.get(text(&j, "coin")).map_or(String::new(), |m| print(m.grid.tick_at(num(&j, "price")))),
             // What a line's login was refused with.
             "words" => return no_json(&Some(self.hub.own.login_refusal(num(&j, "code"), text(&j, "text")))),
             _ => {}
@@ -327,7 +332,7 @@ fn act(a: &Act) -> Row {
         Act::Fresh { account } => of("fresh").text("account", account),
         Act::Unlock { id, account } => of("unlock").num("id", n(*id)).text("account", account),
         Act::Rest { id, account, method, path, query, body, quiet } => of("rest").num("id", n(*id)).text("account", account).text("method", method.word()).text("path", path).text("query", query).text("body", body).yes("quiet", *quiet),
-        Act::Read { id, path } => of("read").num("id", n(*id)).text("path", path),
+        Act::Read { id, path, body } => of("read").num("id", n(*id)).text("path", path).text("body", body),
         Act::Afresh { id } => of("afresh").num("id", n(*id)),
         Act::Lines { account, on } => of("lines").text("account", account).yes("on", *on),
         Act::Ready { id, account, line } => of("ready").num("id", n(*id)).text("account", account).num("line", *line as f64),

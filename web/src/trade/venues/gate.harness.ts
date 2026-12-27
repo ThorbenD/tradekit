@@ -63,7 +63,7 @@ class Core extends AccountConn {
     void this.rest(a.method, a.path.replace(/^\/api\/v4(\/futures\/usdt)?/, ''), a.query ? q : undefined, json).then((r) => reply(r.error === null, r.error ?? JSON.stringify(r.data)));
   }
   private async asks(a: any, reply: (ok: boolean, text: string) => void) {
-    const m = JSON.parse(await this.hub.own.frame(`r${a.id}`, a.op, a.text, Date.now, this.creds));
+    const m = JSON.parse(await this.hub.own.frame(`r${a.id}`, a.op, a.text, this));
     this.over[a.line]!.push(m);
     reply(true, JSON.stringify(this.answer(m)));
   }

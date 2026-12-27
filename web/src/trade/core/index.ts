@@ -1,15 +1,20 @@
-/** The exchanges the order core runs, as `venues/index.ts` loads them: its module once, however many there are. */
-import url from '../../wasm/order/order.wasm?url';
-import type { VenueModule } from '../venues/index';
+/** The exchanges the order core runs, as `venues/index.ts` loads them: each has a module of its own, fetched and compiled once. */
+import bitget from '../../wasm/order/order-bitget.wasm?url';
+import bybit from '../../wasm/order/order-bybit.wasm?url';
+import gate from '../../wasm/order/order-gate.wasm?url';
+import hl from '../../wasm/order/order-hyperliquid.wasm?url';
+import type { VenueDeps, VenueModule } from '../venues/index';
 import { BITGET } from './bitget';
 import { BYBIT } from './bybit';
 import { GATE } from './gate';
 import { CoreConn, CoreHub, type Exchange } from './hub';
+import { hyperliquid } from './hyperliquid';
 import { compiled } from './module';
 
-let module: Promise<WebAssembly.Module> | undefined;
-const load = () => (module ??= compiled(url).catch((e) => ((module = undefined), Promise.reject(e))));
+function on(url: string, own: (deps: VenueDeps) => Exchange): VenueModule {
+  let module: Promise<WebAssembly.Module> | undefined;
+  const load = () => (module ??= compiled(url).catch((e) => ((module = undefined), Promise.reject(e))));
+  return { hub: (network, env, deps) => new CoreHub(own(deps), network, env, load), conn: (ref, hub) => new CoreConn(ref, hub as CoreHub) };
+}
 
-const on = (own: Exchange): VenueModule => ({ hub: (network, env) => new CoreHub(own, network, env, load), conn: (ref, hub) => new CoreConn(ref, hub as CoreHub) });
-
-export const ON_CORE = { bitget: on(BITGET), bybit: on(BYBIT), gate: on(GATE) };
+export const ON_CORE = { bitget: on(bitget, () => BITGET), bybit: on(bybit, () => BYBIT), gate: on(gate, () => GATE), hyperliquid: on(hl, (d) => hyperliquid(d.hlSigner)) };

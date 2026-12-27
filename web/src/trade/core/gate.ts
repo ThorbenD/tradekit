@@ -86,14 +86,15 @@ export const GATE: Exchange = {
       return new Line({ name: 'Gate', open: () => open(conn, kind), ping: ping(kind, 15_000), id: answers, take: news(hear), hear: () => {}, link, up, down });
     }),
 
-  async sign(c, now, { method, path, query, body }) {
+  async sign(conn, { method, path, query, body, quiet }) {
+    const c = await conn.creds(quiet);
     // Signed, and so sent, sorted and unencoded.
     const plain = [...new URLSearchParams(query)].sort(([a], [b]) => (a < b ? -1 : 1)).map((kv) => kv.join('=')).join('&');
-    return { query: plain, headers: await signedHeaders(c, secs(now), method, path, plain, body) };
+    return { query: plain, headers: await signedHeaders(c, secs(conn.hub.reach.now()), method, path, plain, body) };
   },
 
-  frame: async (id, op, params, now, creds) => {
-    const c = await creds();
-    return asked(id, op, params, c, secs(now()));
+  async frame(id, op, params, conn) {
+    const c = await conn.creds();
+    return asked(id, op, params, c, secs(conn.hub.reach.now()));
   },
 };
