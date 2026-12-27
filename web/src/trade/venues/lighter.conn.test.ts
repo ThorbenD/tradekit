@@ -86,6 +86,23 @@ test('a close the book had too little for keeps the TP / SL on what is left, and
   }
 });
 
+test('the kill switch where the book had too little: what is left keeps its TP / SL, one closed whole loses it', async () => {
+  for (const [left, said] of [[0.4, /0\.4 (still open|BTC long)/], [0, null]] as const) {
+    const { c, sent, hold, orders, state } = lt((t, rig) => {
+      if (t.op === 'cancelAll') return orders([]);
+      if (t.op !== 'order') return;
+      rig.hold(left);
+      return { row: { status: left ? 'canceled-not-enough-liquidity' : 'filled', filled_base_amount: left ? '0.60000' : '1.00000', filled_quote_amount: '27000', remaining_base_amount: '0' } };
+    });
+    hold(1);
+    orders([order('4'), guard('5', 'stop-loss', '39000')]);
+    const no = await c.flatten(null, DEFAULT_GUARDS);
+    said ? assertMatch(no!, said) : assertEquals(no, null);
+    assertEquals(state().orders.map((o) => o.kind), left ? ['Stop Market'] : []);
+    assertEquals(sent.some((t) => t.op === 'cancelAll' || t.index === '5'), !left);
+  }
+});
+
 test('an order that filled in part is moved whole: Lighter takes what has filled off the size a change names', async () => {
   const { c, sent, orders, state } = lt();
   const part = { initial_base_amount: '0.29000', filled_base_amount: '0.19000', filled_quote_amount: '8550', remaining_base_amount: '0.10000' };

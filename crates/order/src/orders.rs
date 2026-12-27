@@ -36,6 +36,7 @@ impl Account {
     /// The first refusal said. Any refused for the position mode was not taken, and goes once more in the other.
     async fn send_all(&self, asks: Vec<Ask>) -> No {
         let on = asks.iter().map(|a| (a.id.clone(), a.m.clone())).collect();
+        let halts = self.opening(asks.iter().any(|a| !a.reduce_only));
         self.away(on, Box::pin(async {
             let no = self.sent(&asks).await;
             let wrong = |no: &No| no.as_deref().is_some_and(|x| self.desk.wrong_mode(x));
@@ -46,7 +47,7 @@ impl Account {
             }
             self.desk.other_mode(self, &mut again);
             let on = again.iter().map(|a| (a.id.clone(), a.m.clone())).collect();
-            let then = self.away(on, Box::pin(self.sent(&again))).await;
+            let then = if self.halted(halts) { vec![Some(HALTED.into()); again.len()] } else { self.away(on, Box::pin(self.sent(&again))).await };
             let no: Vec<No> = no.into_iter().map(|x| if wrong(&x) { None } else { x }).collect();
             self.untaken(&asks, &no);
             self.untaken(&again, &then);

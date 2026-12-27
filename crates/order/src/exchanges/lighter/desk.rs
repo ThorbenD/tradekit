@@ -337,14 +337,15 @@ impl LighterDesk {
                 Some(n) => n,
                 None => self.next_number(a).await.map_err(|_| (UNNUMBERED.to_string(), false))?,
             };
-            if halts.is_some_and(|h| h != a.halts.get()) {
+            let up = a.ready(0).await;
+            if a.halted(halts) {
                 self.0.next.set(Some(number));
                 return Err((HALTED.into(), false));
             }
             let text = rows(list.iter().enumerate().map(|(i, d)| d.row.clone().num("nonce", number + i as f64)));
             let sent = |lost: bool, hash: &[Name]| list.iter().enumerate().map(|(i, _)| Sent { number: number + i as f64, hash: hash.get(i).cloned(), lost }).collect();
             self.0.next.set(None);
-            let r = if a.ready(0).await {
+            let r = if up {
                 a.asked(0, "send".into(), text).await
             } else {
                 a.rest(Method::Post, if list.len() == 1 { "/api/v1/sendTx" } else { "/api/v1/sendTxBatch" }, Query::default(), text).await
@@ -371,7 +372,7 @@ impl LighterDesk {
 
     /// Things done, each once it is told of: why it was not, or none. `opens`: something of it is an entry.
     async fn act(&self, a: &Account, list: &[Do], opens: bool) -> Vec<No> {
-        let halts = opens.then(|| a.halts.get());
+        let halts = a.opening(opens);
         let named = || list.iter().filter_map(|d| if let Of::Order(cid) = &d.of { Some(cid) } else { None });
         named().for_each(|cid| self.0.asking.borrow_mut().set(cid, ()));
         let no = all(list.chunks(BATCH).map(|part| self.part(a, part, halts)).collect()).await.concat();

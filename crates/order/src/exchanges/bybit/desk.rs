@@ -16,6 +16,7 @@ use crate::kinds::{is_market_id, is_usdc, kind_of, waits, Ask, Fill, Held, Holdi
 use crate::ledger::{dir_of, left, Ledger, Whole};
 use crate::map::Map;
 use crate::run::{all, pooled, Act, Reply, Soon};
+use crate::words::HALTED;
 use crate::time::iso;
 
 /// Its lines: orders go on the first, the account is heard on the second.
@@ -157,10 +158,15 @@ async fn post(a: &Account, path: &'static str, body: Row) -> Got {
     Got { reply: a.post(path, body).await, key: "result" }
 }
 
-/// One order request: over the trade socket, or over REST when it is not there in time.
-async fn order(a: &Account, op: Op, batch: bool, body: Row) -> Got {
+/// One order request: over the trade socket, or over REST when it is not there in time. `halts`: of what opens a
+/// position, as it was asked for (`Account::opening`).
+async fn order(a: &Account, op: Op, batch: bool, body: Row, halts: Option<u32>) -> Got {
     let (op, path) = op.at(batch);
-    if !a.ready(ORDERS).await {
+    let up = a.ready(ORDERS).await;
+    if a.halted(halts) {
+        return Got { reply: Reply { ok: false, status: 0, text: HALTED.into() }, key: "result" };
+    }
+    if !up {
         return post(a, path, body).await;
     }
     Got { reply: a.asked(ORDERS, op.into(), body.end()).await, key: "data" }
@@ -439,10 +445,10 @@ impl BybitDesk {
 
     /// Many of one request, all of one kind of market: ten orders a second is what Bybit takes, each of them counted.
     /// Any it had no room for goes once more.
-    async fn many(&self, a: &Account, op: Op, spot: bool, rows: Vec<Row>) -> Vec<No> {
+    async fn many(&self, a: &Account, op: Op, spot: bool, rows: Vec<Row>, halts: Option<u32>) -> Vec<No> {
         let of = || row().text("category", category(spot));
         if let [one] = &rows[..] {
-            return vec![order(a, op, false, of().with(one.clone())).await.no()];
+            return vec![order(a, op, false, of().with(one.clone()), halts).await.no()];
         }
         let mut out: Vec<No> = Vec::new();
         for part in rows.chunks(BATCH) {
@@ -458,7 +464,7 @@ impl BybitDesk {
                     a.hub.run.sleep(turn - now).await;
                 }
                 let list: Vec<String> = left.iter().map(|&i| part[i].clone().end()).collect();
-                let got = order(a, op, true, of().raw("request", &format!("[{}]", list.join(",")))).await;
+                let got = order(a, op, true, of().raw("request", &format!("[{}]", list.join(","))), halts).await;
                 let r = got.read();
                 let each = at(at(&r.m, "retExtInfo"), "list").list();
                 let mut busy = Vec::new();
@@ -513,7 +519,7 @@ impl BybitDesk {
                 let row = named(r);
                 if let Some(f) = filter { row.text("orderFilter", &f) } else { row }
             };
-            let no = self.many(a, Op::Cancel, refs[rest[0]].m.spot(), rest.iter().map(one).collect()).await;
+            let no = self.many(a, Op::Cancel, refs[rest[0]].m.spot(), rest.iter().map(one).collect(), None).await;
             rest.iter().zip(no).for_each(|(i, no)| out[*i] = no);
         }
         self.see(a);
@@ -712,7 +718,8 @@ impl Desk for BybitDesk {
                 }
                 if some(k.tp) || some(k.sl) { r.text("tpslMode", "Full") } else { r }
             };
-            let no = self.many(a, Op::Create, asks[0].m.spot(), asks.iter().map(one).collect()).await;
+            let halts = a.opening(asks.iter().any(|k| !k.reduce_only));
+            let no = self.many(a, Op::Create, asks[0].m.spot(), asks.iter().map(one).collect(), halts).await;
             self.see(a);
             no.into_iter().zip(asks).map(|(x, k)| if x.as_deref() == Some(NOT_ALLOWED) && k.m.usdc() { Some(NO_USDC.into()) } else { x }).collect()
         })
@@ -726,7 +733,7 @@ impl Desk for BybitDesk {
                 r = r.text("price", &g.px(k.price)).text("timeInForce", "GTC");
             }
             r = r.text("triggerPrice", &g.px(k.trigger)).num("triggerDirection", if k.rise { 1.0 } else { 2.0 }).text("triggerBy", "LastPrice").text("orderLinkId", &k.id);
-            let no = order(a, Op::Create, false, r.with(self.perp(a, &k.m, k.buy, k.reduce_only))).await.no();
+            let no = order(a, Op::Create, false, r.with(self.perp(a, &k.m, k.buy, k.reduce_only)), a.opening(!k.reduce_only)).await.no();
             self.see(a);
             no
         })
@@ -735,7 +742,7 @@ impl Desk for BybitDesk {
     fn amend<'a>(&'a self, a: &'a Account, r: Ref, price: f64, _size: f64, _buy: bool) -> Soon<'a, No> {
         Box::pin(async move {
             let set = row().text("category", category(r.m.spot())).with(named(&r)).text("price", &r.m.grid.px(price));
-            order(a, Op::Amend, false, set).await.no()
+            order(a, Op::Amend, false, set, None).await.no()
         })
     }
 
@@ -782,7 +789,7 @@ impl Desk for BybitDesk {
             if o.price > 0.0 {
                 set = set.text("price", &m.grid.px(o.price + (trigger - o.trigger.unwrap_or(trigger))));
             }
-            order(a, Op::Amend, false, set).await.no()
+            order(a, Op::Amend, false, set, None).await.no()
         })
     }
 

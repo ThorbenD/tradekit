@@ -340,6 +340,18 @@ impl Account {
         self.hub.run.ask(|id| Act::Ready { id, account: self.id.clone(), line }).await.ok
     }
 
+    /// How often the kill switch has been pressed, for what opens a position: read as that is asked for, and held against
+    /// `halted` as it is about to go. None for what does not open one.
+    pub fn opening(&self, opens: bool) -> Option<u32> {
+        opens.then(|| self.halts.get())
+    }
+
+    /// Whether what was asked for then is not to go after all: the kill switch was pressed since, while it waited for its
+    /// line or its turn.
+    pub fn halted(&self, halts: Option<u32>) -> bool {
+        halts.is_some_and(|h| h != self.halts.get())
+    }
+
     /// One request on a line, and its answer.
     pub async fn asked(&self, line: usize, op: String, text: String) -> Reply {
         self.hub.run.ask(|id| Act::Ask { id, account: self.id.clone(), line, op, text }).await

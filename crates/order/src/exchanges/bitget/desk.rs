@@ -16,7 +16,7 @@ use crate::kinds::{is_market_id, is_usdc, kind_of, Ask, Fill, Held, Holding, Leg
 use crate::ledger::{dir_of, left, Ledger, Whole};
 use crate::limits::Kind;
 use crate::run::{all, pooled, Act, Reply, Soon};
-use crate::words::{no_such, not_now, says};
+use crate::words::{no_such, not_now, says, HALTED};
 
 /// The account's one line.
 const LINE: usize = 0;
@@ -534,11 +534,20 @@ impl BitgetDesk {
 
     /// `n` orders of one kind of market in one request, over the socket if it is there or is within a moment; else over
     /// REST one by one, as Bitget does not document its batches there. `one` words an order, for REST or for the socket.
-    async fn request(&self, a: &Account, kind: MarketKind, op: Op, n: usize, one: &dyn Fn(usize, bool) -> Row) -> Vec<No> {
+    /// `halts`: of what opens a position, as it was asked for (`Account::opening`).
+    async fn request(&self, a: &Account, kind: MarketKind, op: Op, n: usize, one: &dyn Fn(usize, bool) -> Row, halts: Option<u32>) -> Vec<No> {
         let (rest, socket) = category(kind);
-        if !a.ready(LINE).await {
+        let up = a.ready(LINE).await;
+        if a.halted(halts) {
+            return vec![Some(HALTED.into()); n];
+        }
+        if !up {
             let mut out = Vec::new();
             for i in 0..n {
+                if a.halted(halts) {
+                    out.push(Some(HALTED.into()));
+                    continue;
+                }
                 out.push(post(a, op.path(), one(i, true).text("category", rest)).await);
             }
             return out;
@@ -827,6 +836,7 @@ impl Desk for BitgetDesk {
         Box::pin(async move {
             let (mut out, from): (Vec<No>, f64) = (vec![None; asks.len()], a.now());
             let hedge = a.ledger.borrow().hedge;
+            let halts = a.opening(asks.iter().any(|k| !k.reduce_only));
             let mut stop: No = None;
             for kind in KINDS {
                 let of: Vec<usize> = (0..asks.len()).filter(|&i| kind_of(&asks[i].m.coin) == kind).collect();
@@ -838,7 +848,7 @@ impl Desk for BitgetDesk {
                         part.iter().for_each(|&i| out[i] = Some(if no == MODE { MODE } else { NOT_SENT }.into()));
                         continue;
                     }
-                    let no = self.request(a, kind, Op::Place, part.len(), &|n, rest| self.placed(hedge, &asks[part[n]], rest)).await;
+                    let no = self.request(a, kind, Op::Place, part.len(), &|n, rest| self.placed(hedge, &asks[part[n]], rest), halts).await;
                     stop = no.iter().flatten().next().cloned();
                     part.iter().zip(no).for_each(|(&i, no)| out[i] = no);
                 }
@@ -859,7 +869,7 @@ impl Desk for BitgetDesk {
         Box::pin(async move {
             let (kind, from) = (kind_of(&r.m.coin), a.now());
             let one = |_: usize, _: bool| named(&r).text("symbol", &r.m.symbol).text("price", &r.m.grid.px(price)).text("autoCancel", "no");
-            let no = self.request(a, kind, Op::Modify, 1, &one).await.pop().flatten();
+            let no = self.request(a, kind, Op::Modify, 1, &one, None).await.pop().flatten();
             self.see(a, kind, from);
             no
         })
@@ -892,7 +902,7 @@ impl Desk for BitgetDesk {
             for kind in KINDS {
                 let of: Vec<usize> = (0..refs.len()).filter(|&i| leg_of(&refs[i].id).is_none() && kind_of(&refs[i].m.coin) == kind).collect();
                 for part in of.chunks(BATCH) {
-                    let no = self.request(a, kind, Op::Cancel, part.len(), &|n, _| named(&refs[part[n]])).await;
+                    let no = self.request(a, kind, Op::Cancel, part.len(), &|n, _| named(&refs[part[n]]), None).await;
                     part.iter().zip(no).for_each(|(&i, no)| out[i] = no);
                 }
                 if !of.is_empty() {

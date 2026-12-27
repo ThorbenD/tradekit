@@ -497,20 +497,24 @@ export class LighterConn implements Conn {
    * could arrive the wrong way round — the later nonce first, refused as invalid.
    */
   private send(what: string, make: (sign: (req: Record<string, unknown>) => Promise<Tx>) => Promise<Tx[]>, quiet = false): Promise<string | null> {
-    const run = this.line.then(() => this.sendNow(what, make, quiet));
+    const { halts } = this;
+    const run = this.line.then(() => this.sendNow(what, make, quiet, halts));
     this.line = run.catch(() => {});
     return run;
   }
 
-  private async sendNow(what: string, make: (sign: (req: Record<string, unknown>) => Promise<Tx>) => Promise<Tx[]>, quiet: boolean): Promise<string | null> {
+  private async sendNow(what: string, make: (sign: (req: Record<string, unknown>) => Promise<Tx>) => Promise<Tx[]>, quiet: boolean, halts: number): Promise<string | null> {
     if (this.ref.mode !== 'trade') return 'Watching only: this account has no API key';
     const note = quiet ? () => {} : this.hub.env.activity(this.ref.id, what);
     let txs: Tx[];
+    let opens = false;
     try {
       if (this.nonce === null) this.nonce = (await this.hub.get(`/api/v1/nextNonce?account_index=${this.idx}&api_key_index=${this.ref.apiKeyIndex}`)).nonce as number;
       const signer = await this.hub.signer();
       txs = await this.withKey((key) =>
         make(async (req) => {
+          const [first] = (req.orders ?? [req.order]) as (Record<string, number> | undefined)[];
+          opens ||= !!first && !first.reduce;
           const r = signer({ ...req, key, chain: this.hub.api.chain, account: this.idx, apiKey: this.ref.apiKeyIndex, nonce: this.nonce! });
           if (r.error) throw new Error(r.error);
           this.nonce!++;
@@ -524,6 +528,12 @@ export class LighterConn implements Conn {
       return msg;
     }
     if (!txs.length) return null;
+    // One that opens a position does not go once the kill switch was pressed, however long it waited for its turn.
+    if (opens && this.halts !== halts) {
+      this.nonce = null;
+      note('refused', HALTED);
+      return HALTED;
+    }
     note('sent', '');
     try {
       const r = await lighterSend(this.hub.network, txs);
@@ -669,7 +679,8 @@ export class LighterConn implements Conn {
     const closes: Record<string, number>[] = [];
     const held = this.state.positions.filter((x) => x.size !== 0 && (coin === null || x.coin === coin));
     /** What is left of them, as its stream tells: Lighter has no other word of it. */
-    const left = async (more = '') => (await Promise.all(held.map(async (p) => ((no) => no && `${p.coin}: ${no}${more}`)(await leftOver(p, () => this.state.positions, async () => true))))).filter(Boolean).join('; ') || null;
+    const left = async () => (await Promise.all(held.map(async ({ ...p }) => ({ coin: p.coin, no: await leftOver(p, () => this.state.positions, async () => true) })))).filter((x) => x.no);
+    const said = (open: { coin: string; no: string | null }[], exits: OpenOrder[]) => open.map((x) => `${x.coin}: ${x.no}${exits.some((o) => o.coin === x.coin) ? KEPT : ''}`).join('; ') || null;
     for (const p of held) {
       const m = this.market(p.coin);
       if (!m) continue;
@@ -677,15 +688,33 @@ export class LighterConn implements Conn {
       const px = await this.hub.marketPrice(p.coin, buy, Math.max(g.slippage, 0.02));
       closes.push({ market: m.id, clientOrder: clientIndex(), base: this.base(m, Math.abs(p.size)), ask: buy ? 0 : 1, reduce: 1, price: this.px(m, px), type: TYPE.market, tif: TIF.ioc, trigger: 0, expiry: 0 });
     }
+    const guards = this.state.orders.filter((o) => o.reduceOnly && held.some((p) => p.coin === o.coin));
+    if (!coin && guards.length) {
+      // The kill switch where a TP / SL is on: those go once the closes are through. What the book had too little for
+      // keeps its own; with nothing left, every order goes, one never told of here with them.
+      const entries = this.state.orders.filter((o) => !guards.includes(o));
+      const [no, not] = await Promise.all([
+        this.send('Close every position', async (sign) => {
+          const out = [];
+          for (const order of closes) out.push(await sign({ op: 'order', order }));
+          return out;
+        }),
+        this.cancel(entries),
+      ]);
+      const open = await left();
+      const done = guards.filter((o) => !open.some((x) => x.coin === o.coin));
+      const off = open.length ? await this.cancel(done) : await this.send('Cancel every order', async (sign) => [await sign({ op: 'cancelAll', cancelTif: 0, cancelTime: 0, cancelMarket: 255 })]);
+      return [no ? `${no}${open.length ? KEPT : ''}` : said(open, guards), open.length ? not : null, off].filter(Boolean).join('; ') || null;
+    }
     if (!coin) {
-      // The kill switch: the closes, then every order gone, in one batch.
+      // Else the closes, then every order gone, in one batch.
       const no = await this.send('Cancel every order and close every position', async (sign) => {
         const out = [];
         for (const c of closes) out.push(await sign({ op: 'order', order: c }));
         out.push(await sign({ op: 'cancelAll', cancelTif: 0, cancelTime: 0, cancelMarket: 255 }));
         return out;
       });
-      return no ?? left();
+      return no ?? said(await left(), []);
     }
     // One coin closed keeps its entries resting. Its exits go once the close is through: a close refused keeps them.
     const exits = this.state.orders.filter((o) => o.coin === coin && o.reduceOnly);
@@ -693,7 +722,7 @@ export class LighterConn implements Conn {
     if (closes.length) {
       const no = await this.send(`Close ${coin} at market`, async (sign) => [await sign({ op: 'order', order: closes[0]! })]);
       if (no) return exits.length ? `${no}${KEPT}` : no;
-      const open = await left(exits.length ? KEPT : '');
+      const open = said(await left(), exits);
       if (open) return open;
     }
     if (!exits.length || !m) return null;

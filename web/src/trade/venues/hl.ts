@@ -395,6 +395,7 @@ export class HlConn implements Conn {
   private async sendRaw(action: Signed['action'], what: string | null, off = false): Promise<{ error: string | null; reply?: ExchangeReply }> {
     if (this.ref.mode !== 'trade') return { error: 'Watching only: this account has no trading key' };
     const note = what ? this.hub.env.activity(this.ref.id, what) : () => {};
+    const { halts } = this;
     let key: Uint8Array | null;
     try {
       key = await this.hub.env.secret(this.ref.id);
@@ -408,6 +409,11 @@ export class HlConn implements Conn {
       signed = signAction(await this.hub.signer(), key, action, this.hub.nonces.next(), this.hub.network);
     } finally {
       key.fill(0);
+    }
+    // One that opens a position does not go once the kill switch was pressed, however long it took to be signed.
+    if (this.halts !== halts && ((action as { orders?: OrderWire[] }).orders ?? []).some((o) => !o.r)) {
+      note('refused', HALTED);
+      return { error: HALTED };
     }
     note('sent', '');
     try {

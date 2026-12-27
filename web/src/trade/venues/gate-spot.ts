@@ -450,11 +450,11 @@ export class GateSpot {
   private async request(channel: string, param: Record<string, unknown>, what: string, quiet = false): Promise<string | null> {
     const note = quiet ? () => {} : this.env.note(what);
     note('sent', '');
-    if (channel !== 'spot.order_cancel' && !(await this.turn())) {
-      note('refused', HALTED);
-      return HALTED;
-    }
+    const { halts } = this;
+    const off = () => (note('refused', HALTED), HALTED);
+    if (channel !== 'spot.order_cancel' && !(await this.turn())) return off();
     for (let waited = 0; !this.up && this.ws && waited < SOCKET_WAIT_MS; waited += 20) await new Promise((r) => setTimeout(r, 20));
+    if (channel === 'spot.order_place' && this.halts !== halts) return off();
     const error = this.up && this.ws?.readyState === WebSocket.OPEN ? await this.overSocket(channel, param) : await this.overRest(channel, param);
     note(error ? 'refused' : 'ok', error ?? 'accepted');
     (this.up ? this.balanceSoon : this.snapshotSoon)();

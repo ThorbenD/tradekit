@@ -8,7 +8,7 @@
 import { PARTNER } from '../partner';
 import { isSpot, isUsdc, kindOf, spotPair, usdcPerp, type AccountRef, type FundingPay, type Network, type OpenOrder, type PastOrder, type Tif } from '../protocol';
 import { chunks, CexConn, CexHub, clientId, decimals, keepKey, pooled, px, qty, type Ask, type Creds, type Held, type Leg, type Market, type Ref, type Seen, type StopAsk, type Told, type ToldFill } from './cex';
-import { isMarketId, num, ownFault, type Candle, type Env } from './common';
+import { HALTED, isMarketId, num, ownFault, type Candle, type Env } from './common';
 import { HOSTS, login, ping, signedHeaders } from './bybit-api';
 import { Feed, Line, loggedIn, Reach } from './reach';
 import type { Carried } from './rest';
@@ -268,9 +268,11 @@ export class BybitConn extends CexConn<BybitHub> {
     return { error: code === 0 || NO_CHANGE.has(code) ? null : refusal(code, m.retMsg), result, each: m.retExtInfo?.list };
   }
 
-  /** One order request: over the trade socket, or over REST when it is not there in time. */
-  private async order(op: 'create' | 'amend' | 'cancel' | 'create-batch' | 'cancel-batch', params: unknown): Promise<Answer> {
-    if (!(await this.orders.soon())) return this.rest('POST', `/v5/order/${op}`, params);
+  /** One order request: over the trade socket, or over REST when it is not there in time. `still`: whether it is to go by then, for one that opens a position. */
+  private async order(op: 'create' | 'amend' | 'cancel' | 'create-batch' | 'cancel-batch', params: unknown, still = () => true): Promise<Answer> {
+    const up = await this.orders.soon();
+    if (!still()) return { error: HALTED, result: null };
+    if (!up) return this.rest('POST', `/v5/order/${op}`, params);
     const reqId = clientId();
     const m = await this.orders.ask(reqId, { reqId, header: { 'X-BAPI-TIMESTAMP': String(this.hub.reach.now()), 'X-BAPI-RECV-WINDOW': '5000', ...(PARTNER.bybit ? { Referer: PARTNER.bybit } : {}) }, op: `order.${op}`, args: [params] });
     return m.lost ? { error: m.lost, result: null } : this.read(m, m.data);
@@ -278,10 +280,10 @@ export class BybitConn extends CexConn<BybitHub> {
 
   private turn = 0;
   /** Many of one request: ten orders a second is what Bybit takes, each of them counted. Any it had no room for goes once more. */
-  private async many(op: 'create' | 'cancel', rows: { m: Market; row: Params }[]): Promise<(string | null)[]> {
+  private async many(op: 'create' | 'cancel', rows: { m: Market; row: Params }[], still?: () => boolean): Promise<(string | null)[]> {
     if (rows.length === 1) {
       const { m, row } = rows[0]!;
-      return [(await this.order(op, { category: isSpot(m.coin) ? 'spot' : 'linear', ...row })).error];
+      return [(await this.order(op, { category: isSpot(m.coin) ? 'spot' : 'linear', ...row }, still)).error];
     }
     const category = isSpot(rows[0]!.m.coin) ? 'spot' : 'linear';
     const out: (string | null)[] = [];
@@ -292,7 +294,7 @@ export class BybitConn extends CexConn<BybitHub> {
         const wait = this.turn - Date.now();
         this.turn = Math.max(Date.now(), this.turn) + 1050;
         if (wait > 0) await new Promise((r) => setTimeout(r, wait));
-        const r = await this.order(`${op}-batch`, { category, request: left.map((i) => part[i]!.row) });
+        const r = await this.order(`${op}-batch`, { category, request: left.map((i) => part[i]!.row) }, still);
         const busy: number[] = [];
         left.forEach((i, n) => {
           const e = r.each?.[n];
@@ -536,13 +538,14 @@ export class BybitConn extends CexConn<BybitHub> {
           ...(a.tp || a.sl ? { tpslMode: 'Full' } : {}),
         },
       })),
+      asks.some((a) => !a.reduceOnly) ? this.still() : undefined,
     );
     if (!this.streaming()) void this.snapshot();
     return no.map((x, i) => (x === WORDS['10005'] && isUsdc(asks[i]!.m.coin) ? NO_USDC : x));
   }
 
   protected async sendStop(a: StopAsk): Promise<string | null> {
-    const r = await this.order('create', { category: 'linear', symbol: a.m.symbol, side: a.buy ? 'Buy' : 'Sell', orderType: a.limit ? 'Limit' : 'Market', qty: qty(a.m, a.size), ...(a.limit ? { price: px(a.m, a.price), timeInForce: 'GTC' } : {}), triggerPrice: px(a.m, a.trigger), triggerDirection: a.rise ? 1 : 2, triggerBy: 'LastPrice', orderLinkId: a.id, ...this.perp(a.m, a.buy, a.reduceOnly) });
+    const r = await this.order('create', { category: 'linear', symbol: a.m.symbol, side: a.buy ? 'Buy' : 'Sell', orderType: a.limit ? 'Limit' : 'Market', qty: qty(a.m, a.size), ...(a.limit ? { price: px(a.m, a.price), timeInForce: 'GTC' } : {}), triggerPrice: px(a.m, a.trigger), triggerDirection: a.rise ? 1 : 2, triggerBy: 'LastPrice', orderLinkId: a.id, ...this.perp(a.m, a.buy, a.reduceOnly) }, a.reduceOnly ? undefined : this.still());
     if (!this.streaming()) void this.snapshot();
     return r.error;
   }

@@ -118,7 +118,7 @@ impl BitunixDesk {
         loop {
             // Never shut: Bitunix has a request wait a second, and says no more.
             let _ = self.0.pace.turn(&a.hub.run, op as usize, each).await;
-            if halts.is_some_and(|h| h != a.halts.get()) {
+            if a.halted(halts) {
                 return none(HALTED.into());
             }
             let Reply { ok, status, text } = a.rest(method, &format!("{FUTURES}/{path}"), q.clone(), body.clone()).await;

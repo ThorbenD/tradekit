@@ -896,8 +896,11 @@ export class GateConn implements Conn {
     if (this.stopped) this.subscribe();
     const note = quiet ? () => {} : this.hub.env.activity(this.ref.id, what);
     note('sent', '');
+    const { halts } = this;
     const up = await Promise.race([this.ready.then(() => true), new Promise<boolean>((r) => setTimeout(() => r(false), SOCKET_WAIT_MS))]);
-    const error = up && this.ws?.readyState === WebSocket.OPEN ? await this.overSocket(channel, param) : await this.overRest(channel, param);
+    // One that opens a position does not go once the kill switch was pressed, however long it waited for its line.
+    const off = channel === 'futures.order_place' && !param.reduce_only && this.halts !== halts;
+    const error = off ? HALTED : up && this.ws?.readyState === WebSocket.OPEN ? await this.overSocket(channel, param) : await this.overRest(channel, param);
     note(error ? 'refused' : 'ok', error ?? 'accepted');
     return error;
   }
@@ -979,7 +982,7 @@ export class GateConn implements Conn {
     let no2 = await this.request('futures.order_place', order, what);
     // The market's limit is lower than was read: refused, nothing was placed, and it goes once more with what Gate takes.
     const slip = num(SLIP_NO.exec(no2 ?? '')?.[1]);
-    if (slip > 0 && order.market_order_slip_ratio && slip < num(order.market_order_slip_ratio)) {
+    if (slip > 0 && (req.reduceOnly || this.halts === halts) && order.market_order_slip_ratio && slip < num(order.market_order_slip_ratio)) {
       m.slip = slip;
       no2 = await this.request('futures.order_place', { ...order, market_order_slip_ratio: String(slip) }, what);
     }

@@ -900,12 +900,13 @@ export abstract class CexConn<H extends CexHub = CexHub> implements Conn {
     return sent;
   }
   private async sendEach(asks: Ask[]): Promise<string | null> {
+    const still = asks.some((a) => !a.reduceOnly) ? this.still() : () => true;
     const no = await this.send(asks);
     const refused = (list: Ask[], why: (string | null)[]) => list.forEach((a, i) => why[i] && !unanswered(why[i]!) && this.kids.has(a.id) && this.untaken.add(a.id));
     const again = asks.filter((_, i) => no[i] && this.wrongMode(no[i]!));
     if (!again.length) return refused(asks, no), no.find((x) => x !== null) ?? null;
     this.otherMode(again);
-    const then = await this.send(again);
+    const then = still() ? await this.send(again) : again.map(() => HALTED);
     refused(asks, no.map((x) => (x && this.wrongMode(x) ? null : x))), refused(again, then);
     return no.find((x) => x !== null && !this.wrongMode(x)) ?? then.find((x) => x !== null) ?? null;
   }

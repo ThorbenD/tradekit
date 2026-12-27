@@ -22,7 +22,7 @@ use crate::ledger::{left, Ledger, Whole};
 use crate::limits::Kind;
 use crate::map::{Map, Set};
 use crate::run::{all, Method, Soon, Turns};
-use crate::words::{gone, not_now, unanswered};
+use crate::words::{gone, not_now, unanswered, HALTED};
 
 /// How far a list may be behind the news that came just before it: one on its way as the news was made.
 const LAG_MS: f64 = 500.0;
@@ -239,8 +239,17 @@ impl HlDesk {
 
     /// Something done, signed: over the line where it is there, else over HTTP. How each part of it went.
     async fn act(&self, a: &Account, op: &str, action: Row) -> Result<Vec<Took>, String> {
+        self.enter(a, op, action, None).await
+    }
+
+    /// The same of what may open a position: `halts` as it was asked for (`Account::opening`).
+    async fn enter(&self, a: &Account, op: &str, action: Row, halts: Option<u32>) -> Result<Vec<Took>, String> {
         let body = Row::default().text("type", op).with(action).end();
-        let r = if a.ready(0).await { a.asked(0, op.into(), body).await } else { a.rest(Method::Post, "/exchange", Query::default(), body).await };
+        let up = a.ready(0).await;
+        if a.halted(halts) {
+            return Err(HALTED.into());
+        }
+        let r = if up { a.asked(0, op.into(), body).await } else { a.rest(Method::Post, "/exchange", Query::default(), body).await };
         if r.ok { words::took(&r.text) } else { Err(r.text) }
     }
 
@@ -274,7 +283,8 @@ impl HlDesk {
         let from = a.now();
         let named = |o: &Order| Order { cloid: o.cloid.as_ref().map(|c| a.ledger.borrow().latest(c)), ..o.clone() };
         let wires = list.iter().map(|(m, o, size)| wire::order(m, &named(o), *size)).collect();
-        let took = match self.act(a, "order", wire::orders(wires, grouping)).await {
+        let halts = a.opening(list.iter().any(|(_, o, _)| !o.reduce_only));
+        let took = match self.enter(a, "order", wire::orders(wires, grouping), halts).await {
             Ok(took) => (0..list.len()).map(|i| words::of(&took, i, list.len())).collect(),
             Err(no) => vec![Took::No(no); list.len()],
         };

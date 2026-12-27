@@ -522,13 +522,18 @@ impl GateDesk {
     }
 
     /// One order asked for, moved or cancelled: over its line if that is there or is within a moment, else over REST.
-    async fn request(&self, a: &Account, m: &Market, op: Op<'_>, body: Row) -> Result<Took, String> {
+    /// `halts`: of what opens a position, as it was asked for (`Account::opening`).
+    async fn request(&self, a: &Account, m: &Market, op: Op<'_>, body: Row, halts: Option<u32>) -> Result<Took, String> {
         let spot = m.spot();
         if spot && !matches!(op, Op::Cancel(_)) && !self.turn(a).await {
             return Err(HALTED.into());
         }
         let line = if spot { SPOT_LINE } else { PERP_LINE };
-        let said = if !(spot && self.0.spotless.get()) && a.ready(line).await {
+        let up = !(spot && self.0.spotless.get()) && a.ready(line).await;
+        if a.halted(halts) {
+            return Err(HALTED.into());
+        }
+        let said = if up {
             let (what, id) = match op {
                 Op::Place => ("place", None),
                 Op::Amend(id) => ("amend", Some(id)),
@@ -576,12 +581,13 @@ impl GateDesk {
         };
         let limit = s.slips.borrow().get(&m.symbol).copied().unwrap_or(super::SLIP);
         let slip = k.slip.filter(|_| !m.spot()).map(|slip| least(limit, least(0.05, most(0.001, slip))));
-        let mut said = self.request(a, m, Op::Place, body(slip)).await;
+        let halts = a.opening(!k.reduce_only);
+        let mut said = self.request(a, m, Op::Place, body(slip), halts).await;
         // The market's limit is lower than was read: refused, nothing was placed, and it goes once more with what Gate takes.
         if let (Err(no), Some(asked)) = (&said, slip) {
             if let Some(takes) = slip_limit(no).filter(|takes| *takes < asked) {
                 s.slips.borrow_mut().set(&m.symbol, takes);
-                said = self.request(a, m, Op::Place, body(Some(takes))).await;
+                said = self.request(a, m, Op::Place, body(Some(takes)), halts).await;
             }
         }
         let took = match said {
@@ -910,7 +916,7 @@ impl Desk for GateDesk {
                 Ok(id) => id,
                 Err(no) => return Some(if not_now(&no) && no != NOT_YET { no } else { NOT_OPEN.into() }),
             };
-            let no = self.request(a, &r.m, Op::Amend(bare(&id)), row().text("price", &r.m.grid.px(price))).await.err();
+            let no = self.request(a, &r.m, Op::Amend(bare(&id)), row().text("price", &r.m.grid.px(price)), None).await.err();
             // Over, and still shown open: its end was told while the line was down.
             if no.as_deref().is_some_and(gone) && a.ledger.borrow().open.has(&id) {
                 a.snapshot();
@@ -930,7 +936,7 @@ impl Desk for GateDesk {
                         return self.pull(a, id).await;
                     }
                     match self.known(a, r).await {
-                        Ok(id) => self.request(a, &r.m, Op::Cancel(bare(&id)), row()).await.err(),
+                        Ok(id) => self.request(a, &r.m, Op::Cancel(bare(&id)), row(), None).await.err(),
                         Err(no) => Some(no),
                     }
                 })

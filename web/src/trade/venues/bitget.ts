@@ -1180,6 +1180,10 @@ export class BitgetConn implements Conn {
   /** One request: its answer, or Bitget's refusal in words, and with several orders each one's own. A request is never sent twice. */
   private async request(topic: string, args: object[], partner: boolean, coin = ''): Promise<{ error: string | null; data: any; each?: (string | null)[] }> {
     if (this.ref.mode !== 'trade') return { error: 'Watching only: this account has no API key', data: null };
+    // One that opens a position does not go once the kill switch is pressed, however long it waits for its line.
+    const { halts } = this;
+    const opens = topic.includes('place') && (args as Record<string, string>[]).some((o) => !this.closes(o));
+    const off = () => opens && this.halts !== halts;
     // The key is read for each, though a socket logged in needs it no more: locked keys trade nothing, and one used stays open.
     try {
       await this.creds();
@@ -1189,7 +1193,8 @@ export class BitgetConn implements Conn {
     if (this.stopped) this.subscribe();
     // The socket if it is logged in, or is within 100 ms; else REST, through tradoor's server. Never both: a request sent on the socket is not sent again.
     const up = await Promise.race([this.ready.then(() => true), new Promise<boolean>((r) => setTimeout(() => r(false), SOCKET_WAIT_MS))]);
-    if (!up || !this.ws || this.ws.readyState !== WebSocket.OPEN) return this.overRest(topic, args as Record<string, string>[], coin);
+    if (off()) return { error: HALTED, data: null };
+    if (!up || !this.ws || this.ws.readyState !== WebSocket.OPEN) return this.overRest(topic, args as Record<string, string>[], coin, off);
     const id = String(++this.seq);
     const reply = new Promise<any>((resolve) => {
       this.waiting.set(id, resolve);
@@ -1208,7 +1213,7 @@ export class BitgetConn implements Conn {
   }
 
   /** A socket's request over REST, one order at a time (Bitget's REST batches are not documented): the first refusal is the lot's. */
-  private async overRest(topic: string, args: Record<string, string>[], coin: string): Promise<{ error: string | null; data: any; each?: (string | null)[] }> {
+  private async overRest(topic: string, args: Record<string, string>[], coin: string, off: () => boolean): Promise<{ error: string | null; data: any; each?: (string | null)[] }> {
     const path = REST_OF[topic];
     if (!path) return { error: `No REST route for ${topic}`, data: null };
     const each: (string | null)[] = [];
@@ -1216,7 +1221,7 @@ export class BitgetConn implements Conn {
     for (const a of args) {
       let r: { error: string | null; data: any };
       try {
-        r = await this.rest('POST', path, { ...(topic.includes('place') ? restOrder(a) : a), category: categoryOf(coin) });
+        r = off() ? { error: HALTED, data: null } : await this.rest('POST', path, { ...(topic.includes('place') ? restOrder(a) : a), category: categoryOf(coin) });
       } catch (e) {
         r = { error: e instanceof Error ? e.message : String(e), data: null };
       }
@@ -1248,6 +1253,9 @@ export class BitgetConn implements Conn {
     return { side: buy ? 'buy' : 'sell', ...(reduce ? { reduceOnly: 'YES' } : {}) };
   }
 
+  /** Whether an order as it goes out only takes off what is held. */
+  private closes = (o: Record<string, string>) => !!o.reduceOnly || (!!o.posSide && o.posSide !== (o.side === 'buy' ? 'long' : 'short'));
+
   /** How often the kill switch was pressed. */
   private halts = 0;
 
@@ -1273,6 +1281,7 @@ export class BitgetConn implements Conn {
     const what = `${req.buy ? 'Buy' : 'Sell'} ${size} ${req.coin} ${req.kind === 'market' ? 'at market' : `@ ${req.price}`}${req.tp ? `, TP ${req.tp}` : ''}${req.sl ? `, SL ${req.sl}` : ''}`;
     const sent = await this.run(what, 'place-order', [order], true, false, m.coin);
     if (sent !== WORDS['40774']) return sent;
+    if (this.halts !== halts && !req.reduceOnly) return HALTED;
     // Refused for the position mode, so nothing was placed: the account is in the other mode, and the order goes once more in it.
     this.state.twoSided = this.hedge = !this.hedge;
     delete order.posSide;
@@ -1576,12 +1585,14 @@ export class BitgetConn implements Conn {
     for (const c of children) this.kids.add(c.id);
     const orders = children.map((c) => this.childOrder(c));
     // A batch takes no reduce-only (nor, so, a hedge-mode close): those go one by one.
-    const apart = orders.length === 1 || orders.some((o) => o.reduceOnly || (!spot && this.hedge && o.posSide !== (o.side === 'buy' ? 'long' : 'short')));
+    const apart = orders.length === 1 || orders.some(this.closes);
+    const { halts } = this;
     const at = apart ? 1 : 20;
     let first: string | null = null;
     for (let i = 0; i < orders.length; i += at) {
       const some = orders.slice(i, i + at);
       // Once one is refused, or not answered, those after it are not sent.
+      if (this.halts !== halts && !some.every(this.closes)) first ??= HALTED;
       if (first !== null) for (const o of some) this.kids.answered(o.clientOid!, 'not sent');
       else first = await this.run(what ?? '', apart ? 'place-order' : 'batch-place', some, true, what === null, coin);
     }

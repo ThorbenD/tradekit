@@ -122,17 +122,11 @@ pub async fn done(a: &Account, method: Method, path: &str, p: &Params) -> Got {
     Got { reply: a.rest(method, path, q, String::new()).await, way: Way::Done }
 }
 
-/// Whether one that opens something is not to go: the kill switch was pressed since it was asked for, `halts` how often
-/// it had been then.
-fn halted(a: &Account, halts: Option<u32>) -> bool {
-    halts.is_some_and(|h| h != a.halts.get())
-}
-
 /// One order request of the perpetuals. `halts`: it opens something, and was asked for then.
 pub async fn order(a: &Account, op: Op, p: Params, halts: Option<u32>) -> Got {
     let (name, method, path) = op.at();
     let up = a.ready(ORDERS).await;
-    if halted(a, halts) {
+    if a.halted(halts) {
         return Got::none(HALTED);
     }
     if !up {
@@ -147,7 +141,7 @@ pub async fn spot(a: &Account, op: &str, p: Row, halts: Option<u32>) -> Got {
     if !a.ready(SPOT).await {
         return Got::none(NO_SPOT_LINE);
     }
-    if halted(a, halts) {
+    if a.halted(halts) {
         return Got::none(HALTED);
     }
     Got { reply: a.asked(SPOT, op.into(), p.end()).await, way: Way::Line(SPOT) }

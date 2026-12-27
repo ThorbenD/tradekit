@@ -180,7 +180,7 @@ pub async fn post(a: &Account, path: &'static str, body: String) -> Got {
 async fn order(a: &Account, op: Op, rows: &[(Rc<Market>, Row)], halts: Option<u32>) -> Got {
     let (name, path) = op.at();
     let ready = a.ready(USER).await;
-    if halts.is_some_and(|h| h != a.halts.get()) {
+    if a.halted(halts) {
         return Got::none(HALTED);
     }
     let rows = rows.iter().map(|(m, r)| if ready { row().num("instIdCode", m.number.into()) } else { row().text("instId", &m.symbol) }.with(r.clone()));
@@ -622,7 +622,7 @@ impl Desk for OkxDesk {
             if let Some(no) = self.shut(&asks[0].m) {
                 return vec![Some(no); asks.len()];
             }
-            let halts = asks.iter().any(|k| !k.reduce_only).then(|| a.halts.get());
+            let halts = a.opening(asks.iter().any(|k| !k.reduce_only));
             let one = |k: &Ask| {
                 let g = &k.m.grid;
                 let r = self.side(a, &k.m, k.buy, k.reduce_only).text("ordType", tif_in(k.tif)).text("sz", &g.qty(k.size)).text("px", &g.px(k.price)).text("clOrdId", &k.id);

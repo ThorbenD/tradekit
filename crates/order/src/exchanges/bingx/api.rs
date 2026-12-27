@@ -115,7 +115,7 @@ impl BingxDesk {
         if let Err(until) = self.0.pace.turn(&a.hub.run, op as usize, each).await {
             return none(asked_less("BingX", a.now(), until));
         }
-        if halts.is_some_and(|h| h != a.halts.get()) {
+        if a.halted(halts) {
             return none(HALTED.into());
         }
         let Reply { ok, status, text } = a.rest(method, &format!("/openApi/{path}"), q, String::new()).await;
