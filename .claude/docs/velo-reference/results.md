@@ -145,3 +145,35 @@ Binance, Bybit and OKX liquidate in inverse contracts.
 - At that restart the perp metrics caught up every coin whole on the first round. XAU had come
   back incomplete before: Hyperliquid answers a coin it does not list with a 500 and `null`,
   and that now counts as unlisted.
+
+## Velo comparison from Thorben's screenshots (BTCUSDT 15m, 2026-12-27 09:02–09:04 UTC)
+
+The readings are in `readings-2026-12-27.md`. They were compared with `scripts/velo-compare.ts --reference reference.csv` against a local server at ae8efab:
+- that server had caught the day up whole;
+- the bar compared is the 09:00 UTC bar, read about ten minutes after Velo's.
+
+| pane | tradoor | Velo | diff |
+|---|---|---|---|
+| premium (VELO8, avg) | −0.0398 % | −0.0410 % | +2.9 % |
+| OI (VELO8, coins) | 281.94K | 321.56K | −12.3 % |
+| funding (VELO8, OI-weighted, %/h) | 0.00047 | 0.0003 (four decimals: 0.00025–0.00035) | out |
+
+**OI.** The whole gap is Bybit's two-sided figure:
+- Bybit's `openInterest` counts both sides, and tradoor takes `singleOpenInterest` (open_interest.rs).
+- Linear: 71 418 vs 35 709 BTC. Inverse: 8 394 vs 4 197 BTC.
+- With Bybit two-sided, tradoor's sum is 321.85K, 0.09 % from Velo, well within tolerance.
+- So Velo takes Bybit's two-sided open interest.
+
+**Funding.** Per venue, tradoor's rates match the venues' own (Bybit −0.0044 %/8 h = −0.00055 %/h). Velo's weighting is the open question:
+- with tradoor's OI weights: 0.00047;
+- with Bybit's OI weight doubled: 0.00036;
+- without Hyperliquid: 0.00030.
+
+A reading at more decimals, or Velo's funding with one venue at a time, would tell which.
+
+**History** (Velo crosshair values, so bar extremes only). For 26 Dec 03:45 UTC the local database has no OI for Deribit, Hyperliquid or Binance coin-margined: they have no history API and were not recorded locally then. Estimate:
+- the other five venues, Bybit two-sided: 235.2K;
+- plus the three missing venues at today's level (78.9K): ≈ 314K;
+- against Velo's 312.3K low, within the cursor's accuracy.
+
+Liquidations need the per-venue minutes recorded for ≥ 3 days (Task 3.3), so they were not compared.
