@@ -1547,7 +1547,7 @@ mod tests {
         // Deribit (column 3) live from 0 to 2 h, the server away until 30 h, then live again; the
         // others from the backfill throughout. The hour 20 h weighs alike from a load at 0 and at 18 h.
         let rows = |from: i64| -> Weights {
-            Weights((0..40).map(|h| h * HOUR).filter(|t| *t >= from).map(|t| (t, [3.0, 1.0, X, if t < 2 * HOUR || t >= 30 * HOUR { 4.0 } else { X }, X, X, X, X])).collect())
+            Weights((0..40).map(|h| h * HOUR).filter(|t| *t >= from).map(|t| (t, [3.0, 1.0, X, if !(2 * HOUR..30 * HOUR).contains(&t) { 4.0 } else { X }, X, X, X, X])).collect())
         };
         let (early, late) = (rows(0).at(20 * HOUR).unwrap(), rows(16 * HOUR).at(20 * HOUR).unwrap());
         assert_eq!((early[3], late[3]), (4.0, 4.0), "the next hour it was recorded, either way");
