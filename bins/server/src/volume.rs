@@ -312,6 +312,12 @@ fn not_listed(error: &str) -> bool {
     error.starts_with("400 ") || error.starts_with("404 ") || error == "500 Internal Server Error: null"
 }
 
+/// Unlisted only on a history's first page: later, the same answer is a read
+/// broken off, tried again like any other failed page.
+fn unlisted(error: &str, pages: usize) -> bool {
+    pages == 0 && not_listed(error)
+}
+
 /// How long the server's own limits held a request back, from their error.
 fn held_for(error: &str) -> Option<Duration> {
     let secs: u64 = error.split(" held back for ").nth(1)?.split(' ').next()?.parse().ok()?;
@@ -552,15 +558,17 @@ impl Recorder {
         let mut out = Vec::new();
         let mut at = from;
         let mut tries = 0;
+        let mut pages = 0;
         while at < until {
             match Self::fetch_on(&self.history, market, coin, step, at, until).await {
                 Ok(page) => {
+                    pages += 1;
                     let end = (at + market.page() * step).min(until);
                     // Past its first bar a quiet step is zero; before it, unknown.
                     let known = (!out.is_empty()).then_some(at);
                     out.extend(sparse(market, page, step, known, end.min(now_ms())).into_iter().filter(|b| b.time >= at && b.time < until));
                 }
-                Err(e) if not_listed(&e) => return (out, true),
+                Err(e) if unlisted(&e, pages) => return (out, true),
                 // Held back by the server's own limits, or refused once: the same page
                 // again a little later, so a busy exchange leaves no hole in the history.
                 Err(e) if tries < PAGE_TRIES => {
@@ -811,6 +819,8 @@ mod tests {
         assert!(not_listed("500 Internal Server Error: null"), "Hyperliquid");
         assert!(!not_listed("429 Too Many Requests: slow down") && !not_listed("418 I'm a teapot: banned") && !not_listed("403 Forbidden: waf"));
         assert!(!not_listed("502 Bad Gateway: <html>") && !not_listed("error sending request"));
+        // A history refused after a page came is broken off, not unlisted.
+        assert!(unlisted("500 Internal Server Error: null", 0) && !unlisted("500 Internal Server Error: null", 2));
     }
 
     #[test]

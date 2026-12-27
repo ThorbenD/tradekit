@@ -323,6 +323,12 @@ fn not_listed(error: &str) -> bool {
     error.starts_with("400 ") || error.starts_with("404 ") || (error.starts_with("500 ") && error.ends_with(": null"))
 }
 
+/// A history the exchange does not have: refused as unlisted on its first page.
+/// The same answer after `pages` were read is a read that broke off.
+fn unlisted(error: &str, pages: usize) -> bool {
+    pages == 0 && not_listed(error)
+}
+
 impl Recorder {
     /// Before the archive starts: it holds the kinds' days open until the catch-up is in.
     pub async fn start(pool: deadpool_postgres::Pool, coins: Vec<String>, archive: Arc<archive::Archive>, doh: &Arc<crate::dns::Doh>) -> anyhow::Result<Arc<Self>> {
@@ -389,7 +395,7 @@ impl Recorder {
                     if self.skipped(name, venue) || (venue == OiVenue::OkxUsd && coin.mult != 1.0) {
                         continue;
                     }
-                    // OKX counts twenty a two seconds an endpoint: its index reads spread over the poll.
+                    // OKX counts twenty a two seconds an endpoint: its index reads 120 ms apart, close behind the marks.
                     let wait = if venue == OiVenue::BinanceUsdt { Duration::ZERO } else { okx_at += 1; okx_wait(okx_at - 1) };
                     let (me, coin, marks) = (self.clone(), coin.clone(), marks.clone());
                     let funding = tick.is_multiple_of(FUNDING_EVERY);
@@ -844,11 +850,15 @@ impl Recorder {
     async fn prices(&self, venue: OiVenue, price: Price, coin: &Coin, step: i64, from: i64, until: i64) -> Result<Vec<(i64, f64)>, String> {
         let mut out = Vec::new();
         let mut at = from;
+        let mut pages = 0;
         while at < until {
             let Some(url) = price_url(venue, price, coin, step, at) else { return Ok(out) };
             match self.get_patiently(&url).await {
-                Ok(v) => out.extend(parse_closes(venue, &v).into_iter().filter(|p| p.0 >= at && p.0 < until)),
-                Err(e) if not_listed(&e) => return Ok(out),
+                Ok(v) => {
+                    pages += 1;
+                    out.extend(parse_closes(venue, &v).into_iter().filter(|p| p.0 >= at && p.0 < until));
+                }
+                Err(e) if unlisted(&e, pages) => return Ok(out),
                 Err(e) => return Err(e),
             }
             at += page(venue) * step;
@@ -967,9 +977,11 @@ impl Recorder {
                     let Some(hl) = coin.hyperliquid() else { continue };
                     let mut start = from - HOUR;
                     let mut hours: HashMap<i64, (f64, f64)> = HashMap::new();
+                    let mut pages = 0;
                     for _ in 0..40 {
                         match self.history.post(oi::HYPERLIQUID, &json!({ "type": "fundingHistory", "coin": hl, "startTime": start })).await {
                             Ok(v) => {
+                                pages += 1;
                                 let page = parse_hyperliquid_premiums(&v);
                                 let full = page.len() >= 500;
                                 let newest = page.iter().map(|p| p.0).max();
@@ -984,7 +996,7 @@ impl Recorder {
                                     tokio::time::sleep(w).await;
                                     continue;
                                 }
-                                if !not_listed(&e) {
+                                if !unlisted(&e, pages) {
                                     tracing::warn!(coin = %coin.name, venue = venue.id(), error = %e, "funding history failed");
                                     f.whole = false;
                                 }
@@ -1280,6 +1292,10 @@ mod tests {
         assert!(not_listed("400 Bad Request: {\"code\":-1121,\"msg\":\"Invalid symbol.\"}"));
         assert!(!not_listed("500 Internal Server Error: upstream timeout"));
         assert!(!not_listed("502 Bad Gateway: null"));
+        // Only on the first page: after one was read, the same answer is a read broken off.
+        assert!(unlisted("500 Internal Server Error: null", 0));
+        assert!(!unlisted("500 Internal Server Error: null", 1));
+        assert!(!unlisted("400 Bad Request: {}", 3));
     }
 
     #[test]
