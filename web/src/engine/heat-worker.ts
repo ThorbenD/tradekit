@@ -11,6 +11,7 @@
  * engine worker over a port after each frame it draws, and is drawn at once,
  * in step with it.
  */
+import { plotLocal } from './plot-edge';
 import heatUrl from '../wasm/heatmap/heatmap.wasm?url';
 import { COLUMNS, columnWidth, heatArchive, ROWS, SAMPLE_MS, short, type HeatLayer, type HeatSettings } from '../lib/heatmap';
 import { deflate, HOUR_COLUMNS, inflate, loadHours, saveHour, storedGrid } from './heat-store';
@@ -543,7 +544,9 @@ class Chart {
   }
 
   hover(px: number, py: number, size: number): HeatHover[] {
-    return this.shown.flatMap((layer) => layer.hover(px, py, size) ?? []);
+    // The pointer on the page, the layers in the plot's own x (as drawn, past `v[9]`).
+    const at = plotLocal(px, this.view);
+    return this.shown.flatMap((layer) => layer.hover(at, py, size) ?? []);
   }
 
   close(): void {
