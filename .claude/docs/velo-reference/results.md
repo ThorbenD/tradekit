@@ -136,3 +136,12 @@ coins or fewer while the screener and open interest stay as they are.
 **Release note (review Minor 8):** coin-margined liquidations now also count in the totals:
 the legacy `aggregatedliquidations` pane and the served `liquidations` kind rise by what
 Binance, Bybit and OKX liquidate in inverse contracts.
+
+**After the verification (N1, 2026-12-27):**
+- OKX's index reads now follow the poll's marks 120 ms apart instead of being spread over
+  10 s. Nine coins' 18 reads are in within about 2 s of their marks, never 20 in two seconds.
+- Measured again, 9 coins, 03:35–03:55 UTC: OKX 166 of 300 a minute (peak 182), none held
+  back, nothing refused. Hyperliquid was 295 of 600 weight, Binance futures 219, Bybit 130.
+- At that restart the perp metrics caught up every coin whole on the first round. XAU had come
+  back incomplete before: Hyperliquid answers a coin it does not list with a 500 and `null`,
+  and that now counts as unlisted.
