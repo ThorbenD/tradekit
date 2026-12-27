@@ -366,7 +366,7 @@ pub struct Recorder {
     coins: Vec<String>,
     archive: Arc<archive::Archive>,
     /// Markets found not to list a coin, and when: not asked again every minute.
-    unlisted: Mutex<std::collections::HashMap<(String, Market), std::time::Instant>>,
+    unlisted: crate::unlisted::Unlisted<(String, Market)>,
 }
 
 /// How long a market found not to list a coin is left unasked.
@@ -377,7 +377,7 @@ impl Recorder {
     pub async fn start(pool: deadpool_postgres::Pool, coins: Vec<String>, archive: Arc<archive::Archive>, doh: &Arc<crate::dns::Doh>) -> anyhow::Result<Arc<Self>> {
         pool.get().await?.batch_execute(TABLE).await?;
         let holding = archive.hold_while(&[&archive::VOLUME]);
-        let recorder = Arc::new(Self { pool, http: Http::new(doh)?, history: Http::history(doh)?, coins, archive, unlisted: Mutex::new(Default::default()) });
+        let recorder = Arc::new(Self { pool, http: Http::new(doh)?, history: Http::history(doh)?, coins, archive, unlisted: crate::unlisted::Unlisted::new(UNLISTED_FOR) });
         tokio::spawn(recorder.clone().poll());
         tokio::spawn(recorder.clone().fill(holding));
         Ok(recorder)
@@ -416,7 +416,7 @@ impl Recorder {
                 }
                 let mut reads = JoinSet::new();
                 for market in Market::ALL {
-                    if self.unlisted.lock().is_ok_and(|u| u.get(&(name.clone(), market)).is_some_and(|at| at.elapsed() < UNLISTED_FOR)) {
+                    if self.unlisted.skipped(&(name.clone(), market)) {
                         continue;
                     }
                     let (me, coin) = (self.clone(), coin.clone());
@@ -435,12 +435,11 @@ impl Recorder {
                 let mut bars = Vec::new();
                 while let Some(Ok((market, read))) = reads.join_next().await {
                     match read {
-                        Ok(list) => bars.push((market, list)),
-                        Err(e) if not_listed(&e) => {
-                            if let Ok(mut u) = self.unlisted.lock() {
-                                u.insert((name.clone(), market), std::time::Instant::now());
-                            }
+                        Ok(list) => {
+                            self.unlisted.answered(&(name.clone(), market));
+                            bars.push((market, list));
                         }
+                        Err(e) if not_listed(&e) => self.unlisted.refused((name.clone(), market)),
                         Err(e) => tracing::debug!(coin = %name, market = market.id(), error = %e, "volume read failed"),
                     }
                 }

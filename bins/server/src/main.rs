@@ -8,6 +8,7 @@
 //! its network blocks the exchanges' names.
 
 mod account;
+mod unlisted;
 mod alert_watch;
 mod alerts;
 mod announce;

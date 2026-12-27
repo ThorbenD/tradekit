@@ -314,7 +314,7 @@ pub struct Recorder {
     okx_funding: Mutex<HashMap<(String, OiVenue), (f64, f64)>>,
     /// Binance's tether symbols whose funding period is not eight hours.
     binance_periods: Mutex<HashMap<String, f64>>,
-    unlisted: Mutex<HashMap<(String, OiVenue), std::time::Instant>>,
+    unlisted: crate::unlisted::Unlisted<(String, OiVenue)>,
 }
 
 /// Whether an exchange's refusal says it does not list the coin. Hyperliquid
@@ -342,7 +342,7 @@ impl Recorder {
             archive,
             okx_funding: Mutex::new(HashMap::new()),
             binance_periods: Mutex::new(HashMap::new()),
-            unlisted: Mutex::new(HashMap::new()),
+            unlisted: crate::unlisted::Unlisted::new(UNLISTED_FOR),
         });
         tokio::spawn(recorder.clone().poll());
         tokio::spawn(recorder.clone().fill(holding));
@@ -355,13 +355,11 @@ impl Recorder {
     }
 
     fn skipped(&self, coin: &str, venue: OiVenue) -> bool {
-        self.unlisted.lock().is_ok_and(|u| u.get(&(coin.to_string(), venue)).is_some_and(|at| at.elapsed() < UNLISTED_FOR))
+        self.unlisted.skipped(&(coin.to_string(), venue))
     }
 
     fn mark_unlisted(&self, coin: &str, venue: OiVenue) {
-        if let Ok(mut u) = self.unlisted.lock() {
-            u.insert((coin.to_string(), venue), std::time::Instant::now());
-        }
+        self.unlisted.refused((coin.to_string(), venue));
     }
 
     async fn poll(self: Arc<Self>) {
@@ -444,7 +442,10 @@ impl Recorder {
         }
         .await;
         match result {
-            Ok(Some(r)) => seen(name, venue, Some(r)),
+            Ok(Some(r)) => {
+                self.unlisted.answered(&(name.clone(), venue));
+                seen(name, venue, Some(r))
+            }
             Ok(None) => self.mark_unlisted(name, venue),
             Err(e) if not_listed(&e) => self.mark_unlisted(name, venue),
             Err(e) => tracing::debug!(coin = %name, venue = venue.id(), error = %e, "perp metrics read failed"),

@@ -339,6 +339,17 @@ fn reading(result: Result<Option<f64>, String>) -> Reading {
     }
 }
 
+/// A venue's state after a read, from the one before: a first "not listed" is only
+/// `doubted` and asked again at the next poll; a second in a row leaves it out.
+fn next_state(before: Option<&str>, read: &Reading) -> &'static str {
+    match read {
+        Reading::Coins(_) => "ok",
+        Reading::Unlisted if matches!(before, Some("doubted" | "unlisted")) => "unlisted",
+        Reading::Unlisted => "doubted",
+        Reading::Failed(_) => "failing",
+    }
+}
+
 async fn current(http: &Http, venue: OiVenue, coin: &Coin, hyperliquid: &Option<Value>) -> Reading {
     let (name, bare) = (&coin.name, &coin.bare);
     let result: Result<Option<f64>, String> = async {
@@ -476,7 +487,7 @@ async fn history(http: &Http, venue: OiVenue, coin: &Coin, from: i64, to: i64, h
 #[serde(rename_all = "camelCase")]
 pub struct VenueHealth {
     pub venue: &'static str,
-    /// `ok`, `unlisted` or `failing`.
+    /// `ok`, `doubted` (not listed once, asked again), `unlisted` or `failing`.
     pub state: &'static str,
     pub error: Option<String>,
     #[serde(skip)]
@@ -558,15 +569,17 @@ impl Recorder {
                     let (recorder, coin, hl) = (self.clone(), coin.clone(), hyperliquid.clone());
                     reads.spawn(async move { (venue, current(&recorder.http, venue, &coin, &hl).await) });
                 }
-                let mut health: Vec<VenueHealth> = self.health(&name).into_iter().filter(|h| skip.contains(&h.venue)).collect();
+                let before = self.health(&name);
+                let mut health: Vec<VenueHealth> = before.iter().filter(|h| skip.contains(&h.venue)).cloned().collect();
                 while let Some(Ok((venue, read))) = reads.join_next().await {
-                    let (state, error, unlisted_at) = match read {
+                    let state = next_state(before.iter().find(|h| h.venue == venue.id()).map(|h| h.state), &read);
+                    let (error, unlisted_at) = match read {
                         Reading::Coins(v) => {
                             rows.push((name.clone(), venue.id(), v));
-                            ("ok", None, 0)
+                            (None, 0)
                         }
-                        Reading::Unlisted => ("unlisted", None, now),
-                        Reading::Failed(e) => ("failing", Some(e), 0),
+                        Reading::Unlisted => (None, now),
+                        Reading::Failed(e) => (Some(e), 0),
                     };
                     health.push(VenueHealth { venue: venue.id(), state, error, unlisted_at });
                 }
@@ -1057,6 +1070,16 @@ mod tests {
         assert_eq!(parse_okx_history(&v), vec![(1_790_140_200_000, 30_054.3561), (1_790_140_500_000, 30_049.8126)]);
         let v: Value = serde_json::from_str(r#"{"retCode":0,"result":{"list":[["1790140800000","86836.7","86879.48","86727","86783.06"]]}}"#).unwrap();
         assert_eq!(parse_bybit_marks(&v).get(&1_790_140_800_000), Some(&86_783.06));
+    }
+
+    #[test]
+    fn one_not_listed_answer_is_a_doubt_two_in_a_row_leave_the_venue_out() {
+        assert_eq!(next_state(Some("ok"), &Reading::Unlisted), "doubted");
+        assert_eq!(next_state(None, &Reading::Unlisted), "doubted");
+        assert_eq!(next_state(Some("doubted"), &Reading::Unlisted), "unlisted");
+        assert_eq!(next_state(Some("unlisted"), &Reading::Unlisted), "unlisted");
+        assert_eq!(next_state(Some("doubted"), &Reading::Coins(1.0)), "ok");
+        assert_eq!(next_state(Some("failing"), &Reading::Unlisted), "doubted");
     }
 
     #[test]
