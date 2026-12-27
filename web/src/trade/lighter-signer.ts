@@ -25,7 +25,8 @@ export async function loadLighterSigner(source: BufferSource | string | URL): Pr
   const enc = new TextEncoder();
   const dec = new TextDecoder();
   return (req) => {
-    const body = enc.encode(JSON.stringify(req));
+    // An order's number may be longer than a number here holds: given as text, it goes in to the last figure.
+    const body = enc.encode(JSON.stringify(req).replace(/"index":"(\d{1,19})"/, '"index":$1'));
     const p = x.lt_alloc(body.length);
     const r = x.lt_alloc(80);
     try {

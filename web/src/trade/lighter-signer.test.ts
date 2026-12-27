@@ -36,6 +36,12 @@ Deno.test('a new key, an auth token and an order with it', () => {
   assert(JSON.parse(b.txInfo).Sig !== info.Sig || b.txHash !== a.txHash);
 });
 
+Deno.test("an order's number is signed to the last figure, longer than a number holds", () => {
+  const { privateKey } = sign({ op: 'generate' });
+  const of = { key: privateKey, chain: 300, account: 12, apiKey: 128, nonce: 5, market: 110 };
+  for (const r of [sign({ op: 'cancel', ...of, index: '31243722692189773' }), sign({ op: 'modify', ...of, index: '31243722692189773', base: 1000, price: 181_000, trigger: 0 })]) assert(r.txInfo.includes(':31243722692189773,'), r.txInfo ?? r.error);
+});
+
 Deno.test('a key registration carries the message the wallet signs', () => {
   const { privateKey, publicKey } = sign({ op: 'generate' });
   const r = sign({ op: 'changePubKey', key: privateKey, chain: 300, account: 12, apiKey: 128, nonce: 0, pubKey: publicKey });

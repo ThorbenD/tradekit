@@ -21,6 +21,23 @@ Deno.test('spot orders and trades are left out, by their name: the market number
   assertEquals(c.state.fills.map((f: { coin: string }) => f.coin), ['BTC']);
 });
 
+Deno.test("an order's number goes back to the last figure: past the thirtieth market it is longer than a number holds", async () => {
+  const c = conn();
+  c.market = () => ({ id: 110, coin: 'NVDA', sizeDec: 3, priceDec: 3 });
+  const asked: Record<string, unknown>[] = [];
+  c.send = async (_: string, make: (sign: (r: Record<string, unknown>) => Promise<object>) => Promise<object[]>) => (await make(async (r) => (asked.push(r), {})), null);
+  // As it comes: the number, which reading it as JSON rounds, and the same in words.
+  const row = (id: string) => JSON.parse(`{"market_symbol":"NVDA","market_index":110,"order_index":${id},"order_id":"${id}","status":"open","trigger_status":"na","price":"180.000","initial_base_amount":"1.000","remaining_base_amount":"1.000"}`);
+  c.readOrders({ 110: [row('31243722692189773'), row('31243722692189774')] }, true);
+  assertEquals(c.state.orders.length, 2);
+  await c.cancel(c.state.orders);
+  await c.move(c.state.orders[0], 181);
+  assertEquals(asked.map((r) => r.index), ['31243722692189773', '31243722692189774', '31243722692189773']);
+  // A fill is of the order it filled, whatever told of it first.
+  c.readAll({ trades: { 110: [trade({ market_symbol: 'NVDA', bid_id: 31243722692189772, bid_id_str: '31243722692189773' })] } }, true);
+  assertEquals(c.state.fills[0].oid, c.state.orders[0].oid);
+});
+
 Deno.test("a premium account's fee is counted, the taker's or the maker's; a standard one's is none", () => {
   const c = conn();
   assertAlmostEquals(c.readTrade(trade({ taker_fee: 280, maker_fee: 40 })).fee, 0.126);
