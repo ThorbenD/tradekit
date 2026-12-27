@@ -49,6 +49,7 @@ import { keptOrder, weightsSent } from '../lib/pane-weights';
 import { NAKED_TIP, serializeTpo, TPO_PRESET_TIPS, TPO_PRESETS, tpoPreset, tpoValue, withTpoPreset, withTpoValue } from '../lib/tpo-settings';
 import { isRatio, symbolOf, venueLabel } from '../lib/markets';
 import { publishStudies } from '../lib/chart-studies';
+import { paneName } from '../lib/pane-name';
 import { alertState, createAlert, deleteAlert, digitsFor, editAlert, styleAlert, titleOf } from '../lib/alerts';
 import { toast } from '../lib/toasts';
 import { tfLabel, tfMs, tfName } from '../lib/timeframes';
@@ -2887,6 +2888,12 @@ function ChartPanelMount(props: ChartPanelProps & { lost: () => void }) {
                     </button>
                   </Show>
                 </div>
+                </Show>
+                {/* Folded, each pane keeps a line with its name, so it is still plain which pane is which. */}
+                <Show when={props.panel.legendShut}>
+                  <div class="legend pane-legend" style={{ top: `${(paneTops().get(group) ?? 0) + 3}px`, left: plotLeft() ? `${plotLeft() + 6}px` : undefined }}>
+                    <div class="line dim">{paneName(listedIn(group).map((s) => tl(s.label)))}</div>
+                  </div>
                 </Show>
               </>
             )}
