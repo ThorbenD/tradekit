@@ -211,6 +211,11 @@ impl ChartEngine {
         self.chart.set_styles(raw);
     }
 
+    /// Studies moved out of their own pane: `id=price;id=hostId`.
+    pub fn set_study_panes(&mut self, raw: &str) {
+        self.chart.set_study_panes(raw);
+    }
+
     pub fn set_hidden(&mut self, raw: &str) {
         self.chart.set_hidden(raw);
     }

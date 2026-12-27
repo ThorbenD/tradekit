@@ -698,6 +698,8 @@ pub struct Chart {
     panes: Vec<PaneView>,
     /// The scales beside the panes' own, worked out with them: see `Pinned`.
     pins: Vec<Pinned>,
+    /// Studies moved out of their own pane: by id, `price` or the id of the study whose pane they join.
+    study_panes: Vec<(String, String)>,
     axis_width: f32,
     /// The other side's axis, for lines pinned to it; 0 while none is shown. Laid out right of the
     /// price axis and moved to the far side when the frame is done.
@@ -816,6 +818,7 @@ impl Chart {
             pane_state: PaneStates::default(),
             panes: Vec::new(),
             pins: Vec::new(),
+            study_panes: Vec::new(),
             axis_width: MIN_AXIS_WIDTH,
             other_width: 0.0,
             crosshair: None,
@@ -2131,7 +2134,35 @@ impl Chart {
 
     /// The pane a study draws in: its own group's, but Stoch RSI's apart from RSI's when the reader parts them.
     fn pane_group(&self, s: &ComputedStudy) -> Group {
+        // Moved: onto the candles, or into the pane its host is in, following hosts that moved too.
+        // A host hidden, gone, or met again on the way leaves the study in its own pane.
+        let mut at = s;
+        let mut seen: Vec<&str> = Vec::new();
+        while let Some((_, to)) = self.study_panes.iter().find(|(id, _)| *id == at.id) {
+            if to == "price" {
+                return Group::Price;
+            }
+            seen.push(&at.id);
+            match self.visible_studies().find(|(_, h)| h.id == *to) {
+                Some((_, host)) if !seen.contains(&host.id.as_str()) => at = host,
+                _ => return self.own_group(s),
+            }
+        }
+        self.own_group(at)
+    }
+
+    fn own_group(&self, s: &ComputedStudy) -> Group {
         if self.pct_apart && s.kind == StudyKind::StochRsi { Group::Stoch } else { s.group }
+    }
+
+    /// Studies moved out of their own pane: `id=price` onto the candles, `id=hostId` into the pane
+    /// the host is in; by `;`.
+    pub fn set_study_panes(&mut self, raw: &str) {
+        let list: Vec<(String, String)> = raw.split(';').filter_map(|e| e.split_once('=')).map(|(a, b)| (a.trim().to_string(), b.trim().to_string())).filter(|(a, b)| !a.is_empty() && !b.is_empty() && a != b).collect();
+        if list != self.study_panes {
+            self.study_panes = list;
+            self.touch();
+        }
     }
 
     /// The scripts drawn over the candle pane's foot, by pane: each one's height and the gap above it, as shares of the pane.
@@ -2161,7 +2192,30 @@ impl Chart {
     /// The scale a study's line is on: the reader's choice, else the script's; 0 is the pane's own side,
     /// 1 the other side, 2 a range of the study's own with no axis.
     fn line_scale(&self, study: &ComputedStudy, key: &str) -> u8 {
-        self.styles.of(&study.id, key).scale.or_else(|| study.art.as_ref()?.scales.iter().find(|(k, _)| *k == key).map(|e| e.1)).unwrap_or(0)
+        self.chosen_scale(study, key).unwrap_or_else(|| self.guest_scale(study))
+    }
+
+    /// The reader's choice for the line, else the script's.
+    fn chosen_scale(&self, study: &ComputedStudy, key: &str) -> Option<u8> {
+        self.styles.of(&study.id, key).scale.or_else(|| study.art.as_ref()?.scales.iter().find(|(k, _)| *k == key).map(|e| e.1))
+    }
+
+    /// A study moved into another pane brings its own scale: the other side while nothing there is
+    /// on it, a range with no axis for the guests after; at home, the pane's own side.
+    fn guest_scale(&self, study: &ComputedStudy) -> u8 {
+        let group = self.pane_group(study);
+        if group == self.own_group(study) {
+            return 0;
+        }
+        for (_, other) in self.visible_studies().filter(|(_, o)| o.id != study.id && self.pane_group(o) == group) {
+            let guest = self.own_group(other) != group;
+            // A guest before this one, or a line the reader or a script put on the other side, holds it.
+            let holds = if guest { self.studies.iter().chain(&self.formulas).position(|s| s.id == other.id) < self.studies.iter().chain(&self.formulas).position(|s| s.id == study.id) } else { other.lines.iter().any(|l| self.chosen_scale(other, l.key) == Some(1) && !self.styles.of(&other.id, l.key).off) };
+            if holds {
+                return 2;
+            }
+        }
+        1
     }
 
     /// The scale a line pinned `code` of study `index` (among those shown) is drawn on; None on the pane's own.

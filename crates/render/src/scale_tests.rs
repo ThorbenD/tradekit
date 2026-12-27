@@ -149,3 +149,98 @@ fn the_gutter_is_no_price_axis_to_drag() {
     let x = c.chart_x(5.0);
     assert_eq!(c.zone(x, pane.plot.y + 20.0), Zone::Outside);
 }
+
+/// The study of `id` among those shown: its index and itself.
+fn shown<'a>(c: &'a Chart, id: &str) -> (usize, &'a ComputedStudy) {
+    c.visible_studies().find(|(_, s)| s.id == id).expect("shown")
+}
+
+#[test]
+fn a_study_joins_another_s_pane_on_a_scale_of_its_own() {
+    let mut c = chart();
+    c.set_studies("rsi:14");
+    two_lines(&mut c, "", false);
+    let alone = c.panes.len();
+    c.set_study_panes("rsi:14=fx-two:1");
+    c.render(NOW);
+    assert_eq!(c.panes.len(), alone - 1, "RSI's pane folded into the script's");
+    let (i, rsi) = shown(&c, "rsi:14");
+    assert_eq!(c.pane_group(rsi), Group::Formula(0));
+    let key = rsi.lines[0].key;
+    assert_eq!(c.line_scale(rsi, key), 1, "on the free left scale");
+    let left = c.pinned(Group::Formula(0), i, 1).expect("its scale");
+    let pane = own_pane(&c);
+    let h = f64::from(pane.plot.h);
+    let (top, foot) = (f64::from(pane.plot.y) + h * pane.scale.margins.0, f64::from(pane.plot.bottom()) - h * pane.scale.margins.1);
+    assert!((left.price(top) - 100.0).abs() < 0.5 && left.price(foot).abs() < 0.5, "RSI keeps 0 to 100");
+    assert!(c.studies_meta().iter().any(|m| m.id == "rsi:14" && m.group == "fx0"), "its legend row in the host's pane");
+    c.set_study_panes("");
+    c.render(NOW);
+    assert_eq!(c.panes.len(), alone, "and back out");
+}
+
+#[test]
+fn onto_the_candles() {
+    let mut c = chart();
+    c.set_studies("rsi:14");
+    c.render(NOW);
+    c.set_study_panes("rsi:14=price");
+    c.render(NOW);
+    assert_eq!(c.panes.len(), 1);
+    let (_, rsi) = shown(&c, "rsi:14");
+    assert_eq!((c.pane_group(rsi), c.line_scale(rsi, rsi.lines[0].key)), (Group::Price, 1));
+    assert!(c.other_width > 0.0, "on a left axis of its own");
+    let price = c.panes[0].scale;
+    assert!(price.price(c.panes[0].plot.bottom() as f64) > 50.0, "the candles' scale holds no RSI: {}", price.price(c.panes[0].plot.bottom() as f64));
+}
+
+#[test]
+fn a_removed_or_hidden_host_sends_the_guest_home() {
+    let mut c = chart();
+    c.set_studies("rsi:14");
+    two_lines(&mut c, "", false);
+    c.set_study_panes("rsi:14=fx-two:1");
+    c.set_hidden("fx-two:1");
+    c.render(NOW);
+    let (_, rsi) = shown(&c, "rsi:14");
+    assert_eq!((c.pane_group(rsi), c.line_scale(rsi, rsi.lines[0].key)), (Group::Pct, 0), "home, on its own scale");
+    c.set_hidden("");
+    c.set_study_panes("rsi:14=fx-gone:3");
+    c.render(NOW);
+    let (_, rsi) = shown(&c, "rsi:14");
+    assert_eq!(c.pane_group(rsi), Group::Pct);
+}
+
+#[test]
+fn a_loop_falls_back_to_own_panes() {
+    let mut c = chart();
+    c.set_studies("rsi:14,atr:14");
+    c.set_study_panes("rsi:14=atr:14;atr:14=rsi:14");
+    c.render(NOW);
+    let (_, rsi) = shown(&c, "rsi:14");
+    let (_, macd) = shown(&c, "atr:14");
+    assert_eq!((c.pane_group(rsi), c.pane_group(macd)), (Group::Pct, Group::Atr));
+}
+
+#[test]
+fn a_second_guest_takes_no_scale() {
+    let mut c = chart();
+    c.set_studies("rsi:14,atr:14");
+    two_lines(&mut c, "", false);
+    c.set_study_panes("rsi:14=fx-two:1;atr:14=fx-two:1");
+    c.render(NOW);
+    let (_, rsi) = shown(&c, "rsi:14");
+    let (_, macd) = shown(&c, "atr:14");
+    assert_eq!((c.line_scale(rsi, rsi.lines[0].key), c.line_scale(macd, macd.lines[0].key)), (1, 2));
+    assert!(c.studies_meta().iter().filter(|m| m.group == "fx0").count() == 3);
+}
+
+#[test]
+fn a_guest_follows_its_host_where_the_host_went() {
+    let mut c = chart();
+    c.set_studies("rsi:14,atr:14");
+    c.set_study_panes("atr:14=rsi:14;rsi:14=price");
+    c.render(NOW);
+    let (_, macd) = shown(&c, "atr:14");
+    assert_eq!(c.pane_group(macd), Group::Price, "into the pane its host is in");
+}
