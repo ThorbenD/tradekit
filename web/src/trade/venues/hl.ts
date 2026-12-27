@@ -544,7 +544,7 @@ export class HlConn implements Conn {
     return this.send(actions.cancel(cancels), cancels.length === 1 ? `Cancel ${orders[0]!.coin} order` : `Cancel ${cancels.length} orders`, off);
   }
 
-  /** An order moved to another price: changed in place, keeping its id, size and kind. */
+  /** An order moved to another price: changed in place, keeping its id, size and kind; a stop by another in its place. */
   async move(o: OpenOrder, px: number): Promise<string | null> {
     const asset = this.asset(o.coin);
     if (!asset) return `${o.coin} is not traded on Hyperliquid`;
@@ -554,12 +554,19 @@ export class HlConn implements Conn {
       const market = /market/i.test(o.kind);
       const tpsl: 'tp' | 'sl' = /take profit/i.test(o.kind) ? 'tp' : 'sl';
       const limit = market ? triggerLimit(o.buy, price) : o.price + (price - o.trigger);
-      wire = orderWire({ asset, buy: o.buy, price: limit, size: o.size, reduceOnly: o.reduceOnly, trigger: { price, market, tpsl }, ...(o.cloid ? { cloid: o.cloid } : {}) });
+      const p = this.state.positions.find((x) => x.coin === o.coin);
+      const whole = o.positionTpsl && !!p?.size;
+      wire = orderWire({ asset, buy: o.buy, price: limit, size: whole ? Math.abs(p!.size) : o.size, reduceOnly: o.reduceOnly, trigger: { price, market, tpsl }, cloid: newCloid() });
+      // Hyperliquid changes no trigger in place: the new one goes on, then the old one off, so there is never a moment without.
+      const no = await this.send(actions.order([wire], whole ? 'positionTpsl' : 'na'), `Move ${o.coin} ${o.buy ? 'buy' : 'sell'} to ${price}`);
+      if (no) return `${no} (the one at ${o.trigger} stays)`;
+      const off = await this.send(actions.cancel([{ asset: asset.asset, oid: o.oid }]), null, true);
+      return off && `It is on at ${price}, but the one at ${o.trigger} could not be cancelled: ${off}`;
     } else {
       const tif = o.tif === 'Alo' || o.tif === 'Ioc' ? o.tif : 'Gtc';
       wire = orderWire({ asset, buy: o.buy, price, size: o.size, reduceOnly: o.reduceOnly, tif, ...(o.cloid ? { cloid: o.cloid } : {}) });
     }
-    return this.send(actions.modify(o.oid, wire), `Move ${o.coin} ${o.buy ? 'buy' : 'sell'} to ${'trigger' in wire.t ? wire.t.trigger.triggerPx : wire.p}`);
+    return this.send(actions.modify(o.oid, wire), `Move ${o.coin} ${o.buy ? 'buy' : 'sell'} to ${wire.p}`);
   }
 
   async leverage(coin: string, lev: number, cross: boolean): Promise<string | null> {
