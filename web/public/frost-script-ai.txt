@@ -248,6 +248,8 @@ barcolor(color)                                 barcolor
 tab("Panel")  section("Rows")  sub-tab and heading of the inputs after them
 input x = 1 "Label" hint "text"      tooltip=
 plot(..., legend=false)              display=display.none in the status line
+plot(..., scale=left)                a range of its own on the other axis (Pine:
+                                     scale.left); scale=none: own range, no axis
 history(6000, 2000)  work out the newest 6000 bars only (and 2000 of each timeframe): indicator(calc_bars_count=)
 pane own                                        overlay=false
 Each plot, histogram and hline needs its own title (40 characters). At most

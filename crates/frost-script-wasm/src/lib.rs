@@ -250,6 +250,9 @@ fn drawing(out: &Output, n: usize) -> (String, Vec<f64>) {
     for p in &out.priced {
         row(&mut t, "priced", &[p]);
     }
+    for (p, code) in &out.scales {
+        row(&mut t, "scale", &[p, code]);
+    }
     for m in &out.unmarked {
         row(&mut t, "unmarked", &[m]);
     }

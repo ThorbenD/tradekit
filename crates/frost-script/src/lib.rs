@@ -420,6 +420,8 @@ pub struct Output {
     pub wanted: Vec<String>,
     /// Plots, by their place, drawn on the candles (`on_price = true`).
     pub priced: Vec<usize>,
+    /// Plots, by their place, on another scale than the pane's own side (`scale = left` 1, `none` 2).
+    pub scales: Vec<(usize, u8)>,
     /// Marks, by their place, of alerts that are not to be drawn (`mark = false`).
     pub unmarked: Vec<usize>,
     /// Chart bars (by open time) it asked to look inside (`intrapoc`) and was not given the

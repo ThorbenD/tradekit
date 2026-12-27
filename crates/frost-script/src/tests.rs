@@ -1102,6 +1102,18 @@ fn an_alert_may_stay_unmarked() {
 }
 
 #[test]
+fn a_line_names_its_scale() {
+    let src = "pane own\nplot(close, \"A\", scale = left)\nplot(volume, \"B\")\nplot(open, \"C\", scale = none)\nhline(1, \"H\", scale = left)\nplot(high, \"D\", scale = right)";
+    let out = check(src).unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(out.scales, [(0, 1), (2, 2), (3, 1)], "the other side 1, none 2; the own side is not listed");
+    let choice = check("pane own\ninput side = \"left\" from \"right\", \"left\", \"none\" \"Side\"\nplot(close, \"A\", scale = side)").unwrap();
+    assert_eq!(choice.scales, [(0, 1)], "a choice setting holding the word");
+    assert!(check("pane own\nplot(close, \"A\")").unwrap().scales.is_empty());
+    fails("plot(close, \"A\", scale = sideways)", 1, "a scale is right, left or none");
+    fails("plot(close, \"A\", scale = close)", 1, "a scale is right, left or none");
+}
+
+#[test]
 fn a_plot_and_a_box_may_go_on_the_candles() {
     let src = "pane own\nplot(close, \"A\", on_price = true)\nplot(volume, \"B\")\nhline(1, \"H\", on_price = true)\nbox(bar, high, bar, low, on_price = true)\nbox(bar, 1, bar, 0)";
     let out = check(src).unwrap_or_else(|e| panic!("{e}"));
