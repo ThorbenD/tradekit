@@ -370,10 +370,10 @@ impl Recorder {
     /// Before the archive starts: it holds the kind's days open until the catch-up is in.
     pub async fn start(pool: deadpool_postgres::Pool, coins: Vec<String>, archive: Arc<archive::Archive>, doh: &Arc<crate::dns::Doh>) -> anyhow::Result<Arc<Self>> {
         pool.get().await?.batch_execute(TABLE).await?;
-        archive.hold(&archive::VOLUME);
+        let holding = archive.hold_while(&[&archive::VOLUME]);
         let recorder = Arc::new(Self { pool, http: Http::new(doh)?, history: Http::history(doh)?, coins, archive, unlisted: Mutex::new(Default::default()) });
         tokio::spawn(recorder.clone().poll());
-        tokio::spawn(recorder.clone().fill());
+        tokio::spawn(recorder.clone().fill(holding));
         Ok(recorder)
     }
 
@@ -462,16 +462,28 @@ impl Recorder {
     /// every coin's minutes of the days not yet filed (the ones the server was away
     /// for among them) into the table, so today's chart is whole and no such day is
     /// filed with a hole; then, once per level, the hours and minutes before into the files.
-    async fn fill(self: Arc<Self>) {
-        tokio::time::sleep(archive::HISTORY_WAIT).await;
+    async fn fill(self: Arc<Self>, holding: archive::Holding) {
         let coins: Vec<Coin> = self.coins.iter().filter_map(|c| Coin::parse(c)).collect();
-        {
+        // A coin some exchange broke off is caught up again a little later, then let go.
+        let mut left = coins.clone();
+        for _ in 0..archive::CATCH_UP_ROUNDS {
+            tokio::time::sleep(archive::HISTORY_WAIT).await;
             let _lane = archive::HISTORY_LANE.lock().await;
-            for coin in &coins {
-                self.catch_up(coin).await;
+            let mut again = Vec::new();
+            for coin in left {
+                if !self.catch_up(&coin).await {
+                    again.push(coin);
+                }
+            }
+            left = again;
+            if left.is_empty() {
+                break;
             }
         }
-        self.archive.release(&archive::VOLUME);
+        if !left.is_empty() {
+            tracing::warn!(coins = ?left.iter().map(|c| &c.name).collect::<Vec<_>>(), "volume catch-up incomplete: the open days close with what was read");
+        }
+        drop(holding);
         for coin in &coins {
             let _lane = archive::HISTORY_LANE.lock().await;
             let (now, open) = (now_ms(), self.open_day());
@@ -488,16 +500,22 @@ impl Recorder {
     /// The whole open stretch, not from the newest row: the poll has written the
     /// last minutes already, and the hole lies before them. Rows already kept are
     /// only overwritten where a market answered.
-    async fn catch_up(&self, coin: &Coin) {
+    /// Whether every market answered every page and the rows went in.
+    async fn catch_up(&self, coin: &Coin) -> bool {
         let open = self.open_day();
         let mut per_market = Vec::new();
+        let mut whole = true;
         for market in Market::ALL {
-            per_market.push((market, self.range(market, coin, MINUTE, open, now_ms()).await.0));
+            let (bars, complete) = self.range(market, coin, MINUTE, open, now_ms()).await;
+            whole &= complete;
+            per_market.push((market, bars));
         }
         if let Err(e) = self.write(&coin.name, &rows(&per_market)).await {
             tracing::error!(coin = %coin.name, error = %e, "catching up volume");
+            whole = false;
         }
-        tracing::info!(coin = %coin.name, from = open, "volume caught up");
+        tracing::info!(coin = %coin.name, from = open, whole, "volume caught up");
+        whole
     }
 
     /// `step` bars before `until` into the files, under anything kept there.

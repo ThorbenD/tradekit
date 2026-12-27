@@ -136,6 +136,24 @@ pub struct Archive {
     released: tokio::sync::Notify,
 }
 
+/// Kinds held by a recorder still catching up, released when this is dropped.
+pub struct Holding {
+    archive: std::sync::Arc<Archive>,
+    kinds: &'static [&'static Kind],
+}
+
+impl Drop for Holding {
+    fn drop(&mut self) {
+        for kind in self.kinds {
+            self.archive.release(kind);
+        }
+    }
+}
+
+/// A catch-up that some exchange broke off is tried again this many times, a
+/// HISTORY_WAIT apart, before its days close with what was read.
+pub const CATCH_UP_ROUNDS: usize = 3;
+
 /// One history read at a time across the fork's recorders (volume, perp
 /// metrics): their catch-ups and backfills take turns, never run side by side.
 pub static HISTORY_LANE: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
@@ -161,6 +179,15 @@ impl Archive {
 
     pub fn is_held(&self, kind: &Kind) -> bool {
         self.held.lock().unwrap_or_else(|e| e.into_inner()).contains(kind.name)
+    }
+
+    /// [`Archive::hold`] for as long as the guard lives: released when it is dropped,
+    /// so a fill that ends early or panics never leaves its kinds' days open for good.
+    pub fn hold_while(self: &std::sync::Arc<Self>, kinds: &'static [&'static Kind]) -> Holding {
+        for kind in kinds {
+            self.hold(kind);
+        }
+        Holding { archive: self.clone(), kinds }
     }
 
     fn dir(&self, kind: &Kind, coin: &str, step: i64) -> PathBuf {
@@ -620,6 +647,20 @@ mod tests {
     }
 
     /// A day of perp minutes into both kinds of files, read from their own table.
+    #[test]
+    fn a_hold_ends_with_its_guard_even_when_the_fill_panics() {
+        let dir = std::env::temp_dir().join(format!("tradoor-holding-{}", std::process::id()));
+        let archive = std::sync::Arc::new(Archive::new(&dir));
+        let holding = archive.hold_while(&[&VOLUME, &PERP_AVG]);
+        assert!(archive.is_held(&VOLUME) && archive.is_held(&PERP_AVG));
+        let fill = std::thread::spawn(move || {
+            let _holding = holding;
+            panic!("a fill that breaks");
+        });
+        assert!(fill.join().is_err());
+        assert!(!archive.is_held(&VOLUME) && !archive.is_held(&PERP_AVG), "released by the unwinding");
+    }
+
     /// I1: the server stopped at 22:00 and came back the next morning. The day it left
     /// must not be filed before the recorder has caught up its last two hours.
     #[tokio::test]

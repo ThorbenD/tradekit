@@ -287,10 +287,14 @@ async fn write(pool: &deadpool_postgres::Pool, rows: &[(String, i64, [Option<Row
 /// How often this module's own venues are read; the open interest recorder reads the rest as often.
 const POLL: Duration = Duration::from_secs(15);
 
-/// Between one OKX read of a poll and the next: `n` of them over two thirds of
-/// the poll, so they never come in one burst and are all in before the next.
-fn okx_spacing(n: usize) -> Duration {
-    (POLL * 2 / 3) / (n.max(1) as u32)
+/// Between one OKX index read of a poll and the next: OKX counts twenty a two seconds
+/// an endpoint, so never a burst, yet close behind the marks read just before them,
+/// as a premium pairs the two: the `k`th read (from 0) waits `k` of these.
+const OKX_SPACING: Duration = Duration::from_millis(120);
+
+/// How long after the poll's marks the `k`th OKX index read goes out.
+fn okx_wait(k: u32) -> Duration {
+    OKX_SPACING * k
 }
 /// OKX's funding is read every this many polls: it moves slowly, and each read is a request a swap.
 const FUNDING_EVERY: u64 = 8;
@@ -322,8 +326,7 @@ impl Recorder {
     /// Before the archive starts: it holds the kinds' days open until the catch-up is in.
     pub async fn start(pool: deadpool_postgres::Pool, coins: Vec<String>, archive: Arc<archive::Archive>, doh: &Arc<crate::dns::Doh>) -> anyhow::Result<Arc<Self>> {
         pool.get().await?.batch_execute(TABLE).await?;
-        archive.hold(&archive::PERP_AVG);
-        archive.hold(&archive::PERP_LAST);
+        let holding = archive.hold_while(&[&archive::PERP_AVG, &archive::PERP_LAST]);
         let recorder = Arc::new(Self {
             pool,
             http: Http::new(doh)?,
@@ -335,7 +338,7 @@ impl Recorder {
             unlisted: Mutex::new(HashMap::new()),
         });
         tokio::spawn(recorder.clone().poll());
-        tokio::spawn(recorder.clone().fill());
+        tokio::spawn(recorder.clone().fill(holding));
         tokio::spawn(recorder.clone().trim());
         Ok(recorder)
     }
@@ -378,7 +381,6 @@ impl Recorder {
                 }
             });
             let mut reads = tokio::task::JoinSet::new();
-            let okx_reads = coins.len() * 2;
             let mut okx_at = 0;
             for name in &coins {
                 let Some(coin) = Coin::parse(name) else { continue };
@@ -387,7 +389,7 @@ impl Recorder {
                         continue;
                     }
                     // OKX counts twenty a two seconds an endpoint: its index reads spread over the poll.
-                    let wait = if venue == OiVenue::BinanceUsdt { Duration::ZERO } else { okx_at += 1; okx_spacing(okx_reads) * (okx_at - 1) };
+                    let wait = if venue == OiVenue::BinanceUsdt { Duration::ZERO } else { okx_at += 1; okx_wait(okx_at - 1) };
                     let (me, coin, marks) = (self.clone(), coin.clone(), marks.clone());
                     let funding = tick.is_multiple_of(FUNDING_EVERY);
                     reads.spawn(async move {
@@ -1033,24 +1035,36 @@ impl Recorder {
     /// coin's days not yet filed (the ones the server was away for among them) into
     /// the table, so no such day is filed with a hole; then once per level the hours
     /// and minutes before into the files.
-    async fn fill(self: Arc<Self>) {
-        tokio::time::sleep(archive::HISTORY_WAIT).await;
+    async fn fill(self: Arc<Self>, holding: archive::Holding) {
         let coins: Vec<Coin> = self.coins.iter().filter_map(|c| Coin::parse(c)).collect();
-        {
+        // A coin some venue broke off is caught up again a little later, then let go.
+        let mut left = coins.clone();
+        for _ in 0..archive::CATCH_UP_ROUNDS {
+            tokio::time::sleep(archive::HISTORY_WAIT).await;
             let _lane = archive::HISTORY_LANE.lock().await;
-            for coin in &coins {
-                self.catch_up(coin).await;
+            let mut again = Vec::new();
+            for coin in left {
+                if !self.catch_up(&coin).await {
+                    again.push(coin);
+                }
+            }
+            left = again;
+            if left.is_empty() {
+                break;
             }
         }
-        self.archive.release(&archive::PERP_AVG);
-        self.archive.release(&archive::PERP_LAST);
+        if !left.is_empty() {
+            tracing::warn!(coins = ?left.iter().map(|c| &c.name).collect::<Vec<_>>(), "perp metrics catch-up incomplete: the open days close with what was read");
+        }
+        drop(holding);
         for coin in &coins {
             let _lane = archive::HISTORY_LANE.lock().await;
             self.backfill(coin).await;
         }
     }
 
-    async fn catch_up(&self, coin: &Coin) {
+    /// Whether every venue answered every page and the rows went in.
+    async fn catch_up(&self, coin: &Coin) -> bool {
         let name = coin.name.clone();
         let open = self.open_day();
         let now = now_ms();
@@ -1064,12 +1078,15 @@ impl Recorder {
                 (name.clone(), t, venues)
             })
             .collect();
+        let mut whole = f.whole;
         for chunk in rows.chunks(1_000) {
             if let Err(e) = write_under(&self.pool, chunk).await {
                 tracing::error!(coin = %name, error = %e, "catching up perp metrics");
+                whole = false;
             }
         }
-        tracing::info!(coin = %name, from = open, rows = rows.len(), "perp metrics caught up");
+        tracing::info!(coin = %name, from = open, rows = rows.len(), whole, "perp metrics caught up");
+        whole
     }
 
     /// Each level once, marked only when every venue answered every page.
@@ -1245,15 +1262,16 @@ mod tests {
     use super::*;
 
     #[test]
-    fn okx_reads_of_a_poll_are_spread_under_its_limit_and_within_it() {
-        for coins in [1, 9, 40] {
-            let n = coins * 2;
-            let spacing = okx_spacing(n);
-            // Twenty an endpoint in two seconds: at most ten a second, the funding read besides.
-            assert!(spacing >= Duration::from_millis(100) || n > 100, "{coins} coins: {spacing:?}");
-            assert!(spacing * (n as u32 - 1) < POLL, "{coins} coins: all within the poll");
-        }
-        assert_eq!(okx_spacing(18).as_millis(), 555, "nine coins: about two a second");
+    fn okx_index_reads_stay_under_its_limit_and_close_to_the_marks() {
+        // Twenty an endpoint in two seconds: no two-second window holds twenty reads.
+        let in_two_seconds = (0..100).take_while(|&k| okx_wait(k) < Duration::from_secs(2)).count();
+        assert!(in_two_seconds < 20, "{in_two_seconds} reads in two seconds");
+        // Nine coins, two swaps each: the last index read at most 2.1 s after the marks,
+        // so a premium never pairs a mark with an index much later than it.
+        let skew = okx_wait(9 * 2 - 1);
+        assert!(skew <= Duration::from_millis(2_100), "{skew:?}");
+        // Fifteen coins, the most the list should hold: all read well within the poll.
+        assert!(okx_wait(15 * 2 - 1) < POLL / 3);
     }
 
     #[test]
