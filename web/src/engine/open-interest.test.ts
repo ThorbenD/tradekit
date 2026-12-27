@@ -1,6 +1,6 @@
 /// <reference lib="deno.ns" />
 import { assertEquals } from 'jsr:@std/assert@1';
-import { coinOf, merge, oiVenues, OI_ALL, OI_EXPLICIT, stepFor } from './open-interest.ts';
+import { coinOf, merge, oiVenues, OI_ALL, OI_EXPLICIT, shownStudies, stepFor } from './open-interest.ts';
 
 Deno.test('the study, its venues, the coin and the step', () => {
   assertEquals(oiVenues('ema:50,oi:5:1:0'), 5);
@@ -16,4 +16,10 @@ Deno.test('a top-up replaces the steps from its first on', () => {
   const r = (time: number[]) => ({ time, open: time, high: time, low: time, close: time });
   assertEquals(merge(r([1, 2, 3]), r([3, 4])).time, [1, 2, 3, 4]);
   assertEquals(merge(r([1, 2]), r([])).time, [1, 2]);
+});
+
+Deno.test('a hidden open interest study fetches nothing: its venues read as none', () => {
+  assertEquals(shownStudies('rsi:14,oi:33023', new Set(['oi:33023'])), 'rsi:14');
+  assertEquals(oiVenues(shownStudies('oi:33023', new Set(['oi:33023']))), null);
+  assertEquals(oiVenues(shownStudies('oi:33023', new Set(['ribbon']))), 255);
 });

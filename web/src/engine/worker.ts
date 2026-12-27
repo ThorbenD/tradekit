@@ -22,7 +22,7 @@ import type { CallName, Calls, ChartEvent, ChartStatus, DailyBars, FormulaRun, F
 import type { ViewKind } from '../lib/chart-view';
 import { followLiquidations } from '../lib/liquidation-feed';
 import { serverTicker } from '../lib/liquidation-venues';
-import { coinOf, oiVenues, OpenInterestFeed } from './open-interest';
+import { coinOf, oiVenues, OpenInterestFeed, shownStudies } from './open-interest';
 import { liqQuery } from './liq-levels';
 import { StreamHub, type KlineMsg, type SocketState, type StreamListener, type StreamMsg } from './streams';
 import { onWake } from './reach';
@@ -525,6 +525,8 @@ class Slot {
     this.engine.set_hidden(value);
     this.hiddenLayers = new Set(value.split(','));
     this.runFormulas();
+    // Open interest hidden, or its pane folded away, fetches nothing until it shows again.
+    this.syncOpenInterest();
   }
 
   /** The formulas worth running: those shown, and a hidden one the engine has nothing of yet. */
@@ -789,7 +791,7 @@ class Slot {
     } catch {
       barMs = 0;
     }
-    this.openInterest.follow(ref ? coinOf(ref.symbol) : '', barMs, first, ref && barMs > 0 ? oiVenues(this.studies) : null);
+    this.openInterest.follow(ref ? coinOf(ref.symbol) : '', barMs, first, ref && barMs > 0 ? oiVenues(shownStudies(this.studies, this.hiddenLayers)) : null);
     const url = liqQuery(this.studies, ref?.symbol ?? '');
     if (url === this.liqUrl) return;
     this.liqUrl = url;

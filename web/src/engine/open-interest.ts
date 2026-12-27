@@ -34,6 +34,11 @@ interface Response {
 }
 
 /** The `oi` study's venue bits, or null when the chart does not show it. */
+/** The chart's studies without those hidden, or folded away (sent hidden): what is worth fetching for. */
+export function shownStudies(studies: string, hidden: ReadonlySet<string>): string {
+  return studies.split(',').filter((t) => t.trim() && !hidden.has(t.trim())).join(',');
+}
+
 export function oiVenues(studies: string): number | null {
   for (const token of studies.split(',')) {
     const [kind, venues] = token.trim().split(':');
