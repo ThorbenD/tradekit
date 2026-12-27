@@ -255,6 +255,10 @@ plus a test that a newly added `oi` study serialises as `oi:x255…` (defaults V
 
 ### Task 4.3: "Velo view" and final comparison
 
+> *Moved (2026-12-27):* the Velo view preset (Steps 1–4) now belongs to the market-boards
+> plan and its worker. It is not implemented here. Step 5 stays with this plan: the mobile
+> measurement (Task 1.4) and the full comparison (Tasks 2.7/3.3).
+
 **Files:** indicator picker entry (find the picker in `web/src/panels`/`web/src/components` via `grep -rn "New Frost Script"`)
 
 - [ ] **Step 1: Failing test:** the action adds, in order, `velovolume`, `oi` (`x255`, Coins, Candles), `velofunding`, `velopremium`, `veloliquidations` panes plus `vpvr` on the price pane.
