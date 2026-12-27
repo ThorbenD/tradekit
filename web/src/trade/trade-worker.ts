@@ -147,11 +147,11 @@ async function hubOf(venue: Venue, network: Network): Promise<Hub> {
   return next;
 }
 
-/** An account attached, or tried again every 15 s while its exchange will not start. */
-function attachSoon(a: AccountRef): void {
+/** An account attached, or tried again while its exchange will not start: in 2 s, then ever later, every 15 s at last. */
+function attachSoon(a: AccountRef, wait = 2_000): void {
   void attach(a).catch((e) => {
     say({ t: 'error', message: `${a.label}: ${e instanceof Error ? e.message : e}` });
-    setTimeout(() => attachSoon(a), 15_000);
+    setTimeout(() => attachSoon(a, Math.min(15_000, wait * 2)), wait);
   });
 }
 

@@ -19,7 +19,7 @@ use crate::kinds::{no_json, Ask, Held, Legs, Market, Name, No, Paid, Past, Ref, 
 use crate::ledger::{Ledger, Want};
 use crate::map::Map;
 use crate::run::{Act, Method, Over, Reply, Soon};
-use crate::words::{astray, has, locked, LOCKED, WATCHING};
+use crate::words::{astray, has, locked, unanswered, LOCKED, WATCHING};
 
 /// An exchange's own side of one account: how it is asked, and how what it says is read.
 ///
@@ -547,6 +547,23 @@ impl Account {
         }
     }
 
+    /// Of an account never read the page has nothing to show. Where no answer came at all (tradoor's server starting
+    /// again), it is read again in 2 s, then 3, 4 and every 5, for the first half a minute.
+    fn sooner(&self) {
+        let misses = self.misses.get();
+        if self.loaded.get() || misses > 8 || !unanswered(&self.why.borrow()) {
+            return;
+        }
+        let wait = 1_000.0 * f64::from((misses + 1).min(5));
+        let until = self.now() + wait;
+        self.unread_until.set(until);
+        self.later(wait, move |a| {
+            if a.unread_until.get() == until && !a.stopped() {
+                a.snapshot();
+            }
+        });
+    }
+
     /// The account read whole, one read at a time: asked for during one, it is read once more after.
     pub fn snapshot(&self) {
         self.go(|a| async move { a.read_whole().await });
@@ -588,6 +605,7 @@ impl Account {
             self.loaded.set(true);
         } else {
             self.unread();
+            self.sooner();
         }
         if !self.stopped() {
             self.read_went(if came { None } else { Some(self.why.borrow().clone()) });

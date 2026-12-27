@@ -66,6 +66,19 @@ test('a gateway’s 5xx on an order leaves it open whether it was taken; on a re
   });
 });
 
+test("tradoor's server away: its gateway's page is not laid at the exchange's door", async () => {
+  const r = new Reach('Gate', 'gate', false, true);
+  const ask = (method: 'GET' | 'POST') => r.signed(env, 'https://api.gateio.ws', { method, path: '/x', body: '', headers: {} }, true).then((a) => a.refused);
+  for (const page of [() => new Response('<html>', { status: 502, headers: { 'content-type': 'text/html' } }), () => new Response('error code: 521', { status: 521 })]) {
+    await fetching(page, async () => {
+      assertEquals(await ask('GET'), "tradoor's server could not be reached");
+      assertEquals(await ask('POST'), "tradoor's server could not be reached: check the order before sending it again");
+    });
+  }
+  // The exchange's own, carried here: marked as JSON whatever it is.
+  await fetching(() => new Response('<html>', { status: 502, headers: { 'content-type': 'application/json' } }), async () => assertEquals(await ask('GET'), 'gate answered 502'));
+});
+
 test('a signed request that got no answer is not sent again, by either way', async () => {
   const r = new Reach('Bybit', 'bybit', false);
   await fetching(fail, async (asked) => {

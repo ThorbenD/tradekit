@@ -132,6 +132,8 @@ export async function carry(env: Env, exchange: string, demo: boolean, req: { me
   }
   // tradoor's own refusals are `{error}` alone; the exchanges' answers never are.
   if (json && typeof json.error === 'string' && Object.keys(json).length === 1) return { json: null, status: res.status, refused: json.error };
+  // The server marks as JSON whatever it carries: a gateway's page of another kind is there because the server is not.
+  if (json === null && res.status >= 500 && !res.headers.get('content-type')?.includes('json')) return { json: null, status: res.status, refused: `tradoor's server could not be reached${req.method === 'GET' ? '' : ': check the order before sending it again'}` };
   if (json === null) return { json: null, status: res.status, refused: `${exchange} answered ${res.status}` };
   return { json, status: res.status, refused: null };
 }

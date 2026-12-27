@@ -241,6 +241,8 @@ export class CoreHub implements Hub {
     if (res.status === 451 || res.status === 403) throw new Error(this.reach.blocked || this.reach.shut ? `${this.name} refused tradoor's server (${res.status})` : `${this.name} does not serve this network (${res.status})`);
     const text = await res.text().catch(() => '');
     if (res.ok && text) return text;
+    // A page in place of an answer, on the way round: the exchange's gateway's, or that of tradoor's server.
+    if (res.status >= 500 && (this.reach.blocked || this.reach.shut) && !text.trimStart().startsWith('{')) throw new Error(`${this.name} could not be reached through tradoor's server (${res.status})`);
     throw this.refusal(text, res.status);
   }
 

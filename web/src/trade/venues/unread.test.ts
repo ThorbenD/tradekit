@@ -63,6 +63,38 @@ Deno.test("Bybit's key bound to another address: the page is told so, and shown 
   c.unsubscribe();
 });
 
+Deno.test('no answer at all, and nothing on the page yet: asked for again in 2 s, 3, 4 and 5; refused, or read once before, ever later', async () => {
+  const waits = async (loaded: boolean, no: string | number, times: number) => {
+    const { c, read } = reading(loaded);
+    const out: number[] = [];
+    for (let i = 0; i < times; i++) {
+      await read(no);
+      out.push(Math.round((c.unreadUntil - Date.now()) / 1000));
+    }
+    c.unsubscribe();
+    return out;
+  };
+  assertEquals(await waits(false, "tradoor's server could not be reached", 11), [2, 3, 4, 5, 5, 5, 5, 5, 30, 30, 30]);
+  assertEquals(await waits(true, "tradoor's server could not be reached", 4), [5, 10, 20, 30]);
+  assertEquals(await waits(false, 10010, 4), [5, 10, 20, 30]);
+  assertEquals(await waits(false, 'Bybit asks for fewer requests: wait a moment', 4), [5, 10, 20, 30]);
+});
+
+Deno.test("an account added while tradoor's server starts again loads by itself as it comes back", async () => {
+  const { c, hub, says } = rig('bybit');
+  c.loaded = false;
+  const real = hub.reach.signed;
+  (hub as unknown as { setClock(): Promise<void> }).setClock = () => Promise.reject(new Error('no clock'));
+  hub.reach.signed = async () => ({ json: null, status: 502, refused: "tradoor's server could not be reached" });
+  await c.snapshot();
+  const at = Date.now();
+  hub.reach.signed = real;
+  while (!c.loaded && Date.now() - at < 6_000) await new Promise((r) => setTimeout(r, 50));
+  assertEquals([c.loaded, whys(says)], [true, ["tradoor's server could not be reached", null]]);
+  assertEquals(Date.now() - at < 3_000, true);
+  c.unsubscribe();
+});
+
 for (const name of NAMES) {
   Deno.test(`${name}: not reached, then read after all`, async () => {
     const { c, hub, says } = rig(name);
