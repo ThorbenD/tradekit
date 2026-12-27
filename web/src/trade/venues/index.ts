@@ -76,6 +76,7 @@ const ON_CORE: Partial<Record<Venue, () => Promise<VenueModule>>> = {
   gate: async () => (await import('../core/index')).ON_CORE.gate,
   hyperliquid: async () => (await import('../core/index')).ON_CORE.hyperliquid,
   lighter: async () => (await import('../core/index')).ON_CORE.lighter,
+  okx: async () => (await import('../core/index')).ON_CORE.okx,
 };
 
 const loaded = new Map<Venue, Promise<VenueModule>>();

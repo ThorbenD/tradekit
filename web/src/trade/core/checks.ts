@@ -16,6 +16,7 @@ import { CoreConn, CoreHub, type Exchange } from './hub.ts';
 import { hyperliquid } from './hyperliquid.ts';
 import { lighter } from './lighter.ts';
 import type { Act } from './module.ts';
+import { OKX } from './okx.ts';
 
 // Deno's own, which the page's type check knows nothing of.
 const { args, readFileSync } = (globalThis as any).Deno;
@@ -25,9 +26,9 @@ const NOBODY = { hyperliquid: () => ({ r: new Uint8Array(32), s: new Uint8Array(
 /** What it was to sign, in the place of what it signs: read by the pretend exchange. */
 const UNSIGNED: LighterSign = ({ key: _, ...of }) => (of.op === 'auth' ? { authToken: `pass ${of.account}` } : { txType: 14, txInfo: JSON.stringify(of) });
 /** The exchanges the core runs, and whether the tests at hand are to run on it: `deno test … -- core=rust`. */
-export const OWN: Record<string, Exchange> = { binance: BINANCE, bingx: BINGX, bitget: BITGET, bitunix: BITUNIX, bybit: BYBIT, gate: GATE, get hyperliquid() { return hyperliquid(async () => NOBODY); }, get lighter() { return lighter(async () => UNSIGNED); } };
+export const OWN: Record<string, Exchange> = { binance: BINANCE, bingx: BINGX, bitget: BITGET, bitunix: BITUNIX, bybit: BYBIT, gate: GATE, get hyperliquid() { return hyperliquid(async () => NOBODY); }, get lighter() { return lighter(async () => UNSIGNED); }, okx: OKX };
 /** A list of markets as each answers with it. */
-const LISTED: Record<string, (rows: unknown[]) => unknown> = { binance: (symbols) => ({ symbols }), bingx: (rows) => ({ code: 0, data: rows.length && 'tickSize' in (rows[0] as object) ? { symbols: rows } : rows }), bitget: (data) => ({ code: '00000', data }), bitunix: (rows) => ({ code: 0, data: rows, tickers: rows.map((r: any) => ({ symbol: r.symbol, lastPrice: '45000' })) }), bybit: (list) => ({ retCode: 0, result: { list } }), gate: (rows) => rows, hyperliquid: (universe) => ({ universe }), lighter: (order_book_details) => ({ code: 200, order_book_details }) };
+const LISTED: Record<string, (rows: unknown[]) => unknown> = { binance: (symbols) => ({ symbols }), bingx: (rows) => ({ code: 0, data: rows.length && 'tickSize' in (rows[0] as object) ? { symbols: rows } : rows }), bitget: (data) => ({ code: '00000', data }), bitunix: (rows) => ({ code: 0, data: rows, tickers: rows.map((r: any) => ({ symbol: r.symbol, lastPrice: '45000' })) }), bybit: (list) => ({ retCode: 0, result: { list } }), gate: (rows) => rows, hyperliquid: (universe) => ({ universe }), lighter: (order_book_details) => ({ code: 200, order_book_details }), okx: (data) => ({ code: '0', data }) };
 let asked = args.includes('core=rust');
 export const onCore = (name: string): boolean => asked && name in OWN;
 /** Run on the core, or on the TypeScript, whatever was asked for. */
@@ -202,7 +203,27 @@ class BitunixConn extends ByRest {
   readonly sent = { set: (cid: string, o: { buy: boolean; reduceOnly: boolean }) => this.poke('sent', [cid, o.buy, o.reduceOnly]) };
   readOpen = () => this.soon('readOpen');
 }
-const CONNS: Record<string, typeof AccountConn> = { binance: BinanceConn, bingx: BingxConn, bitunix: BitunixConn };
+/** OKX's: orders go on the line that tells of the account, and its second tells of TP / SL. In Futures mode, as read. */
+class OkxConn extends AccountConn {
+  override get orders(): any {
+    return undefined;
+  }
+  override get user(): any {
+    return this.lines[0];
+  }
+  get algos(): any {
+    return this.lines[1];
+  }
+  override hear = (m: unknown) => this.line(0).hear(JSON.stringify(m));
+  set level(v: string) {
+    this.poke('level', v);
+  }
+  override rigged(line: () => any): void {
+    super.rigged(line);
+    this.level = '2';
+  }
+}
+const CONNS: Record<string, typeof AccountConn> = { binance: BinanceConn, bingx: BingxConn, bitunix: BitunixConn, okx: OkxConn };
 
 /** An exchange's hub on the core with its markets listed, nothing opened, and an account on it. */
 export function coreVenue(name: string, network: Network, env: any, perps: unknown[], spots: unknown[], ref: AccountRef, Conn = CONNS[name] ?? AccountConn): { hub: any; conn: () => any } {

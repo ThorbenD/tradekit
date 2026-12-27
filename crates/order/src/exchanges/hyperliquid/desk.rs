@@ -224,6 +224,7 @@ fn held(p: &Json) -> Option<(Name, Held)> {
         funding: 0.0 - num(at(p, "cumFunding"), "sinceOpen"),
         // Half the margin a position opens with at the coin's most leverage.
         maint: some(most).then(|| 0.5 / most),
+        ratio: None,
     };
     Some((coin, h))
 }

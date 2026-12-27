@@ -9,7 +9,7 @@
     "preview": "vite preview",
     "check": "tsc --noEmit",
     "test": "deno test --quiet --allow-read=src/wasm,public/moved.js",
-    "test:core": "deno test --quiet --allow-read=src/wasm src/trade/venues/bitget.conn.test.ts src/trade/venues/bybit.test.ts src/trade/venues/binance.test.ts src/trade/venues/codes.test.ts src/trade/venues/cex.test.ts src/trade/venues/cex.algos.test.ts src/trade/venues/unread.test.ts src/trade/venues/usdc.test.ts src/trade/venues/small-price.test.ts src/trade/venues/mmr.venues.test.ts src/trade/venues/bingx.test.ts src/trade/venues/bitunix.test.ts src/trade/venues/gate.conn.test.ts src/trade/venues/hl.conn.test.ts src/trade/venues/lighter.conn.test.ts src/trade/venues/spot.test.ts -- core=rust",
+    "test:core": "deno test --quiet --allow-read=src/wasm src/trade/venues/bitget.conn.test.ts src/trade/venues/bybit.test.ts src/trade/venues/binance.test.ts src/trade/venues/codes.test.ts src/trade/venues/okx.test.ts src/trade/venues/cex.test.ts src/trade/venues/cex.algos.test.ts src/trade/venues/unread.test.ts src/trade/venues/usdc.test.ts src/trade/venues/small-price.test.ts src/trade/venues/mmr.venues.test.ts src/trade/venues/bingx.test.ts src/trade/venues/bitunix.test.ts src/trade/venues/gate.conn.test.ts src/trade/venues/hl.conn.test.ts src/trade/venues/lighter.conn.test.ts src/trade/venues/spot.test.ts -- core=rust",
     "size": "size-limit"
   },
   "size-limit": [
@@ -131,6 +131,12 @@
     {
       "name": "order core wasm, Lighter",
       "path": "dist/assets/order-lighter-*.wasm",
+      "limit": "160 kB",
+      "gzip": true
+    },
+    {
+      "name": "order core wasm, OKX",
+      "path": "dist/assets/order-okx-*.wasm",
       "limit": "160 kB",
       "gzip": true
     }

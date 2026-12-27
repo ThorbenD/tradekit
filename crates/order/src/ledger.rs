@@ -832,6 +832,22 @@ mod tests {
     }
 
     #[test]
+    fn two_lists_of_positions_at_once_that_differ_have_one_more_read() {
+        let (mut l, ms) = (Ledger::new("OKX"), Markets::default());
+        let of = |size: f64| vec![("p1".into(), Held { coin: "BTC".into(), size, ..Held::default() })];
+        let first = l.asking();
+        l.hold(&ms, of(0.03), Some(first));
+        let (a, b) = (l.asking(), l.asking());
+        l.hold(&ms, of(0.03), Some(a));
+        l.hold(&ms, of(0.02), Some(b));
+        let again = |l: &Ledger| l.wants.iter().filter(|w| matches!(w, Want::Refresh)).count();
+        assert_eq!(again(&l), 1);
+        let next = l.asking();
+        l.hold(&ms, of(0.01), Some(next));
+        assert_eq!((again(&l), l.positions.get("p1").map(|p| p.size)), (1, Some(0.01)));
+    }
+
+    #[test]
     fn an_order_in_anothers_place_is_known_by_the_first_ones_name() {
         let mut l = Ledger::new("Bybit");
         let cid: Name = "td1".into();

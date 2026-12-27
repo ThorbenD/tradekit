@@ -321,6 +321,7 @@ impl BitgetDesk {
             margin,
             funding: either(p, "totalFundingFee", "totalFunding"),
             maint: Some(num(p, "mmr")).filter(|v| *v > 0.0),
+            ratio: None,
         };
         Some((format!("{}:{}", m.symbol, text("posSide")).into(), held))
     }

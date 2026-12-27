@@ -319,6 +319,7 @@ impl BitunixDesk {
             margin,
             funding: num(x, "funding"),
             maint: self.0.own.maint_of(&a.hub, &m.symbol, value),
+            ratio: None,
         };
         Some((key, p))
     }
@@ -577,6 +578,7 @@ impl BitunixDesk {
                 margin,
                 funding: num(d, "funding"),
                 maint: None,
+                ratio: None,
             };
             l.hold(ms, vec![(key, p)], None);
         });

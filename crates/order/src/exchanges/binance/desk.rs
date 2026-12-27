@@ -466,6 +466,7 @@ fn held(l: &Ledger, ms: &Markets, x: &Json) -> Option<(Name, Held)> {
         margin: if cross { used } else { or(apart, used) },
         funding: l.positions.get(&key).map_or(0.0, |p| p.funding),
         maint: Some(num(x, "maintMargin") / value).filter(|v| some(*v) && v.is_finite()),
+        ratio: None,
     };
     Some((key, p))
 }
@@ -497,6 +498,7 @@ fn moved(l: &Ledger, ms: &Markets, x: &Json) -> Option<(Name, Held)> {
         margin,
         funding: was.map_or(0.0, |w| w.funding),
         maint: None,
+        ratio: None,
     };
     Some((key, p))
 }

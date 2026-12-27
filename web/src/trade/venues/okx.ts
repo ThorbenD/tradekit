@@ -14,12 +14,10 @@ import { PARTNER } from '../partner';
 import { isSpot, spotPair, type AccountRef, type FundingPay, type Network, type OpenOrder, type PastOrder, type Tif } from '../protocol';
 import { midOf } from '../reprice';
 import { chunks, CexConn, CexHub, clientId, decimals, keepKey, pooled, px, qty, type Ask, type Creds, type Held, type Leg, type Market, type Ref, type Seen, type StopAsk, type Told, type ToldFill } from './cex';
-import { isMarketId, num, ownFault, unanswered, type Candle, type Env } from './common';
+import { HALTED, isMarketId, num, ownFault, unanswered, type Candle, type Env } from './common';
+import { LATE_MS, login, ping, REST, signedHeaders, WS } from './okx-api';
 import { Feed, Line, loggedIn, Reach } from './reach';
-import { hmac256b64, type Carried } from './rest';
-
-const REST = 'https://openapi.okx.com';
-const WS: Record<Network, string> = { mainnet: 'wss://ws.okx.com/ws/v5', testnet: 'wss://wspap.okx.com/ws/v5' };
+import type { Carried } from './rest';
 
 type Params = Record<string, string | number | boolean | undefined>;
 type Answer = { error: string | null; data: any[]; /** Each item's own refusal, or null. */ each: (string | null)[] };
@@ -71,21 +69,10 @@ const WORDS: Record<string, string> = {
   '60005': 'OKX does not know this API key',
   '60009': 'OKX refused the login: check the API key, its secret and its passphrase',
 };
-const refusal = (code: unknown, msg: unknown): string => WORDS[String(code)] ?? (msg ? `${msg} (${code})` : `OKX refused it (${code})`);
+const refusal = (code: unknown, msg: unknown): string => WORDS[String(code ?? '') || '50004'] ?? (msg ? `${msg} (${code})` : `OKX refused it (${code})`);
 /** The key itself refused: asking again changes nothing. */
 const KEY_REFUSED = /does not know this API key|Wrong (secret|passphrase)|other environment|bound to another IP|refused the login/;
 const SPOT_MODE = 'Your OKX account is in Spot mode, which trades no perpetuals: change it to Futures mode on OKX';
-
-/** OKX's signature: the time, the method, the path with its query, and the body as sent. */
-export async function signedHeaders(c: Creds, at: number, method: string, path: string, body = ''): Promise<Record<string, string>> {
-  const ts = new Date(at).toISOString();
-  return { 'OK-ACCESS-KEY': c.k, 'OK-ACCESS-PASSPHRASE': c.p ?? '', 'OK-ACCESS-TIMESTAMP': ts, 'OK-ACCESS-SIGN': await hmac256b64(c.s, `${ts}${method}${path}${body}`) };
-}
-/** Its sockets' login, the time in seconds. */
-export async function login(c: Creds, now: number) {
-  const timestamp = String(Math.floor(now / 1000));
-  return { op: 'login', args: [{ apiKey: c.k, passphrase: c.p ?? '', timestamp, sign: await hmac256b64(c.s, `${timestamp}GET/users/self/verify`) }] };
-}
 
 const queryOf = (p: Params) => Object.entries(p).filter((e) => e[1] !== undefined && e[1] !== '').map(([k, v]) => `${k}=${v}`).join('&');
 
@@ -103,8 +90,6 @@ export function readMarkets(list: any[], spot: boolean): Market[] {
 }
 
 const BAR: Record<string, string> = { '1m': '1m', '5m': '5m', '15m': '15m', '30m': '30m', '1h': '1H', '4h': '4H', '1d': '1Dutc' };
-/** OKX closes a socket silent for 30 s. */
-const ping = { every: 15_000, text: 'ping', pong: (raw: string) => raw === 'pong' };
 
 export class OkxHub extends CexHub {
   readonly ws: string;
@@ -172,8 +157,6 @@ export class OkxHub extends CexHub {
 const TIF_IN: Record<Tif, string> = { Gtc: 'limit', Alo: 'post_only', Ioc: 'ioc' };
 const TIF_OUT: Record<string, string> = { limit: 'Gtc', post_only: 'Alo', ioc: 'Ioc', fok: 'Ioc', optimal_limit_ioc: 'Ioc' };
 /** Each order request, by the socket's name for it and REST's. */
-/** How long an order may take to reach OKX, ms: as long as its answer is waited for. */
-const LATE_MS = 10_000;
 const REST_OF = { order: 'order', 'batch-orders': 'batch-orders', 'amend-order': 'amend-order', 'batch-cancel-orders': 'cancel-batch-orders' } as const;
 
 /** Why OKX ended an order, by its number for it; 1 (the person's own) and what goes with a closed position left out. */
@@ -276,9 +259,11 @@ export class OkxConn extends CexConn<OkxHub> {
     return { error: String(m.code) === '0' ? (own ?? null) : (own ?? refusal(m.code, m.msg)), data, each };
   }
 
-  /** Order requests: over the socket, or over REST when it is not there in time. The first names a market by number, the second by name. */
-  private async order(op: keyof typeof REST_OF, rows: { m: Market; row: Params }[]): Promise<Answer> {
-    if (!(await this.user.soon())) {
+  /** Order requests: over the socket, or over REST when it is not there in time. The first names a market by number, the second by name. `still`: whether it is to go by then, for one that opens something. */
+  private async order(op: keyof typeof REST_OF, rows: { m: Market; row: Params }[], still = () => true): Promise<Answer> {
+    const up = await this.user.soon();
+    if (!still()) return { error: HALTED, data: [], each: [] };
+    if (!up) {
       const body = rows.map(({ m, row }) => ({ instId: m.symbol, ...row }));
       return this.rest('POST', `trade/${REST_OF[op]}`, op.startsWith('batch') ? body : body[0]);
     }
@@ -290,9 +275,9 @@ export class OkxConn extends CexConn<OkxHub> {
   }
 
   /** Many of one request, twenty at a time: each one's refusal, or null. */
-  private async many(op: 'batch-orders' | 'batch-cancel-orders', rows: { m: Market; row: Params }[]): Promise<(string | null)[]> {
+  private async many(op: 'batch-orders' | 'batch-cancel-orders', rows: { m: Market; row: Params }[], still?: () => boolean): Promise<(string | null)[]> {
     const parts = await pooled(chunks(rows, 20), 3, async (part) => {
-      const r = await this.order(op, part);
+      const r = await this.order(op, part, still);
       return part.map((_, i) => (r.each.length ? (r.each[i] ?? null) : r.error));
     });
     return parts.flat();
@@ -474,7 +459,7 @@ export class OkxConn extends CexConn<OkxHub> {
           id,
           open: open && there,
           order: { coin: m.coin, cloid: o.algoClOrdId || null, buy, price: Math.max(0, price), size, origSize: size, kind, trigger: at, triggerCondition: pair || now > 0 ? `${rises ? '≥' : '≤'} ${at}` : '', reduceOnly: reduces, positionTpsl: whole, tif: null, time: num(o.cTime), status: fired ? 'triggered' : 'canceled', statusTime: num(o.uTime) || Date.now() },
-          ...(/failed$/.test(o.state) ? { why: `it did not go through when its trigger was reached: ${refusal(o.failCode, '')}` } : {}),
+          ...(/failed$/.test(o.state) ? { why: `it did not go through when its trigger was reached: ${o.failCode ? refusal(o.failCode, '') : 'OKX did not say why'}` } : {}),
         },
       ];
     });
@@ -496,6 +481,7 @@ export class OkxConn extends CexConn<OkxHub> {
 
   protected async send(asks: Ask[]): Promise<(string | null)[]> {
     if (this.level === '1' && !isSpot(asks[0]!.m.coin)) return asks.map(() => SPOT_MODE);
+    const still = asks.some((a) => !a.reduceOnly) ? this.still() : undefined;
     const rows = asks.map((a) => ({
       m: a.m,
       row: {
@@ -509,7 +495,7 @@ export class OkxConn extends CexConn<OkxHub> {
         ...(a.tp || a.sl ? { attachAlgoOrds: [{ attachAlgoClOrdId: clientId(), ...(a.tp ? this.leg(a.m, 'tp', a.tp) : {}), ...(a.sl ? this.leg(a.m, 'sl', a.sl) : {}) }] } : {}),
       } as unknown as Params,
     }));
-    const no = rows.length === 1 ? [(await this.order('order', rows)).error] : await this.many('batch-orders', rows);
+    const no = rows.length === 1 ? [(await this.order('order', rows, still)).error] : await this.many('batch-orders', rows, still);
     if (!this.streaming()) void this.snapshot();
     return no;
   }

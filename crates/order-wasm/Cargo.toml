@@ -54,6 +54,11 @@ path = "modules/lighter.rs"
 crate-type = ["cdylib"]
 
 [[example]]
+name = "order-okx"
+path = "modules/okx.rs"
+crate-type = ["cdylib"]
+
+[[example]]
 name = "order-checks"
 path = "modules/checks.rs"
 crate-type = ["cdylib"]

@@ -294,6 +294,7 @@ impl BybitDesk {
             margin,
             funding: l.positions.get(&key).map_or(0.0, |p| p.funding),
             maint: Some(num(x, "positionMM") / num(x, "positionValue")).filter(|v| some(*v) && v.is_finite()),
+            ratio: None,
         };
         Some((key, p))
     }

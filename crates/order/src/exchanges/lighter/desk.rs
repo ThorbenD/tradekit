@@ -619,6 +619,7 @@ impl LighterDesk {
                         // It counts what the position paid: here, what it took.
                         funding: 0.0 - num(p, "total_funding_paid_out"),
                         maint: m.and_then(|m| self.own(&m.symbol)).map(|own| own.maint).filter(|v| some(*v)),
+                        ratio: None,
                     },
                 ));
             }

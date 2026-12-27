@@ -28,6 +28,7 @@ const PRICE: Partial<Record<Name, string>> = { binance: 'price', bybit: 'price',
 const SMALL: Partial<Record<Name, unknown>> = {
   binance: { symbol: 'BTCUSDT', status: 'TRADING', baseAsset: 'BTC', quoteAsset: 'USDT', isSpotTradingAllowed: true, filters: [{ filterType: 'PRICE_FILTER', tickSize: '0.0000000000001' }, { filterType: 'LOT_SIZE', minQty: '1', stepSize: '1' }, { filterType: 'NOTIONAL', minNotional: '1' }] },
   bybit: { symbol: 'BTCUSDT', status: 'Trading', baseCoin: 'BTC', quoteCoin: 'USDT', lotSizeFilter: { basePrecision: '1', minOrderQty: '1', minOrderAmt: '1' }, priceFilter: { tickSize: '0.0000000000001' } },
+  okx: { instId: 'BTC-USDT', instIdCode: 3, state: 'live', baseCcy: 'BTC', quoteCcy: 'USDT', lotSz: '1', minSz: '1', tickSz: '0.0000000000001' },
   bingx: { symbol: 'BTC-USDT', status: 1, apiStateBuy: true, apiStateSell: true, tickSize: 1e-13, stepSize: 1, minQty: 1, minNotional: 1 },
 };
 for (const [name, key] of Object.entries(PRICE) as [Name, string][]) {

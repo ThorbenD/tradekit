@@ -446,6 +446,7 @@ impl BingxDesk {
             margin,
             funding: l.positions.get(&key).map_or(0.0, |p| p.funding),
             maint,
+            ratio: None,
         };
         Some((key, p))
     }
@@ -620,6 +621,7 @@ impl BingxDesk {
                         margin,
                         funding: was.map_or(0.0, |w| w.funding),
                         maint: None,
+                        ratio: None,
                     };
                     Some((key, p))
                 })

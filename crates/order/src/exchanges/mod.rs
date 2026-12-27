@@ -12,8 +12,9 @@ mod bybit;
 mod gate;
 mod hyperliquid;
 mod lighter;
+mod okx;
 
-pub use {binance::Binance, bingx::Bingx, bitget::Bitget, bitunix::Bitunix, bybit::Bybit, gate::Gate, hyperliquid::Hyperliquid, lighter::Lighter};
+pub use {binance::Binance, bingx::Bingx, bitget::Bitget, bitunix::Bitunix, bybit::Bybit, gate::Gate, hyperliquid::Hyperliquid, lighter::Lighter, okx::Okx};
 
 /// Any of them by name: for a program that trades on them all.
 pub fn exchange(id: &str) -> Option<Box<dyn Exchange>> {
@@ -26,6 +27,7 @@ pub fn exchange(id: &str) -> Option<Box<dyn Exchange>> {
         "gate" => Box::new(gate::Gate::default()),
         "hyperliquid" => Box::new(hyperliquid::Hyperliquid),
         "lighter" => Box::new(lighter::Lighter::default()),
+        "okx" => Box::new(okx::Okx),
         _ => return None,
     })
 }

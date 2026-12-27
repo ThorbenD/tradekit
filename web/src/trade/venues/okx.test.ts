@@ -5,8 +5,10 @@
  */
 import { assert, assertEquals, assertMatch } from 'jsr:@std/assert';
 import { DEFAULT_GUARDS, type OrderRequest } from '../protocol.ts';
+import { onCore } from '../core/checks.ts';
 import { rig, type Rig } from './cex.harness.ts';
-import { login, readFunding, readMarkets, signedHeaders } from './okx.ts';
+import { readFunding, readMarkets } from './okx.ts';
+import { login, signedHeaders } from './okx-api.ts';
 import { hmac256b64 } from './rest.ts';
 
 const test = (name: string, fn: () => Promise<void> | void) => Deno.test({ name: `okx: ${name}`, fn, sanitizeOps: false, sanitizeResources: false });
@@ -74,7 +76,7 @@ test('an order and a move go with the time OKX is to drop them by, a cancel with
   const r = rig('okx');
   const asked: any[] = [];
   const real = r.c.user.ask;
-  r.c.user.ask = async (id: string, m: any) => (asked.push(m), real(id, m));
+  r.c.user.ask = async (id: string, m: any) => (asked.push(typeof m === 'string' ? JSON.parse(m) : m), real(id, m));
   const child = { id: 'td9', coin: 'BTC', buy: true, size: 0.01, price: 44_000, tif: 'Gtc' as const, reduceOnly: false };
   const from = Date.now();
   await r.c.childPlace([child, { ...child, id: 'td8' }], null);
@@ -100,13 +102,13 @@ test('a leg added to one there makes one order of the two; refused, the first go
   assertEquals([back.ordType, back.tpTriggerPx, back.slTriggerPx], ['conditional', undefined, '44000.0']);
 });
 
-test('a stop that fired is told from its twin, which went with it', () => {
+test('a stop that fired is told from its twin, which went with it', async () => {
   const r = rig('okx');
   r.position(0.02);
   both(r);
   both(r, { state: 'effective', actualSide: 'sl', uTime: '2' });
   assertEquals(r.state().orders, []);
-  assertEquals(r.c.closed.map((o: any) => [o.kind, o.status]).sort(), [['Stop Market', 'triggered'], ['Take Profit Market', 'canceled']]);
+  assertEquals((await r.c.history()).map((o: any) => [o.kind, o.status]).sort(), [['Stop Market', 'triggered'], ['Take Profit Market', 'canceled']]);
   assertEquals(r.notes, []);
 });
 
@@ -180,6 +182,8 @@ test('funding: a bill of its kind, in coins', () => {
 });
 
 test('two lists of positions on their way at once that differ: one more is read, and only then', () => {
+  // The core's own is in crates/order/src/ledger.rs.
+  if (onCore('okx')) return;
   const { c } = rig('okx') as any;
   let read = 0;
   c.refresh = () => read++;
@@ -191,4 +195,24 @@ test('two lists of positions on their way at once that differ: one more is read,
   assertEquals(read, 1);
   c.hold(of(0.01), { asked: c.asking() });
   assertEquals(read, 1);
+});
+
+test('an entry waiting for its line does not go once the kill switch was pressed', async () => {
+  for (const coin of ['BTC', 'BTC/USDT']) {
+    const r = rig('okx');
+    r.own(1, 5000);
+    const { soon } = r.c.user;
+    let up = () => {};
+    const open = new Promise<void>((done) => (up = done));
+    r.c.user.soon = () => open.then(() => true);
+    const asked = r.c.place(req({ coin }));
+    await new Promise((done) => setTimeout(done, 5));
+    const off = r.c.flatten(null, DEFAULT_GUARDS);
+    await new Promise((done) => setTimeout(done, 5));
+    r.c.user.soon = soon;
+    up();
+    assertMatch((await asked)!, /kill switch was pressed/, coin);
+    await off;
+    assert(!r.asked().some((s: any) => s.op === 'order'), coin);
+  }
 });

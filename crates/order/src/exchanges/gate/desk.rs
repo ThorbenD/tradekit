@@ -357,6 +357,7 @@ impl GateDesk {
             margin,
             funding: if p.get("pnl_fund").is_some() { num(p, "pnl_fund") } else { was.map_or(0.0, |w| w.funding) },
             maint: Some(maint).filter(|v| *v > 0.0),
+            ratio: None,
         };
         Some((key, held))
     }

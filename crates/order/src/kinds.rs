@@ -300,6 +300,8 @@ pub struct Held {
     pub funding: f64,
     /// What the exchange must find behind it, its maintenance margin, as a share of its value; none until told.
     pub maint: Option<f64>,
+    /// What stands behind it over that maintenance, where the exchange says it itself: liquidated at 1.
+    pub ratio: Option<f64>,
 }
 
 #[derive(Clone, Debug)]
@@ -456,10 +458,7 @@ impl Held {
             .yes("cross", self.cross)
             .num("margin", self.margin)
             .num("funding", self.funding);
-        match self.maint {
-            Some(v) => row.num("maint", v),
-            None => row,
-        }
+        [("maint", self.maint), ("mmr", self.ratio)].into_iter().fold(row, |row, (key, v)| if let Some(v) = v { row.num(key, v) } else { row })
     }
 }
 
