@@ -158,7 +158,7 @@ pub fn print(v: f64) -> String {
         spread(&mut out, &digits, x);
         return out;
     }
-    let (first, rest) = digits.split_at(1);
+    let (first, rest) = digits.split_at_checked(1).unwrap_or((&digits, ""));
     out.push_str(first);
     if !rest.is_empty() {
         out.push('.');
@@ -185,10 +185,30 @@ fn spread(out: &mut String, digits: &str, x: i32) {
     out.push_str(frac);
 }
 
-/// `Number(v.toPrecision(6))`: six figures of it, for a `v` above zero.
+/// `Number(v.toPrecision(n))`: so many figures of it, for a `v` above zero.
+pub fn to_figures(v: f64, n: u32) -> f64 {
+    let (digits, x) = shortest(v);
+    if digits < 10u64.pow(n) { v } else { round_to(v, n as i32 - 1 - x) }
+}
+
+/// Six figures of it.
 pub fn six(v: f64) -> f64 {
-    let (n, x) = shortest(v);
-    if n < 1_000_000 { v } else { round_to(v, 5 - x) }
+    to_figures(v, 6)
+}
+
+/// A price to read, none below zero: six figures, 50199.4, and no exponent however small it is, 0.00000000615123.
+pub fn six_text(v: f64) -> String {
+    if !(v > 0.0) {
+        return "0.00000".into();
+    }
+    let v = six(v);
+    let x = shortest(v).1;
+    if (-6..6).contains(&x) { fixed(v, 5 - x) } else { full(v) }
+}
+
+/// A number in full, one under 0.000001 too: 0.0000000615, not 6.15e-8.
+pub fn full(v: f64) -> String {
+    if v.abs() < 1e-6 { fixed(v, decimals_of(v)) } else { print(v) }
 }
 
 /// The decimals a number carries, those under 0.000001 included.

@@ -4,7 +4,7 @@
  * there are), an account's connection on it, and the guards every order is
  * held to before it is signed.
  */
-import type { AccountRef, AccountState, Books, Fill, FromWorker, FundingPay, Guards, Link, MarketInfo, OpenOrder, OrderRequest, PastOrder, Position } from '../protocol';
+import type { AccountRef, AccountState, AlgoSpec, AlgoState, Books, Fill, FromWorker, FundingPay, Guards, Link, MarketInfo, OpenOrder, OrderRequest, PastOrder, Position } from '../protocol';
 
 /** What the worker gives a venue. */
 export interface Env {
@@ -16,6 +16,8 @@ export interface Env {
   activity(account: string, what: string): (state: 'sent' | 'ok' | 'refused', detail: string, late?: boolean) => void;
   /** The day the exchange stops taking an account's key, where it moved: a key can be renewed there and stay the same. */
   expires?(account: string, until: number): void;
+  /** The algorithms the order core runs on an exchange (`of`), each time one of them changes. */
+  algos?(of: string, list: AlgoState[]): void;
   /** The headers tradoor's server knows this browser by: for the relay to an exchange's private REST API. */
   auth(): Record<string, string>;
 }
@@ -34,6 +36,9 @@ export interface Hub {
   candles(coin: string, tf: string, count: number): Promise<Candle[]>;
   /** The best bid and ask now, asked of the exchange when the stream has none yet (where the venue can). */
   best?(coin: string): Promise<{ bid: number; ask: number }>;
+  /** On the order core, which runs its own algorithms: one of them stopped, by its id; and all of an account's, or everyone's. */
+  algoStop?(id: string): Promise<void>;
+  algosOff?(account: string | null): Promise<void>;
   close(): void;
 }
 
@@ -72,6 +77,8 @@ export interface Conn {
    * `refused`, it would not say; `unanswered`, no word came.
    */
   childLook?(child: Child): Promise<Look>;
+  /** An algorithm on the order core, which runs it itself: the reason it may not, or null. Absent, `Runner` runs it (algos.ts). */
+  algoStart?(spec: AlgoSpec, guards: Guards): Promise<string | null>;
   /** A new id for a child order of that coin; `market`, for one to fill at once whatever the price. */
   childId(coin: string, market?: boolean): string;
 }

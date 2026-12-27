@@ -1,7 +1,7 @@
 //! Binance's refusals and endings, in words for the person.
 
 use crate::json::{at, Json};
-use crate::words::{own_fault, says, PAST};
+use crate::words::{has, own_fault, says, PAST};
 
 pub const NAME: &str = "Binance";
 const POOR: &str = "Not enough free in your Binance futures account";
@@ -65,7 +65,7 @@ pub fn refusal(code: &str, msg: &str, spot: bool) -> String {
         "-2010" => return if msg.is_empty() { "Binance refused the order".into() } else { msg.into() },
         "-2015" if spot => return SPOT_KEY.into(),
         // A key that is not even in the shape of one.
-        "-1100" if msg.contains("apiKey") => return UNKNOWN_KEY.into(),
+        "-1100" if has(msg, "apiKey") => return UNKNOWN_KEY.into(),
         _ => {}
     }
     match word(code) {

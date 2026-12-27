@@ -21,7 +21,7 @@ use crate::map::{Map, Set};
 use crate::pace::Pace;
 use crate::run::{all, pooled, Act, Soon};
 use crate::time::iso;
-use crate::words::key_refused;
+use crate::words::{has, key_refused};
 
 /// Its lines: the perpetuals' stream, and spot's.
 const USER: usize = 0;
@@ -897,7 +897,7 @@ impl BingxDesk {
 
 /// A stop placed on spot at BingX itself: listed, and cancelled like any other.
 fn spot_stop(o: &Seen) -> Option<(&'static str, &'static str)> {
-    let has = |w: &str| o.kind.contains(w);
+    let has = |w: &str| has(o.kind, w);
     if !(o.trigger > 0.0 && (has("STOP") || has("TRIGGER") || has("PROFIT"))) {
         return None;
     }

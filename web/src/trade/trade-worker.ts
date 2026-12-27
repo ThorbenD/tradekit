@@ -18,7 +18,7 @@ import * as keys from './keystore';
 import { LIGHTER, lighterGet, lighterSend, type Tx } from './lighter';
 import { loadLighterSigner } from './lighter-signer';
 import { spelt } from './price-text';
-import { isSpot, type AccountRef, type Activity, type FromWorker, type Network, type ToWorker, type Venue } from './protocol';
+import { isSpot, type AccountRef, type Activity, type AlgoState, type FromWorker, type Network, type ToWorker, type Venue } from './protocol';
 import { fromHex, loadSigner, toHex } from './signer';
 import type { Conn, Env, Hub } from './venues/common';
 import { keyPair } from './venues/rest';
@@ -55,6 +55,12 @@ const hubFor = (account: string) => {
   const c = conns.get(account);
   return c ? hubs.get(`${c.ref.venue}:${c.ref.network}`) : undefined;
 };
+/** Every algorithm as one list, in the order they were started: an exchange's on the order core, which runs its own, and the rest here. */
+const algos = new Map<string, AlgoState[]>();
+const sayAlgos = (of: string, list: AlgoState[]) => {
+  algos.set(of, list);
+  say({ t: 'algos', algos: [...algos.values()].flat().sort((a, b) => a.started - b.started) });
+};
 const runner = new Runner(
   {
     conn: (id) => conns.get(id),
@@ -68,7 +74,7 @@ const runner = new Runner(
       return hub.best(coin);
     },
   },
-  say,
+  (m) => m.t === 'algos' && sayAlgos('', m.algos),
 );
 
 // ---- the vault and its lock ---------------------------------------------------
@@ -87,6 +93,7 @@ async function touch() {
 let activityId = 0;
 const env: Env = {
   say,
+  algos: sayAlgos,
   async secret(account, quiet) {
     const s = await keys.readSecret(account);
     if (!quiet) void touch();
@@ -375,7 +382,7 @@ async function holdFor(who: Holder | null): Promise<void> {
   const now = new Set((await keys.listAccounts()).map((a) => a.id));
   for (const id of before) {
     if (now.has(id)) continue;
-    await runner.stopAccount(id);
+    await Promise.all([runner.stopAccount(id), hubFor(id)?.algosOff?.(id)]);
     const c = conns.get(id);
     if (c) hubs.get(`${c.ref.venue}:${c.ref.network}`)?.remove(id);
     conns.delete(id);
@@ -522,7 +529,10 @@ async function handle(m: ToWorker): Promise<{ error: string | null; data?: unkno
       const targets = m.account ? [conn(m.account)].filter(Boolean) : [...conns.values()].filter((c) => c.ref.mode === 'trade' && c.ref.venue !== 'paper');
       // Attached but nothing read from the exchange yet: its positions are an empty list, and closing them all
       // would close nothing and say done (Training did, 2026-12-20). Training reads its server itself.
-      const unread = targets.filter((c) => c!.ref.venue !== 'paper' && !c!.state.at).map((c) => `${c!.ref.label}: not loaded yet, nothing was closed. Try again in a moment.`);
+      const waiting = targets.filter((c) => c!.ref.venue !== 'paper' && !c!.state.at);
+      // The order core stops an account's algorithms as it closes it: one not closed has them stopped apart, and nothing waits for that.
+      for (const c of waiting) void hubFor(c!.ref.id)?.algosOff?.(c!.ref.id);
+      const unread = waiting.map((c) => `${c!.ref.label}: not loaded yet, nothing was closed. Try again in a moment.`);
       const errors = [...unread, ...(await Promise.all(targets.filter((c) => c!.ref.venue === 'paper' || c!.state.at).map((c) => c!.flatten(m.coin, m.guards, m.long))))].filter(Boolean);
       return { error: errors.length ? errors.join('; ') : null };
     }
@@ -539,11 +549,13 @@ async function handle(m: ToWorker): Promise<{ error: string | null; data?: unkno
         return { error: e instanceof Error ? e.message : String(e) };
       }
     }
-    case 'algo':
-      await runner.prime(m.spec);
-      return { error: runner.start(m.spec, m.guards) };
+    case 'algo': {
+      const c = conn(m.spec.account);
+      if (c?.algoStart) return { error: await c.algoStart(m.spec, m.guards) };
+      return { error: await runner.begin(m.spec, m.guards) };
+    }
     case 'algoStop':
-      return void (await runner.stop(m.algo));
+      return void (await Promise.all([runner.stop(m.algo), ...[...hubs.values()].map((h) => h.algoStop?.(m.algo))]));
   }
 }
 

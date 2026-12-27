@@ -21,7 +21,7 @@ use crate::ledger::{dir_of, left, Ledger, Whole};
 use crate::map::Map;
 use crate::moved::{off_on, too_small, unmoved, Moved};
 use crate::run::{all, pooled, Act, Soon};
-use crate::words::{gone, unanswered};
+use crate::words::{gone, has, unanswered};
 
 /// How many orders' names are remembered.
 const NAMES: usize = 1000;
@@ -121,7 +121,7 @@ impl BinanceDesk {
             a.complain(&format!("Spot: {why}"), f64::INFINITY);
         }
         // A key Binance refuses for spot has no spot orders tradoor could cancel.
-        self.0.wallet.barred.set(why.contains("for spot"));
+        self.0.wallet.barred.set(has(&why, "for spot"));
         if self.0.wallet.barred.get() {
             a.ledger.borrow_mut().spot_known = true;
             a.changed();
@@ -316,7 +316,7 @@ impl BinanceDesk {
         let cloid = l.known_as(Some(name));
         let market = o.kind == "MARKET" || cloid.as_deref().is_some_and(is_market_id);
         // A stop placed on Binance itself: listed, and cancelled like any other.
-        let has = |w: &str| o.kind.contains(w);
+        let has = |w: &str| has(o.kind, w);
         let tp = has("TAKE_PROFIT");
         let stop = o.stop > 0.0 && (tp || has("STOP_LOSS"));
         let order = Order {

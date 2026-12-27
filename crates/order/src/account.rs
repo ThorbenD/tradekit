@@ -19,7 +19,7 @@ use crate::kinds::{no_json, Ask, Held, Legs, Market, Name, No, Paid, Past, Ref, 
 use crate::ledger::{Ledger, Want};
 use crate::map::Map;
 use crate::run::{Act, Method, Over, Reply, Soon};
-use crate::words::{astray, locked, LOCKED, WATCHING};
+use crate::words::{astray, has, locked, LOCKED, WATCHING};
 
 /// An exchange's own side of one account: how it is asked, and how what it says is read.
 ///
@@ -576,7 +576,7 @@ impl Account {
         if lost {
             match self.hub.afresh().await {
                 Afresh::Read => return self.read_again.set(true),
-                Afresh::Not(no) if no.contains("does not serve") => drop(self.why.replace(no)),
+                Afresh::Not(no) if has(&no, "does not serve") => drop(self.why.replace(no)),
                 _ => {}
             }
         }

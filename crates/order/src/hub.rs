@@ -8,6 +8,7 @@ use std::rc::{Rc, Weak};
 use tradoor_core::sort::insertion_sort_by;
 
 use crate::account::Account;
+use crate::algos::Algos;
 use crate::figures::print;
 use crate::json::{Json, Row};
 use crate::kinds::{is_spot, rows, Candle, Market, Name};
@@ -137,6 +138,7 @@ pub struct Hub {
     pub network: String,
     pub markets: RefCell<Markets>,
     pub(crate) accounts: RefCell<Map<Rc<Account>>>,
+    pub(crate) algos: Algos,
     follows: RefCell<Follows>,
     afresh: RefCell<(f64, Afresh)>,
     books_said: Cell<bool>,
@@ -165,6 +167,7 @@ impl Hub {
             network,
             markets: RefCell::default(),
             accounts: RefCell::default(),
+            algos: Algos::default(),
             follows: RefCell::default(),
             afresh: RefCell::new((f64::NEG_INFINITY, Afresh::Unknown)),
             books_said: Cell::new(false),
@@ -179,7 +182,7 @@ impl Hub {
     }
 
     /// `{t, venue, network}`: what the page is told of the exchange begins so.
-    fn of(&self, t: &str) -> Row {
+    pub(crate) fn of(&self, t: &str) -> Row {
         Row::default().text("t", t).text("venue", self.own.id()).text("network", &self.network)
     }
 
@@ -443,7 +446,7 @@ impl Hub {
     }
 
     /// `then` in a while, if there is still such a hub.
-    fn later(&self, ms: f64, then: impl FnOnce(&Hub) + 'static) {
+    pub(crate) fn later(&self, ms: f64, then: impl FnOnce(&Hub) + 'static) {
         let me = self.me.clone();
         self.run.after(ms, move || {
             if let Some(hub) = me.upgrade() {

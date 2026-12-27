@@ -4,7 +4,7 @@
 use crate::digits;
 use crate::json::{at, Json};
 use crate::run::Reply;
-use crate::words::{own_fault, says, PAST};
+use crate::words::{find, has, own_fault, says, PAST};
 
 pub const NO_MARGIN: &str = "Adding margin is not available on this exchange in tradoor yet";
 /// Its TP / SL and stops are orders on the position: no entry carries one.
@@ -89,14 +89,21 @@ pub fn login(said: &str) -> String {
 
 /// The most slippage a market takes, where it refused an order for asking more: `valid range: (0, 0.01] (INVALID_SLIP_RATIO)`.
 pub fn slip_limit(no: &str) -> Option<f64> {
-    let (_, range) = no.split_once("(0,").filter(|_| no.contains("INVALID_SLIP_RATIO"))?;
+    let (_, range) = no.split_at_checked(find(no, "(0,")? + 3).filter(|_| has(no, "INVALID_SLIP_RATIO"))?;
     digits::read(range.split_once(']')?.0.trim()).filter(|v| *v > 0.0)
 }
 
 /// It is the price it does not take: refused here, it is refused again.
 pub fn of_price(no: &str) -> bool {
     let no = no.to_ascii_lowercase();
-    no.match_indices("price").any(|(i, w)| !no[i + w.len()..].starts_with("_order"))
+    let mut rest = &*no;
+    while let Some(after) = find(rest, "price").and_then(|i| rest.get(i + 5..)) {
+        if !after.starts_with("_order") {
+            return true;
+        }
+        rest = after;
+    }
+    false
 }
 
 /// The key has no right to spot, or is not one: nothing of spot is there to read.

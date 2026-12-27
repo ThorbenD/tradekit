@@ -460,6 +460,12 @@ impl Ledger {
         self.holdings = Some(list);
     }
 
+    /// How much of an asset is free on spot; none while what is owned there is not known.
+    pub fn spot_free(&self, asset: &str) -> Option<f64> {
+        let held = self.holdings.as_ref()?;
+        Some(held.iter().find(|(h, _)| *h.asset == *asset).map_or(0.0, |(h, _)| h.available))
+    }
+
     /// What one of a coin is worth in USD, for a fee paid in it: the coin traded at its fill's price, another at its
     /// holding's, or its market's.
     pub fn usd_of(&self, ms: &Markets, asset: &str, coin: &str, at: f64) -> f64 {

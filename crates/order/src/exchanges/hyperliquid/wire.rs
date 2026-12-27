@@ -5,6 +5,7 @@
 use crate::json::Row;
 use crate::kinds::{rows, Market, Order, Tif};
 use crate::limits::trigger_limit;
+use crate::words::has;
 
 /// A number less the noughts after its last figure.
 fn bare(s: &str) -> &str {
@@ -31,7 +32,7 @@ pub fn order(m: &Market, o: &Order, size: f64) -> Row {
 
 /// Whether a trigger fills at the market once it is reached.
 pub fn at_market(o: &Order) -> bool {
-    o.kind.contains("Market")
+    has(o.kind, "Market")
 }
 
 /// The kind a trigger is, in words.

@@ -16,7 +16,7 @@ use crate::kinds::{is_market_id, is_usdc, kind_of, Ask, Fill, Held, Holding, Leg
 use crate::ledger::{dir_of, left, Ledger, Whole};
 use crate::limits::Kind;
 use crate::run::{all, pooled, Act, Reply, Soon};
-use crate::words::{no_such, not_now, says, HALTED};
+use crate::words::{find, has, no_such, not_now, says, HALTED};
 
 /// The account's one line.
 const LINE: usize = 0;
@@ -213,13 +213,13 @@ fn market<'m>(ms: &'m Markets, o: &Json) -> Option<&'m Rc<Market>> {
 /// or the sell it was.
 fn did(f: &Json, coin: &str, buy: bool, hedge: bool) -> &'static str {
     let word = at(f, "tradeSide").text();
-    let has = |any: &[&str]| any.iter().any(|w| word.contains(w));
-    let closing = some(num(f, "execPnl")) || has(&["close", "reduce", "burst", "delivery", "adl"]);
-    if !closing && !hedge && !has(&["long", "short"]) {
+    let any = |of: &[&str]| of.iter().any(|w| has(word, w));
+    let closing = some(num(f, "execPnl")) || any(&["close", "reduce", "burst", "delivery", "adl"]);
+    if !closing && !hedge && !any(&["long", "short"]) {
         return dir_of(coin, buy, None);
     }
     let held = if hedge { at(f, "holdSide").text() } else { "" };
-    let short = match (word.find("long"), word.find("short")) {
+    let short = match (find(word, "long"), find(word, "short")) {
         (None, None) if !held.is_empty() => held == "short",
         (None, None) => closing == buy,
         (Some(long), Some(short)) => short < long,
@@ -256,7 +256,7 @@ fn fill(l: &Ledger, ms: &Markets, f: &Json, m: &Market) -> Fill {
 fn payment(ms: &Markets, f: &Json) -> Option<Paid> {
     let m = ms.symbol(at(f, "symbol").text(), false)?;
     let (kind, amount) = (at(f, "type").text(), num(f, "amount").abs());
-    kind.contains("SETTLE_FEE").then(|| Paid { coin: m.coin.clone(), time: num(f, "ts"), amount: if kind.ends_with("_OUT") { -amount } else { amount }, rate: f64::NAN, size: num(f, "positionAmount") })
+    has(kind, "SETTLE_FEE").then(|| Paid { coin: m.coin.clone(), time: num(f, "ts"), amount: if kind.ends_with("_OUT") { -amount } else { amount }, rate: f64::NAN, size: num(f, "positionAmount") })
 }
 
 impl BitgetDesk {

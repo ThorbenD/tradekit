@@ -1,7 +1,7 @@
 //! Bitget's refusals, in words for the person.
 
 use crate::json::{at, Json};
-use crate::words::{own_fault, says};
+use crate::words::{has, own_fault, says};
 
 pub const NO_STOPS: &str = "Stop orders on Bitget are not in tradoor yet: place the entry with its TP / SL, or set the stop from the position";
 pub const NO_MARGIN: &str = "Adding margin is not available on this exchange in tradoor yet";
@@ -68,7 +68,7 @@ pub fn login(code: &str, said: &str) -> String {
 
 /// The key itself refused: asking again changes nothing.
 pub fn key_refused(why: &str) -> bool {
-    ["does not know this API key", "Wrong secret", "Wrong passphrase"].iter().any(|w| why.contains(w))
+    ["does not know this API key", "Wrong secret", "Wrong passphrase"].iter().any(|w| has(why, w))
 }
 
 #[cfg(test)]

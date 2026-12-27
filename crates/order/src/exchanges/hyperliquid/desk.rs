@@ -22,7 +22,7 @@ use crate::ledger::{left, Ledger, Whole};
 use crate::limits::Kind;
 use crate::map::{Map, Set};
 use crate::run::{all, Method, Soon, Turns};
-use crate::words::{gone, not_now, unanswered, HALTED};
+use crate::words::{gone, has, not_now, unanswered, HALTED};
 
 /// How far a list may be behind the news that came just before it: one on its way as the news was made.
 const LAG_MS: f64 = 500.0;
@@ -128,7 +128,7 @@ fn order(o: &Json) -> Option<Order> {
     let coin = Some(text(o, "coin")).filter(|c| is_perp(c))?;
     let cloid = cid_of(o);
     let tif = text(o, "tif");
-    let market = cloid.as_deref().is_some_and(|c| c.get(..8).is_some_and(|c| c.eq_ignore_ascii_case("0x7d0a4d"))) || tif.contains("Market");
+    let market = cloid.as_deref().is_some_and(|c| c.get(..8).is_some_and(|c| c.eq_ignore_ascii_case("0x7d0a4d"))) || has(tif, "Market");
     let kind = match text(o, "orderType") {
         "Stop Market" => "Stop Market",
         "Stop Limit" => "Stop Limit",
@@ -147,7 +147,7 @@ fn order(o: &Json) -> Option<Order> {
         cloid,
         buy: text(o, "side") == "B",
         // At the market it is the worst it may fill at, which is no price of the order's.
-        price: if at(o, "isTrigger").yes() && kind.contains("Market") { 0.0 } else { num(o, "limitPx") },
+        price: if at(o, "isTrigger").yes() && has(kind, "Market") { 0.0 } else { num(o, "limitPx") },
         size: num(o, "sz"),
         whole: num(o, "origSz"),
         kind,

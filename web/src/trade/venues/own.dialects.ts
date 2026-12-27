@@ -257,6 +257,7 @@ export class Gate extends Words implements Dialect {
     if (op === 'price_orders') return v.algos.slice(n(q.offset ?? 0)).slice(0, n(q.limit ?? 100)).map(this.stopRow);
     if (op === 'accounts') return spot ? ((free) => (['BTC', 'USDT'] as const).map((currency) => ({ currency, available: s(free[currency]), locked: s(q8(v.owned[currency] - free[currency])) })))(x.free(v)) : { user: 7, total: '100000', unrealised_pnl: '0', position_margin: '0', order_margin: '0', available: '100000', position_mode: x.nature.hedge ? 'dual' : 'single' };
     if (op === 'positions') return SIDES.filter((k) => v.pos[k].size > 0).map((k) => ({ contract: 'BTC_USDT', mode: x.nature.hedge ? `dual_${k}` : 'single', size: this.lots(v.pos[k].size, k === 'long'), margin: '10', leverage: '0', cross_leverage_limit: '10', entry_price: s(v.pos[k].avg), value: s(v.pos[k].size * x.mark), mark_price: s(x.mark), unrealised_pnl: '0', liq_price: '0' }));
+    if (op === 'tickers') return [{ highest_bid: s(x.bid), lowest_ask: s(x.ask) }];
     if (op === 'open_orders') return ((list) => (list.length ? [{ currency_pair: 'BTC_USDT', total: list.length, orders: list }] : []))(v.orders.filter((o) => o.spot).map(row));
     throw new Error(`Gate was asked ${method} ${op}`);
   }

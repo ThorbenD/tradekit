@@ -8,7 +8,8 @@
  * that is not on its exchange's list (`Exchange.may`) is not signed, whatever
  * asks for it. No list has a transfer or a withdrawal on it.
  */
-import { isSpot, VENUE_INFO, type AccountRef, type AccountState, type Books, type FundingPay, type Guards, type Link, type MarketInfo, type Network, type OpenOrder, type OrderRequest, type PastOrder, type Venue } from '../protocol';
+import { timeText } from '../algos';
+import { isSpot, VENUE_INFO, type AccountRef, type AccountState, type AlgoSpec, type AlgoState, type Books, type FundingPay, type Guards, type Link, type MarketInfo, type Network, type OpenOrder, type OrderRequest, type PastOrder, type Venue } from '../protocol';
 import { clientId, emptyState, type Candle, type Child, type ChildNow, type Conn, type Env, type Hub, type Look } from '../venues/common';
 import { Reach, words, type Feed, type Signed, type Way } from '../venues/reach';
 import { asItCame, carry, credsOf, withKey, type Creds } from '../venues/rest';
@@ -66,6 +67,9 @@ export class CoreHub implements Hub {
   private module!: WebAssembly.Module;
   readonly feeds: Feed[];
   protected conns = new Map<string, CoreConn>();
+  /** Its algorithms as last told of; and those of a core that stopped on a fault. */
+  private algos: AlgoState[] = [];
+  private ended: AlgoState[] = [];
   private notes = new Map<number, ReturnType<Env['activity']>>();
   /** Accounts are numbered for the core: what their lines say comes under it. */
   private count = 0;
@@ -124,6 +128,10 @@ export class CoreHub implements Hub {
     for (const c of this.conns.values()) c.close();
     this.env.say({ t: 'error', message: `${this.name}: tradoor's order core stopped on a fault of its own and is starting again. Check your orders` });
     this.notes.clear();
+    // Its algorithms went with it: what each left on the exchange is there for the person to see to.
+    const live = (a: AlgoState) => a.status === 'running' || a.status === 'paused';
+    this.ended.push(...this.algos.map((a) => (live(a) ? { ...a, status: 'failed' as const, ended: Date.now(), detail: "tradoor's order core stopped on a fault of its own: check its orders" } : a)));
+    this.sayAlgos([]);
     // Again at once, and ever later where it does not stay up.
     await new Promise((r) => setTimeout(r, Math.min(60_000, 1000 * 2 ** this.falls++)));
     if (this.closed) return;
@@ -192,9 +200,18 @@ export class CoreHub implements Hub {
   }
 
   private say(m: any): void {
+    if (m.t === 'algos') return this.sayAlgos(m.algos);
     if (m.t === 'markets') this.markets = new Map((m.markets as MarketInfo[]).map((x) => [x.coin, x]));
     this.env.say(m);
   }
+
+  /** Its algorithms: those a core before this one ran, and its own. */
+  private sayAlgos(now: AlgoState[]): void {
+    this.algos = now;
+    this.env.algos?.(`${this.venue}:${this.network}`, [...this.ended, ...now]);
+  }
+  algoStop = (algo: string): Promise<void> => this.core.ask({ do: 'algoStop', algo });
+  algosOff = (account: string | null): Promise<void> => this.core.ask({ do: 'algosOff', account });
 
   private note(a: With<'note'>): void {
     if (a.what !== null) this.notes.set(a.n, this.env.activity(a.account, a.what));
@@ -429,6 +446,8 @@ export class CoreConn implements Conn {
   childCancel = (children: Child[], what: string | null) => this.ask({ do: 'childCancel', children, what });
   childLook = (child: Child): Promise<Look> => this.ask({ do: 'childLook', child }).then((l) => (l === FELL ? 'unanswered' : (l as Look)));
   childState = (child: Child): ChildNow => this.core.look({ of: 'child', account: this.is.id, id: child.id }) ?? { open: false, remaining: 0, filled: 0, avg: 0, known: false };
+  /** Run by the core from here on. A time it waits for goes with its words: where the person is, only the browser knows. */
+  algoStart = (spec: AlgoSpec, guards: Guards) => this.ask({ do: 'algo', guards, spec: spec.kind === 'when' ? { ...spec, conditions: spec.conditions.map((c) => (c.kind === 'time' ? { ...c, said: timeText(c.at) } : c)) } : spec });
   // Never none: an algo keeps it, and may ask while the core starts again.
   childId = (coin: string, market = false): string => {
     const [{ own }, spot] = [this.hub, isSpot(coin)];

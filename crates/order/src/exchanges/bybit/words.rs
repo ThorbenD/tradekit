@@ -2,7 +2,7 @@
 
 use crate::figures::{print, some};
 use crate::json::Json;
-use crate::words::{then, PAST};
+use crate::words::{has, then, PAST};
 
 pub const UNKNOWN_KEY: &str = "Bybit does not know this API key";
 pub const NOT_ALLOWED: &str = "This API key may not do this: give it Orders and Positions, read and write, on Bybit";
@@ -93,7 +93,7 @@ pub fn login(code: f64, said: &str) -> String {
 
 /// The key itself refused: asking again changes nothing.
 pub fn key_refused(why: &str) -> bool {
-    ["does not know this API key", "Wrong secret", "has expired", "bound to another IP"].iter().any(|w| why.contains(w))
+    ["does not know this API key", "Wrong secret", "has expired", "bound to another IP"].iter().any(|w| has(why, w))
 }
 
 /// Why Bybit ended an order, where nobody asked it to.

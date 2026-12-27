@@ -8,6 +8,7 @@ use crate::figures::print;
 use crate::grid::Grid;
 use crate::json::{quote, Json, Row};
 use crate::limits::Kind;
+use crate::words::has;
 
 /// A coin, an id: made once, handed round.
 pub type Name = Rc<str>;
@@ -237,7 +238,7 @@ pub struct Order {
 impl Order {
     /// A take profit, by its kind.
     pub fn takes_profit(&self) -> bool {
-        self.kind.contains("Take Profit")
+        has(self.kind, "Take Profit")
     }
 }
 
@@ -390,8 +391,13 @@ pub fn read_guards(j: Option<&Json>) -> crate::limits::Guards {
 }
 
 impl Request {
-    /// None for a kind of order nobody knows: nothing is guessed about an order.
+    /// As it comes with its limits.
     pub fn read(j: &Json) -> Option<Request> {
+        Request::within(j, read_guards(Some(j.get("guards")?)))
+    }
+
+    /// None for a kind of order nobody knows: nothing is guessed about an order.
+    pub fn within(j: &Json, guards: crate::limits::Guards) -> Option<Request> {
         let kind = match j.get("kind")?.text() {
             "market" => Kind::Market,
             "limit" => Kind::Limit,
@@ -403,9 +409,8 @@ impl Request {
             None | Some(Json::Null) => None,
             Some(t) => Some(Tif::read(t.text())?),
         };
-        // Its side and its limits are said, never taken for one or the other.
+        // Its side is said, never taken for one or the other.
         let Json::Bool(buy) = *j.get("buy")? else { return None };
-        let guards = read_guards(Some(j.get("guards")?));
         Some(Request { coin: name(j, "coin"), buy, size: num(j, "size"), kind, price: num(j, "price"), trigger: num(j, "trigger"), tif, reduce_only: yes(j, "reduceOnly"), tp: num(j, "tp"), sl: num(j, "sl"), guards })
     }
 }
@@ -531,7 +536,7 @@ pub fn is_market_id(id: &str) -> bool {
     let Some(rest) = id.strip_prefix("x-") else { return false };
     let word = |c: char| c.is_ascii_alphanumeric() || c == '_';
     let most = rest.find(|c| !word(c)).unwrap_or(rest.len());
-    (1..=most).find_map(|i| after(&rest[i..])).unwrap_or(false)
+    (1..=most).find_map(|i| after(rest.get(i..)?)).unwrap_or(false)
 }
 
 #[cfg(test)]

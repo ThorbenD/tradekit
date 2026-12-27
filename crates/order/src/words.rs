@@ -17,6 +17,15 @@ pub const UNSEEN: &str = "closed, but the account could not be read after: check
 /// How a close that went through begins when something of the position's TP / SL stays.
 pub const LEFT: &str = "Closed, but its TP / SL could not be taken off";
 
+/// Where a word is, as it is written. In place of `str::find`, whose way of searching weighs 2 kB in each module.
+pub fn find(text: &str, word: &str) -> Option<usize> {
+    text.as_bytes().windows(word.len()).position(|t| t == word.as_bytes())
+}
+
+pub fn has(text: &str, word: &str) -> bool {
+    find(text, word).is_some()
+}
+
 /// Whether any of these is said, however it is written.
 pub fn says(text: &str, any: &[&str]) -> bool {
     let text = text.as_bytes();
@@ -69,7 +78,7 @@ pub fn gone(no: &str) -> bool {
 
 /// Refused for its time, or not reached: what reading the clock and the way again may put right.
 pub fn astray(no: &str) -> bool {
-    no.contains("clock is off") || no.contains("could not be reached")
+    has(no, "clock is off") || has(no, "could not be reached")
 }
 
 /// The key itself refused: asking again changes nothing.
@@ -78,7 +87,7 @@ pub fn key_refused(no: &str) -> bool {
 }
 
 pub fn locked(no: &str) -> bool {
-    no.contains("locked")
+    has(no, "locked")
 }
 
 /// An exchange's fault of its own, after which it does not say whether the order was taken.

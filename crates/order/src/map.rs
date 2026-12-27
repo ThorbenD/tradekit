@@ -4,19 +4,27 @@
 
 use crate::kinds::Name;
 
-pub struct Map<V> {
+/// The names in a map and where each is: the same whatever is kept under them, so it is in the wasm once.
+#[derive(Default)]
+struct Names {
     /// In the order they came; one taken out leaves its place empty until the next tidying.
-    rows: Vec<Option<(Name, V)>>,
+    rows: Vec<Option<Name>>,
     /// Where each is by its hash: its row and one, or 0.
     table: Vec<u32>,
     live: usize,
+}
+
+pub struct Map<V> {
+    names: Names,
+    /// Each in its name's row.
+    values: Vec<Option<V>>,
 }
 
 pub type Set = Map<()>;
 
 impl<V> Default for Map<V> {
     fn default() -> Self {
-        Map { rows: Vec::new(), table: Vec::new(), live: 0 }
+        Map { names: Names::default(), values: Vec::new() }
     }
 }
 
@@ -25,18 +33,23 @@ fn hash(key: &str) -> usize {
     key.bytes().fold(0x811c_9dc5_u32, |h, b| (h ^ u32::from(b)).wrapping_mul(0x0100_0193)) as usize
 }
 
-impl<V> Map<V> {
+impl Names {
+    #[inline(never)]
     fn row(&self, key: &str) -> Option<usize> {
         let mask = self.table.len().checked_sub(1)?;
         let mut i = hash(key) & mask;
         while self.table[i] != 0 {
             let row = self.table[i] as usize - 1;
-            if self.rows[row].as_ref().is_some_and(|(k, _)| **k == *key) {
+            if self.rows[row].as_deref() == Some(key) {
                 return Some(row);
             }
             i = (i + 1) & mask;
         }
         None
+    }
+
+    fn full(&self) -> bool {
+        (self.rows.len() + 1) * 2 > self.table.len()
     }
 
     /// The empty places gone, and room for as many again.
@@ -49,7 +62,7 @@ impl<V> Map<V> {
     }
 
     fn point(&mut self, row: usize) {
-        let Some((key, _)) = &self.rows[row] else { return };
+        let Some(key) = &self.rows[row] else { return };
         let mask = self.table.len() - 1;
         let mut i = hash(key) & mask;
         while self.table[i] != 0 {
@@ -58,17 +71,32 @@ impl<V> Map<V> {
         self.table[i] = row as u32 + 1;
     }
 
+    #[inline(never)]
+    fn push(&mut self, key: &Name) {
+        self.rows.push(Some(key.clone()));
+        self.live += 1;
+        self.point(self.rows.len() - 1);
+    }
+
+    /// The name in a row gone; whether there was one.
+    fn take(&mut self, row: usize) -> bool {
+        let was = self.rows[row].take().is_some();
+        self.live -= usize::from(was);
+        was
+    }
+}
+
+impl<V> Map<V> {
     pub fn get(&self, key: &str) -> Option<&V> {
-        self.rows[self.row(key)?].as_ref().map(|(_, v)| v)
+        self.values[self.names.row(key)?].as_ref()
     }
 
     pub fn get_mut(&mut self, key: &str) -> Option<&mut V> {
-        let row = self.row(key)?;
-        self.rows[row].as_mut().map(|(_, v)| v)
+        self.values[self.names.row(key)?].as_mut()
     }
 
     pub fn has(&self, key: &str) -> bool {
-        self.row(key).is_some()
+        self.names.row(key).is_some()
     }
 
     /// Put there; one there already keeps its place.
@@ -77,37 +105,38 @@ impl<V> Map<V> {
             *there = value;
             return;
         }
-        if (self.rows.len() + 1) * 2 > self.table.len() {
-            self.tidy();
+        if self.names.full() {
+            self.values.retain(Option::is_some);
+            self.names.tidy();
         }
-        self.rows.push(Some((key.clone(), value)));
-        self.live += 1;
-        self.point(self.rows.len() - 1);
+        self.values.push(Some(value));
+        self.names.push(key);
     }
 
     pub fn take(&mut self, key: &str) -> Option<V> {
-        let row = self.row(key)?;
-        self.live -= 1;
-        self.rows[row].take().map(|(_, v)| v)
+        let row = self.names.row(key)?;
+        self.names.take(row);
+        self.values[row].take()
     }
 
     /// The oldest forgotten until there are no more than `most`.
     pub fn keep(&mut self, most: usize) {
-        let mut row = 0;
-        while self.live > most && row < self.rows.len() {
-            if self.rows[row].take().is_some() {
-                self.live -= 1;
+        for row in 0..self.values.len() {
+            if self.len() <= most {
+                return;
             }
-            row += 1;
+            if self.names.take(row) {
+                self.values[row] = None;
+            }
         }
     }
 
     pub fn len(&self) -> usize {
-        self.live
+        self.names.live
     }
 
     pub fn is_empty(&self) -> bool {
-        self.live == 0
+        self.len() == 0
     }
 
     pub fn clear(&mut self) {
@@ -115,15 +144,15 @@ impl<V> Map<V> {
     }
 
     pub fn iter(&self) -> impl Iterator<Item = (&Name, &V)> {
-        self.rows.iter().flatten().map(|(k, v)| (k, v))
+        self.names.rows.iter().zip(&self.values).filter_map(|(k, v)| k.as_ref().zip(v.as_ref()))
     }
 
     pub fn values(&self) -> impl Iterator<Item = &V> {
-        self.rows.iter().flatten().map(|(_, v)| v)
+        self.values.iter().flatten()
     }
 
     pub fn values_mut(&mut self) -> impl Iterator<Item = &mut V> {
-        self.rows.iter_mut().flatten().map(|(_, v)| v)
+        self.values.iter_mut().flatten()
     }
 }
 

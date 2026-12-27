@@ -21,11 +21,18 @@
 //! - `or_check(len)`: for the tests alone (`tradoor_order::check`).
 #![allow(clippy::missing_safety_doc)]
 
+#[cfg(any(test, target_arch = "wasm32"))]
+mod memory;
+
 use std::cell::UnsafeCell;
 
 use tradoor_order::door::Door;
 use tradoor_order::hub::Exchange;
 use tradoor_order::json::Json;
+
+#[cfg(target_arch = "wasm32")]
+#[global_allocator]
+static MEMORY: memory::Blocks = memory::Blocks::new();
 
 #[derive(Default)]
 struct All {

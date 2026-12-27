@@ -8,6 +8,7 @@ use crate::figures::{print, round_to};
 use crate::json::{at, num, Json, Row};
 use crate::kinds::{Held, Market, Name, Order, Past, StopAsk, Told};
 use crate::map::Map;
+use crate::words::find;
 
 /// By the last price, and by the mark: a stop goes by the first, a position's TP / SL by the second.
 const LAST: f64 = 0.0;
@@ -52,7 +53,7 @@ pub fn contracts(m: &Market, size: f64, buy: bool) -> f64 {
 
 /// Which side a word names: the first there is.
 fn long(word: &str) -> Option<bool> {
-    match (word.find("long"), word.find("short")) {
+    match (find(word, "long"), find(word, "short")) {
         (None, None) => None,
         (Some(l), Some(s)) => Some(l < s),
         (l, _) => Some(l.is_some()),

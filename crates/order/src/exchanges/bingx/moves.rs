@@ -104,7 +104,7 @@ impl BingxDesk {
             p.push(("cancelReplaceMode", "STOP_ON_FAILURE".into()));
             by(&mut p, &named, "cancelOrderId", "cancelClientOrderId");
             let state = if as_new { "ONLY_NEW" } else { "ONLY_PENDING" };
-            p.push(("cancelRestrictions", if spot { state.trim_start_matches("ONLY_") } else { state }.into()));
+            p.push(("cancelRestrictions", if spot { state.strip_prefix("ONLY_").unwrap_or(state) } else { state }.into()));
             let got = self.enter(a, one, query(&p), halts).await;
             moved_of(a.now(), &got.no, &got.data())
         };

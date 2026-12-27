@@ -25,7 +25,7 @@
  */
 import { inFull, six } from './price-text';
 import { baseOf, isSpot, LEFT, SPOT_QUOTE, type AlgoSpec, type AlgoState, type Books, type Condition, type FromWorker, type Guards, type MarketInfo } from './protocol';
-import { guard, SPOT_REDUCE, TF_MS, throttle, unanswered, type Candle, type Child, type ChildNow, type Conn } from './venues/common';
+import { guard, HALTED, SPOT_REDUCE, TF_MS, throttle, unanswered, type Candle, type Child, type ChildNow, type Conn } from './venues/common';
 
 /** A size summed from fills, in words: 0.018, not 0.018000000000000002. */
 const amt = (n: number): string => String(+n.toFixed(8));
@@ -413,6 +413,8 @@ class Chase extends Algo {
     if (this.children.length && !this.last && Date.now() - this.offAt >= AGAIN_MS) {
       this.offAt = Date.now();
       await this.off();
+      // Stopped while that was on its way, the kill switch with it: nothing more is sent.
+      if (!this.live) return;
       this.account();
     }
     if (this.children.length) return void (this.state.detail = `${why}: ${this.last ? 'the rest is at the market' : 'cancelling its order'}`);
@@ -505,6 +507,8 @@ class Twap extends Algo {
     if (this.chase) {
       if (this.chase.live) await this.chase.step();
       else await this.chase.settle();
+      // Stopped meanwhile: no slice goes after that.
+      if (!this.live) return;
       this.absorb();
       if (this.chase) return void this.account();
     }
@@ -681,6 +685,9 @@ class OneShot extends Algo {
   }
 }
 
+/** A time as the person reads it, where they are. */
+export const timeText = (at: number): string => new Date(at).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+
 /** In words: what a condition waits for. */
 export function conditionText(c: Condition): string {
   const op = 'above' in c ? (c.above ? 'over' : 'under') : '';
@@ -694,7 +701,7 @@ export function conditionText(c: Condition): string {
     case 'volume':
       return `${c.tf} ${c.coin} volume ${op} $${c.value.toLocaleString('en-US')}`;
     case 'time':
-      return `at ${new Date(c.at).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}`;
+      return `at ${timeText(c.at)}`;
   }
 }
 
@@ -709,6 +716,8 @@ class When extends Algo {
   private met = new Map<number, boolean>();
   private checked = new Map<number, number>();
   private retry = new Map<number, number>();
+  /** Why its candles would not come, while they do not. */
+  private why = '';
   constructor(
     id: string,
     spec: AlgoSpec,
@@ -755,16 +764,17 @@ class When extends Algo {
         // Read after each close, a few seconds in; a volume over a level, every 5 s as well. Only a candle
         // that closes after the order was set counts: the one closed before it would fire it at once.
         const last = this.checked.get(i) ?? 0;
-        const due = forming ? now - last > 5000 : last < closedAt && closedAt > this.state.started && now - closedAt > 3000 && now >= (this.retry.get(i) ?? 0);
+        const due = now >= (this.retry.get(i) ?? 0) && (forming ? now - last > 5000 : last < closedAt && closedAt > this.state.started && now - closedAt > 3000);
         if (!due) return this.met.get(i) ?? false;
-        const list = await this.place.candles(this.spec.account, c.coin, c.tf, 3);
+        // Not come, or not of that candle yet, it is asked for again shortly: each step, a refusal for too many got five more a second.
+        this.retry.set(i, now + 2000);
+        const list = await this.place.candles(this.spec.account, c.coin, c.tf, 3).catch((e) => ((this.why = e instanceof Error ? e.message : String(e)), null));
+        if (!list) return this.met.get(i) ?? false;
+        this.why = '';
         const done = list.filter((k) => k.t + tf <= now);
         const k = forming ? list.at(-1) : done.at(-1);
         // The exchange may not have the candle just closed yet: read again shortly, never the one before it.
-        if (!forming && k?.t !== closedAt - tf) {
-          this.retry.set(i, now + 2000);
-          return this.met.get(i) ?? false;
-        }
+        if (!forming && k?.t !== closedAt - tf) return this.met.get(i) ?? false;
         this.checked.set(i, now);
         if (!k) return false;
         const v = c.kind === 'close' ? k.c : k.usd;
@@ -784,18 +794,23 @@ class When extends Algo {
     const s = this.s;
     const results: boolean[] = [];
     for (const [i, c] of s.conditions.entries()) results.push(await this.holds(i, c));
+    // Stopped as a candle was read, the kill switch with it: met or not, nothing is sent.
+    if (!this.live) return;
     const go = s.join === 'and' ? results.every(Boolean) : results.some(Boolean);
     if (!go) {
       const n = results.filter(Boolean).length;
-      this.state.detail = `Waiting: ${s.conditions.map((c, i) => `${results[i] ? '✓ ' : ''}${conditionText(c)}`).join(s.join === 'and' ? ' and ' : ' or ')}${s.join === 'and' && s.conditions.length > 1 ? ` (${n} of ${s.conditions.length})` : ''}`;
+      this.state.detail = this.why || `Waiting: ${s.conditions.map((c, i) => `${results[i] ? '✓ ' : ''}${conditionText(c)}`).join(s.join === 'and' ? ' and ' : ' or ')}${s.join === 'and' && s.conditions.length > 1 ? ` (${n} of ${s.conditions.length})` : ''}`;
       return;
     }
-    this.place.want(this.spec.account, this.id, []);
+    // Its coins are let go once it has sent what it held: the prices of one on no chart or ticket go with that.
+    const letGo = () => this.place.want(this.spec.account, this.id, []);
     if (s.then.kind === 'order') {
       const no = await this.conn?.place({ ...s.then.req, guards: this.guards });
+      letGo();
       return no ? this.finish('failed', `Met, but the order was refused: ${no}`) : this.finish('done', 'Met: the order was sent');
     }
     const no = this.launch(s.then.spec, this.guards);
+    letGo();
     this.finish(no ? 'failed' : 'done', no ? `Met, but the algorithm did not start: ${no}` : `Met: the ${s.then.spec.kind} started`);
   }
 }
@@ -804,6 +819,8 @@ export class Runner {
   private algos = new Map<string, Algo>();
   /** Those whose coin's book is followed for them: the ticket may move on to another coin, and its last prices would stand still. */
   private following = new Set<Algo>();
+  /** Those still asking for a price to start by, and whether they are called off. */
+  private beginning = new Set<{ account: string; off: boolean }>();
   private timer = 0;
   private say = throttle(150, () => this.out({ t: 'algos', algos: [...this.algos.values()].map((a) => a.state) }));
 
@@ -827,6 +844,14 @@ export class Runner {
         if (b && b.bid > 0 && b.ask > 0 && !(books[c] && books[c].bid > 0)) books[c] = b;
       }),
     );
+  }
+
+  /** Its prices there first, then started; or not, where the kill switch was pressed meanwhile. */
+  async begin(spec: AlgoSpec, g: Guards): Promise<string | null> {
+    const it = { account: spec.account, off: false };
+    this.beginning.add(it);
+    await this.prime(spec).finally(() => this.beginning.delete(it));
+    return it.off ? HALTED : this.start(spec, g);
   }
 
   start(spec: AlgoSpec, g: Guards): string | null {
@@ -874,6 +899,7 @@ export class Runner {
 
   /** Every running algo of an account stopped: before its kill switch closes everything. */
   async stopAccount(account: string | null) {
+    for (const it of this.beginning) it.off ||= account === null || it.account === account;
     await Promise.all([...this.algos.values()].filter((a) => a.live && (account === null || a.spec.account === account)).map((a) => a.stop('Stopped by the kill switch')));
     this.say();
   }

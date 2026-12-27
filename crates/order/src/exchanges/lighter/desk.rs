@@ -23,7 +23,7 @@ use crate::limits::Kind;
 use crate::map::{Map, Set};
 use crate::price::mid_of;
 use crate::run::{all, Act, Method, Over, Soon, Turns};
-use crate::words::{gone, not_now, unanswered, HALTED, PAST};
+use crate::words::{gone, has, not_now, unanswered, HALTED, PAST};
 
 /// What became of a transaction is told of within this, as a rule in a tenth of it.
 const WORD_MS: f64 = 3_000.0;
@@ -221,7 +221,7 @@ fn order(o: &Json) -> Option<Is> {
         cloid: Some(first(o, &["client_order_id", "client_order_index"])).filter(|c| !c.is_empty()).map(Into::into),
         buy,
         // At the market it is the worst it may fill at, which is no price of the order's.
-        price: if trigger.is_some() && kind.contains("Market") { 0.0 } else { num(o, "price") },
+        price: if trigger.is_some() && has(kind, "Market") { 0.0 } else { num(o, "price") },
         size,
         whole,
         kind,
@@ -298,7 +298,7 @@ impl Of {
         match self {
             Of::Order(by) | Of::Off { by, .. } | Of::Moved { by, .. } => info.contains(&**by),
             Of::All(_) => true,
-            Of::Lever(..) => info.contains("InitialMarginFraction"),
+            Of::Lever(..) => has(info, "InitialMarginFraction"),
         }
     }
 }

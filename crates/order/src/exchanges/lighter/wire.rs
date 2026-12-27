@@ -7,6 +7,7 @@ use crate::grid::Grid;
 use crate::json::Row;
 use crate::kinds::{Market, Order, Tif};
 use crate::limits::trigger_limit;
+use crate::words::has;
 
 /// One of a position's own TP and SL, or an entry's, is of no size: it closes what there is as it fires.
 const ALL: &str = "0";
@@ -28,7 +29,7 @@ pub fn size(g: &Grid, v: f64) -> String {
 
 /// Whether a trigger fills at the market once it is reached.
 pub fn at_market(o: &Order) -> bool {
-    o.kind.contains("Market")
+    has(o.kind, "Market")
 }
 
 /// The kind a trigger is, in words.

@@ -9,7 +9,7 @@ pub fn iso(text: &str) -> Option<f64> {
     let (hour, ahead) = if let Some(hour) = hour.strip_suffix('Z') {
         (hour, 0.0)
     } else {
-        let (hour, zone) = hour.split_at(hour.find(['+', '-'])?);
+        let (hour, zone) = hour.split_at_checked(hour.find(['+', '-'])?)?;
         let digits: Vec<f64> = zone.bytes().skip(1).filter(|c| *c != b':').map(|c| f64::from(c) - 48.0).collect();
         let [a, b, c, d] = digits[..] else { return None };
         if !digits.iter().all(|d| (0.0..10.0).contains(d)) {

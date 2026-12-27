@@ -10,6 +10,7 @@
 //! - `door`: everything there is to ask of it, as text.
 //! - `hub`: one exchange, its markets and prices; `account`, `orders`, `close`:
 //!   an account on it, its orders and the way out; `ledger`: what it holds.
+//! - `algos`: tradoor's own ways to work an order over time.
 //! - `exchanges`: a folder for each, that says only how it words things.
 //! - `limits`, `grid`, `price`, `figures`: the sums an order's money hangs on.
 //! - `apart`, `moved`: what several exchanges have the same way of their own in.
@@ -21,6 +22,7 @@
 #![allow(clippy::neg_cmp_op_on_partial_ord)]
 
 pub mod account;
+pub mod algos;
 mod apart;
 #[cfg(feature = "checks")]
 pub mod check;

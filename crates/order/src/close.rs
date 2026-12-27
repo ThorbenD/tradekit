@@ -40,6 +40,7 @@ impl Account {
             once(&mut said);
             return (!said.is_empty()).then(|| said.join("; "));
         }
+        self.hub.algos_quit(&self.id);
         let late: Vec<(Name, Rc<Market>, Over)> = self.sending.borrow().iter().map(|(cid, (m, over))| (cid.clone(), m.clone(), over.clone())).collect();
         self.halts.set(self.halts.get() + 1);
         self.desk.halt(self);

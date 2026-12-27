@@ -17,7 +17,7 @@ use crate::json::{at, num, Json, Query};
 use crate::kinds::{is_spot, Ask, Fill, Holding, Name, No, Ref};
 use crate::ledger::{dir_of, Ledger, Whole};
 use crate::run::{all, pooled, Act, Soon};
-use crate::words::key_refused;
+use crate::words::{has, key_refused};
 
 #[derive(Default)]
 pub struct Wallet {
@@ -82,7 +82,7 @@ impl BingxDesk {
             }
             "ACCOUNT_UPDATE" => self.soon(a, Soonest::Balances),
             what => {
-                if what == "listenKeyExpired" || at(e, "dataType").text().contains("listenKeyExpired") {
+                if what == "listenKeyExpired" || has(at(e, "dataType").text(), "listenKeyExpired") {
                     a.hub.run.act(Act::Reopen { account: a.id.clone(), line: SPOT });
                 }
             }

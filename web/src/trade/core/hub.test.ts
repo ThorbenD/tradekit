@@ -7,8 +7,10 @@
  */
 import '../venues/alone.ts';
 import { assert, assertEquals, assertMatch, assertRejects } from 'jsr:@std/assert';
+import { timeText } from '../algos.ts';
 import { BybitHub } from '../venues/bybit.ts';
 import { rig, type Rig } from '../venues/cex.harness.ts';
+import { HALTED } from '../venues/common.ts';
 import { CALM } from '../venues/cex.trip.ts';
 import { Clock, Exchange, Luck, Net, put } from '../venues/cex.world.ts';
 import { BYBIT } from './bybit.ts';
@@ -67,7 +69,7 @@ async function until<T>(clock: Clock, p: Promise<T>): Promise<T | string> {
   let over: { v: T | string } | null = null;
   p.then((v) => (over = { v }), (e) => (over = { v: `threw ${e.message}` }));
   for (let i = 0; i < 400 && !over; i++) await clock.advance(50);
-  return (over as { v: T | string } | null)?.v ?? 'never';
+  return over ? (over as { v: T | string }).v : 'never';
 }
 
 test('an exchange opened: its markets, the prices and the book of what is followed, and what goes with a line that drops', () =>
@@ -282,6 +284,46 @@ test("a path with an order's id in it is on the list for one id, and for nothing
   assert(!listed(POST, `${at}/positions/BTC_USDT/margin`) && !listed(undefined, `${at}/orders`));
 });
 
+test('the kill switch pressed while an algorithm asks for its first price, or one held on a condition does: it does not start', async () => {
+  let quotes = true;
+  await opened(true, async (h, _, { clock, out }) => {
+    await until(clock, h.start());
+    const { CoreConn } = await import('./hub.ts');
+    h.env.secret = async () => new TextEncoder().encode('{"k":"k","s":"s"}');
+    const c = new CoreConn({ id: 'acct', venue: 'bybit', network: 'mainnet', owner: 'k', label: 'one', mode: 'trade', agent: 'k', validUntil: 0, created: 0 } as never, h);
+    h.add(c);
+    await clock.advance(2_000);
+    const guards = { maxUsd: 0, slippage: 0.01, band: 0.2 };
+    const swarm = (coin: string) => ({ account: 'acct', coin, buy: true, size: 0.02, reduceOnly: false, kind: 'swarm', lots: 2, irregular: 0 });
+    const list = () => h.core.look({ of: 'algos' }).map((a: any) => [a.spec.kind, a.status, a.detail]);
+    // Answered 40 ms from now, and the kill switch pressed at once: by itself, or by all of an account closed.
+    for (const kill of [() => h.algosOff('acct'), () => c.flatten(null, guards), () => h.algosOff(null)]) {
+      const under = c.algoStart(swarm('ETH') as never, guards);
+      const off = kill();
+      assertEquals(await until(clock, under), HALTED);
+      await until(clock, off);
+      assertEquals(list(), []);
+    }
+    // Another account's holds nothing back.
+    const under = c.algoStart(swarm('ETH') as never, guards);
+    void h.algosOff('another');
+    assertEquals(await until(clock, under), null);
+    await until(clock, h.algosOff('acct'));
+    // One held on a time, its coin without a price when that comes; stopped by itself as its algorithm asks for one.
+    quotes = false;
+    const when = { ...swarm('BTC'), kind: 'when', conditions: [{ kind: 'time', at: clock.now + 1_000 }], join: 'and', then: { kind: 'algo', spec: swarm('BTC') } };
+    assertEquals(await until(clock, c.algoStart(when as never, guards)), null);
+    const held = h.core.look({ of: 'algos' }).at(-1);
+    out.length = 0;
+    for (let i = 0; i < 40 && !out.some((l) => l.includes('/tickers')); i++) await clock.advance(50);
+    assert(out.some((l) => l.includes('/tickers')), 'its algorithm asks for a price');
+    quotes = true;
+    await until(clock, h.algoStop(held.id));
+    await clock.advance(2_000);
+    assertEquals(list().slice(1), [['when', 'stopped', 'Stopped']]);
+  }, (path, q) => (path.endsWith('/tickers') && !quotes ? { retCode: 0, result: { list: [{ symbol: q.symbol, bid1Price: '', ask1Price: '' }] } } : undefined));
+});
+
 test('a core that stops on a fault answers what was under way, says so, and is opened again with its accounts', async () => {
   const says: any[] = [];
   await opened(true, async (h, _, { clock }) => {
@@ -295,6 +337,18 @@ test('a core that stops on a fault answers what was under way, says so, and is o
     await clock.advance(20_000);
     const first = h.core;
     c.lines[0]!.ask = () => new Promise(() => {});
+    // An algorithm of the core's own: told of as the page knows one, with its time in words.
+    const algos: any[][] = [];
+    h.env.algos = (of: string, list: any[]) => (assertEquals(of, 'bybit:mainnet'), algos.push(list));
+    const at = clock.now + 3_600_000;
+    const spec = { account: 'acct', coin: 'BTC', buy: true, size: 0.01, reduceOnly: false, kind: 'when', conditions: [{ kind: 'time', at }], join: 'and', then: { kind: 'order', req: { coin: 'BTC', buy: true, size: 0.01, kind: 'market' } } };
+    const guards = { maxUsd: 0, slippage: 0.01, band: 0.2 };
+    const { join, ...half } = spec;
+    assertEquals(await until(clock, c.algoStart(half as never, guards)), 'tradoor could not read what was asked: nothing was sent');
+    assertEquals(await until(clock, c.algoStart(spec as never, undefined as never)), 'tradoor could not read what was asked: nothing was sent');
+    assertEquals(await until(clock, c.algoStart(spec as never, guards)), null);
+    await clock.advance(400);
+    assertEquals(algos.at(-1)!.map((a) => [a.status, a.detail, a.spec.kind]), [['running', `Waiting: at ${timeText(at)}`, 'when']]);
     const under = c.place({ coin: 'BTC', buy: true, size: 0.01, kind: 'limit', price: 44_990, tif: 'Gtc', guards: { maxUsd: 0, slippage: 0.01, band: 0.2 } } as never);
     await clock.advance(100);
     const was = console.error;
@@ -308,9 +362,23 @@ test('a core that stops on a fault answers what was under way, says so, and is o
     // Asked while it is down: an id is an id all the same; the rest is refused in words, nothing sent.
     assertMatch(c.childId('BTC'), /^td[0-9a-z]{9,}$/);
     assertEquals(await until(clock, c.cancel([{ coin: 'BTC', oid: 1 }])), FELL);
+    // Its algorithm went with it, and is not said to run.
+    const ended = [['failed', "tradoor's order core stopped on a fault of its own: check its orders"]];
+    assertEquals(algos.at(-1)!.map((a) => [a.status, a.detail]), ended);
+    assertEquals(await until(clock, c.algoStart(spec as never, guards)), FELL);
+    await until(clock, h.algosOff(null));
     says.length = 0;
     await clock.advance(20_000);
     assert(h.core !== first);
+    // One started on the new core stands beside it; the kill switch stops it at once.
+    assertEquals(await until(clock, c.algoStart(spec as never, guards)), null);
+    await clock.advance(400);
+    assertEquals(algos.at(-1)!.map((a) => a.status), ['failed', 'running']);
+    await until(clock, h.algosOff('another'));
+    assertEquals(h.core.look({ of: 'algos' })[0].status, 'running');
+    await until(clock, h.algosOff('acct'));
+    await clock.advance(400);
+    assertEquals(algos.at(-1)!.map((a) => [a.status, a.detail]), [...ended, ['stopped', 'Stopped by the kill switch']]);
     assertEquals(says.findLast((m) => m.t === 'markets').markets.length, 6);
     assert(says.some((m) => m.t === 'state' && m.account === 'acct') || c.state.at === 0);
     assert((c.lines as unknown as { on: boolean }[]).every((l) => l.on));

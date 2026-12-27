@@ -3,7 +3,7 @@
 // and fill when the other side reaches them, IOC slices that fill at once.
 import { assert, assertAlmostEquals, assertEquals } from 'jsr:@std/assert@1';
 import { Runner, split, type Place } from './algos.ts';
-import { unanswered } from './venues/common.ts';
+import { HALTED, unanswered } from './venues/common.ts';
 import type { AlgoSpec, AlgoState, Books, Guards, MarketInfo } from './protocol.ts';
 import type { Child, Conn } from './venues/common.ts';
 
@@ -95,6 +95,25 @@ Deno.test('an algorithm on a coin with no book yet asks for its price first, and
   assertEquals(runner.start(spec, GUARDS), null);
   await runner.prime(spec);
   assertEquals(asked, ['BTC'], 'a coin with a book is not asked again');
+  await runner.stopAccount(null);
+});
+
+Deno.test('the kill switch pressed while an algorithm asks for its first price: that one does not start, another account\'s does', async () => {
+  const f = new Fake();
+  f.books = {};
+  const answers: (() => void)[] = [];
+  f.place.best = () => new Promise((r) => answers.push(() => r({ bid: 100, ask: 100.5 })));
+  const spec: AlgoSpec = { ...base, kind: 'swarm', buy: true, size: 0.5, lots: 2, irregular: 0 };
+  const runner = new Runner(f.place, () => {});
+  const [one, other] = [runner.begin(spec, GUARDS), runner.begin({ ...spec, account: 'b', size: 0.8 }, GUARDS)];
+  await runner.stopAccount('a');
+  for (const a of answers) a();
+  assertEquals([await one, await other], [HALTED, null]);
+  await wait(500);
+  assertEquals(f.log, ['place Ioc buy 0.40000 @ 101.5', 'place Ioc buy 0.40000 @ 101.5']);
+  // Pressed again with nothing on its way, it holds nothing back after.
+  await runner.stopAccount('a');
+  assertEquals(await runner.begin(spec, GUARDS), null);
   await runner.stopAccount(null);
 });
 
@@ -321,6 +340,23 @@ Deno.test('a conditional order waits for its price, then sends its order', async
   assertEquals(f.log, ['order market buy 0.5']);
 });
 
+Deno.test('a conditional algorithm on a coin no panel shows starts by the price it waited on', async () => {
+  const f = new Fake();
+  // As a hub does it: a coin nobody follows has no price.
+  const wanted = new Set<string>();
+  f.place.want = (_, id, coins) => {
+    if (coins.length) wanted.add(id);
+    else wanted.delete(id);
+    if (!wanted.size) delete f.books.BTC;
+  };
+  const { last } = run(f, { ...base, kind: 'when', buy: true, size: 0.5, conditions: [{ kind: 'price', coin: 'BTC', above: true, value: 99 }], join: 'and', then: { kind: 'algo', spec: { ...base, kind: 'swarm', buy: true, size: 0.5, lots: 2, irregular: 0 } } });
+  await wait(900);
+  assertEquals([last()?.status, last()?.detail], ['done', 'Met: the swarm started']);
+  assertEquals(f.log.length, 2, 'its slices went out');
+  await wait(400);
+  assertEquals(wanted.size, 0, 'let go of once it is over');
+});
+
 Deno.test('all conditions at once: a ratio and a candle that closes over a level after the order was set', async () => {
   // A clock moved by hand: the next hour's close comes in a moment.
   const realNow = Date.now;
@@ -484,4 +520,66 @@ Deno.test('a scale stopped while its orders go out leaves none of them, and an a
   assertEquals([last()!.status, f.open.size], ['stopped', 0]);
   assert(f.log.filter((l) => l.startsWith('place')).length < 40);
   assertEquals([wants[0], wants.at(-1)], [['BTC/USDT'], []]);
+});
+
+Deno.test('a chase stopped while its order is being taken off sends no rest at the market after', async () => {
+  const f = new Fake();
+  const cancel = f.conn.childCancel;
+  let gate: (() => void) | undefined;
+  f.conn.childCancel = async (cs, what) => {
+    const no = await cancel(cs, what);
+    if (!gate) await new Promise<void>((r) => (gate = r));
+    return no;
+  };
+  const { runner, last } = run(f, { ...base, kind: 'chase', buy: true, size: 1, aggressive: false, offset: 0, stalk: null, chaseTo: 0, minutes: 0.01, onEnd: 'market' });
+  await wait(1100);
+  assert(gate, 'its time ran out, and its order is being cancelled');
+  await runner.stopAccount('a');
+  gate();
+  await wait(500);
+  assertEquals(f.log.filter((l) => l.startsWith('place Ioc')), [], f.log.join('\n'));
+  assertEquals(last()?.status, 'stopped');
+});
+
+Deno.test('a conditional order stopped as its candle is read sends nothing, though it is met', async () => {
+  const f = new Fake();
+  let gate: (() => void) | undefined;
+  f.place.candles = async () => (await new Promise<void>((r) => (gate = r)), [{ t: Date.now(), o: 1, h: 1, l: 1, c: 1, usd: 5e6 }]);
+  const { runner, last } = run(f, { ...base, kind: 'when', buy: true, size: 1, join: 'and', conditions: [{ kind: 'volume', coin: 'BTC', tf: '1h', above: true, value: 1e6 }], then: { kind: 'order', req: { coin: 'BTC', buy: true, size: 1, kind: 'market', reduceOnly: false } } });
+  await wait(400);
+  assert(gate, 'its candle is being read');
+  await runner.stopAccount('a');
+  gate();
+  await wait(400);
+  assertEquals(f.log, []);
+  assertEquals(last()?.detail, 'Stopped by the kill switch');
+});
+
+Deno.test('a TWAP stopped while its slice is chased sends no next one after', async () => {
+  const f = new Fake();
+  let gate: (() => void) | undefined;
+  const place = f.conn.childPlace;
+  f.conn.childPlace = async (cs, what) => {
+    if (cs[0]!.tif !== 'Alo') return place(cs, what);
+    await new Promise<void>((r) => (gate = r));
+    return 'Post only order would have immediately matched';
+  };
+  const { runner, last } = run(f, { ...base, kind: 'twap', buy: true, size: 1, minutes: 0.01, lots: 2, jitter: 0, irregular: 0, bounds: null, slice: 'chase', timeout: 1, onTimeout: 'market' });
+  await wait(700);
+  assert(gate, 'its first slice is on its way');
+  await runner.stopAccount('a');
+  gate();
+  await wait(700);
+  assertEquals(f.log, []);
+  assertEquals(last()?.status, 'stopped');
+});
+
+Deno.test('candles that would not come are asked for again in a while, not five times a second', async () => {
+  const f = new Fake();
+  let asked = 0;
+  f.place.candles = async () => (asked++, Promise.reject(new Error('Too many requests')));
+  const { runner, last } = run(f, { ...base, kind: 'when', buy: true, size: 1, join: 'and', conditions: [{ kind: 'volume', coin: 'BTC', tf: '1h', above: true, value: 1e6 }], then: { kind: 'order', req: { coin: 'BTC', buy: true, size: 1, kind: 'market', reduceOnly: false } } });
+  await wait(1500);
+  assertEquals([asked, last()?.detail], [1, 'Too many requests']);
+  await runner.stopAccount(null);
 });

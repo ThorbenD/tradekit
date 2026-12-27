@@ -6,14 +6,13 @@
 //! them, and a door for the exchange's own words there is not.
 
 use std::cell::RefCell;
-use std::future::Future;
 use std::rc::Rc;
 
 use crate::account::Account;
-use crate::figures::print;
+use crate::algos::Spec;
 use crate::hub::{Exchange, Hub};
 use crate::json::{quote, Json, Row};
-use crate::kinds::{no_json, read_guards, rows, Candle, Child, Name, No, Paid, Past, Request};
+use crate::kinds::{no_json, read_guards, rows, Name, No, Paid, Past, Request};
 use crate::run::{Act, Reply, Run, Soon};
 
 pub struct Door {
@@ -177,24 +176,35 @@ impl Door {
     }
 
     fn of_hub(&self, j: &Json) -> Option<Soon<'static, String>> {
-        let (hub, coin) = (self.hub.clone(), text(j, "coin").to_string());
+        let hub = self.hub.clone();
         Some(match text(j, "do") {
             "start" => Box::pin(async move { no_json(&hub.start().await) }),
-            "best" => Box::pin(async move {
-                match hub.best(&coin).await {
-                    Ok(b) => Row::default().num("bid", b.bid).num("ask", b.ask).end(),
-                    Err(why) => error(&why),
+            // Started, or the reason it may not; it runs here from then on.
+            "algo" => match (j.get("spec").and_then(Spec::read), there(j, "guards")) {
+                (Some(spec), Some(g)) => {
+                    let guards = read_guards(Some(g));
+                    Box::pin(async move { no_json(&hub.algo(spec, guards, None).await) })
                 }
-            }),
-            "candles" => {
-                let (tf, count) = (text(j, "tf").into(), num(j, "count") as usize);
+                _ => Box::pin(async { error(UNREAD) }),
+            },
+            "algoStop" => {
+                let id = text(j, "algo").to_string();
                 Box::pin(async move {
-                    match hub.candles(&coin, tf, count).await {
-                        Ok(list) => rows(list.iter().map(Candle::row)),
-                        Err(why) => error(&why),
-                    }
+                    hub.algo_stop(&id).await;
+                    "null".into()
                 })
             }
+            // An account's, all of them; with none said, everyone's.
+            "algosOff" => {
+                let id = there(j, "account").map(|a| a.text().to_string());
+                Box::pin(async move {
+                    hub.algos_off(id.as_deref()).await;
+                    "null".into()
+                })
+            }
+            #[cfg(feature = "checks")]
+            _ => return older::of_hub(hub, j),
+            #[cfg(not(feature = "checks"))]
             _ => return None,
         })
     }
@@ -205,10 +215,12 @@ impl Door {
         match text(&j, "of") {
             "books" => return self.hub.books_json(),
             "markets" => return self.hub.markets_json(),
+            "algos" => return self.hub.algos_json(),
             #[cfg(feature = "checks")]
             "marks" => return self.hub.markets.borrow().marks.iter().fold(Row::default(), |row, (coin, v)| row.num(coin, *v)).end(),
             // The smallest change of a price around this one.
-            "tick" => return self.hub.markets.borrow().by_coin.get(text(&j, "coin")).map_or(String::new(), |m| print(m.grid.tick_at(num(&j, "price")))),
+            #[cfg(feature = "checks")]
+            "tick" => return self.hub.markets.borrow().by_coin.get(text(&j, "coin")).map_or(String::new(), |m| crate::figures::print(m.grid.tick_at(num(&j, "price")))),
             // What a line's login was refused with.
             "words" => return no_json(&Some(self.hub.own.login_refusal(num(&j, "code"), text(&j, "text")))),
             _ => {}
@@ -219,18 +231,9 @@ impl Door {
                 a.ledger.borrow_mut().now = if a.loaded() { a.now() } else { 0.0 };
                 a.ledger.borrow().json(num(&j, "seen") as u32)
             }
-            "child" => {
-                let s = a.child_state(text(&j, "id"));
-                Row::default().yes("open", s.open).num("remaining", s.remaining).num("filled", s.filled).num("avg", s.avg).yes("known", s.known).yes("sure", s.sure).end()
-            }
-            "id" => {
-                let mut out = String::new();
-                quote(&mut out, &a.id_for(yes(&j, "spot"), yes(&j, "market")));
-                out
-            }
-            "anew" => a.desk.anew().to_string(),
             #[cfg(feature = "checks")]
-            "inner" => a.inner(),
+            _ => older::look(&a, &j),
+            #[cfg(not(feature = "checks"))]
             _ => String::new(),
         }
     }
@@ -246,42 +249,40 @@ impl Door {
     }
 }
 
+/// Refused in words, or null.
+fn said(work: Soon<'static, No>) -> Soon<'static, String> {
+    Box::pin(async move { no_json(&work.await) })
+}
+
 /// What is asked of an account; none for what cannot be read.
 fn of_account(a: Rc<Account>, j: &Json) -> Option<Soon<'static, String>> {
     let coin = text(j, "coin").to_string();
-    let what = || there(j, "what").map(|w| w.text().to_string());
     let price = |key: &str| there(j, key).map(Json::num);
-    let kids = || j.get("children")?.list().iter().map(Child::read).collect::<Option<Vec<Child>>>();
-    /// Refused in words, or null.
-    fn said(work: impl Future<Output = No> + 'static) -> Soon<'static, String> {
-        let work: Soon<'static, No> = Box::pin(work);
-        Box::pin(async move { no_json(&work.await) })
-    }
     Some(match text(j, "do") {
         "place" => {
             let req = Request::read(j.get("req")?)?;
-            said(async move { a.place(req).await })
+            said(Box::pin(async move { a.place(req).await }))
         }
         "cancel" => {
             let orders: Vec<(Name, u32)> = j.get("orders")?.list().iter().map(|o| (text(o, "coin").into(), num(o, "oid") as u32)).collect();
-            said(async move { a.cancel(&orders).await })
+            said(Box::pin(async move { a.cancel(&orders).await }))
         }
         "move" => {
             let o = j.get("order")?;
             let (coin, oid, buy, price) = (text(o, "coin").to_string(), num(o, "oid") as u32, yes(o, "buy"), num(j, "price"));
-            said(async move { a.move_to(&coin, oid, buy, price).await })
+            said(Box::pin(async move { a.move_to(&coin, oid, buy, price).await }))
         }
         "leverage" => {
             let (leverage, cross) = (num(j, "leverage"), yes(j, "cross"));
-            said(async move { a.leverage(&coin, leverage, cross).await })
+            said(Box::pin(async move { a.leverage(&coin, leverage, cross).await }))
         }
         "margin" => {
             let usd = num(j, "usd");
-            said(async move { a.margin(&coin, usd).await })
+            said(Box::pin(async move { a.margin(&coin, usd).await }))
         }
         "exits" => {
             let (tp, sl, share) = (price("tp"), price("sl"), price("share").unwrap_or(1.0));
-            said(async move { a.exits(&coin, tp, sl, share).await })
+            said(Box::pin(async move { a.exits(&coin, tp, sl, share).await }))
         }
         "flatten" => {
             // No coin is every coin, so it is said, never left out.
@@ -291,23 +292,7 @@ fn of_account(a: Rc<Account>, j: &Json) -> Option<Soon<'static, String>> {
                 c => Some(c.text().to_string()),
             };
             let (guards, long) = (read_guards(Some(j.get("guards")?)), there(j, "long").map(Json::yes));
-            said(async move { a.flatten(one.as_deref(), guards, long).await })
-        }
-        "childPlace" => {
-            let (list, what) = (kids()?, what());
-            said(async move { a.child_place(list, what).await })
-        }
-        "childMove" => {
-            let (c, what) = (Child::read(j.get("child")?)?, what());
-            said(async move { a.child_move(c, what).await })
-        }
-        "childCancel" => {
-            let (list, what) = (kids()?, what());
-            said(async move { a.child_cancel(&list, what).await })
-        }
-        "childLook" => {
-            let c = Child::read(j.get("child")?)?;
-            Box::pin(async move { format!("\"{}\"", a.child_look(c).await.word()) })
+            said(Box::pin(async move { a.flatten(one.as_deref(), guards, long).await }))
         }
         #[cfg(feature = "checks")]
         "readAll" => Box::pin(async move { a.desk.read_all(&a).await.to_string() }),
@@ -328,8 +313,81 @@ fn of_account(a: Rc<Account>, j: &Json) -> Option<Soon<'static, String>> {
                 }
             })
         }
+        #[cfg(feature = "checks")]
+        _ => return older::of_account(a, j),
+        #[cfg(not(feature = "checks"))]
         _ => return None,
     })
+}
+
+/// The algos in TypeScript, over the core: run so in the tests alone, against the core's own.
+#[cfg(feature = "checks")]
+mod older {
+    use super::*;
+    use crate::kinds::{Candle, Child};
+
+    pub fn of_hub(hub: Rc<Hub>, j: &Json) -> Option<Soon<'static, String>> {
+        let coin = text(j, "coin").to_string();
+        Some(match text(j, "do") {
+            "best" => Box::pin(async move {
+                match hub.best(&coin).await {
+                    Ok(b) => Row::default().num("bid", b.bid).num("ask", b.ask).end(),
+                    Err(why) => error(&why),
+                }
+            }),
+            "candles" => {
+                let (tf, count) = (text(j, "tf").into(), num(j, "count") as usize);
+                Box::pin(async move {
+                    match hub.candles(&coin, tf, count).await {
+                        Ok(list) => rows(list.iter().map(Candle::row)),
+                        Err(why) => error(&why),
+                    }
+                })
+            }
+            _ => return None,
+        })
+    }
+
+    pub fn of_account(a: Rc<Account>, j: &Json) -> Option<Soon<'static, String>> {
+        let what = || there(j, "what").map(|w| w.text().to_string());
+        let kids = || j.get("children")?.list().iter().map(Child::read).collect::<Option<Vec<Child>>>();
+        Some(match text(j, "do") {
+            "childPlace" => {
+                let (list, what) = (kids()?, what());
+                said(Box::pin(async move { a.child_place(list, what).await }))
+            }
+            "childMove" => {
+                let (c, what) = (Child::read(j.get("child")?)?, what());
+                said(Box::pin(async move { a.child_move(c, what).await }))
+            }
+            "childCancel" => {
+                let (list, what) = (kids()?, what());
+                said(Box::pin(async move { a.child_cancel(&list, what).await }))
+            }
+            "childLook" => {
+                let c = Child::read(j.get("child")?)?;
+                Box::pin(async move { format!("\"{}\"", a.child_look(c).await.word()) })
+            }
+            _ => return None,
+        })
+    }
+
+    pub fn look(a: &Account, j: &Json) -> String {
+        match text(j, "of") {
+            "child" => {
+                let s = a.child_state(text(j, "id"));
+                Row::default().yes("open", s.open).num("remaining", s.remaining).num("filled", s.filled).num("avg", s.avg).yes("known", s.known).yes("sure", s.sure).end()
+            }
+            "id" => {
+                let mut out = String::new();
+                quote(&mut out, &a.id_for(yes(j, "spot"), yes(j, "market")));
+                out
+            }
+            "anew" => a.desk.anew().to_string(),
+            "inner" => a.inner(),
+            _ => String::new(),
+        }
+    }
 }
 
 /// What the host is to do, as JSON.

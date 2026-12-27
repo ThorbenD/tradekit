@@ -50,6 +50,7 @@ class Bybit extends Words implements Dialect {
     if (m.op === 'auth') return this.net.tell(k, k.line === 'orders' ? { op: 'auth', retCode: 0, retMsg: 'OK' } : { op: 'auth', success: true });
     if (m.op === 'ping') return this.net.tell(k, { op: 'pong', retCode: 0 });
     if (m.op === 'subscribe') return void (k.hears = true);
+    if (m.op === 'unsubscribe') return;
     const { result, ...rest } = this.asked(m.op.slice(6), m.args[0]);
     this.net.tell(k, { reqId: m.reqId, op: m.op, ...rest, data: result });
   }
@@ -148,6 +149,11 @@ class Bybit extends Words implements Dialect {
     if (path === '/v5/execution/list') return list(v.fills.filter((f) => f.order.spot === (q.category === 'spot')).slice(-100).reverse().map((f) => this.exec(f)));
     if (path === '/v5/account/transaction-log') return list(q.type === 'TRADE' ? v.fills.filter((f) => !f.order.spot).slice(-50).reverse().map((f) => ({ tradeId: f.id, cashFlow: s(f.pnl) })) : []);
     if (path === '/v5/order/history') return list(x.all.filter((o) => o.spot === (q.category === 'spot') && o.state !== 'open').slice(-50).reverse().map((o) => this.row(o)));
+    if (path === '/v5/market/kline') {
+      // The newest first, the one forming among them, its volume up to now. Each closes where its number has it.
+      const [tf, now] = [n(q.interval) * 60_000, x.clock.now];
+      return list([0, 1, 2].map((back) => [Math.floor(now / tf) * tf - back * tf, 1 - 0.002 * Math.sin(Math.floor(now / tf) - back)] as const).map(([at, by]) => [at, x.mark, x.mark, x.mark, q8(45_000 * by), 1, Math.min(now - at, tf) * 15].map(s)));
+    }
     throw new Error(`Bybit was asked ${method} ${path}`);
   }
 
@@ -199,6 +205,7 @@ class Okx extends Words implements Dialect {
     const m = JSON.parse(text);
     if (m.op === 'login') return this.net.tell(k, { event: 'login', code: '0' });
     if (m.op === 'subscribe') return void (k.hears = true);
+    if (m.op === 'unsubscribe') return;
     if (m.expTime && n(m.expTime) < this.net.clock.now) return this.net.tell(k, { id: m.id, op: m.op, code: '50036', msg: 'expired', data: [] });
     this.net.tell(k, { id: m.id, op: m.op, ...this.asked(m.op, m.args) });
   }
@@ -320,6 +327,7 @@ class Okx extends Words implements Dialect {
 
 class Binance extends Words implements Dialect {
   readonly orders = /"method":"(order|algoOrder)\./;
+  protected override isPerp = (where: string): boolean => !/spot|\/api\/v3\//.test(where);
   readonly keyed = 'user';
   private codes: Record<Why, [number, string]> = { chance: [-9999, 'refused by chance'], gone: [-2011, 'Unknown order sent.'], reduce: [-2022, 'ReduceOnly Order is rejected.'], past: [-2021, 'Order would immediately trigger.'], taken: [-4130, 'An open stop or take profit order with GTE and closePosition in the direction is existing.'], cross: [-5022, ''], state: [-2011, 'Order was not canceled due to cancel restrictions.'], mode: [-4061, ''], poor: [-2010, 'Account has insufficient balance for requested action.'], position: [-4509, 'TIF GTE can only be used with open positions'] };
   private no = (why: Why) => ({ code: this.codes[why][0], msg: this.codes[why][1] });
@@ -329,6 +337,8 @@ class Binance extends Words implements Dialect {
   heard(k: Sock, text: string) {
     const m = JSON.parse(text);
     if (m.method === 'ping') return this.net.tell(k, { id: 'ping', status: 200, result: {} });
+    // Prices, which come by the test itself.
+    if (/^(SET_PROPERTY|SUBSCRIBE|UNSUBSCRIBE)$/.test(m.method)) return this.net.tell(k, { result: null, id: m.id });
     if (m.method === 'LIST_SUBSCRIPTIONS') return this.net.tell(k, { result: ['key'], id: m.id });
     if (m.method === 'userDataStream.subscribe.signature') return (k.hears = true), this.net.tell(k, { id: m.id, status: 200, result: { subscriptionId: 0 } });
     if (!m.method) return;
