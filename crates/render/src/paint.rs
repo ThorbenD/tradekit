@@ -130,48 +130,9 @@ impl Frame {
         }
     }
 
-    /// The price scale to the left: what was drawn left of `split` (the plot)
-    /// moves right by the scale's width, what was right of it (the scale) to the
-    /// left edge. A run clipped to one side moves with its clip; an unclipped
-    /// triangle by its middle, and one across the whole width stays.
-    pub fn swap_sides(&mut self, split: f32) {
-        let width = self.width;
-        let shift = move |lo: f32, hi: f32| if lo < 1.0 && hi > width - 1.0 { 0.0 } else if lo + hi < split * 2.0 { width - split } else { -split };
-        // A clip on one side: the shift for all it holds, the clip moved with it.
-        let side = |clip: &mut Option<Rect>| {
-            let r = clip.as_mut().filter(|r| r.x >= 1.0 || r.right() <= width - 1.0)?;
-            let d = shift(r.x, r.right());
-            r.x += d;
-            Some(d)
-        };
-        for b in &mut self.batches {
-            let whole = side(&mut b.clip);
-            let (from, to) = (b.first as usize * 2, (b.first + b.count) as usize * 2);
-            for tri in self.positions[from..to].chunks_exact_mut(6) {
-                let d = whole.unwrap_or_else(|| shift(tri[0].min(tri[2]).min(tri[4]), tri[0].max(tri[2]).max(tri[4])));
-                tri[0] += d;
-                tri[2] += d;
-                tri[4] += d;
-            }
-        }
-        for t in &mut self.texts {
-            t.x += side(&mut t.clip).unwrap_or_else(|| {
-                let d = shift(t.x, t.x);
-                // The canvas's edge cut a label half off the plot; now the scale would show the rest.
-                if d > 0.0 && t.clip.is_none() {
-                    t.clip = Some(Rect { x: width - split, y: 0.0, w: split, h: self.height });
-                }
-                d
-            });
-        }
-        for i in &mut self.icons {
-            i.x += side(&mut i.clip).unwrap_or_else(|| shift(i.x, i.x));
-        }
-    }
-
-    /// As `swap_sides`, with a third part: laid out as the plot (`plot` wide), the price axis
-    /// (`axis` wide) and the other side's axis after them, it goes on the page as the other axis,
-    /// the plot and the price axis; or, `axis_first`, as the price axis, the plot and the other axis.
+    /// Laid out as the plot (`plot` wide), the price axis (`axis` wide) and the other side's axis
+    /// after them, the frame goes on the page as the other axis, the plot and the price axis; or,
+    /// `axis_first`, as the price axis, the plot and the other axis. A run the whole width stays.
     pub fn arrange_sides(&mut self, plot: f32, axis: f32, axis_first: bool) {
         let width = self.width;
         let other = width - plot - axis;
@@ -548,7 +509,7 @@ mod tests {
         f.rect(70.0, 10.0, 20.0, 5.0, Color::rgba(0xffffffff));
         f.clip(None);
         f.rect(82.0, 20.0, 16.0, 5.0, Color::rgba(0xffffffff));
-        f.swap_sides(80.0);
+        f.arrange_sides(80.0, 20.0, true);
         let xs = |v: usize| f.positions[v * 2];
         assert_eq!((xs(0), xs(1)), (0.0, 100.0), "the full-width line stays");
         assert_eq!(xs(6), 90.0, "the plot's run moves by the scale's width");

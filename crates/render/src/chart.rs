@@ -2207,11 +2207,12 @@ impl Chart {
         if group == self.own_group(study) {
             return 0;
         }
-        for (_, other) in self.visible_studies().filter(|(_, o)| o.id != study.id && self.pane_group(o) == group) {
-            let guest = self.own_group(other) != group;
-            // A guest before this one, or a line the reader or a script put on the other side, holds it.
-            let holds = if guest { self.studies.iter().chain(&self.formulas).position(|s| s.id == other.id) < self.studies.iter().chain(&self.formulas).position(|s| s.id == study.id) } else { other.lines.iter().any(|l| self.chosen_scale(other, l.key) == Some(1) && !self.styles.of(&other.id, l.key).off) };
-            if holds {
+        // A guest before this one, or a line the reader or a script put on the other side, holds it.
+        let mut before = true;
+        for (_, other) in self.visible_studies() {
+            if other.id == study.id {
+                before = false;
+            } else if self.pane_group(other) == group && if self.own_group(other) != group { before } else { other.lines.iter().any(|l| self.chosen_scale(other, l.key) == Some(1) && !self.styles.of(&other.id, l.key).off) } {
                 return 2;
             }
         }
@@ -2690,10 +2691,8 @@ impl Chart {
                 }
             }
         }
-        if self.other_width > 0.0 {
+        if self.other_width > 0.0 || self.axis_left {
             frame.arrange_sides(self.plot_width(), self.axis_width, self.axis_left);
-        } else if self.axis_left {
-            frame.swap_sides(self.plot_width());
         }
         self.frame = frame;
         &self.frame
@@ -2710,10 +2709,8 @@ impl Chart {
         if self.width >= 40.0 && self.height >= 60.0 && self.total_bars() > 0 && !self.loading && !self.panes.is_empty() && !self.hidden.contains("liquidations") {
             self.paint_feed(&mut f, now);
         }
-        if self.other_width > 0.0 {
+        if self.other_width > 0.0 || self.axis_left {
             f.arrange_sides(self.plot_width(), self.axis_width, self.axis_left);
-        } else if self.axis_left {
-            f.swap_sides(self.plot_width());
         }
         self.feed = f;
         &self.feed
@@ -3687,6 +3684,8 @@ impl Chart {
         let badge_h = font + 6.0;
         struct Badge {
             pane: usize,
+            /// On the other side's axis, of the pane's lines on the scale pinned there.
+            other: bool,
             y: f32,
             text: String,
             bg: Color,
@@ -3698,7 +3697,7 @@ impl Chart {
         }
         let mut badges: Vec<Badge> = Vec::new();
         let p = self.precision();
-        badges.push(Badge { pane: 0, y: last_y, text: self.price_text(last.close, 0.0), bg: last_color, fg: last_color.contrast_text(), mark: None, outline: false });
+        badges.push(Badge { pane: 0, other: false, y: last_y, text: self.price_text(last.close, 0.0), bg: last_color, fg: last_color.contrast_text(), mark: None, outline: false });
         // Scrolled back, the last bar on screen's close too, outlined in its candle's colour.
         // `price/edgeValues` off (the chart's right-click menu) keeps every outlined one away.
         let edge_values = !self.styles.of("price", "edgeValues").off;
@@ -3706,23 +3705,23 @@ impl Chart {
         if edge_values && shown + 1 < n {
             if let Some(b) = self.bar(shown) {
                 let color = candle_color(&b);
-                badges.push(Badge { pane: 0, y: price.scale.y(b.close) as f32, text: self.price_text(b.close, 0.0), bg: color, fg: color, mark: None, outline: true });
+                badges.push(Badge { pane: 0, other: false, y: price.scale.y(b.close) as f32, text: self.price_text(b.close, 0.0), bg: color, fg: color, mark: None, outline: true });
             }
         }
         if !self.replay && self.countdown {
             let close_at = self.timeframe.end(self.timeframe.align(now));
-            badges.push(Badge { pane: 0, y: last_y + badge_h, text: format_countdown(close_at - now), bg: t.countdown_background, fg: t.countdown_text, mark: None, outline: false });
+            badges.push(Badge { pane: 0, other: false, y: last_y + badge_h, text: format_countdown(close_at - now), bg: t.countdown_background, fg: t.countdown_text, mark: None, outline: false });
         }
         for tag in &tpo_tags {
-            badges.push(Badge { pane: 0, y: price.scale.y(tag.price) as f32, text: self.price_text(tag.price, 0.0), bg: tag.color.with_alpha(255), fg: tag.color.with_alpha(255).contrast_text(), mark: None, outline: false });
+            badges.push(Badge { pane: 0, other: false, y: price.scale.y(tag.price) as f32, text: self.price_text(tag.price, 0.0), bg: tag.color.with_alpha(255), fg: tag.color.with_alpha(255).contrast_text(), mark: None, outline: false });
         }
         for (level, color) in drawing_tags {
             let bg = color.with_alpha(255);
-            badges.push(Badge { pane: 0, y: price.scale.y(level) as f32, text: self.price_text(level, 0.0), bg, fg: bg.contrast_text(), mark: None, outline: false });
+            badges.push(Badge { pane: 0, other: false, y: price.scale.y(level) as f32, text: self.price_text(level, 0.0), bg, fg: bg.contrast_text(), mark: None, outline: false });
         }
         for a in &self.alerts {
             let bg = a.color.unwrap_or(t.alert).with_alpha(255);
-            badges.push(Badge { pane: 0, y: price.scale.y(a.price) as f32, text: self.price_text(a.price, 0.0), bg, fg: bg.contrast_text(), mark: None, outline: false });
+            badges.push(Badge { pane: 0, other: false, y: price.scale.y(a.price) as f32, text: self.price_text(a.price, 0.0), bg, fg: bg.contrast_text(), mark: None, outline: false });
         }
         // Scrolled back, a study's value at the plot's right edge is written too, outlined;
         // a series shifted on into the future is read as far as the plot shows it.
@@ -3730,11 +3729,18 @@ impl Chart {
         // A study's "scale" style off keeps all its values off the axis.
         for (index, study) in self.visible_studies().filter(|(_, s)| !self.styles.of(&s.id, "scale").off) {
             let Some(own_index) = self.panes.iter().position(|pn| pn.group == self.pane_group(study)) else { continue };
-            // A line on another scale than its pane's own side is not tagged on this axis.
-            for (li, line) in study.lines.iter().enumerate().filter(|(_, l)| l.kind == LineType::Line && l.badge && !self.styles.of(&study.id, l.key).off && (Self::priced(study, l.key) || self.line_scale(study, l.key) == 0)) {
+            // A line on the other side's scale is tagged on that side's axis; one with none, on neither.
+            let pin = self.pins.iter().find(|p| p.group == self.panes[own_index].group && p.study.is_none());
+            for (li, line) in study.lines.iter().enumerate().filter(|(_, l)| l.kind == LineType::Line && l.badge && !self.styles.of(&study.id, l.key).off) {
                 let priced = Self::priced(study, line.key);
+                let code = self.line_scale(study, line.key);
+                let other = !priced && code == 1;
+                let scale = match (priced, code, pin) {
+                    (true, ..) | (false, 0, _) => self.panes[if priced { 0 } else { own_index }].scale,
+                    (false, 1, Some(pin)) => pin.scale,
+                    _ => continue,
+                };
                 let pane_index = if priced { 0 } else { own_index };
-                let pane = self.panes[pane_index];
                 let mark = study.art.as_ref().and(MARK_NAMES.iter().position(|m| line.label.eq_ignore_ascii_case(m))).map(|m| m as u8);
                 for outline in [false, true] {
                     let end = if outline { edge } else { line.values.len() };
@@ -3744,19 +3750,32 @@ impl Chart {
                     if let Some(v) = line.values[..end].iter().rev().flatten().next().copied() {
                         let color = self.badge_color(study, line, index, li, end);
                         let (bg, fg) = if outline { (color.with_alpha(255).readable_on(t.background), color.with_alpha(255).readable_on(t.background)) } else { (color, color.contrast_text()) };
-                        badges.push(Badge { pane: pane_index, y: pane.scale.y(v) as f32, text: self.format_value(if priced { Group::Price } else { study.group }, v), bg, fg, mark, outline });
+                        badges.push(Badge { pane: pane_index, other, y: scale.y(v) as f32, text: self.format_value(if priced { Group::Price } else { study.group }, v), bg, fg, mark, outline });
                     }
                 }
             }
         }
-        tradoor_core::sort::insertion_sort_by(&mut badges, |a, b| (a.pane, a.y) < (b.pane, b.y));
-        let mut previous: Option<(usize, f32)> = None;
+        tradoor_core::sort::insertion_sort_by(&mut badges, |a, b| (a.pane, a.other, a.y) < (b.pane, b.other, b.y));
+        let mut previous: Option<(usize, bool, f32)> = None;
         for badge in &mut badges {
-            if let Some((pane, y)) = previous.filter(|(pane, _)| *pane == badge.pane) {
-                let _ = pane;
+            if let Some((_, _, y)) = previous.filter(|(pane, other, _)| (*pane, *other) == (badge.pane, badge.other)) {
                 badge.y = badge.y.max(y + badge_h);
             }
-            previous = Some((badge.pane, badge.y));
+            previous = Some((badge.pane, badge.other, badge.y));
+        }
+        // Where each side's axis is laid out: the price axis after the plot, the other after it.
+        let side = |other: bool| if other { (plot_w + self.axis_width, self.other_width) } else { (plot_w, self.axis_width) };
+        // Each pane's scales with an axis: its own, and the one its lines are pinned to on the other side.
+        let mut scales: Vec<(usize, bool, PriceScale, Group)> = Vec::new();
+        for (pi, pane) in self.panes.iter().enumerate() {
+            if !pane.over {
+                scales.push((pi, false, pane.scale, pane.group));
+            }
+        }
+        for pin in self.pins.iter().filter(|p| p.study.is_none()) {
+            if let Some(pi) = self.panes.iter().position(|p| p.group == pin.group && !p.over) {
+                scales.push((pi, true, pin.scale, pin.of));
+            }
         }
         let crosshair_price = hover.and_then(|(_, cy)| self.pane_at(cy).map(|i| (i, cy)));
 
@@ -3764,31 +3783,33 @@ impl Chart {
         // An overlay's scale is read off its badges: ticks would sit among the candle pane's,
         // and the candle pane's are not written where an overlay lies, which holds no candles.
         let overlaid = self.panes.iter().filter(|p| p.over).map(|p| p.plot.y).fold(f32::INFINITY, f32::min);
-        for (pi, pane) in self.panes.iter().enumerate().filter(|(_, p)| !p.over) {
-            let axis = Rect { x: plot_w, y: pane.plot.y, w: self.axis_width, h: pane.plot.h };
+        for &(pi, other, scale, group) in &scales {
+            let pane = self.panes[pi];
+            let (x0, w) = side(other);
+            let axis = Rect { x: x0, y: pane.plot.y, w, h: pane.plot.h };
             // A label every 30 to 60 pixels, as dense as the badges between them allow.
-            let ticks = ticks::price_ticks(&pane.scale, 30.0);
-            let decimals = match pane.group {
+            let ticks = ticks::price_ticks(&scale, 30.0);
+            let decimals = match group {
                 Group::Price => p,
                 Group::Pct | Group::Stoch => 2,
                 _ => ticks::step_decimals(&ticks).max(2),
             };
             let step = if ticks.len() > 1 { (ticks[1] - ticks[0]).abs() } else { 0.0 };
-            let label = |v: f64| if pane.group == Group::Price && self.billions { format_billions(v, step) } else if matches!(pane.group, Group::Oi | Group::Delta | Group::Cvd | Group::Volume) || matches!(pane.group, Group::Formula(_)) && v.abs() >= 1e4 { if v.abs() < 1.0 && v != 0.0 { tradoor_core::format::format_volume(v) } else { format_compact(v) } } else { format_price(v, Some(decimals)) };
+            let label = |v: f64| if group == Group::Price && self.billions { format_billions(v, step) } else if matches!(group, Group::Oi | Group::Delta | Group::Cvd | Group::Volume) || matches!(group, Group::Formula(_)) && v.abs() >= 1e4 { if v.abs() < 1.0 && v != 0.0 { tradoor_core::format::format_volume(v) } else { format_compact(v) } } else { format_price(v, Some(decimals)) };
             for v in ticks {
-                let y = pane.scale.y(v) as f32;
-                let near_badge = badges.iter().any(|b| b.pane == pi && (b.y - y).abs() < badge_h);
+                let y = scale.y(v) as f32;
+                let near_badge = badges.iter().any(|b| (b.pane, b.other) == (pi, other) && (b.y - y).abs() < badge_h);
                 let near_cross = crosshair_price.is_some_and(|(i, cy)| i == pi && (cy - y).abs() < badge_h);
                 if y < pane.plot.y + 6.0 || y > pane.plot.bottom() - 6.0 || (pi == 0 && y > overlaid - 6.0) || near_badge || near_cross {
                     continue;
                 }
-                f.text(plot_w + 6.0, y, label(v), t.text, Align::Left, Baseline::Middle, font, None, Some(axis));
+                f.text(x0 + 6.0, y, label(v), t.text, Align::Left, Baseline::Middle, font, None, Some(axis));
             }
-            if matches!(pane.group, Group::Pct | Group::Stoch) {
+            if matches!(group, Group::Pct | Group::Stoch) {
                 for level in [20.0, 80.0] {
-                    let y = pane.scale.y(level) as f32;
-                    f.crisp_rect(plot_w + 1.0, y - badge_h / 2.0, self.axis_width - 1.0, badge_h, t.border);
-                    f.text(plot_w + 6.0, y, format_price(level, Some(2)), t.text, Align::Left, Baseline::Middle, font, None, Some(axis));
+                    let y = scale.y(level) as f32;
+                    f.crisp_rect(x0 + 1.0, y - badge_h / 2.0, w - 1.0, badge_h, t.border);
+                    f.text(x0 + 6.0, y, format_price(level, Some(2)), t.text, Align::Left, Baseline::Middle, font, None, Some(axis));
                 }
             }
         }
@@ -3797,7 +3818,8 @@ impl Chart {
             if badge.y < pane.plot.y || badge.y > pane.plot.bottom() {
                 continue;
             }
-            let mut axis = Rect { x: plot_w, y: pane.plot.y, w: self.axis_width, h: pane.plot.h };
+            let (x0, w) = side(badge.other);
+            let mut axis = Rect { x: x0, y: pane.plot.y, w, h: pane.plot.h };
             // The crosshair's price is drawn over every badge, and text lies above every
             // box: a badge's text stops at the crosshair's, so none shows through it,
             // and one the crosshair covers the middle of shows none.
@@ -3812,26 +3834,29 @@ impl Chart {
                     axis.h = (bottom - axis.y).max(0.0);
                 }
             }
-            f.crisp_rect(plot_w + 1.0, badge.y - badge_h / 2.0, self.axis_width - 1.0, badge_h, badge.bg);
+            f.crisp_rect(x0 + 1.0, badge.y - badge_h / 2.0, w - 1.0, badge_h, badge.bg);
             // Outlined: the chart's colour inside a one-pixel ring of the badge's.
             if badge.outline {
-                f.crisp_rect(plot_w + 2.0, badge.y - badge_h / 2.0 + 1.0, self.axis_width - 3.0, badge_h - 2.0, t.background);
+                f.crisp_rect(x0 + 2.0, badge.y - badge_h / 2.0 + 1.0, w - 3.0, badge_h - 2.0, t.background);
             }
-            let mut x = plot_w + 6.0;
+            let mut x = x0 + 6.0;
             if let Some(mark) = badge.mark {
-                f.icon(plot_w + 3.0 + font / 2.0, badge.y, font, 255, mark, Some(axis));
+                f.icon(x0 + 3.0 + font / 2.0, badge.y, font, 255, mark, Some(axis));
                 x += font;
             }
             f.text(x, badge.y, badge.text.clone(), badge.fg, Align::Left, Baseline::Middle, font, None, Some(axis));
         }
-        if let Some((pi, cy)) = crosshair_price {
-            let pane = self.panes[pi];
-            f.crisp_rect(plot_w + 1.0, cy - badge_h / 2.0, self.axis_width - 1.0, badge_h, t.label_background);
-            let value = snapped.filter(|_| pi == 0).unwrap_or_else(|| pane.scale.price(f64::from(cy)));
-            f.text(plot_w + 6.0, cy, self.format_value(pane.group, value), t.countdown_text.readable_on(t.label_background), Align::Left, Baseline::Middle, font, None, None);
+        for &(pi, other, scale, group) in scales.iter().filter(|s| crosshair_price.is_some_and(|(i, _)| i == s.0)) {
+            let cy = crosshair_price.map_or(0.0, |c| c.1);
+            let (x0, w) = side(other);
+            f.crisp_rect(x0 + 1.0, cy - badge_h / 2.0, w - 1.0, badge_h, t.label_background);
+            let value = snapped.filter(|_| pi == 0 && !other).unwrap_or_else(|| scale.price(f64::from(cy)));
+            f.text(x0 + 6.0, cy, self.format_value(group, value), t.countdown_text.readable_on(t.label_background), Align::Left, Baseline::Middle, font, None, other.then_some(Rect { x: x0, y: 0.0, w, h: self.height }));
         }
+        // The other side's axis, its edge by the plot: laid out at its own far end, which goes next
+        // to the plot on the page.
         if self.other_width > 0.0 {
-            self.paint_other_axis(f, plot_w, badge_h, font, crosshair_price);
+            f.vline(if self.axis_left { plot_w + self.axis_width } else { self.width - 1.0 }, 0.0, avail, 1.0, t.border);
         }
 
         // ---- time labels
@@ -3870,60 +3895,6 @@ impl Chart {
             let left = (x - w / 2.0).within(0.0, (plot_w - w).max(0.0));
             f.crisp_rect(left, avail + 1.0, w, TIME_AXIS_HEIGHT - 2.0, t.label_background);
             f.text(left + w / 2.0, avail + TIME_AXIS_HEIGHT / 2.0, text, t.countdown_text.readable_on(t.label_background), Align::Center, Baseline::Middle, font, None, None);
-        }
-    }
-
-    /// The other side's axis: each pane's ticks of the scale its lines are pinned to, each such
-    /// line's last value in its colour, and the crosshair's value there.
-    fn paint_other_axis(&self, f: &mut Frame, plot_w: f32, badge_h: f32, font: f32, crosshair: Option<(usize, f32)>) {
-        let t = &self.theme;
-        let x0 = plot_w + self.axis_width;
-        let w = self.other_width;
-        // Its edge by the plot: laid out at its own far end, which goes next to the plot on the page.
-        f.vline(if self.axis_left { x0 } else { x0 + w - 1.0 }, 0.0, self.time_axis_top(), 1.0, t.border);
-        // Each pinned line's last value, a tag apiece, pushed apart where they would overlap.
-        let mut tags: Vec<(usize, f32, String, Color)> = Vec::new();
-        for (index, study) in self.visible_studies().filter(|(_, s)| !self.styles.of(&s.id, "scale").off) {
-            let group = self.pane_group(study);
-            let (Some(pi), Some(pin)) = (self.panes.iter().position(|p| p.group == group && !p.over), self.pins.iter().find(|p| p.group == group && p.study.is_none())) else { continue };
-            for (li, line) in study.lines.iter().enumerate().filter(|(_, l)| l.kind == LineType::Line && l.badge && !self.styles.of(&study.id, l.key).off && !Self::priced(study, l.key) && self.line_scale(study, l.key) == 1) {
-                if let Some(v) = line.values.iter().rev().flatten().next().copied() {
-                    tags.push((pi, pin.scale.y(v) as f32, self.format_value(pin.of, v), self.badge_color(study, line, index, li, line.values.len())));
-                }
-            }
-        }
-        tradoor_core::sort::insertion_sort_by(&mut tags, |a, b| (a.0, a.1) < (b.0, b.1));
-        for i in 1..tags.len() {
-            if tags[i].0 == tags[i - 1].0 {
-                tags[i].1 = tags[i].1.max(tags[i - 1].1 + badge_h);
-            }
-        }
-        for pin in self.pins.iter().filter(|p| p.study.is_none()) {
-            let Some((pi, pane)) = self.panes.iter().enumerate().find(|(_, p)| p.group == pin.group && !p.over) else { continue };
-            let axis = Rect { x: x0, y: pane.plot.y, w, h: pane.plot.h };
-            for v in ticks::price_ticks(&pin.scale, 30.0) {
-                let y = pin.scale.y(v) as f32;
-                let near = tags.iter().any(|g| g.0 == pi && (g.1 - y).abs() < badge_h) || crosshair.is_some_and(|(i, cy)| i == pi && (cy - y).abs() < badge_h);
-                if y < pane.plot.y + 6.0 || y > pane.plot.bottom() - 6.0 || near {
-                    continue;
-                }
-                f.text(x0 + 6.0, y, self.format_value(pin.of, v), t.text, Align::Left, Baseline::Middle, font, None, Some(axis));
-            }
-        }
-        for (pi, y, text, bg) in tags {
-            let pane = self.panes[pi];
-            if y < pane.plot.y || y > pane.plot.bottom() {
-                continue;
-            }
-            f.crisp_rect(x0 + 1.0, y - badge_h / 2.0, w - 1.0, badge_h, bg);
-            f.text(x0 + 6.0, y, text, bg.contrast_text(), Align::Left, Baseline::Middle, font, None, Some(Rect { x: x0, y: pane.plot.y, w, h: pane.plot.h }));
-        }
-        if let Some((pi, cy)) = crosshair {
-            let pane = self.panes[pi];
-            if let Some(pin) = self.pins.iter().find(|p| p.group == pane.group && p.study.is_none()) {
-                f.crisp_rect(x0 + 1.0, cy - badge_h / 2.0, w - 1.0, badge_h, t.label_background);
-                f.text(x0 + 6.0, cy, self.format_value(pin.of, pin.scale.price(f64::from(cy))), t.countdown_text.readable_on(t.label_background), Align::Left, Baseline::Middle, font, None, Some(Rect { x: x0, y: 0.0, w, h: self.height }));
-            }
         }
     }
 
