@@ -415,7 +415,8 @@ button:has(> svg) > span, .venue-name, .sig-score .div { text-box: trim-both cap
   .dialog.picker input.q { flex: 1 1 auto; order: 0; }
 }
 @media (pointer: coarse) { .ind { min-height: 36px; } .ind .star { padding: 7px; } .ind .iadd { width: 32px; height: 28px; } .ind .inst { height: 24px; } }
-@media (max-width: 520px) { .ind .ishort, .ind .where { display: none; } .dialog > footer.ind-about { flex-basis: 62px; } }
+/* A phone: also a line's scale on a row of its own in the settings, past its name, value, colour and width. */
+@media (max-width: 520px) { .ind .ishort, .ind .where { display: none; } .dialog > footer.ind-about { flex-basis: 62px; } .dplot { flex-wrap: wrap; } .dplot > .dscale { margin-left: auto; } }
 .field { display: flex; align-items: center; gap: 4px; font-size: .625rem; color: var(--dim); }
 input.box { width: 56px; border: 1px solid var(--border); background: var(--surface-2); padding: 1px 4px; font-size: .6875rem; color: var(--text); }
 input.box.wide { width: 100%; }
@@ -1312,8 +1313,6 @@ table.venues tr.off td { color: var(--dim); }
 .dinput.dwidth { width: 74px; }
 .dinput.dpattern { width: 82px; }
 .dinput.dscale { width: 96px; }
-/* A phone: a line's scale on a row of its own when its name, value, colour and width take the first. */
-@media (max-width: 520px) { .dplot { flex-wrap: wrap; row-gap: 4px; } .dplot > .dscale { margin-left: auto; } }
 .dplot-name { white-space: nowrap; }
 .dnote.warn { color: var(--warn); }
 .dsubtabs { flex-shrink: 0; }
