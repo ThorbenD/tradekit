@@ -107,6 +107,15 @@ const placed = (node: LayoutNode): string[] => (node.kind === 'tabs' ? node.pane
  * they are.
  */
 export function openBoard(doc: WorkspaceDoc, board: Board, now = Date.now()): { desktop: string; main: string } | 'full' {
+  // Open already: its desktop is switched to, so one board is one desktop; a second copy is Duplicate's.
+  // Known by its name, so one renamed is the reader's own and the board opens anew.
+  const open = doc.desktops.find((d) => d.name === board.name);
+  if (open) {
+    // The desktop on screen keeps its layout in the document's own root and panels.
+    const panels = open.panels ?? doc.panels;
+    const root = open.root ?? doc.root;
+    return { desktop: open.id, main: placed(root).find((p) => panels[p]?.type === 'chart') ?? '' };
+  }
   const layout = board.build();
   const main = placed(layout.root).find((p) => layout.panels[p]?.type === 'chart')!;
   const free = !followed(doc, BOARD_LINK);

@@ -107,3 +107,19 @@ Deno.test('scripts on price come after the pane scripts, so the panes keep the n
     }
   }
 });
+
+Deno.test('a board already open is switched to, not opened again; a second copy is the desktop menu’s Duplicate', () => {
+  const doc = unpack(defaultWorkspace(), null).doc;
+  const day = BOARDS.find((b) => b.id === 'day-btc')!;
+  const first = openBoard(doc, day);
+  assert(first !== 'full');
+  const count = doc.desktops.length;
+  const again = openBoard(doc, day);
+  assert(again !== 'full');
+  assertEquals(again.desktop, first.desktop, 'the same desktop');
+  assertEquals(doc.desktops.length, count, 'none added');
+  // Another board still opens a desktop of its own.
+  const swing = openBoard(doc, BOARDS.find((b) => b.id === 'swing-btc')!);
+  assert(swing !== 'full' && swing.desktop !== first.desktop);
+  assertEquals(doc.desktops.length, count + 1);
+});
