@@ -55,7 +55,7 @@ Deno.test('swing board: a daily chart over its flow and positioning, a 4h chart 
   const [daily, four] = chartsOf('swing-btc');
   assertEquals(chartsOf('swing-btc').map((c) => c.timeframe), ['1d', '4h']);
   assert(chartsOf('swing-btc').every((c) => c.link === BOARD_LINK), 'one ticker for the board');
-  for (const s of [`oi:${VELO8_OI}`, 'fx-tradoor.velofunding:1:1:1:1:1:1:1:1:1:1', 'fx-tradoor.wavetrendmtf', 'vpvr:800:70:24', 'vwaplevels:6', 'liqmap:5', 'ema:200']) assert(studies(daily!).includes(s), `daily holds ${s}`);
+  for (const s of [`oi:${VELO8_OI}`, 'fx-tradoor.velofunding:1:1:1:1:1:1:1:1:1:1', 'fx-tradoor.wavetrendmtf', 'vpvr:800:70:24', 'vwaplevels:6', 'liqmap:5', 'ema:200', 'fx-tradoor.htflevels:0:1:0:1:1']) assert(studies(daily!).includes(s), `daily holds ${s}`);
   for (const s of ['ema:200', 'supertrend:10:3', 'fx-tradoor.velopremium', 'fx-tradoor.veloliquidations', 'fx-tradoor.wavetrendmtf', 'rsi:14', 'macd:12:26:9']) assert(studies(four!).includes(s), `4h holds ${s}`);
   assert(hidden(four!).includes('macd:12:26:9'), 'MACD there, hidden');
   assertEquals([daily!.legendShut, four!.legendShut], [false, true]);
@@ -66,7 +66,7 @@ Deno.test('day board: a 15m chart with the heatmap, a 5m footprint and a 1h char
   assertEquals(charts.map((c) => c.timeframe), ['15m', '5m', '1h']);
   const [main, footprint, hour] = charts as [ChartPanelState, ChartPanelState, ChartPanelState];
   assertEquals(main.heat, true);
-  for (const s of ['sessions', 'svp:1', 'vwap:0:1:2', 'liqmap:1', `oi:${VELO8_OI}`, 'fx-tradoor.velofunding', 'fx-tradoor.velopremium', 'fx-tradoor.veloliquidations', 'fx-tradoor.wavetrendmtf']) assert(studies(main).includes(s), `15m holds ${s}`);
+  for (const s of ['fx-tradoor.htflevels:1:1:1:1:0', 'sessions', 'svp:1', 'vwap:0:1:2', 'liqmap:1', `oi:${VELO8_OI}`, 'fx-tradoor.velofunding', 'fx-tradoor.velopremium', 'fx-tradoor.veloliquidations', 'fx-tradoor.wavetrendmtf']) assert(studies(main).includes(s), `15m holds ${s}`);
   assertEquals([footprint.footprint, footprint.footprintProfile, footprint.footprintValueArea], [true, true, true]);
   assert(studies(hour).includes('supertrend:10:3') && studies(hour).includes('ema:200'), '1h: SuperTrend and the 200 EMA');
 });
@@ -93,4 +93,15 @@ Deno.test('velo view adds the five panes once, in order, and the visible-range p
   assertEquals(veloLeftOut(Array.from({ length: 10 }, (_, i) => `ema:${i + 2}`).join(',')), 4, 'four of the six do not fit: the picker says so');
   assertEquals(veloLeftOut('rsi:14'), 0);
   assertEquals(MOST_STUDIES, 12);
+});
+
+Deno.test('scripts on price come after the pane scripts, so the panes keep the names the weights and phone folds use', () => {
+  const onPrice = ['fx-tradoor.htflevels'];
+  for (const b of BOARDS) {
+    for (const c of chartsOf(b.id)) {
+      const scripts = studies(c).filter((s) => s.startsWith('fx-'));
+      const firstOnPrice = scripts.findIndex((s) => onPrice.includes(s.split(':')[0]!));
+      if (firstOnPrice >= 0) assert(scripts.slice(firstOnPrice).every((s) => onPrice.includes(s.split(':')[0]!)), `${b.id} ${c.timeframe}: ${scripts.join(',')}`);
+    }
+  }
 });

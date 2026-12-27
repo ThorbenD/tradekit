@@ -66,6 +66,7 @@ fn source(name: &str) -> &'static str {
         "supertrend" => include_str!("../sources/supertrend.frost"),
         "swingmap" => include_str!("../sources/swingmap.frost"),
         "keylevels" => include_str!("../sources/keylevels.frost"),
+        "htflevels" => include_str!("../sources/htflevels.frost"),
         "ribbon" => include_str!("../sources/ribbon.frost"),
         "ema200" => include_str!("../sources/ema200.frost"),
         "volume" => include_str!("../sources/volume.frost"),
@@ -1304,4 +1305,31 @@ fn profile_is_the_charts_own_volume_profile() {
     fails("x = profile(100, 0)", 1, "rows is from 1 to 500");
     fails("if close > open {\n  x = profile(100, 24)\n}", 2, "runs on every bar");
     fails("a, b = profile(100, 24)", 1, "three names");
+}
+
+#[test]
+fn htf_levels_carry_the_previous_day_and_week() {
+    let c = candles();
+    let out = run_source("htflevels", &[], &c);
+    const DAY: i64 = 24 * HOUR;
+    // The UTC day and the Monday-to-Sunday week each bar falls in (1970-01-01 was a Thursday).
+    let day = |t: i64| t.div_euclid(DAY);
+    let week = |t: i64| (t + 3 * DAY).div_euclid(7 * DAY);
+    let last = c.last().unwrap().open_time;
+    let range = |of: &dyn Fn(i64) -> i64, key: i64| {
+        let bars: Vec<&Candle> = c.iter().filter(|k| of(k.open_time) == key).collect();
+        (bars.iter().map(|k| k.high).fold(f64::MIN, f64::max), bars.iter().map(|k| k.low).fold(f64::MAX, f64::min), bars[0].open)
+    };
+    let (pdh, pdl, _) = range(&day, day(last) - 1);
+    let (pwh, pwl, _) = range(&week, week(last) - 1);
+    let (_, _, d_open) = range(&day, day(last));
+    let (_, _, w_open) = range(&week, week(last));
+    let at = |tag: &str| out.labels.iter().find(|l| l.text.starts_with(tag)).unwrap_or_else(|| panic!("no {tag}")).y;
+    assert_eq!([at("PDH"), at("PDL"), at("PWH"), at("PWL"), at("DO"), at("WO")], [pdh, pdl, pwh, pwl, d_open, w_open]);
+    for y in [pdh, pdl, pwh, pwl, d_open, w_open] {
+        assert!(out.lines.iter().any(|l| l.y1 == y && l.y2 == y), "a line at {y}");
+    }
+    // Ticked off, a level is not drawn.
+    let none = run_source("htflevels", &[0.0, 1.0, 1.0, 1.0, 1.0], &c);
+    assert!(none.labels.iter().all(|l| !l.text.starts_with("PD")));
 }

@@ -19,6 +19,7 @@ import aggregatedvolume from '../../../crates/frost-script/sources/aggregatedvol
 import velovolume from '../../../crates/frost-script/sources/velovolume.frost?raw';
 import velofunding from '../../../crates/frost-script/sources/velofunding.frost?raw';
 import velopremium from '../../../crates/frost-script/sources/velopremium.frost?raw';
+import htflevels from '../../../crates/frost-script/sources/htflevels.frost?raw';
 import veloliquidations from '../../../crates/frost-script/sources/veloliquidations.frost?raw';
 import wavetrendmtf from '../../../crates/frost-script/sources/wavetrendmtf.frost?raw';
 import coinbasepremium from '../../../crates/frost-script/sources/coinbasepremium.frost?raw';
@@ -103,6 +104,12 @@ export const BUILT_IN: Record<string, { name: string; about: string; keywords: s
     where: 'own pane',
     about: 'Velo’s Aggregated Funding: the running funding rate on Velo’s eight perpetuals, weighted by open interest or all alike, in percent per hour, eight hours, a day or a year, each bar’s close or average. Kept per venue by the tradoor server and put together there; a bar missing a venue that lists the coin is drawn faint. Only for the coins the server is set to record (TRADOOR_OPEN_INTEREST): empty for others. A Frost Script: close("funding@binance-usdt,okx-usd~oi").',
     keywords: 'velo aggregated funding rate perpetual open interest weighted oi 1h 8h hourly yearly longs shorts pay exchanges frost script',
+  },
+  'tradoor.htflevels': {
+    name: 'HTF Levels',
+    where: 'on price',
+    about: 'The levels a day or swing trade is measured against: the previous day’s and week’s high and low, and the day’s, week’s and month’s opens, each drawn from where its period began with its name at the right. Only the current ones, so the chart stays quiet. From the chart’s own bars, UTC days and weeks from Monday. A Frost Script.',
+    keywords: 'htf levels previous day high low pdh pdl pwh pwl weekly monthly daily open do wo mo key levels support resistance frost script',
   },
   'tradoor.velopremium': {
     name: 'Velo · Aggregated Premium',
@@ -190,7 +197,7 @@ export const BUILT_IN: Record<string, { name: string; about: string; keywords: s
   },
 };
 
-export const SCRIPTS: Record<string, string> = { 'tradoor.cvdaggregated': cvdaggregated, 'tradoor.wavetrendmtf': wavetrendmtf, 'tradoor.aggregatedvolume': aggregatedvolume, 'tradoor.velovolume': velovolume, 'tradoor.velofunding': velofunding, 'tradoor.velopremium': velopremium, 'tradoor.veloliquidations': veloliquidations, 'tradoor.aggregatedliquidations': aggregatedliquidations, 'tradoor.aggregatedfunding': aggregatedfunding, 'tradoor.longshortratio': longshortratio, 'tradoor.coinbasepremium': coinbasepremium, 'tradoor.fedspread': fedspread, 'tradoor.flowmarks': flowmarks, 'tradoor.fvg': fvg, 'tradoor.anchorlevels': anchorlevels, 'tradoor.pvsra': pvsra, 'tradoor.obv': obv, 'tradoor.emacross': emacross, 'tradoor.smacross': smacross };
+export const SCRIPTS: Record<string, string> = { 'tradoor.cvdaggregated': cvdaggregated, 'tradoor.wavetrendmtf': wavetrendmtf, 'tradoor.aggregatedvolume': aggregatedvolume, 'tradoor.velovolume': velovolume, 'tradoor.velofunding': velofunding, 'tradoor.velopremium': velopremium, 'tradoor.htflevels': htflevels, 'tradoor.veloliquidations': veloliquidations, 'tradoor.aggregatedliquidations': aggregatedliquidations, 'tradoor.aggregatedfunding': aggregatedfunding, 'tradoor.longshortratio': longshortratio, 'tradoor.coinbasepremium': coinbasepremium, 'tradoor.fedspread': fedspread, 'tradoor.flowmarks': flowmarks, 'tradoor.fvg': fvg, 'tradoor.anchorlevels': anchorlevels, 'tradoor.pvsra': pvsra, 'tradoor.obv': obv, 'tradoor.emacross': emacross, 'tradoor.smacross': smacross };
 
 /** One of them, as the Community gives a script; not found, as it says so. */
 export function builtIn(id: string): CommunityScript & { source: string } {
