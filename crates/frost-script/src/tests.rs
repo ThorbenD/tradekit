@@ -67,6 +67,7 @@ fn source(name: &str) -> &'static str {
         "swingmap" => include_str!("../sources/swingmap.frost"),
         "keylevels" => include_str!("../sources/keylevels.frost"),
         "htflevels" => include_str!("../sources/htflevels.frost"),
+        "marketstate" => include_str!("../sources/marketstate.frost"),
         "ribbon" => include_str!("../sources/ribbon.frost"),
         "ema200" => include_str!("../sources/ema200.frost"),
         "volume" => include_str!("../sources/volume.frost"),
@@ -1332,4 +1333,97 @@ fn htf_levels_carry_the_previous_day_and_week() {
     // Ticked off, a level is not drawn.
     let none = run_source("htflevels", &[0.0, 1.0, 1.0, 1.0, 1.0], &c);
     assert!(none.labels.iter().all(|l| !l.text.starts_with("PD")));
+}
+
+/// Hourly bars closing at `close`, each a little either side, from a Monday.
+fn shaped(close: &[f64]) -> Vec<Candle> {
+    let start = 1_798_934_400_000 - 3 * 24 * HOUR;
+    close.iter().enumerate().map(|(i, &c)| Candle { open_time: start + i as i64 * HOUR, open: c, high: c * 1.001, low: c * 0.999, close: c, volume: 100.0, quote_volume: None, taker_buy: None }).collect()
+}
+
+/// The strip's words, row by row, on the Swing board (the chart's own trend) unless `inputs` say otherwise.
+fn state_words(c: &[Candle], inputs: &[f64], others: &[Other]) -> (Vec<String>, Vec<String>) {
+    let k = columns(c);
+    let bars = Bars { time: &k.time, open: &k.open, high: &k.high, low: &k.low, close: &k.close, volume: &k.volume, buy: &[], others };
+    let out = run_frames(source("marketstate"), inputs, &bars, &Frames::NONE, 2).unwrap_or_else(|e| panic!("{e}"));
+    let t = out.table.expect("a table");
+    let row = |r: u8| { let mut cells: Vec<_> = t.cells.iter().filter(|c| c.row == r).collect(); cells.sort_by_key(|c| c.col); cells.iter().map(|c| c.text.clone()).collect::<Vec<_>>() };
+    (row(0), row(1))
+}
+
+const SWING: [f64; 1] = [1.0];
+
+#[test]
+fn regime_trend_up_needs_the_ema_and_the_supertrend() {
+    let rising: Vec<f64> = (0..400).map(|i| 100.0 + i as f64 * 0.5).collect();
+    assert_eq!(state_words(&shaped(&rising), &SWING, &[]).0[0], "Trend ↑");
+    // Long above the EMA, then a sharp fall the Supertrend follows while the close stays above the EMA.
+    let mut turned = rising.clone();
+    turned.extend((0..30).map(|i| 300.0 - i as f64 * 0.5));
+    let (words, _) = state_words(&shaped(&turned), &SWING, &[]);
+    assert!(words[0].starts_with("Range"), "{words:?}");
+}
+
+#[test]
+fn squeeze_when_bollinger_inside_keltner() {
+    let flat: Vec<f64> = (0..400).map(|i| 100.0 + if i % 2 == 0 { 0.01 } else { -0.01 }).collect();
+    assert!(state_words(&shaped(&flat), &SWING, &[]).0[0].ends_with("· Squeeze"));
+}
+
+#[test]
+fn zone_against_the_prior_value_area() {
+    // A fortnight round 100, then this week's bars well above last week's value area.
+    let mut c: Vec<f64> = (0..14 * 24).map(|i| 100.0 + ((i % 7) as f64 - 3.0) * 0.2).collect();
+    c.extend((0..30).map(|_| 110.0));
+    assert_eq!(state_words(&shaped(&c), &SWING, &[]).0[1], "Above value");
+}
+
+#[test]
+fn timing_dash_when_the_dot_is_stale() {
+    let rising: Vec<f64> = (0..400).map(|i| 100.0 + i as f64 * 0.5).collect();
+    assert_eq!(state_words(&shaped(&rising), &SWING, &[]).0[2], "—");
+}
+
+const VENUES: &str = ",binance-usdt,bybit-usdt,okx-usdt,deribit-usd,hyperliquid-usd,binance-usd,bybit-usd,okx-usd";
+
+#[test]
+fn driver_unknown_without_served_data_and_leverage_led_when_oi_rises() {
+    let flat: Vec<f64> = (0..400).map(|i| 100.0 + i as f64 * 0.01).collect();
+    let c = shaped(&flat);
+    assert_eq!(state_words(&c, &SWING, &[]).0[3], "—");
+    let oi: Vec<f64> = (0..c.len()).map(|i| 1000.0 * (1.0 + 0.01 * i as f64)).collect();
+    let nan = vec![f64::NAN; c.len()];
+    let name = format!("oi@{VENUES}");
+    let served = [Other { market: &name, open: &oi, high: &oi, low: &oi, close: &oi, volume: &nan, buy: &nan }];
+    let (words, details) = state_words(&c, &SWING, &served);
+    assert!(words[3].starts_with("Leverage-led"), "{words:?}");
+    assert!(details[3].starts_with("OI +"), "{details:?}");
+}
+
+#[test]
+fn marketstate_wants_only_what_the_boards_panes_read() {
+    let k = columns(&candles());
+    let bars = Bars { time: &k.time, open: &k.open, high: &k.high, low: &k.low, close: &k.close, volume: &k.volume, buy: &[], others: &[] };
+    let wanted = |src: &str, inputs: &[f64]| run_frames(src, inputs, &bars, &Frames::NONE, 2).unwrap().wanted;
+    let mut day = wanted(source("marketstate"), &[]);
+    day.sort();
+    // The Day board's panes: funding 1h close OI-weighted, premium % average; open interest as the pane's own feed shares it.
+    let mut panes = [wanted(source("velofunding"), &[]), wanted(source("velopremium"), &[]), vec![format!("oi@{VENUES}")]].concat();
+    panes.sort();
+    assert_eq!(day, panes);
+    // The Swing board's daily chart has no premium pane: none read; funding under the 8 h average pane's name.
+    let mut swing = wanted(source("marketstate"), &SWING);
+    swing.sort();
+    let mut swing_panes = [wanted(source("velofunding"), &[1.0; 10]), vec![format!("oi@{VENUES}")]].concat();
+    swing_panes.sort();
+    assert_eq!(swing, swing_panes);
+}
+
+#[test]
+fn marketstate_compiles() {
+    let c = candles();
+    let k = columns(&c);
+    let bars = Bars { time: &k.time, open: &k.open, high: &k.high, low: &k.low, close: &k.close, volume: &k.volume, buy: &[], others: &[] };
+    let out = run_frames(source("marketstate"), &[1.0], &bars, &Frames::NONE, 2).unwrap_or_else(|e| panic!("{e}"));
+    assert!(out.table.is_some());
 }

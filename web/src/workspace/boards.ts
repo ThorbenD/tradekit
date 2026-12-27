@@ -41,11 +41,14 @@ const LIQUIDATIONS = 'fx-tradoor.veloliquidations';
 const WAVETREND = 'fx-tradoor.wavetrendmtf';
 const SUPERTREND = 'supertrend:10:3';
 const MACD = 'macd:12:26:9';
-/** The day's profile, unshaded, with yesterday's levels, the standing and naked POCs. */
-const SVP_DAY = 'svp:0:10:800:70:30:0:0:1:1:1:0:1:1';
+/** The day's profile, unshaded, with yesterday's levels and naked POCs; where price stands is Market State's Zone. */
+const SVP_DAY = 'svp:0:10:800:70:30:0:0:1:0:1:0:1:1';
 /** HTF Levels, ticked in order: previous day H/L, previous week H/L, daily, weekly and monthly open. The Day board keeps the day's; the week's are the Swing board's. */
 const HTF_SWING = 'fx-tradoor.htflevels:0:1:0:1:1';
 const HTF_DAY = 'fx-tradoor.htflevels:1:0:1:0:0';
+/** Market State, two lines of two words (fits a phone); the Day board's defaults; the Swing board's daily chart with its own trend, a 3 day window and 30 days of funding. */
+const STATE_DAY = 'fx-tradoor.marketstate:0:1';
+const STATE_SWING = 'fx-tradoor.marketstate:1:1:0:200:10:3:20:2:1.5:20:120:1:10:0.05:3:30';
 /** The trend filter: the 200 EMA of the chart's own timeframe. */
 const EMA200 = 'ema:200';
 /** Week and month (bits 2 and 4) with last of each: the day, quarter and year crowd a daily chart's scale. */
@@ -70,7 +73,7 @@ export const BOARDS: readonly Board[] = [
     name: 'Swing BTC',
     note: 'The day over open interest, funding and WaveTrend, with its levels and liquidation zones; four hours beside it with premium, liquidations and RSI',
     build: () => {
-      const daily = chart('1d', [EMA200, VWAP_LEVELS, 'vpvr:800:70:24', 'liqmap:5', OI, FUNDING_8H_AVG, WAVETREND, HTF_SWING], { legendShut: false, phoneFold: SWING_PHONE, paneWeights: 'price:4,oi:1,fx0:0.8,fx1:1' });
+      const daily = chart('1d', [EMA200, VWAP_LEVELS, 'vpvr:800:70:24', 'liqmap:5', OI, FUNDING_8H_AVG, WAVETREND, HTF_SWING, STATE_SWING], { legendShut: false, phoneFold: SWING_PHONE, paneWeights: 'price:4,oi:1,fx0:0.8,fx1:1' });
       const four = chart('4h', [EMA200, SUPERTREND, PREMIUM, LIQUIDATIONS, WAVETREND, 'rsi:14', MACD], { hidden: `ribbon,liquidations,${MACD}`, paneWeights: 'price:3,fx0:0.8,fx1:0.8,fx2:1,pct:0.7,macd:0.7' });
       return { root: split('row', [0.62, 0.38], [cell(daily), cell(four)]), panels: byId(daily, four) };
     },
@@ -82,7 +85,7 @@ export const BOARDS: readonly Board[] = [
     name: 'Day BTC',
     note: 'Fifteen minutes on the order book heatmap, sessions and their profiles, over open interest, funding, premium, liquidations and WaveTrend; a five-minute footprint and the hour beside it',
     build: () => {
-      const main = chart('15m', [SVP_DAY, 'vwap:0:0', 'liqmap:1', OI, FUNDING, PREMIUM, LIQUIDATIONS, WAVETREND, HTF_DAY], { phoneFold: DAY_PHONE, paneWeights: 'price:5,oi:1,fx0:0.7,fx1:0.7,fx2:0.8,fx3:1' });
+      const main = chart('15m', [SVP_DAY, 'vwap:0:0', 'liqmap:1', OI, FUNDING, PREMIUM, LIQUIDATIONS, WAVETREND, HTF_DAY, STATE_DAY], { phoneFold: DAY_PHONE, paneWeights: 'price:5,oi:1,fx0:0.7,fx1:0.7,fx2:0.8,fx3:1' });
       const footprint = chart('5m', [], { footprint: true, footprintProfile: true, footprintValueArea: true });
       const hour = chart('1h', [EMA200, SUPERTREND, WAVETREND], { paneWeights: 'price:3,fx0:1' });
       return { root: split('row', [0.58, 0.42], [cell(main), split('column', [0.6, 0.4], [cell(footprint), cell(hour)])]), panels: byId(main, footprint, hour) };
