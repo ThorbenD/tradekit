@@ -6,8 +6,7 @@
  */
 import { assert, assertEquals, assertMatch } from 'jsr:@std/assert';
 import { DEFAULT_GUARDS, type OrderRequest } from '../protocol.ts';
-import { GONE, json, movedOf, refusal, signedQuery, unmoved } from './bingx-api.ts';
-import { readFunding, readPerps, readSpots } from './bingx.ts';
+import { signedQuery } from './bingx-api.ts';
 import { rig, type Rig } from './cex.harness.ts';
 import { unanswered } from './common.ts';
 import { Pace } from './pace.ts';
@@ -31,15 +30,15 @@ test('what is sent is signed sorted and as it reads, and encoded only after', as
   const many = await signedQuery({ k: 'key', s: 'secret' }, { batchOrders: '[{"symbol":"BTC-USDT","quantity":0.0100}]' }, 1724285700000);
   assert(many.startsWith('batchOrders=%5B%7B%22symbol%22%3A%22BTC-USDT%22%2C%22quantity%22%3A0.0100%7D%5D&timestamp='), many);
   assert(many.endsWith('signature=215eb30db7943718b43d129283716f4b17616533ac9ff618ad02506e4a16e4a4'));
-  // Digit for digit: a number written again by JavaScript could lose its last zeros, and BingX its match.
-  assertEquals(json([{ symbol: 'BTC-USDT', quantity: '0.0100', price: '44000.0', clientOrderId: 'td1' }]), '[{"symbol":"BTC-USDT","quantity":0.0100,"price":44000.0,"clientOrderId":"td1"}]');
 });
 
 test('its markets: those open to the API, and stocks and metals by names no coin has', () => {
   const row = { symbol: 'BTC-USDT', currency: 'USDT', status: 1, apiStateOpen: 'true', pricePrecision: 1, quantityPrecision: 4, tradeMinQuantity: 0.0001, tradeMinUSDT: 2 };
-  const list = readPerps([row, { ...row, symbol: '1000PEPE-USDT', pricePrecision: 7, quantityPrecision: 0, tradeMinQuantity: 400 }, { ...row, symbol: 'NCSKTSLA2USD-USDT', pricePrecision: 2 }, { ...row, symbol: 'X-USDT', apiStateOpen: 'false' }, { ...row, symbol: 'Y-USDT', status: 25 }, { ...row, symbol: 'BTC-USDC', currency: 'USDC' }]);
-  assertEquals(list.map((m) => [m.coin, m.tick, m.step, m.minQty]), [['BTC', 0.1, 0.0001, 0.0001], ['1000PEPE', 1e-7, 1, 400], ['NCSKTSLA2USD', 0.01, 0.0001, 0.0001], ['BTC-USDC', 0.1, 0.0001, 0.0001]]);
-  assertEquals(readSpots([{ symbol: 'BTC-USDT', status: 1, apiStateBuy: true, apiStateSell: true, tickSize: 0.01, stepSize: 0.000001, minQty: 0.00002, minNotional: 1 }, { symbol: 'BTC-USDC', status: 1, apiStateBuy: true, apiStateSell: true, tickSize: 1, stepSize: 1 }]).map((m) => [m.coin, m.symbol, m.szDecimals, m.pxDecimals]), [['BTC/USDT', 'BTC-USDT', 6, 2]]);
+  const { hub } = rig('bingx');
+  hub.listed([row, { ...row, symbol: '1000PEPE-USDT', pricePrecision: 7, quantityPrecision: 0, tradeMinQuantity: 400 }, { ...row, symbol: 'NCSKTSLA2USD-USDT', pricePrecision: 2 }, { ...row, symbol: 'X-USDT', apiStateOpen: 'false' }, { ...row, symbol: 'Y-USDT', status: 25 }, { ...row, symbol: 'BTC-USDC', currency: 'USDC' }], false);
+  assertEquals([...hub.bySymbol.values()].map((m: any) => [m.coin, m.pxDecimals, m.szDecimals]), [['BTC', 1, 4], ['1000PEPE', 7, 0], ['NCSKTSLA2USD', 2, 4], ['BTC-USDC', 1, 4]]);
+  hub.listed([{ symbol: 'BTC-USDT', status: 1, apiStateBuy: true, apiStateSell: true, tickSize: 0.01, stepSize: 0.000001, minQty: 0.00002, minNotional: 1 }, { symbol: 'BTC-USDC', status: 1, apiStateBuy: true, apiStateSell: true, tickSize: 1, stepSize: 1 }], true);
+  assertEquals([...hub.spotBySymbol.values()].map((m: any) => [m.coin, m.pxDecimals, m.szDecimals]), [['BTC/USDT', 2, 6]]);
 });
 
 test('an entry’s TP / SL goes with it, at the mark price', async () => {
@@ -122,16 +121,6 @@ test('an order filled in part is moved in two steps, and the new one is for what
   r.order({ ...rest, filled: 0.004 });
   assertEquals(await r.c.move(r.state().orders[0]!, 44_100), null);
   assertEquals(r.asked().map((s) => [s.rows[0].orderId, s.rows[0].quantity]), [['1', undefined], [undefined, '0.0040']]);
-});
-
-test('either of the two shapes its pages show a move’s answer in is read', () => {
-  const ok = movedOf({ error: null, result: { cancelResult: { code: 0, msg: '', result: true }, openResult: { code: 0, msg: '', result: true }, orderOpenResponse: { orderId: '9' }, orderCancelResponse: { orderId: '8', executedQty: '0.5' } } });
-  assertEquals([ok.off, ok.on, ok.id, ok.why], [true, true, '9', null]);
-  assertEquals(movedOf({ error: null, result: { cancelResult: 'true', replaceResult: 'true', newOrderResponse: { orderId: '9' } } }).on, true);
-  const none = movedOf({ error: null, result: {} });
-  assert(!none.on && unanswered(none.why!), 'an answer that says nothing leaves it open');
-  const gone = movedOf({ error: refusal({ code: 109421, msg: 'order not exist' }), result: null });
-  assertEquals([gone.off, unmoved(gone)], [false, GONE]);
 });
 
 test('a fill on the stream is counted once, though the list tells it again', async () => {
@@ -284,10 +273,4 @@ test('spot: an order filled in part is moved in two steps, the new one for what 
   r.order({ ...rest, spot: true, filled: 0.004 });
   assertEquals(await r.c.move(r.state().orders[0]!, 44_100), null);
   assertEquals(r.asked().map((s) => [s.rows[0].orderId, Number(s.rows[0].quantity ?? 0)]), [['1', 0], [undefined, 0.004]]);
-});
-
-test('funding is what each settlement paid', () => {
-  const coinOf = (s: string) => (s === 'BTC-USDT' ? 'BTC' : undefined);
-  assertEquals(readFunding({ symbol: 'BTC-USDT', incomeType: 'FUNDING_FEE', income: '-0.12', time: 5 }, coinOf), { coin: 'BTC', time: 5, amount: -0.12, rate: NaN, size: 0 });
-  assertEquals(readFunding({ symbol: 'BTC-USDT', incomeType: 'REALIZED_PNL', income: '3', time: 5 }, coinOf), null);
 });

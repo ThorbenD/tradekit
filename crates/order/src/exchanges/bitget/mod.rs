@@ -156,7 +156,7 @@ impl Exchange for Bitget {
         })
     }
 
-    fn login_refusal(&self, code: f64, said: &str) -> String {
+    fn login_refusal(&self, code: f64, said: &str, _spot: bool) -> String {
         words::login(&crate::figures::print(code), said)
     }
 

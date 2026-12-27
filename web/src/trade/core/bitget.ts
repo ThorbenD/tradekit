@@ -17,7 +17,7 @@ async function open(conn: CoreConn, again = false): Promise<WebSocket> {
   const ws = await hub.reach.socket(`${HOSTS[hub.network].ws}/private`, { env: hub.env }, !!conn.ref.bound);
   let code = '';
   try {
-    return await loggedIn(ws, 'Bitget', await login(await conn.creds(true), hub.reach.now(), unit), (m) => (String((code = String(m.code ?? '')) && m.event) === 'login' && code === '0' ? null : m.event === 'error' ? hub.core.look({ of: 'words', code: Number(m.code), text: m.msg ?? '' }) : undefined));
+    return await loggedIn(ws, 'Bitget', await login(await conn.creds(true), hub.reach.now(), unit), (m) => (String((code = String(m.code ?? '')) && m.event) === 'login' && code === '0' ? null : m.event === 'error' ? hub.words(m.code, m.msg) : undefined));
   } catch (e) {
     ws.close();
     if (again || !code || code === NO_SUCH_KEY) throw e;
@@ -63,6 +63,23 @@ export const BITGET: Exchange = {
     // Signed, and so sent, sorted and unencoded.
     const plain = [...new URLSearchParams(query)].sort(([a], [b]) => (a < b ? -1 : 1)).map((kv) => kv.join('=')).join('&');
     return { query: plain, headers: await signedHeaders(c, conn.hub.reach.now(), `${method}${path}${plain && '?'}${plain}${body}`) };
+  },
+
+  /** Taken once a login signed with it goes through and shows its unified account: a key of a classic one logs in and has none to show. */
+  async tries(conn) {
+    const ws = await open(conn);
+    const no = await new Promise<string | null>((done) => {
+      const timer = setTimeout(() => done('Bitget showed no unified account for this key: switch the account to UTA on Bitget'), 8_000);
+      ws.onmessage = ({ data }) => {
+        const m = String(data).startsWith('{') ? JSON.parse(String(data)) : null;
+        const said = m?.arg?.topic === 'account' && Array.isArray(m.data) ? null : m?.event === 'error' ? `Bitget refused the account's stream: ${m.msg ?? m.code} — is the account on UTA?` : undefined;
+        if (said !== undefined) (clearTimeout(timer), done(said));
+      };
+      ws.send(JSON.stringify({ op: 'subscribe', args: [{ instType: 'UTA', topic: 'account' }] }));
+    });
+    ws.close();
+    if (no) throw new Error(no);
+    return 0;
   },
 
   /** The core names the category and the topic in one. */

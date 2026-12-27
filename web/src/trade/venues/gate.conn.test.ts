@@ -8,7 +8,6 @@ import { assert, assertEquals } from 'jsr:@std/assert';
 import { PARTNER } from '../partner.ts';
 import { DEFAULT_GUARDS, type OpenOrder, type OrderRequest } from '../protocol.ts';
 import { gate as conn, REF, type Asked as Rest } from './gate.harness.ts';
-import { refusal } from './gate.ts';
 
 // Timers the connection keeps (its throttled notices, a request's timeout) outlive a test by design.
 const test = (name: string, fn: () => Promise<void> | void) => Deno.test({ name, fn, sanitizeOps: false, sanitizeResources: false });
@@ -379,7 +378,7 @@ test('Gate has a stop tradoor was not told of: read, and moved', async () => {
   const { c, rest } = conn({ lists: { '/accounts': ACCOUNT, '/positions': [POSITION], '/price_orders': [STOP] } });
   await c.readAccount();
   const read = c.rest;
-  c.rest = async (method: string, path: string, params: any, json: any) => (method === 'POST' ? { error: refusal('AUTO_USER_EXIST_POSITION_ORDER', 'user exist close position order rule:2'), data: null } : read(method, path, params, json));
+  c.rest = async (method: string, path: string, params: any, json: any) => (method === 'POST' ? { error: 'Gate has one for the whole position already', data: null } : read(method, path, params, json));
   assertEquals(await c.exits('BTC', null, 44_200), null);
   assertEquals(rest.filter((r) => r.method === 'PUT').map((r) => r.path), ['/price_orders/amend/77']);
 });

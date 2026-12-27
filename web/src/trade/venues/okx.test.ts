@@ -5,9 +5,7 @@
  */
 import { assert, assertEquals, assertMatch } from 'jsr:@std/assert';
 import { DEFAULT_GUARDS, type OrderRequest } from '../protocol.ts';
-import { onCore } from '../core/checks.ts';
 import { rig, type Rig } from './cex.harness.ts';
-import { readFunding, readMarkets } from './okx.ts';
 import { login, signedHeaders } from './okx-api.ts';
 import { hmac256b64 } from './rest.ts';
 
@@ -27,16 +25,24 @@ test('the time, the method, the path with its query and the body are signed', as
 
 test('a contract may be a hundredth of a coin or a thousand of them: tradoor counts coins', async () => {
   const s = { instType: 'SWAP', state: 'live', settleCcy: 'USDT', ctType: 'linear', ctMult: '1', tickSz: '0.00001', lever: '50' };
-  const [doge] = readMarkets([{ ...s, instId: 'DOGE-USDT-SWAP', instIdCode: 5, ctVal: '1000', lotSz: '0.01', minSz: '0.01' }], false);
-  assertEquals([doge!.step, doge!.minQty, doge!.szDecimals, doge!.lot], [10, 10, 0, 1000]);
   const r = rig('okx');
-  await r.c.place(req({ size: 0.0129 }));
-  assertEquals(r.asked()[0]!.rows[0].sz, '1.29');
+  r.hub.listed([{ ...s, instId: 'DOGE-USDT-SWAP', instIdCode: 5, ctVal: '1000', lotSz: '0.01', minSz: '0.01' }], false);
+  assertEquals([r.hub.markets.get('DOGE').szDecimals, r.hub.markets.get('DOGE').pxDecimals], [0, 5]);
+  r.hub.books = { DOGE: { bid: 0.2, ask: 0.20001 } };
+  await r.c.place(req({ coin: 'DOGE', size: 12_345, price: 0.19 }));
+  assertEquals(r.asked()[0]!.rows[0].sz, '12.34');
+  assertMatch((await r.c.place(req({ coin: 'DOGE', size: 9, price: 0.19 })))!, /DOGE/);
+  assertEquals(r.asked().length, 1);
+  const b = rig('okx');
+  await b.c.place(req({ size: 0.0129 }));
+  assertEquals(b.asked()[0]!.rows[0].sz, '1.29');
 });
 
 test('coin-margined and dated contracts, and other quotes, are not listed', () => {
   const s = { instId: 'BTC-USDT-SWAP', instIdCode: 1, state: 'live', settleCcy: 'USDT', ctType: 'linear', ctVal: '0.01', lotSz: '1', minSz: '1', tickSz: '0.1', lever: '100' };
-  assertEquals(readMarkets([s, { ...s, settleCcy: 'BTC', ctType: 'inverse' }, { ...s, settleCcy: 'USDC' }, { ...s, state: 'suspend' }], false).length, 1);
+  const { hub } = rig('okx');
+  hub.listed([s, ...[{ settleCcy: 'BTC', ctType: 'inverse' }, { settleCcy: 'USDC' }, { state: 'suspend' }].map((o, i) => ({ ...s, instId: `NO${i}-USDT-SWAP`, ...o }))], false);
+  assertEquals([...hub.bySymbol.keys()], ['BTC']);
 });
 
 test('a TP and a SL set together are one order, closing all of the position', async () => {
@@ -173,28 +179,6 @@ test('a fill on the order’s own message: contracts to coins, the fee above zer
   r.c.hear({ arg: { channel: 'orders' }, data: [o] });
   assertEquals(r.state().fills.map((f) => [f.size, f.dir, f.pnl, f.fee, f.crossed, f.cloid]), [[0.004, 'Close Long', 1.2, 0.108, false, 'td1']]);
   assertEquals(r.state().orders[0]!.size, 0.006);
-});
-
-test('funding: a bill of its kind, in coins', () => {
-  const of = (s: string) => (s === 'BTC-USDT-SWAP' ? { coin: 'BTC', lot: 0.01 } : undefined);
-  assertEquals(readFunding({ instId: 'BTC-USDT-SWAP', type: '8', balChg: '-0.375', sz: '2', ts: '1700000000000' }, of), { coin: 'BTC', time: 1_700_000_000_000, amount: -0.375, rate: NaN, size: 0.02 });
-  assertEquals(readFunding({ instId: 'BTC-USDT-SWAP', type: '2', balChg: '-1', sz: '2', ts: '1' }, of), null);
-});
-
-test('two lists of positions on their way at once that differ: one more is read, and only then', () => {
-  // The core's own is in crates/order/src/ledger.rs.
-  if (onCore('okx')) return;
-  const { c } = rig('okx') as any;
-  let read = 0;
-  c.refresh = () => read++;
-  const of = (size: number): any => [['p1', { coin: 'BTC', size, side: 'long', entry: 45_000, value: 0, pnl: 0, roe: 0, liquidation: null, leverage: 10, cross: true, margin: 0, funding: 0 }]];
-  c.hold(of(0.03), { asked: c.asking() });
-  const [a, b] = [c.asking(), c.asking()];
-  c.hold(of(0.03), { asked: a });
-  c.hold(of(0.02), { asked: b });
-  assertEquals(read, 1);
-  c.hold(of(0.01), { asked: c.asking() });
-  assertEquals(read, 1);
 });
 
 test('an entry waiting for its line does not go once the kill switch was pressed', async () => {

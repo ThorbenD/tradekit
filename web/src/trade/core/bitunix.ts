@@ -7,7 +7,7 @@
 import { HOSTS, login, signedHeaders } from '../venues/bitunix-api';
 import { num } from '../venues/common';
 import { Feed, Line, loggedIn } from '../venues/reach';
-import type { Exchange } from './hub';
+import { KEY_REFUSED, type Exchange } from './hub';
 
 /** News of a channel goes to the core as it came; an answer to a ping, a login or a subscription is read here. */
 const news = (to: (raw: string) => void) => (raw: string) => raw.includes('"ch"') && (to(raw), true);
@@ -42,7 +42,7 @@ export const BITUNIX: Exchange = {
       open: async () => {
         const c = await conn.creds(true);
         const ws = await hub.reach.socket(HOSTS.account, { env: hub.env });
-        const no = (m: any) => hub.core.look({ of: 'words', code: num(m.data?.code ?? m.code), text: String(m.data?.msg ?? m.msg ?? '') });
+        const no = (m: any) => hub.words(m.data?.code ?? m.code, m.data?.msg ?? m.msg);
         return loggedIn(ws, 'Bitunix', await login(c, hub.reach.now()), (m) => (m.op !== 'login' ? undefined : m.data?.result === false || num(m.code) ? no(m) : null));
       },
       ping: PING,
@@ -63,6 +63,16 @@ export const BITUNIX: Exchange = {
   async sign(conn, { query, body, quiet }) {
     const read = [...new URLSearchParams(query)].flat().join('');
     return { headers: await signedHeaders(await conn.creds(quiet), read, body, conn.hub.reach.now()) };
+  },
+
+  /** Let read the account and trade futures. */
+  async tries(conn) {
+    const { no } = await conn.once('GET', '/api/v1/futures/account', 'marginCoin=USDT');
+    if (no) throw new Error(no);
+    // An order that is not there cancelled: a key that may only read is refused here, not on the first real one.
+    const test = await conn.once('POST', '/api/v1/futures/trade/cancel_orders', '', '{"orderList":[{"orderId":"1"}],"symbol":"BTCUSDT"}');
+    if (test.no && KEY_REFUSED.test(test.no)) throw new Error(test.no);
+    return 0;
   },
 
   frame: () => Promise.reject(new Error('Bitunix takes nothing over a line')),

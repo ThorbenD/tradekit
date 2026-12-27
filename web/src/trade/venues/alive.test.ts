@@ -9,13 +9,9 @@ import './alone.ts';
 import { assert, assertEquals, assertMatch } from 'jsr:@std/assert';
 import { FakeTime } from 'jsr:@std/testing@1/time';
 import { wake } from '../../engine/reach.ts';
-import type { AccountRef } from '../protocol.ts';
-import { alive, WAKE_MS } from './alive.ts';
-import { BitgetConn, BitgetHub } from './bitget.ts';
-import { GateConn, GateHub } from './gate.ts';
-import { HlHub } from './hl.ts';
-import { LighterHub } from './lighter.ts';
-import { Feed, Line } from './reach.ts';
+import { compiled, OWN } from '../core/checks.ts';
+import { CoreHub } from '../core/hub.ts';
+import { Feed, Line, WAKE_MS } from './reach.ts';
 
 const test = (name: string, fn: () => Promise<void> | void) => Deno.test({ name: `alive: ${name}`, fn, sanitizeOps: false, sanitizeResources: false });
 
@@ -82,127 +78,65 @@ async function pass(time: FakeTime, ms: number) {
 }
 const PONG = (m: string) => (m === 'ping' ? 'pong' : undefined);
 
-test('a line that answers as the page wakes is kept, one that does not has its close run at once', async () => {
-  const time = new FakeTime();
-  try {
-    await on(PONG, async () => {
-      const s = new Sock();
-      let ended = 0;
-      s.onclose = () => ended++;
-      alive(s as unknown as WebSocket, 5_000, () => s.send('ping'), (raw) => raw === 'pong');
-      wake();
-      await pass(time, WAKE_MS + 100);
-      assertEquals([s.readyState, ended], [1, 0]);
-      s.dead = true;
-      wake();
-      // What waited here since before the page slept is no answer.
-      s.say({ price: 'old' });
-      await pass(time, WAKE_MS - 100);
-      assertEquals(ended, 0);
-      await pass(time, 200);
-      assertEquals([s.readyState, ended], [2, 1]);
-      const sent = s.sent.length;
-      wake();
-      await pass(time, 60_000);
-      assertEquals([s.sent.length, ended], [sent, 1], 'an ended line is asked nothing more');
-    });
-  } finally {
-    time.restore();
-  }
-});
-
-test('a line gone silent with nobody waking is ended too; a quiet one that answers its pings is not', async () => {
-  const time = new FakeTime();
-  try {
-    await on(PONG, async () => {
-      const s = new Sock();
-      let ended = 0;
-      s.onclose = () => ended++;
-      alive(s as unknown as WebSocket, 5_000, () => s.send('ping'), (raw) => raw === 'pong');
-      await pass(time, 120_000);
-      assertEquals(ended, 0);
-      s.dead = true;
-      await pass(time, 20_000);
-      assertEquals(ended, 1);
-    });
-  } finally {
-    time.restore();
-  }
-});
-
 const env = { say() {}, auth: () => ({}), activity: () => () => {}, secret: async () => new TextEncoder().encode('{"k":"k","s":"s","p":"p"}') } as any;
-const HUBS: [string, () => any, (m: string) => unknown][] = [
-  ['Bitget', () => new BitgetHub('mainnet', env), PONG],
-  ['Gate', () => new GateHub('mainnet', env), (m) => (m.includes('futures.ping') ? { channel: 'futures.pong' } : undefined)],
-  ["Gate's spot", () => { const h = new GateHub('mainnet', env) as any; h.spot.followed = new Set(['BTC']); h.spot.books = h.books; return h.spot; }, (m) => (m.includes('spot.ping') ? { channel: 'spot.pong' } : undefined)],
-  ['Hyperliquid', () => new HlHub('mainnet', env, async () => null as never), (m) => (m.includes('"ping"') ? { channel: 'pong' } : undefined)],
-  ['Lighter', () => new LighterHub('mainnet', env, async () => () => ({})), (m) => (m.includes('"ping"') ? { type: 'pong' } : undefined)],
+/** Each exchange, and how it answers a ping on its lines of prices. */
+const FEEDS: [string, (m: string) => unknown][] = [
+  ['binance', (m) => (m.includes('LIST_SUBSCRIPTIONS') ? { result: [], id: 1 } : undefined)],
+  ['bybit', (m) => (m.includes('"ping"') ? { op: 'pong' } : undefined)],
+  ['okx', PONG],
+  ['bingx', (m) => (m === 'Ping' ? 'Pong' : m.includes('"ping"') ? { pong: 'td' } : undefined)],
+  ['bitunix', (m) => (m.includes('"ping"') ? { op: 'ping', pong: 1 } : undefined)],
+  ['bitget', PONG],
+  ['gate', (m) => (m.includes('futures.ping') ? { channel: 'futures.pong' } : m.includes('spot.ping') ? { channel: 'spot.pong' } : undefined)],
+  ['hyperliquid', (m) => (m.includes('"ping"') ? { channel: 'pong' } : undefined)],
+  ['lighter', (m) => (m.includes('"ping"') ? { type: 'pong' } : undefined)],
 ];
-for (const [name, make, answer] of HUBS)
-  test(`${name}: prices from a dead line are dropped and a new one opened; a live one stays`, async () => {
+for (const [name, answer] of FEEDS)
+  test(`${name}: a dead line of prices is told to the core and a new one opened; a live one stays`, async () => {
     const time = new FakeTime();
+    const hub = new CoreHub(OWN[name]!, 'mainnet', env) as any;
+    hub.open(compiled());
     try {
       await on(answer, async () => {
-        const hub = make();
-        void hub.connect();
-        await time.tickAsync(1);
-        assertEquals(Sock.opened.length, 1);
-        hub.books.BTC = { bid: 49_660.1, ask: 49_660.2 };
-        wake();
-        await pass(time, WAKE_MS + 100);
-        assertEquals([Sock.opened.length, hub.books.BTC?.bid], [1, 49_660.1], 'it answered: kept');
-        Sock.opened[0]!.dead = true;
-        wake();
-        await pass(time, WAKE_MS + 100);
-        assertEquals(hub.books.BTC, undefined, 'an old price is none');
-        await pass(time, 1_100);
-        assertEquals(Sock.opened.length, 2);
-        // The dead one's own close, whenever the browser gets to it, ends nothing of the new.
-        Sock.opened[0]!.onclose?.();
-        await pass(time, 30_000);
-        assertEquals([Sock.opened.length, hub.ws === Sock.opened[1]], [2, true]);
-        hub.closed = true;
+        hub.reach.stream = async (url: string) => new Sock(url);
+        const gone: unknown[] = [];
+        const tell = hub.core.tell.bind(hub.core);
+        hub.core.tell = (m: any) => (m.do === 'feedGone' && gone.push(m.line), tell(m));
+        for (const [i, f] of hub.feeds.entries()) {
+          Sock.opened = [];
+          gone.length = 0;
+          f.follow(new Set(['btcusdt@bookTicker']));
+          f.start();
+          await time.tickAsync(1);
+          assertEquals(Sock.opened.length, 1, `line ${i}`);
+          // As it opened: whatever was known from before is none.
+          gone.length = 0;
+          wake();
+          await pass(time, WAKE_MS + 100);
+          assertEquals([Sock.opened.length, gone], [1, []], `line ${i} answered: kept`);
+          Sock.opened[0]!.dead = true;
+          wake();
+          await pass(time, WAKE_MS + 100);
+          // Binance's second line has the marks alone: the last known stays until the next.
+          assertEquals(gone, name === 'binance' && i === 1 ? [] : [i], 'an old price is none');
+          await pass(time, 1_100);
+          assertEquals([Sock.opened.length, f.live], [2, true]);
+          // The dead one's own close, whenever the browser gets to it, ends nothing of the new.
+          Sock.opened[0]!.onclose?.();
+          await pass(time, 30_000);
+          assertEquals([Sock.opened.length, f.live], [2, true]);
+          f.stop();
+        }
       });
     } finally {
+      hub.close();
       time.restore();
     }
   });
 
-const REF = { id: 'a', network: 'mainnet', owner: 'k', label: 'One', mode: 'trade', agent: 'k' };
-const ACCOUNTS: [string, () => any, (m: string) => unknown][] = [
-  ['Bitget', () => new BitgetConn({ ...REF, venue: 'bitget' } as unknown as AccountRef, Object.assign(new BitgetHub('mainnet', env), { usdc: 'none' }) as never), (m) => (m === 'ping' ? 'pong' : m.includes('"login"') ? { event: 'login', code: '0' } : undefined)],
-  ['Gate', () => new GateConn({ ...REF, venue: 'gate' } as unknown as AccountRef, new GateHub('mainnet', env) as never), (m) => (m.includes('futures.ping') ? { channel: 'futures.pong' } : m.includes('futures.login') ? { header: { channel: 'futures.login', status: '200' }, data: { result: { uid: '1' } } } : undefined)],
-];
-for (const [name, make, answer] of ACCOUNTS)
-  test(`${name}: an order waiting on an account's dead line is told to be checked, and the line opened again`, () =>
-    on(answer, async () => {
-      const c = make();
-      c.stopped = false;
-      c.rest = async () => ({ error: null, data: [] });
-      await c.connect();
-      const [one] = Sock.opened;
-      assert(c.ws === one);
-      const time = new FakeTime();
-      try {
-        const told: any[] = [];
-        c.waiting.set('1', (m: any) => told.push(m));
-        wake();
-        await pass(time, WAKE_MS + 100);
-        assertEquals([told.length, c.ws === one], [0, true]);
-        one!.dead = true;
-        wake();
-        await pass(time, WAKE_MS + 100);
-        assertEquals([told.length, c.ws, c.waiting.size], [1, null, 0]);
-        assertMatch(JSON.stringify(told[0]), /check the order before sending it again/);
-      } finally {
-        c.stopped = true;
-        time.restore();
-      }
-    }));
-
 const ping = { every: 15_000, text: 'ping', pong: (raw: string) => raw === 'pong' };
 
-test('Binance, Bybit, OKX, BingX, Bitunix: a line that answers is kept, a dead one opened again and its order told', async () => {
+test('an account\'s line that answers is kept; one gone silent or dead as the page wakes is opened again, and its order told', async () => {
   const time = new FakeTime();
   try {
     await on(PONG, async () => {
@@ -221,10 +155,16 @@ test('Binance, Bybit, OKX, BingX, Bitunix: a line that answers is kept, a dead o
       assertMatch((await a).lost, /check the order before sending it again/);
       assertEquals([Sock.opened.length, l.live, links.slice(2)], [2, true, ['closed', 'connecting', 'open']]);
       assertEquals(Sock.opened[1]!.sent.filter((m) => m !== 'ping'), [], 'and never sent again');
+      // Quiet for two minutes, and its pings answered: kept. Then silent, with nobody waking.
+      await pass(time, 120_000);
+      assertEquals(Sock.opened.length, 2);
+      Sock.opened[1]!.dead = true;
+      await pass(time, 60_000);
+      assertEquals([Sock.opened.length, l.live], [3, true]);
       l.stop();
       wake();
       await pass(time, 60_000);
-      assertEquals(Sock.opened.length, 2, 'one stopped stays so');
+      assertEquals(Sock.opened.length, 3, 'one stopped stays so');
     });
   } finally {
     time.restore();

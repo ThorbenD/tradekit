@@ -2,7 +2,6 @@
 // Hyperliquid's account side without a network: how an algo's own order is read back, and what is said as one closes.
 import './alone.ts';
 import { assertEquals, assertMatch } from 'jsr:@std/assert@1';
-import { onCore } from '../core/checks.ts';
 import { DEFAULT_GUARDS } from '../protocol.ts';
 import { hl, went } from './hl.harness.ts';
 
@@ -45,9 +44,9 @@ function holding(cancels: string[], left = 0, order?: (a: any) => ReturnType<typ
 test('a stop refused: the position is never said to be guarded when it is not, nor the one there before lost unsaid', async () => {
   const { c, sent } = holding([], 0, (a) => (a.orders[0].t.trigger ? went('order', [{ error: 'Invalid TP/SL price. asset=0' }]) : undefined));
   const no = await c.exits('BTC', null, 41_000);
-  // The core puts the new one on first: the one there before stays.
-  if (onCore('hyperliquid')) assertMatch(no, /the one at 40000 stays/), assertEquals(sent.map((a) => a.type), ['order']);
-  else assertMatch(no, /\(the BTC stop before it was already cancelled: set it again\)$/);
+  // The new one goes on first: the one there before stays.
+  assertMatch(no, /the one at 40000 stays/);
+  assertEquals(sent.map((a) => a.type), ['order']);
 });
 
 test('a stop moved is never off before the new one is on, and the old one goes only then', async () => {
@@ -76,4 +75,12 @@ test('the kill switch closes every position though an entry filled just before i
   const { c, sent } = holding([GONE]);
   assertEquals(await c.flatten(null, DEFAULT_GUARDS), null);
   assertEquals(sent.map((a) => a.type), ['cancel', 'order', 'cancel']);
+});
+
+test("an order's id is tradoor's own; a market order's says so, and no other order's does", () => {
+  const { c } = hl();
+  const [market, limit] = [true, false].map((m) => Array.from({ length: 300 }, () => c.childId('BTC', m) as string));
+  assertEquals(market!.filter((id) => !/^0x7d0a4d[0-9a-f]{26}$/.test(id)), []);
+  assertEquals(limit!.filter((id) => !/^0x7d0a(?!4d)[0-9a-f]{28}$/.test(id)), []);
+  assertEquals(new Set([...market!, ...limit!]).size, 600);
 });

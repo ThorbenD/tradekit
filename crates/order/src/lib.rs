@@ -15,9 +15,6 @@
 //! - `limits`, `grid`, `price`, `figures`: the sums an order's money hangs on.
 //! - `apart`, `moved`: what several exchanges have the same way of their own in.
 //! - `run`, `pace`, `json`, `digits`, `map`, `cell`, `time`, `words`, `kinds`: what they are made with.
-//!
-//! It is being moved here from the TypeScript in `web/src/trade`, an exchange
-//! at a time, and answers as that does until the last of it is gone.
 // Comparisons are the way round they are so that what is no number is refused, not let through.
 #![allow(clippy::neg_cmp_op_on_partial_ord)]
 

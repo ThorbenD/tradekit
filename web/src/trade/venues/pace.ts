@@ -2,7 +2,8 @@
  * An exchange that counts each kind of request by itself: so many of a kind a
  * second, first come first served, and none while the exchange has that kind
  * shut. A cancel then never waits behind a list, nor finds its door shut by
- * tradoor's own doing. BingX's and Bitunix's.
+ * tradoor's own doing. For the keys BingX's streams open with; the order
+ * core paces the rest itself.
  */
 export class Pace {
   private turns = new Map<string, number[]>();
@@ -32,7 +33,5 @@ export class Pace {
     this.shut.set(kind, until);
   }
 
-  wait = (until: number): string => askedLess(this.name, until);
+  wait = (until: number): string => `${this.name} asks for fewer requests of this kind: it takes them again in ${Math.max(1, Math.ceil((until - Date.now()) / 1000))} s`;
 }
-
-export const askedLess = (name: string, until: number): string => `${name} asks for fewer requests of this kind: it takes them again in ${Math.max(1, Math.ceil((until - Date.now()) / 1000))} s`;

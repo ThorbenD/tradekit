@@ -1,5 +1,5 @@
 //! What an algo is read from, and its arithmetic. How each one trades is tested on pretend exchanges, against the
-//! TypeScript ones: `web/src/trade/venues/cex.algos.test.ts`.
+//! page's own, which training runs: `web/src/trade/venues/cex.algos.test.ts`.
 
 use super::shot::split;
 use super::spec::{Spec, Way};

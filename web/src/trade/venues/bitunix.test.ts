@@ -6,16 +6,12 @@
  */
 import { assert, assertEquals, assertMatch } from 'jsr:@std/assert';
 import { DEFAULT_GUARDS, type OrderRequest } from '../protocol.ts';
-import { onCore } from '../core/checks.ts';
-import { login, loginRefusal, signedHeaders } from './bitunix-api.ts';
-import { readPairs } from './bitunix.ts';
+import { login, signedHeaders } from './bitunix-api.ts';
 import { rig, type Rig } from './cex.harness.ts';
 
 const test = (name: string, fn: () => Promise<void> | void) => Deno.test({ name: `bitunix: ${name}`, fn, sanitizeOps: false, sanitizeResources: false });
 const req = (o: Partial<OrderRequest>): OrderRequest => ({ coin: 'BTC', buy: true, size: 0.01, kind: 'limit', price: 44_000, guards: DEFAULT_GUARDS, ...o });
 const rest = { id: '1', cid: 'td1', buy: true, price: 44_000, size: 0.01, state: 'open' as const };
-/** Told by hand what the core has inside: held to the same by its own tests (crates/order, `ledger.rs`). */
-const inside = () => onCore('bitunix');
 const settle = (ms: number) => new Promise((r) => setTimeout(r, ms));
 /** Bitunix's answers to a kind of request, one after another, the last one kept; the harness's own for the rest. */
 const answers = (r: Rig, op: RegExp, list: any[]) => {
@@ -35,14 +31,6 @@ test('signed twice over the nonce, the time, the key and what is sent', async ()
   const h = await signedHeaders(c, 'id1uid200', '{"uid":"2899","arr":[{"id":1,"name":"maple"},{"id":2,"name":"lily"}]}', 1724285700000, '123456');
   assertEquals(h, { 'api-key': 'yourApiKey', nonce: '123456', timestamp: '1724285700000', sign: 'a67a326b6695840399c65556d7ac3fb9724fc23cd25f9d21ce57c29316ee6a8f' });
   assertEquals(((await login(c, 1724285700999, '123456')) as any).args[0], { apiKey: 'yourApiKey', timestamp: 1724285700, nonce: '123456', sign: '1988ccfbbe50e54686ede0a20155db9ac0650b8e7c37030c13bf149a6cdaadfb' });
-  // As its stream said it to a made-up key, 2026-12-24.
-  assertEquals(loginRefusal({ op: 'login', data: { msg: 'invalid params，Authorize: Token invalid', result: false } }), 'Bitunix does not know this API key');
-});
-
-test('its markets: those open to the API, by their symbol, with what the smallest order is worth now', () => {
-  const row = { symbol: '1000PEPEUSDT', base: 'PEPE', quote: 'USDT', minTradeVolume: '790', basePrecision: 0, quotePrecision: 7, maxLeverage: 75, priceProtectScope: '0.05', symbolStatus: 'OPEN', isApiSupported: true };
-  const list = readPairs([row, { ...row, symbol: 'TSLAUSDT', isApiSupported: false }, { ...row, symbol: 'BTCUSD', quote: 'USD' }, { ...row, symbol: '1000PEPEUSDC', quote: 'USDC' }], [{ symbol: '1000PEPEUSDT', lastPrice: '0.0040000' }]);
-  assertEquals(list.map((m) => [m.coin, m.tick, m.step, m.minQty, m.minUsd, m.band]), [['1000PEPE', 1e-7, 1, 790, 3.23, 0.05], ['1000PEPE-USDC', 1e-7, 1, 790, 0, 0.05]]);
 });
 
 test('one-way, an order says its side alone; in hedge mode, whether it opens or closes, and which position', async () => {
@@ -195,7 +183,6 @@ test('a fill is read from the list until it is there, and counted once', async (
   assertEquals(r.c.childState({ id: cid }).filled, 0.01);
   await settle(1600);
   assertEquals(r.state().fills.map((f) => [f.size, f.price, f.fee, f.crossed, f.dir, f.cloid]), [[0.01, 44_000, 0.088, false, 'Buy', cid]]);
-  if (!inside()) assertEquals(r.c.owed.size, 0);
 });
 
 test('a position told on the stream shows at once, at its last fill’s price', () => {
@@ -309,76 +296,4 @@ test('an entry asked again for being busy does not go once the kill switch was p
   assertMatch((await asked)!, /kill switch was pressed/);
   await over;
   assertEquals(r.asked().filter((s) => /trade\/place_order$/.test(s.op)).length, 1);
-});
-
-test('an order learnt to be over by asking about it is not brought back by a list that trails behind', () => {
-  if (inside()) return;
-  const r = rig('bitunix');
-  r.order({ id: '71', cid: 'td71', buy: true, price: 44_000, size: 0.01, state: 'open' });
-  const row = { id: '72', open: true, order: { ...r.state().orders[0]!, cloid: 'td72', status: 'new', statusTime: 0 } };
-  r.c.tell([row], { of: () => true, asked: r.c.asking() });
-  assertEquals(r.state().orders.some((o) => o.cloid === 'td72'), true);
-  r.c.tell([{ ...row, open: false, order: { ...row.order, size: 0, status: 'filled' } }], { of: () => false, asked: r.c.asking() });
-  assertEquals(r.state().orders.some((o) => o.cloid === 'td72'), false);
-  r.c.tell([row], { of: () => true, asked: r.c.asking() });
-  assertEquals(r.state().orders.some((o) => o.cloid === 'td72'), false);
-});
-
-test('what an algo’s order filled is counted from a list, though it was shown resting a moment before', () => {
-  if (inside()) return;
-  const r = rig('bitunix');
-  r.order({ id: '71', cid: 'td71', buy: true, price: 44_000, size: 0.01, state: 'open' });
-  const row = { id: '72', open: true, order: { ...r.state().orders[0]!, cloid: 'td72', status: 'new', statusTime: 0 } };
-  const child = { id: 'td72', coin: 'BTC', buy: true, size: 0.01, price: 44_000, tif: 'Alo', reduceOnly: false };
-  r.c.kids.add('td72');
-  r.c.tell([row], { of: () => true, asked: r.c.asking() });
-  assertEquals([r.c.childState(child).open, r.c.childState(child).filled], [true, 0]);
-  r.c.tell([{ ...row, open: false, order: { ...row.order, size: 0, status: 'filled' } }], { of: () => false, asked: r.c.asking() });
-  assertEquals([r.c.childState(child).open, r.c.childState(child).filled], [false, 0.01]);
-});
-
-test('an order that filled before any list showed it is not brought on by one from a moment before', () => {
-  if (inside()) return;
-  const r = rig('bitunix');
-  r.order({ id: '71', cid: 'td71', buy: true, price: 44_000, size: 0.01, state: 'open' });
-  const row = { id: '90', open: true, order: { ...r.state().orders[0]!, cloid: null, price: 44_300, status: 'new', statusTime: 0 } };
-  // A stop limit that fired: the stream says the order it became, and that it filled, before a list has it.
-  const push = (d: object) => r.c.hear({ ch: 'order', ts: 1, data: { event: 'UPDATE', orderId: '90', clientId: '', symbol: 'BTCUSDT', side: 'BUY', type: 'LIMIT', effect: 'GTC', qty: '0.01', price: '44300', dealAmount: '0', averagePrice: '0', orderStatus: 'NEW', ...d } });
-  push({});
-  const asked = r.c.asking();
-  push({ event: 'CLOSE', dealAmount: '0.01', averagePrice: '44300', orderStatus: 'FILLED' });
-  r.c.tell([row], { of: () => false, asked });
-  assertEquals(r.state().orders.some((o) => o.price === 44_300), false);
-  r.c.tell([row], { of: () => false, asked: r.c.asking() });
-  assertEquals(r.state().orders.some((o) => o.price === 44_300), false);
-});
-
-test('two lists asked for together that say an order differently: a third settles it', async () => {
-  if (inside()) return;
-  const r = rig('bitunix');
-  r.order({ id: '71', cid: 'td71', buy: true, price: 44_000, size: 0.01, state: 'open' });
-  await settle(2_100);
-  const at = (price: number) => ({ id: '71', open: true, order: { ...r.state().orders[0]!, price, status: 'new', statusTime: 0 } });
-  let again = 0;
-  const read = r.c.readOpen;
-  r.c.readOpen = (...a: any[]) => (again++, read.apply(r.c, a));
-  r.c.tell([at(44_100)], { of: () => true, asked: r.c.asking() });
-  r.c.tell([at(44_200)], { of: () => true, asked: r.c.asking() });
-  await settle(2_600);
-  assertEquals(again > 0, true);
-});
-
-test('with the line down, a list asked for just after one that showed a fill does not take the position back', async () => {
-  if (inside()) return;
-  const r = rig('bitunix');
-  const row = (qty: string) => r.c.held({ positionId: 'p1', symbol: 'BTCUSDT', side: 'LONG', qty, leverage: '10', marginMode: 'CROSS', margin: '45', unrealizedPNL: '0', funding: '0', avgOpenPrice: '45000', liqPrice: '40000' });
-  r.c.hold(row('0.01'), { asked: r.c.asking() });
-  await settle(2_100);
-  r.c.hold(row('0.02'), { asked: r.c.asking() });
-  r.c.hold(row('0.01'), { asked: r.c.asking() });
-  assertEquals(r.state().positions[0]!.size, 0.02);
-  await settle(2_100);
-  // Still so once the lists have caught up: it was sold.
-  r.c.hold(row('0.01'), { asked: r.c.asking() });
-  assertEquals(r.state().positions[0]!.size, 0.01);
 });

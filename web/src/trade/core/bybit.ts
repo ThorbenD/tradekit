@@ -3,7 +3,7 @@ import { PARTNER } from '../partner';
 import { num } from '../venues/common';
 import { HOSTS, login, ping, signedHeaders } from '../venues/bybit-api';
 import { Feed, Line, loggedIn } from '../venues/reach';
-import type { Exchange } from './hub';
+import { MAY_WITHDRAW, type Exchange } from './hub';
 
 /** News of a topic goes to the core as it came; an answer to a ping, a login or a subscription is read here. */
 const news = (to: (raw: string) => void) => (raw: string) => raw.includes('"topic"') && (to(raw), true);
@@ -42,7 +42,7 @@ export const BYBIT: Exchange = {
     const open = async (path: string, line: string) => {
       const ws = await hub.reach.socket(`${HOSTS[hub.network].ws}${path}`, { env: hub.env, line }, !!conn.ref.bound);
       try {
-        return await loggedIn(ws, 'Bybit', await login(await conn.creds(true), hub.reach.now()), (m) => (m.op !== 'auth' ? undefined : (m.success ?? m.retCode === 0) ? null : hub.core.look({ of: 'words', code: m.retCode, text: m.retMsg ?? m.ret_msg ?? '' })));
+        return await loggedIn(ws, 'Bybit', await login(await conn.creds(true), hub.reach.now()), (m) => (m.op !== 'auth' ? undefined : (m.success ?? m.retCode === 0) ? null : hub.words(m.retCode, m.retMsg ?? m.ret_msg)));
       } catch (e) {
         ws.close();
         throw e;
@@ -58,6 +58,19 @@ export const BYBIT: Exchange = {
   async sign(conn, { method, query, body, quiet }) {
     const c = await conn.creds(quiet);
     return { headers: await signedHeaders(c, conn.hub.reach.now(), query || body), ...(PARTNER.bybit && method === 'POST' ? { partner: { 'X-Referer': PARTNER.bybit } } : {}) };
+  },
+
+  /** A unified account's, let read and trade, and not withdraw. One bound to no IP address lasts 90 days. */
+  async tries(conn) {
+    const { no, got } = await conn.once('GET', '/v5/user/query-api');
+    if (no) throw new Error(no);
+    const k = got.result;
+    const may = (k.permissions ?? {}) as Record<string, string[]>;
+    if (num(k.uta) !== 1) throw new Error(conn.hub.words(10028));
+    if (num(k.readOnly) === 1 || !may.ContractTrade?.includes('Order') || !may.ContractTrade.includes('Position')) throw new Error(conn.hub.words(10005));
+    if (may.Wallet?.includes('Withdraw')) throw new Error(MAY_WITHDRAW);
+    const until = Date.parse(k.expiredAt ?? '');
+    return until > Date.now() ? until : 0;
   },
 
   frame: (id, op, params, { hub }) => `{"reqId":${JSON.stringify(id)},"header":${JSON.stringify({ 'X-BAPI-TIMESTAMP': String(hub.reach.now()), 'X-BAPI-RECV-WINDOW': '5000', ...(PARTNER.bybit ? { Referer: PARTNER.bybit } : {}) })},"op":${JSON.stringify(op)},"args":[${params}]}`,

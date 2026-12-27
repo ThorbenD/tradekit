@@ -58,8 +58,8 @@ pub trait Exchange {
     }
     fn best<'a>(&'a self, hub: &'a Hub, m: Rc<Market>) -> Soon<'a, Result<Best, String>>;
     fn candles<'a>(&'a self, hub: &'a Hub, m: Rc<Market>, tf: String, count: usize) -> Soon<'a, Result<Vec<Candle>, String>>;
-    /// Why it refused an account's login on a line, by its number for it or its words.
-    fn login_refusal(&self, code: f64, said: &str) -> String;
+    /// Why it refused an account's login or its key, by its number for it or its words; `spot`, on what spot goes over.
+    fn login_refusal(&self, code: f64, said: &str, spot: bool) -> String;
     /// Its own side of a new account.
     fn desk(&self) -> Box<dyn crate::account::Desk>;
     /// Its markets as its own listing has them, for the tests.

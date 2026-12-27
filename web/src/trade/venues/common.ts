@@ -4,7 +4,7 @@
  * there are), an account's connection on it, and the guards every order is
  * held to before it is signed.
  */
-import type { AccountRef, AccountState, AlgoSpec, AlgoState, Books, Fill, FromWorker, FundingPay, Guards, Link, MarketInfo, OpenOrder, OrderRequest, PastOrder, Position, ProtectAsk } from '../protocol';
+import type { AccountRef, AccountState, AlgoSpec, AlgoState, Books, FromWorker, FundingPay, Guards, Link, MarketInfo, OpenOrder, OrderRequest, PastOrder, ProtectAsk } from '../protocol';
 
 /** What the worker gives a venue. */
 export interface Env {
@@ -32,9 +32,9 @@ export interface Hub {
   follow(coins: string[], tickets: { account: string; coin: string }[], ladders: string[]): void;
   /** Coins an algorithm watches, followed beside the panels' own. */
   want(owner: string, coins: string[]): void;
-  /** The latest candles, oldest first: their start, prices and volume in dollars. */
-  candles(coin: string, tf: string, count: number): Promise<Candle[]>;
-  /** The best bid and ask now, asked of the exchange when the stream has none yet (where the venue can). */
+  /** Where its algorithms run here (`ChildConn`): the latest candles, oldest first, with their start, prices and volume in dollars. */
+  candles?(coin: string, tf: string, count: number): Promise<Candle[]>;
+  /** And the best bid and ask now, asked for when the stream has none yet. */
   best?(coin: string): Promise<{ bid: number; ask: number }>;
   /** On the order core, which runs its own algorithms: one of them stopped, by its id; and all of an account's, or everyone's. */
   algoStop?(id: string): Promise<void>;
@@ -64,6 +64,12 @@ export interface Conn {
   history(): Promise<PastOrder[]>;
   /** Funding paid and taken since a time, newest first; what the exchange keeps (Bitget 90 days, others more). */
   fundingHistory(since: number): Promise<FundingPay[]>;
+  /** An algorithm on the order core, which runs it itself: the reason it may not, or null. Absent, `Runner` runs it (algos.ts). */
+  algoStart?(spec: AlgoSpec, guards: Guards): Promise<string | null>;
+}
+
+/** One whose algorithms are run here, by `Runner` (algos.ts): training's paper account. */
+export interface ChildConn extends Conn {
   /** The smallest step a price may move at that price. */
   tick(coin: string, price: number): number;
   /** An algo's own orders, by tradoor's id for each: placed (several at once), changed, cancelled, and how each stands. */
@@ -79,8 +85,6 @@ export interface Conn {
    * `refused`, it would not say; `unanswered`, no word came.
    */
   childLook?(child: Child): Promise<Look>;
-  /** An algorithm on the order core, which runs it itself: the reason it may not, or null. Absent, `Runner` runs it (algos.ts). */
-  algoStart?(spec: AlgoSpec, guards: Guards): Promise<string | null>;
   /** A new id for a child order of that coin; `market`, for one to fill at once whatever the price. */
   childId(coin: string, market?: boolean): string;
 }
@@ -147,33 +151,6 @@ export interface ChildNow {
 export const emptyState = (): AccountState => ({ value: 0, marginUsed: 0, notional: 0, withdrawable: 0, positions: [], orders: [], fills: [], assetData: {}, at: 0 });
 
 /**
- * Whether an account's reads come through, told to the page each time that changes: figures never read are zeros
- * there, which is not what the account holds. One read before may miss two reads in a row unsaid, a moment's trouble
- * on the line; locked keys have the ticket's own word.
- */
-export class Reading {
-  private ever = false;
-  private misses = 0;
-  private told: string | null = null;
-  constructor(private say: (why: string | null) => void) {}
-
-  came(): void {
-    this.ever = true;
-    this.misses = 0;
-    this.tell(null);
-  }
-  failed(why: string): void {
-    if (/locked/.test(why) || (++this.misses < 3 && this.ever)) return;
-    this.tell(why || 'no answer came');
-  }
-  private tell(why: string | null) {
-    if (why === this.told) return;
-    this.told = why;
-    this.say(why);
-  }
-}
-
-/**
  * An error that leaves it open whether the exchange took the order: no answer came, or the exchange does not know
  * itself. Such an order is kept and looked for, as one placed, until the account shows it or the wait runs out:
  * sent again unseen, a TWAP slice or a chase's order whose answer was lost could fill twice.
@@ -183,17 +160,6 @@ export const unanswered = (no: string): boolean =>
   // "No answer … in 10 s" and "The connection closed", a gateway's 5xx ("Hyperliquid answered 502"), the browser's own
   // failed fetch (Chrome "Failed to fetch", Safari "Load failed" and "The network connection was lost", Firefox "NetworkError").
   /check the order before|could not be reached|did not answer|no answer|connection closed|answered 5\d\d|timed? ?out|failed to fetch|load failed|networkerror|network connection/i.test(no);
-
-/** Not an answer either way: worth asking again a little later. */
-export const notNow = (no: string): boolean => unanswered(no) || /locked|fewer requests|was not sent|nothing was sent|wait a (moment|minute|few seconds)|try again|too[ _]many[ _]requests|too frequent|rate limit/i.test(no);
-/** An exchange has no order by the name it was asked for, in tradoor's words or its own (BingX's spot says so in words alone, under a code for much else). */
-export const NO_SUCH = /no such order|order[^.]*(not exist|not found|cannot be found)/i;
-
-/** A move or a cancel refused as there is nothing to do it to: the order is over, or was never there. */
-export const ENDED = /no such order|too late|order.*(not exist|not found|cannot be found|finished|closed|cancell?ed|filled)/i;
-
-/** An exchange's fault of its own, after which it does not say whether the order was taken. */
-export const ownFault = (exchange: string): string => `${exchange} had a fault of its own and may have taken it all the same: check the order before sending it again`;
 
 export const num = (v: unknown): number => (v === null || v === undefined || v === '' ? 0 : Number(v));
 
@@ -213,52 +179,8 @@ export function guard(m: MarketInfo, book: Books[string] | undefined, buy: boole
 
 export const SPOT_REDUCE = 'Reduce only is for perpetuals: a spot sell only ever sells what you own';
 
-/** Why a spot market takes no such order, or null: it trades at the market and at a limit, with nothing to reduce. */
-export function spotRefusal(req: OrderRequest): string | null {
-  if (req.kind !== 'market' && req.kind !== 'limit') return 'A spot market takes market and limit orders in tradoor for now, no stops';
-  if (req.tp || req.sl) return 'A spot order takes no TP / SL in tradoor yet';
-  return req.reduceOnly ? SPOT_REDUCE : null;
-}
-
-/** Said with a close that did not go through: an exit taken off all the same would leave the position without a stop. */
-export const KEPT = ' (its TP / SL are kept)';
-
-/** How long a close is given to be shown: the account's stream tells of one well within it, and its lists, `lag` behind, after. */
-const CLOSED_MS = 1_000;
-/** Said where the account could not be read after a close the stream told nothing of. */
-export const UNSEEN = 'closed, but the account could not be read after: check what is left of it';
-
-/**
- * What a close that went through left of its position, said; null where nothing is. An order at the market takes no
- * more than the book has within the slippage, and its rest is cancelled: that rest keeps its TP / SL.
- */
-export async function leftOver(held: Position, now: () => Position[], read: () => Promise<boolean>, lag = 0): Promise<string | null> {
-  const left = () => now().filter((p) => p.coin === held.coin && p.size > 0 === held.size > 0).reduce((s, p) => s + Math.abs(p.size), 0);
-  for (let ms = 0; left() && ms < CLOSED_MS + lag; ms += 50) await new Promise((r) => setTimeout(r, 50));
-  if (left() && !(await read().catch(() => false))) return UNSEEN;
-  return left() ? `${+left().toFixed(8)} still open, the book had too little near the price` : null;
-}
-
 /** The kill switch pressed after an order was asked for, and before it went out: it stays here. */
 export const HALTED = 'Not sent: the kill switch was pressed before it went out';
-/** The kill switch pressed before an account's spot orders were read: what it could not cancel is said, never taken for done. */
-export const SPOT_UNREAD = 'Its spot orders are not read yet, none of them was cancelled. Try again in a moment';
-/** The same for its positions in the perpetuals priced in USDC. */
-export const USDC_UNREAD = 'Its positions priced in USDC are not read yet, none of them was closed. Try again in a moment';
-
-/**
- * An algo's order as its fills and, once it is over, the order itself say: an exchange may tell of its end before
- * its last fills, and read by those alone it had filled nothing, so a chase would buy the same again.
- */
-export function childOf(id: string, orders: OpenOrder[], fills: Fill[], closed: PastOrder[]): ChildNow {
-  const open = orders.find((o) => o.cloid === id);
-  const mine = fills.filter((f) => f.cloid === id);
-  const told = mine.reduce((s, f) => s + f.size, 0);
-  const avg = told > 0 ? mine.reduce((s, f) => s + f.size * f.price, 0) / told : 0;
-  if (open) return { open: true, remaining: open.size, filled: Math.max(told, open.origSize - open.size), avg, known: true, sure: true };
-  const over = closed.find((o) => o.cloid === id);
-  return { open: false, remaining: 0, filled: over ? Math.max(told, over.origSize - over.size) : told, avg, known: told > 0 || !!over, sure: !!over };
-}
 
 /**
  * A client order id of tradoor's own: letters and digits, 32 at most, `prefix` before it where an exchange counts a
@@ -270,17 +192,11 @@ export const clientId = (prefix = '', market = false): string => `${prefix}td${m
 /** Whether this id is a market order tradoor sent (see clientId). */
 export const isMarketId = (id: string | null | undefined): boolean => /^(?:t-|x-\w+?)?td(x?)/.exec(id ?? '')?.[1] === 'x';
 
-/** The worst price a market order may fill at: the slippage guard past the best, 5% at most. */
-export const marketBound = (req: OrderRequest, best: number): number => best * (1 + (req.buy ? 1 : -1) * Math.min(0.05, Math.max(0.001, req.guards.slippage)));
-
 /** A trigger's kind: a stop moves against the side it buys or sells, a take profit with it. */
 export function tpslOf(buy: boolean, trigger: number, book: Books[string] | undefined): 'tp' | 'sl' {
   const mid = book && book.bid > 0 && book.ask > 0 ? (book.bid + book.ask) / 2 : trigger;
   return buy === trigger >= mid ? 'sl' : 'tp';
 }
-
-/** A market trigger's worst price once it fires: 10% past its trigger. */
-export const triggerLimit = (buy: boolean, trigger: number): number => (buy ? trigger * 1.1 : trigger * 0.9);
 
 /** Calls `run` at most every `ms`, the last call always made. */
 export function throttle(ms: number, run: () => void): () => void {

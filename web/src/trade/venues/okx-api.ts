@@ -1,4 +1,4 @@
-/** Where OKX is, and how it knows a request for an account's: what its two ways in (`okx.ts`, `../core/okx.ts`) share. */
+/** Where OKX is, and how it knows a request for an account's: for `../core/okx.ts`. */
 import type { Network } from '../protocol';
 import { hmac256b64, type Creds } from './rest';
 

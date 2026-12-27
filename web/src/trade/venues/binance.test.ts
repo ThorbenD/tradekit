@@ -5,8 +5,7 @@
  */
 import { assert, assertEquals, assertMatch } from 'jsr:@std/assert';
 import { DEFAULT_GUARDS, type OrderRequest } from '../protocol.ts';
-import { refusal, signedParams, signedQuery } from './binance-api.ts';
-import { BinanceHub, readFunding, readPerps } from './binance.ts';
+import { signedParams, signedQuery } from './binance-api.ts';
 import { rig } from './cex.harness.ts';
 import { exactly, hmac256hex, keyPair } from './rest.ts';
 
@@ -22,18 +21,14 @@ test("the signature is the one in Binance's own example", async () => {
   assertEquals('newOrderRespType' in p, false);
 });
 
-test('a key in no key\'s shape is a key it does not know, on spot as on futures', () => {
-  const said = refusal({ code: -1100, msg: "Illegal characters found in parameter 'apiKey'; legal range is '^[a-zA-Z0-9]{36,64}$'." }, true);
-  assertEquals(said, refusal({ code: -2014, msg: 'API-key format invalid.' }));
-  assertMatch(refusal({ code: -1100, msg: "Illegal characters found in parameter 'price'" }), /price/);
-});
-
 test('the spot list is asked for small enough to pass the relay: only what trades, no permission names', async () => {
+  const { hub } = rig('binance');
   const asked: string[] = [];
-  const hub = new BinanceHub('mainnet', { say() {} } as any) as any;
-  hub.read = async (url: string) => (asked.push(url), { symbols: [] });
-  await hub.spots();
-  assertMatch(asked[0]!, /symbolStatus=TRADING&showPermissionSets=false$/);
+  const perp = { symbol: 'BTCUSDT', contractType: 'PERPETUAL', status: 'TRADING', baseAsset: 'BTC', quoteAsset: 'USDT', filters: [{ filterType: 'PRICE_FILTER', tickSize: '0.10' }, { filterType: 'LOT_SIZE', minQty: '0.001', stepSize: '0.001' }] };
+  hub.reach.get = async (url: string) => (asked.push(url), Response.json({ symbols: /fapi/.test(url) ? [perp] : [] }));
+  await hub.core.ask({ do: 'start' }).catch(() => {});
+  const spot = asked.filter((u) => /exchangeInfo/.test(u) && /\/api\/v3\//.test(u));
+  assert(spot.length > 0 && spot.every((u) => /symbolStatus=TRADING&showPermissionSets=false$/.test(u)), asked.join());
 });
 
 test('a REST query is signed as it is sent', async () => {
@@ -57,11 +52,6 @@ test('order ids past what a number holds come through whole', () => {
   assertEquals(exactly('[8389765519993909145,8389765519993909146]'), ['8389765519993909145', '8389765519993909146']);
   // In a sentence of the exchange's own it is left as it is.
   assertEquals(exactly('{"code":-1,"msg":"order: 8389765519993909145, gone"}').msg, 'order: 8389765519993909145, gone');
-});
-
-test('stock and metal perpetuals are listed with the coins; dated futures and other quotes are not', () => {
-  const s = (o: object) => ({ symbol: 'X', status: 'TRADING', baseAsset: 'X', quoteAsset: 'USDT', contractType: 'PERPETUAL', requiredMarginPercent: '5', filters: [{ filterType: 'PRICE_FILTER', tickSize: '0.01' }, { filterType: 'LOT_SIZE', minQty: '0.1', stepSize: '0.1' }], ...o });
-  assertEquals(readPerps([s({}), s({ baseAsset: 'TSLA', contractType: 'TRADIFI_PERPETUAL' }), s({ baseAsset: 'D', contractType: 'CURRENT_QUARTER' }), s({ baseAsset: 'C', quoteAsset: 'USDC' }), s({ baseAsset: 'B', quoteAsset: 'BTC' }), s({ baseAsset: 'S', status: 'SETTLING' })]).map((m) => m.coin), ['X', 'TSLA', 'C-USDC']);
 });
 
 test('a TP and a SL are algo orders that close all of the position, at the mark price', async () => {
@@ -219,11 +209,4 @@ test('an entry waiting for its line does not go once the kill switch was pressed
     await off;
     assert(!ops(r).includes('order.place'), coin);
   }
-});
-
-test('funding: only what was paid or taken, a coin at a time', () => {
-  const of = (s: string) => (s === 'BTCUSDT' ? 'BTC' : undefined);
-  assertEquals(readFunding({ symbol: 'BTCUSDT', incomeType: 'FUNDING_FEE', income: '-0.37500000', time: 1_700_000_000_000 }, of), { coin: 'BTC', time: 1_700_000_000_000, amount: -0.375, rate: NaN, size: 0 });
-  assertEquals(readFunding({ symbol: 'BTCUSDT', incomeType: 'COMMISSION', income: '-1', time: 1 }, of), null);
-  assertEquals(readFunding({ symbol: 'OLDUSDT', incomeType: 'FUNDING_FEE', income: '-1', time: 1 }, of), null);
 });

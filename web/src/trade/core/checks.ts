@@ -1,9 +1,10 @@
 /**
- * The order core in the tests' hands: a hub and an account as `../venues/cex.harness.ts`
- * drives the TypeScript ones, on the build with the tests' ways into it
- * (crates/order, `checks`). So the same tests hold for both. Never in the app.
+ * The order core in the tests' hands: a hub and an account as
+ * `../venues/cex.harness.ts` drives them, on the build with the tests' ways
+ * into it (crates/order, `checks`). Never in the app.
  */
 import type { AccountRef, Network } from '../protocol.ts';
+import { clientId, type Candle, type Child, type ChildNow, type Look } from '../venues/common.ts';
 import type { LighterSign } from '../lighter-signer.ts';
 import type { Signer } from '../signer.ts';
 import { BINANCE } from './binance.ts';
@@ -12,31 +13,23 @@ import { BITGET } from './bitget.ts';
 import { BITUNIX } from './bitunix.ts';
 import { BYBIT } from './bybit.ts';
 import { GATE } from './gate.ts';
-import { CoreConn, CoreHub, type Exchange } from './hub.ts';
+import { CoreConn, CoreHub, thrown, type Exchange } from './hub.ts';
 import { hyperliquid } from './hyperliquid.ts';
 import { lighter } from './lighter.ts';
-import type { Act } from './module.ts';
+import { FELL, type Act } from './module.ts';
 import { OKX } from './okx.ts';
 
 // Deno's own, which the page's type check knows nothing of.
-const { args, readFileSync } = (globalThis as any).Deno;
+const { readFileSync } = (globalThis as any).Deno;
 
 /** Signs for nobody: what is signed is read, never the signature. */
 const NOBODY = { hyperliquid: () => ({ r: new Uint8Array(32), s: new Uint8Array(32), v: 27 }) } as unknown as Signer;
 /** What it was to sign, in the place of what it signs: read by the pretend exchange. */
 const UNSIGNED: LighterSign = ({ key: _, ...of }) => (of.op === 'auth' ? { authToken: `pass ${of.account}` } : { txType: 14, txInfo: JSON.stringify(of) });
-/** The exchanges the core runs, and whether the tests at hand are to run on it: `deno test … -- core=rust`. */
+/** The exchanges the core runs, by their names. */
 export const OWN: Record<string, Exchange> = { binance: BINANCE, bingx: BINGX, bitget: BITGET, bitunix: BITUNIX, bybit: BYBIT, gate: GATE, get hyperliquid() { return hyperliquid(async () => NOBODY); }, get lighter() { return lighter(async () => UNSIGNED); }, okx: OKX };
 /** A list of markets as each answers with it. */
 const LISTED: Record<string, (rows: unknown[]) => unknown> = { binance: (symbols) => ({ symbols }), bingx: (rows) => ({ code: 0, data: rows.length && 'tickSize' in (rows[0] as object) ? { symbols: rows } : rows }), bitget: (data) => ({ code: '00000', data }), bitunix: (rows) => ({ code: 0, data: rows, tickers: rows.map((r: any) => ({ symbol: r.symbol, lastPrice: '45000' })) }), bybit: (list) => ({ retCode: 0, result: { list } }), gate: (rows) => rows, hyperliquid: (universe) => ({ universe }), lighter: (order_book_details) => ({ code: 200, order_book_details }), okx: (data) => ({ code: '0', data }) };
-let asked = args.includes('core=rust');
-export const onCore = (name: string): boolean => asked && name in OWN;
-/** Run on the core, or on the TypeScript, whatever was asked for. */
-export async function run<T>(rust: boolean, what: () => Promise<T>): Promise<T> {
-  const was = asked;
-  asked = rust;
-  return await what().finally(() => (asked = was));
-}
 
 let module: WebAssembly.Module | undefined;
 export const compiled = () => (module ??= new WebAssembly.Module(readFileSync(new URL('../../wasm/order/checks.wasm', import.meta.url))));
@@ -44,7 +37,7 @@ export const compiled = () => (module ??= new WebAssembly.Module(readFileSync(ne
 /** What the core says of each order it sent: its id, and the refusal or null. */
 type Sent = (id: string, no: string | null) => void;
 
-class Hub extends CoreHub {
+export class Hub extends CoreHub {
   onSent: Sent = () => {};
   poke = (what: string, v: unknown, spot = false) => this.core.tell({ do: 'poke', what, v, spot });
 
@@ -88,6 +81,9 @@ class Hub extends CoreHub {
   get spotBySymbol() {
     return new Map([...this.markets].filter(([c]) => c.includes('/')));
   }
+  // What the page's own algorithms (`Runner`) ask of an exchange, to be held to the core's over the same connection.
+  candles = (coin: string, tf: string, count: number): Promise<Candle[]> => this.core.ask({ do: 'candles', coin, tf, count }).then(thrown);
+  best = (coin: string): Promise<{ bid: number; ask: number }> => this.core.ask({ do: 'best', coin }).then(thrown);
   quote = (m: { coin: string }, bid: number, ask: number) => this.poke('quote', [m.coin, bid, ask]);
   mark = (m: { coin: string }, price: number) => this.poke('mark', [m.coin, price]);
 }
@@ -140,6 +136,19 @@ export class AccountConn extends CoreConn {
   readAccount = () => this.do('readAccount');
   snapshot = (..._: boolean[]) => this.do('snapshot');
 
+  // And of an account on it (`ChildConn`).
+  childPlace = (children: Child[], what: string | null) => this.ask({ do: 'childPlace', children, what });
+  childMove = (child: Child, what: string | null) => this.ask({ do: 'childMove', child, what });
+  childCancel = (children: Child[], what: string | null) => this.ask({ do: 'childCancel', children, what });
+  childLook = (child: Child): Promise<Look> => this.ask({ do: 'childLook', child }).then((l) => (l === FELL ? 'unanswered' : (l as Look)));
+  childState = (child: Child): ChildNow => this.core.look({ of: 'child', account: this.ref.id, id: child.id }) ?? { open: false, remaining: 0, filled: 0, avg: 0, known: false };
+  /** Never none: an algo keeps it, and may ask while the core starts again. */
+  childId = (coin: string, market = false): string => this.core.look({ of: 'id', account: this.ref.id, spot: coin.includes('/'), market }) ?? clientId('', market);
+  get childAnew(): boolean {
+    return this.core.look({ of: 'anew', account: this.ref.id }) ?? false;
+  }
+  tick = (coin: string, price: number): number => this.core.look({ of: 'tick', coin, price }) ?? 0;
+
   /** On these lines, up as they are, with no socket opened. */
   rigged(line: () => any): void {
     this.lines = [line(), line()];
@@ -174,8 +183,22 @@ class ByRest extends AccountConn {
   held = (x: unknown) => x;
   tell = (list: unknown[]) => this.poke('tell', list);
   hold = (list: unknown) => this.poke('hold', [list].flat());
-  /** Read of itself, which nothing says the end of. */
-  protected soon = (what: string) => (this.poke(what, 0), new Promise((done) => setTimeout(done, 20)));
+  /** Read of itself, which nothing says the end of: over once what it asks is answered, however slow the machine. */
+  protected async soon(what: string): Promise<void> {
+    const { reach } = this.hub;
+    const { signed } = reach;
+    let [asked, out, quiet] = [false, 0, 0];
+    reach.signed = async (...a) => {
+      [asked, out] = [true, out + 1];
+      return signed.apply(reach, a).finally(() => out--);
+    };
+    this.poke(what, 0);
+    for (let n = 0; quiet < 4 && n < 400; n++) {
+      await new Promise((done) => setTimeout(done, 5));
+      quiet = asked && !out ? quiet + 1 : 0;
+    }
+    reach.signed = signed;
+  }
 }
 
 /** BingX's: its spot wallet tells on the second line, and it says nothing of what an order was asked with. */

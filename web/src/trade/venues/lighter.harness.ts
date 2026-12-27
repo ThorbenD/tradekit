@@ -1,11 +1,6 @@
-/**
- * An account on Lighter for the tests, with nothing behind it but what a test
- * answers: the TypeScript one, or the order core's (`onCore`), driven the same
- * way, by the messages of its stream.
- */
-import { AccountConn, coreVenue, onCore } from '../core/checks.ts';
+/** An account on Lighter for the tests, with nothing behind it but what a test answers, driven by the messages of its stream. */
+import { AccountConn, coreVenue } from '../core/checks.ts';
 import type { AccountRef, AccountState } from '../protocol.ts';
-import { LighterConn } from './lighter.ts';
 
 const market = (symbol: string, market_id: number, price_decimals: number, size_decimals: number) => ({ symbol, market_id, price_decimals, size_decimals, market_type: 'perp', status: 'active', min_base_amount: '0.00020', min_quote_amount: '10.000000', default_initial_margin_fraction: 500, min_initial_margin_fraction: 200, maintenance_margin_fraction: 120, market_config: { market_margin_mode: 0 } });
 const MARKETS = [market('BTC', 1, 1, 5), market('NVDA', 110, 3, 3)];
@@ -70,7 +65,6 @@ export function lt(does?: (tx: Row, rig: Rig) => Came): Rig {
   let next = 900;
   const env = { say() {}, secret: async () => new Uint8Array(40).fill(1), activity: () => () => {}, auth: () => ({}) };
   const position = () => ({ 1: { market_id: 1, symbol: 'BTC', initial_margin_fraction: '5.00', sign: size < 0 ? -1 : 1, position: Math.abs(size).toFixed(5), avg_entry_price: '45000', position_value: String(Math.abs(size) * 45_000), unrealized_pnl: '0', liquidation_price: '0', margin_mode: 0, allocated_margin: '0' } });
-  let hear: (channel: string, m: Row, whole?: boolean) => void;
   let nonce = 5;
   const is = (index: unknown) => (o: Row) => o.order_id === String(index) || o.client_order_id === String(index);
   const say = (list: Row[]) => hear('account_all_orders', { orders: by(list) });
@@ -95,34 +89,16 @@ export function lt(does?: (tx: Row, rig: Rig) => Came): Rig {
   const sent: Row[] = [];
   const lots: number[] = [];
   const takes = (txs: Row[]) => (sent.push(...txs), lots.push(txs.length), txs.map((t) => carry(t, nonce++)));
-  let c: any;
-  if (onCore('lighter')) {
-    const { hub, conn } = coreVenue('lighter', 'mainnet', env, MARKETS, [], REF, Core);
-    c = Object.assign(conn(), { does: takes, now: (what: string) => (what === 'account_all_orders' ? { orders: by(open) } : { positions: position() }) });
-    // Its REST: nothing of a test goes out.
-    const read = (path: string) => (/\/tx$/.test(path) ? { code: 21500, message: 'transaction not found' } : { code: 200, nonce, trades: [], orders: open, bids: [{ price: '44999' }], asks: [{ price: '45001' }] });
-    Object.assign(hub.reach, { get: async (url: string) => new Response(JSON.stringify(read(new URL(url).pathname))), signed: async (_env: unknown, _host: string, req: { path: string }) => ({ json: read(req.path), status: 200, refused: null }) });
-    hub.books = { BTC: { bid: 44_999, ask: 45_001 } };
-    hub.add(c);
-    c.poke('live', [true]);
-    c.loaded = true;
-    hear = (channel, m, whole = false) => c.line(0).hear(wire({ type: `${whole ? 'subscribed' : 'update'}/${channel}`, channel: `${channel}:7`, ...m }));
-  } else {
-    const byCoin = new Map(MARKETS.map((m) => [m.symbol, { id: m.market_id, coin: m.symbol, sizeDec: m.size_decimals, priceDec: m.price_decimals, minBase: 0.0002, minUsd: 10, maxLeverage: 50, maint: m.maintenance_margin_fraction / 10_000 }]));
-    c = new LighterConn(REF, { env, books: { BTC: { bid: 44_999, ask: 45_001 } }, byCoin, byId: new Map(), marketPrice: async () => 45_000 } as never);
-    c.changed = () => {};
-    c.send = async (_: string, make: (sign: (r: Row) => Promise<object>) => Promise<object[]>) => {
-      const txs: Row[] = [];
-      await make(async (r) => (txs.push(r), {}));
-      takes(txs).forEach((run) => run());
-      return null;
-    };
-    hear = (channel, m, whole = false) => {
-      const read = JSON.parse(wire(m));
-      if (channel === 'account_all_orders') c.readOrders(read.orders, whole);
-      else if (channel === 'account_all') c.readAll(read, whole);
-    };
-  }
+  const { hub, conn } = coreVenue('lighter', 'mainnet', env, MARKETS, [], REF, Core);
+  const c: any = Object.assign(conn(), { does: takes, now: (what: string) => (what === 'account_all_orders' ? { orders: by(open) } : { positions: position() }) });
+  // Its REST: nothing of a test goes out.
+  const read = (path: string) => (/\/tx$/.test(path) ? { code: 21500, message: 'transaction not found' } : { code: 200, nonce, trades: [], orders: open, bids: [{ price: '44999' }], asks: [{ price: '45001' }] });
+  Object.assign(hub.reach, { get: async (url: string) => new Response(JSON.stringify(read(new URL(url).pathname))), signed: async (_env: unknown, _host: string, req: { path: string }) => ({ json: read(req.path), status: 200, refused: null }) });
+  hub.books = { BTC: { bid: 44_999, ask: 45_001 } };
+  hub.add(c);
+  c.poke('live', [true]);
+  c.loaded = true;
+  const hear = (channel: string, m: Row, whole = false) => c.line(0).hear(wire({ type: `${whole ? 'subscribed' : 'update'}/${channel}`, channel: `${channel}:7`, ...m }));
   const rig: Rig = {
     ...{ c, sent, lots, state: () => c.state },
     orders: (list, more = false) => (more || (open = list), hear('account_all_orders', { orders: by(list) }, !more)),

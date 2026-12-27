@@ -28,7 +28,7 @@ const quiet = () => new Promise<void>((r) => setImmediate(r));
 
 /**
  * Chance apart for each thing it is drawn for (`of`), so that of two requests in one moment each fares the same
- * whichever came first: two versions of tradoor can be held against each other.
+ * whichever came first: the core's algorithms and the page's can be held against each other.
  */
 export class Luck {
   of = '';

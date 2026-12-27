@@ -1,7 +1,10 @@
 /** Connect with Bitget in the trade worker: the wait at tradoor's server, and a key bound to it that never goes straight to Bitget. */
 import { assertEquals } from 'jsr:@std/assert';
+import { BITGET } from './core/bitget.ts';
+import { compiled } from './core/checks.ts';
+import { tried } from './core/hub.ts';
+import { bitgetOauth, type Ways } from './connect.ts';
 import type { AccountRef } from './protocol.ts';
-import { bitgetOauth } from './venues/bitget.ts';
 
 const KEY = { api_key: 'bg_1', api_secret: 's', passphrase: 'p' };
 
@@ -12,6 +15,8 @@ async function run(answers: (() => Response)[]) {
   const kept: { ref: Omit<AccountRef, 'id' | 'created'>; secret: string }[] = [];
   const real = { fetch: globalThis.fetch, WebSocket: globalThis.WebSocket, location: Object.getOwnPropertyDescriptor(globalThis, 'location') };
   globalThis.fetch = ((url: string, init?: RequestInit) => {
+    // The time on its clock is anybody's to ask for: nothing of the key's goes with it.
+    if (String(url).startsWith('https://api.bitget.com/api/v3/market/tickers')) return Promise.resolve(Response.json({ requestTime: Date.now(), data: [] }));
     asked.push(`${url} ${init?.body ?? ''}`.trim());
     return Promise.resolve().then(() => (url === '/api/oauth/bitget/key' ? answers.shift()!() : Response.json({ ticket: 't1' })));
   }) as typeof fetch;
@@ -30,7 +35,13 @@ async function run(answers: (() => Response)[]) {
   } as unknown as typeof WebSocket;
   Object.defineProperty(globalThis, 'location', { value: { origin: 'https://tradoor.test' }, configurable: true });
   try {
-    const no = await bitgetOauth('Mine', 'abc', (ref, secret) => (kept.push({ ref, secret: new TextDecoder().decode(secret) }), Promise.resolve(null)), () => ({}));
+    const env = { say() {}, activity: () => () => {}, secret: async () => null, auth: () => ({}) } as never;
+    const ways: Ways = {
+      tried: (venue, network, key, bound) => (assertEquals(venue, 'bitget'), tried(BITGET, compiled(), network, env, key, bound)),
+      keep: (ref, secret) => (kept.push({ ref, secret: new TextDecoder().decode(secret) }), Promise.resolve(null)),
+      auth: () => ({}),
+    };
+    const no = await bitgetOauth(ways, 'Mine', 'abc');
     return { no, opened, asked, kept };
   } finally {
     globalThis.fetch = real.fetch;

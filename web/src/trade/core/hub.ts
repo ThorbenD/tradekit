@@ -9,8 +9,8 @@
  * asks for it. No list has a transfer or a withdrawal on it.
  */
 import { timeText } from '../algos';
-import { isSpot, VENUE_INFO, type AccountRef, type AccountState, type AlgoSpec, type AlgoState, type Books, type FundingPay, type Guards, type Link, type MarketInfo, type Network, type OpenOrder, type OrderRequest, type PastOrder, type ProtectAsk, type Venue } from '../protocol';
-import { clientId, emptyState, type Candle, type Child, type ChildNow, type Conn, type Env, type Hub, type Look } from '../venues/common';
+import { VENUE_INFO, type AccountRef, type AccountState, type AlgoSpec, type AlgoState, type Books, type FundingPay, type Guards, type Link, type MarketInfo, type Network, type OpenOrder, type OrderRequest, type PastOrder, type ProtectAsk, type Venue } from '../protocol';
+import { clientId, emptyState, type Conn, type Env, type Hub } from '../venues/common';
 import { Reach, words, type Feed, type Signed, type Way } from '../venues/reach';
 import { asItCame, carry, credsOf, withKey, type Creds } from '../venues/rest';
 import { Core, FELL, type Act, type Method } from './module';
@@ -24,11 +24,8 @@ export interface Exchange {
   relayed?: 'signed' | false;
   /** Its public reads go through tradoor's server with the signed ones where the network blocks it, and on its testnet always. */
   carried?: true;
-  /** What tradoor's own ids of orders begin with there; or the whole of one, where it takes none of that kind. */
-  prefix?: string;
-  /** tradoor's partner codes, where they go before those ids: the perpetuals', and spot's. */
+  /** tradoor's partner codes, where they go before its own ids of orders: the perpetuals', and spot's. */
   codes?(): [string, string];
-  id?(market: boolean): string;
   /** An account's name on the exchange, where it is asked for by that. */
   user?(ref: AccountRef): string;
   /** All the core may have signed: by how it is asked, a `{}` for one id or name in a path; and what goes over a line. */
@@ -46,6 +43,8 @@ export interface Exchange {
   number?(): string;
   /** A request as it goes over a line, under the name its answer comes back with; signed with the key where each is. */
   frame(id: string, op: string, params: string, conn: CoreConn): string | Promise<string>;
+  /** An account's key tried before it is kept: why it will not do, thrown, or when it stops (0: it does not). None where the worker tries it itself. */
+  tries?(conn: CoreConn): Promise<number>;
 }
 
 /** Said of whatever was under way as the exchange was let go of. */
@@ -174,6 +173,9 @@ export class CoreHub implements Hub {
 
   number = (): number => ++this.count;
 
+  /** Why a login or a key was refused, by the exchange's number for it, in the core's words; `spot`, on what spot goes over. */
+  words = (code: unknown, text: unknown = '', spot = false): string => this.core.look({ of: 'words', code: Number(code) || 0, text: String(text ?? ''), spot }) ?? `${this.name} refused it (${code})`;
+
   // ---- what the core wants done ----
 
   protected act(a: Exclude<Act, { do: 'done' }>): void {
@@ -285,18 +287,10 @@ export class CoreHub implements Hub {
     if (this.seen.at !== this.core.turns) this.seen = { at: this.core.turns, books: this.core.look({ of: 'books' }) ?? {} };
     return this.seen.books;
   }
-
-  candles(coin: string, tf: string, count: number): Promise<Candle[]> {
-    return this.core.ask({ do: 'candles', coin, tf, count }).then(thrown);
-  }
-
-  best(coin: string): Promise<{ bid: number; ask: number }> {
-    return this.core.ask({ do: 'best', coin }).then(thrown);
-  }
 }
 
 /** An answer, or its fault thrown. */
-const thrown = (a: any): any => {
+export const thrown = (a: any): any => {
   const no = a?.error ?? a?.fell;
   if (no) throw new Error(no);
   return a;
@@ -437,10 +431,20 @@ export class CoreConn implements Conn {
     }
   }
 
+  /** A request of tradoor's own, for a key that is tried: the answer, with the refusal in words where it is one. All who are asked so say it by a number, that is 0 or none where it went well. */
+  async once(method: Method, path: string, query = '', body = ''): Promise<{ no: string | null; got: any }> {
+    const { own, reach, env, host } = this.hub;
+    const req = { method, path, query, body };
+    const { refused, json } = await reach.signed(env, host, { ...req, ...(await own.sign(this, { ...req, quiet: false })) }, !!this.is.bound);
+    if (refused) return { no: refused, got: null };
+    const code = json.code ?? json.retCode ?? 0;
+    return { no: Number(code) === 0 ? null : this.hub.words(code, json.msg ?? json.retMsg), got: json };
+  }
+
   // ---- what is asked of it ----
 
   /** Its refusal in words, or null. */
-  private ask = (what: { do: string; [k: string]: unknown }): Promise<string | null> => this.core.ask({ ...what, account: this.is.id }).then((no) => no?.error ?? no?.fell ?? no);
+  protected ask = (what: { do: string; [k: string]: unknown }): Promise<string | null> => this.core.ask({ ...what, account: this.is.id }).then((no) => no?.error ?? no?.fell ?? no);
 
   place = (req: OrderRequest) => this.ask({ do: 'place', req });
   cancel = (orders: { coin: string; oid: number }[]) => this.ask({ do: 'cancel', orders });
@@ -449,23 +453,26 @@ export class CoreConn implements Conn {
   margin = (coin: string, usd: number) => this.ask({ do: 'margin', coin, usd });
   exits = (coin: string, tp: number | null, sl: number | null, share = 1) => this.ask({ do: 'exits', coin, tp, sl, share });
   flatten = (coin: string | null, guards: Guards, long?: boolean) => this.ask({ do: 'flatten', coin, guards, long });
-  childPlace = (children: Child[], what: string | null) => this.ask({ do: 'childPlace', children, what });
-  childMove = (child: Child, what: string | null) => this.ask({ do: 'childMove', child, what });
-  childCancel = (children: Child[], what: string | null) => this.ask({ do: 'childCancel', children, what });
-  childLook = (child: Child): Promise<Look> => this.ask({ do: 'childLook', child }).then((l) => (l === FELL ? 'unanswered' : (l as Look)));
-  childState = (child: Child): ChildNow => this.core.look({ of: 'child', account: this.is.id, id: child.id }) ?? { open: false, remaining: 0, filled: 0, avg: 0, known: false };
   /** Run by the core from here on. A time it waits for goes with its words: where the person is, only the browser knows. */
   algoStart = (spec: AlgoSpec, guards: Guards) => this.ask({ do: 'algo', guards, spec: spec.kind === 'when' ? { ...spec, conditions: spec.conditions.map((c) => (c.kind === 'time' ? { ...c, said: timeText(c.at) } : c)) } : spec });
-  // Never none: an algo keeps it, and may ask while the core starts again.
-  childId = (coin: string, market = false): string => {
-    const [{ own }, spot] = [this.hub, isSpot(coin)];
-    return this.core.look({ of: 'id', account: this.is.id, spot, market }) ?? own.id?.(market) ?? clientId(own.codes?.()[spot ? 1 : 0] || own.prefix, market);
-  };
-  /** A move there could add what filled on the way: an algo takes its order off and places another. */
-  get childAnew(): boolean {
-    return this.core.look({ of: 'anew', account: this.is.id }) ?? false;
-  }
-  tick = (coin: string, price: number): number => this.core.look({ of: 'tick', coin, price }) ?? 0;
   history = (): Promise<PastOrder[]> => this.core.ask({ do: 'history', account: this.is.id }).then(thrown);
   fundingHistory = (since: number): Promise<FundingPay[]> => this.core.ask({ do: 'funding', account: this.is.id, since }).then(thrown).then((list: FundingPay[]) => list.map((p) => ({ ...p, rate: p.rate ?? NaN })));
 }
+
+/** A key tried on its exchange, on a hub of its own where nothing is followed and no account read. */
+export async function tried(own: Exchange, module: WebAssembly.Module, network: Network, env: Env, c: Creds, bound: boolean): Promise<number> {
+  const hub = new CoreHub(own, network, { ...env, secret: async () => new TextEncoder().encode(JSON.stringify(c)) });
+  hub.open(module);
+  try {
+    // A clock not read stops no key: this device's may do, and if not the exchange says so. One that does not serve this network has said it.
+    await hub.setClock().catch((e) => /does not serve/.test(words(e)) && Promise.reject(e));
+    return await own.tries!(new CoreConn({ id: '', venue: own.venue, network, owner: c.k, label: '', mode: 'trade', agent: c.k, validUntil: 0, created: 0, ...(bound ? { bound } : {}) }, hub));
+  } finally {
+    hub.close();
+  }
+}
+
+/** The key itself refused, not what was asked with it. */
+export const KEY_REFUSED = /refused this API key|does not know this API key|Wrong secret|may not do this/;
+/** Said of a key that takes money out: tradoor keeps none. */
+export const MAY_WITHDRAW = 'This API key may withdraw, which tradoor never needs: make one without it';

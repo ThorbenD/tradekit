@@ -155,7 +155,7 @@ impl Exchange for Gate {
         })
     }
 
-    fn login_refusal(&self, _code: f64, said: &str) -> String {
+    fn login_refusal(&self, _code: f64, said: &str, _spot: bool) -> String {
         words::login(said)
     }
 

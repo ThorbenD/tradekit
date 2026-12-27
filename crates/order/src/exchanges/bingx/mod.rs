@@ -204,7 +204,7 @@ impl Exchange for Bingx {
         })
     }
 
-    fn login_refusal(&self, code: f64, said: &str) -> String {
+    fn login_refusal(&self, code: f64, said: &str, _spot: bool) -> String {
         words::login(&print(code), said)
     }
 

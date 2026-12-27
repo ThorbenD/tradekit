@@ -1325,3 +1325,38 @@ impl Desk for BingxDesk {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The rows' maintenance, a cross one of 1,000 dollars unless said, to seven places.
+    fn maint(rows: &[&str], equity: [f64; 2]) -> Vec<Option<f64>> {
+        let row = |more: &&str| {
+            let mut all: Vec<(&str, &str)> = vec![("symbol", "BTC-USDT"), ("isolated", "false"), ("positionAmt", "1"), ("positionValue", "1000"), ("margin", "100"), ("riskRate", "0.1")];
+            for (k, v) in more.split_whitespace().filter_map(|x| x.split_once('=')) {
+                all.retain(|(was, _)| *was != k);
+                all.push((k, v));
+            }
+            let fields: Vec<String> = all.iter().map(|(k, v)| if *k == "isolated" { format!("\"{k}\":{v}") } else { format!("\"{k}\":\"{v}\"") }).collect();
+            format!("{{{}}}", fields.join(","))
+        };
+        let texts: Vec<String> = rows.iter().map(row).collect();
+        let list: Vec<Json> = texts.iter().filter_map(|t| Json::read(t)).collect();
+        maint_of(&list, equity).into_iter().map(|m| m.map(|x| (x * 1e7).round() / 1e7)).collect()
+    }
+
+    #[test]
+    fn the_maintenance_comes_from_the_risk_rate_of_a_positions_margin_or_of_the_wallet() {
+        // A real isolated one of theirs.
+        let real = maint(&["isolated=true positionAmt=0.0001 initialMargin=0.4095 margin=0.4118 riskRate=0.0895 positionValue=8.19"], [50.0, 0.0]);
+        assert!((real[0].unwrap_or(0.0) - 0.0045).abs() < 1e-5, "{real:?}");
+        // Two cross ones with the wallet's one rate: 1,000 less the isolated one's 100, a hundredth of it maintenance, over 3,000.
+        assert_eq!(maint(&["isolated=true", "riskRate=0.0100", "symbol=ETH-USDT positionValue=2000 riskRate=0.0101"], [1_000.0, 0.0]), [Some(0.01), Some(0.003), Some(0.00303)]);
+        // Told for each apart: each its own share.
+        assert_eq!(maint(&["riskRate=0.004", "positionValue=2000 riskRate=0.02"], [1_000.0, 0.0]), [Some(0.004), Some(0.01)]);
+        // USDC's is a wallet of its own; no rate, or a wallet not read, says nothing.
+        assert_eq!(maint(&["riskRate=0.01", "symbol=BTC-USDC riskRate=0.01"], [1_000.0, 500.0]), [Some(0.01), Some(0.005)]);
+        assert_eq!(maint(&["symbol=BTC-USDC riskRate=0.01", "riskRate="], [0.0, 0.0]), [None, None]);
+    }
+}

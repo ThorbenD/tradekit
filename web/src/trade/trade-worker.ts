@@ -13,14 +13,15 @@
  */
 import { API } from './hyperliquid';
 import { Runner } from './algos';
+import { bitgetOauth, bybitOauth, connect, type Ways } from './connect';
 import { askHolder, untilAnswered, type Holder } from './holder';
 import * as keys from './keystore';
 import { LIGHTER, lighterGet, lighterSend, type Tx } from './lighter';
 import { loadLighterSigner } from './lighter-signer';
 import { spelt } from './price-text';
-import { isSpot, type AccountRef, type Activity, type AlgoState, type FromWorker, type Network, type ProtectAsk, type ToWorker, type Venue } from './protocol';
+import { isSpot, VENUE_INFO, type AccountRef, type Activity, type AlgoState, type FromWorker, type Network, type ProtectAsk, type ToWorker, type Venue } from './protocol';
 import { fromHex, loadSigner, toHex } from './signer';
-import type { Conn, Env, Hub } from './venues/common';
+import type { ChildConn, Conn, Env, Hub } from './venues/common';
 import { keyPair } from './venues/rest';
 import { moduleOf } from './venues/index';
 import { PAPER_REF } from './venues/paper';
@@ -38,8 +39,6 @@ const say = (m: FromWorker) => {
 };
 
 let urls = { hyperliquid: '', lighter: '' };
-/** On the order core in Rust, where it runs the exchange. */
-let core = false;
 let auth: Record<string, string> = {};
 /** Loaded the first time it is needed; one that did not load is tried again the next. */
 function once<T>(load: () => Promise<T>): () => Promise<T> {
@@ -63,11 +62,12 @@ const sayAlgos = (of: string, list: AlgoState[]) => {
 };
 const runner = new Runner(
   {
-    conn: (id) => conns.get(id),
+    // None but those whose algorithms run here: an exchange's core has its own (`algoStart`).
+    conn: (id) => ((c) => (c && !c.algoStart ? (c as ChildConn) : undefined))(conns.get(id)),
     books: (id) => hubFor(id)?.books ?? {},
     market: (id, coin) => hubFor(id)?.markets.get(coin),
     want: (id, owner, coins) => hubFor(id)?.want(owner, coins),
-    candles: async (id, coin, tf, count) => (await hubFor(id)?.candles(coin, tf, count)) ?? [],
+    candles: async (id, coin, tf, count) => (await hubFor(id)?.candles?.(coin, tf, count)) ?? [],
     best: async (id, coin) => {
       const hub = hubFor(id);
       if (!hub?.best) throw new Error('no book');
@@ -128,7 +128,7 @@ async function hubOf(venue: Venue, network: Network): Promise<Hub> {
   let next = starting.get(key);
   if (!next) {
     next = (async () => {
-      const hub = (await moduleOf(venue, core)).hub(network, env, { hlSigner: signer, lighterSigner });
+      const hub = (await moduleOf(venue)).hub(network, env, { hlSigner: signer, lighterSigner });
       try {
         await hub.start();
       } catch (e) {
@@ -159,7 +159,7 @@ async function attach(ref: AccountRef) {
   const hub = await hubOf(ref.venue, ref.network);
   const old = conns.get(ref.id);
   if (old) hub.remove(ref.id);
-  const conn = (await moduleOf(ref.venue, core)).conn(ref, hub);
+  const conn = (await moduleOf(ref.venue)).conn(ref, hub);
   conns.set(ref.id, conn);
   say({ t: 'unread', account: ref.id, why: null });
   hub.add(conn);
@@ -196,6 +196,17 @@ async function keep(ref: Omit<AccountRef, 'id' | 'created'>, secret?: Uint8Array
   await sayAccounts();
   return null;
 }
+
+/** How an API key is tried and kept. */
+const ways: Ways = {
+  async tried(venue, network, key, bound) {
+    const { tried } = await moduleOf(venue);
+    if (!tried) throw new Error('This exchange connects with a wallet');
+    return tried(network, env, key, bound);
+  },
+  keep,
+  auth: () => auth,
+};
 
 const isAddress = (v: string) => /^0x[0-9a-f]{40}$/.test(v);
 
@@ -409,7 +420,6 @@ async function handle(m: ToWorker): Promise<{ error: string | null; data?: unkno
   switch (m.t) {
     case 'start': {
       urls = m.signers;
-      core = m.core;
       auth = m.auth ?? {};
       await openFor();
       return void (await sayAccounts());
@@ -450,25 +460,19 @@ async function handle(m: ToWorker): Promise<{ error: string | null; data?: unkno
       pair = made.secret;
       return { error: null, data: made.shared };
     }
-    case 'apiKey':
-      if (m.venue === 'binance') {
-        const secret = m.secret.trim() || pair;
-        if (!secret) return { error: 'Make the key pair again: it is kept only until this page is reloaded' };
-        const no = await (await import('./venues/binance')).binanceImport(m.network, m.label, m.apiKey, secret, keep, env);
-        if (!no) pair = '';
-        return { error: no };
-      }
-      if (m.venue === 'bybit') return { error: await (await import('./venues/bybit')).bybitImport(m.network, m.label, m.apiKey, m.secret, keep, env) };
-      if (m.venue === 'okx') return { error: await (await import('./venues/okx')).okxImport(m.network, m.label, m.apiKey, m.secret, m.passphrase, keep, env) };
-      if (m.venue === 'bingx') return { error: await (await import('./venues/bingx')).bingxImport(m.network, m.label, m.apiKey, m.secret, keep, env) };
-      if (m.venue === 'bitunix') return { error: await (await import('./venues/bitunix')).bitunixImport(m.network, m.label, m.apiKey, m.secret, keep, env) };
-      if (m.venue === 'bitget') return { error: await (await import('./venues/bitget')).bitgetImport(m.network, m.label, m.apiKey, m.secret, m.passphrase, keep, env.auth) };
-      if (m.venue === 'gate') return { error: await (await import('./venues/gate')).gateImport(m.network, m.label, m.apiKey, m.secret, keep) };
-      return { error: 'This exchange connects with a wallet' };
+    case 'apiKey': {
+      // Binance's may be a pair made here, whose secret half was never shown.
+      const { keyPair: paired } = VENUE_INFO[m.venue];
+      const secret = m.secret.trim() || (paired ? pair : '');
+      if (paired && !secret) return { error: 'Make the key pair again: it is kept only until this page is reloaded' };
+      const error = await connect(ways, m.venue, m.network, m.label, { k: m.apiKey, s: secret, p: m.passphrase });
+      if (paired && !error) pair = '';
+      return { error };
+    }
     case 'bybitOauth':
-      return { error: await (await import('./venues/bybit')).bybitOauth(m.label, m.code, keep, env) };
+      return { error: await bybitOauth(ways, m.label, m.code) };
     case 'bitgetOauth':
-      return { error: await (await import('./venues/bitget')).bitgetOauth(m.label, m.serial, keep, env.auth) };
+      return { error: await bitgetOauth(ways, m.label, m.serial) };
     case 'lighterKey':
       return { error: null, data: await lighterKey(m.network, m.owner, m.accountIndex, m.apiKeyIndex) };
     case 'lighterRegister':

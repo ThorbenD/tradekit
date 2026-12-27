@@ -55,15 +55,6 @@ export const sha512hex = async (text: string): Promise<string> => hex(await cryp
 /** SHA-256 in hex: Bitunix signs with two of them, one in the other. */
 export const sha256hex = async (text: string): Promise<string> => hex(await crypto.subtle.digest('SHA-256', enc.encode(text)));
 
-/** Query parameters sorted and joined, unencoded, as Bitget and Gate sign them; empty values left out. */
-export function queryOf(params: Record<string, string | number | undefined>): string {
-  return Object.entries(params)
-    .flatMap(([k, v]) => (v === undefined || v === '' ? [] : [[k, String(v)] as [string, string]]))
-    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
-    .map(([k, v]) => `${k}=${v}`)
-    .join('&');
-}
-
 /** A key as it is kept: the API key, its secret, and OKX's passphrase, one JSON. */
 export interface Creds {
   k: string;

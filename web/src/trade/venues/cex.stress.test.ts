@@ -1,5 +1,5 @@
 /**
- * The five exchanges of `cex.ts` under what a trader and a bad line can do to
+ * Every exchange under what a trader and a bad line can do to
  * them: random orders, exits, moves and closes on a pretend exchange
  * (`cex.world.ts`), and after each, what tradoor shows is what the exchange
  * holds, nothing was sent twice, and nothing went without a word.
@@ -9,8 +9,6 @@
 import './alone.ts';
 import { DEFAULT_GUARDS } from '../protocol.ts';
 import { NAMES } from './cex.harness.ts';
-import { OWN as ON_CORE, run as onCore } from '../core/checks.ts';
-import { DIALECTS } from './cex.dialects.ts';
 import { CALM, IN_USDC, open, OWN, ROUGH, type Any, type Trip } from './cex.trip.ts';
 import { Exchange, isWhole, q8, r1, rng, SIDES, type Nature, type Side } from './cex.world.ts';
 
@@ -292,73 +290,16 @@ const KINDS: [string, Partial<Nature>][] = [
   ['a bad line', ROUGH],
   ['a network that blocks it at times', { ...ROUGH, block: 0.12 }],
 ];
-/** Those with a pretend exchange that knows all of this. */
-const SHARED: Any[] = NAMES.filter((name) => name in DIALECTS);
-/** Written anew in the core, not from cex.ts: its random orders run there, and there is no other version to hold it against. */
-const CORE_ONLY: Any[] = ['bitget', 'gate', 'hyperliquid', 'lighter'];
 /** Its own way: a coin held one way alone, no server in between, and any number of TP / SL for a whole position. */
 const ALONE: Any[] = ['hyperliquid', 'lighter'];
-for (const name of [...SHARED, ...CORE_ONLY]) {
-  const here = <T>(does: () => Promise<T>) => (CORE_ONLY.includes(name) ? onCore(true, does) : does());
+for (const name of [...NAMES, 'bitget', 'gate', ...ALONE] as Any[]) {
   if (arg('only') && arg('only') !== name) continue;
   for (const [what, nature] of KINDS) {
     if (arg('kind') && !what.includes(arg('kind')!)) continue;
     test(`${name} stress, ${what}: what tradoor shows is what the exchange holds, nothing lost unsaid`, async () => {
       const all: string[] = [];
-      for (const hedge of ALONE.includes(name) ? [false] : [false, true]) for (let i = 0; i < RUNS; i++) all.push(...(await here(() => run(name, (FROM + i) * 7919 + (hedge ? 1 : 0), { ...CALM, ...OWN[name], ...nature, hedge, tidy: (FROM + i) % 2 === 1, stays: !!OWN[name].stays && (FROM + i) % 3 === 1, usdc: IN_USDC.includes(name) && (FROM + i) % 3 === 0 }, STEPS))));
+      for (const hedge of ALONE.includes(name) ? [false] : [false, true]) for (let i = 0; i < RUNS; i++) all.push(...(await run(name, (FROM + i) * 7919 + (hedge ? 1 : 0), { ...CALM, ...OWN[name], ...nature, hedge, tidy: (FROM + i) % 2 === 1, stays: !!OWN[name].stays && (FROM + i) % 3 === 1, usdc: IN_USDC.includes(name) && (FROM + i) % 3 === 0 }, STEPS)));
       if (all.length) throw new Error(`${all.length} problems:\n${all.slice(0, Number(arg('show') ?? 12)).join('\n')}`);
-    });
-  }
-}
-
-/** Its fields in one order, whoever wrote them. */
-const sorted = (_: string, v: unknown): unknown => (v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => (a < b ? -1 : 1))) : v);
-/** Without the page's own small numbers, given in the order things came in, and those of one moment in one order. */
-const apart = (list: any[]) => list.map(({ oid: _, tid: __, xid: ___, ...o }) => o).sort((a, b) => b.time - a.time || (JSON.stringify(a, sorted).replace(ID, '') < JSON.stringify(b, sorted).replace(ID, '') ? -1 : 1));
-/** tradoor's ids and the pretend exchange's. */
-const ID = /\btdx?[0-9a-z]{9,}|\b7000000\d{12}\b/g;
-/** What Bitunix has signed with each request, new each time. */
-const ONCE = /(?<="nonce":")[0-9a-f]{32}/;
-/** All that was sent, said and shown on one run. What differs of itself is evened out: which of two sent in one moment went first, and the ids, by the order they came in. */
-async function story(name: Any, seed: number, nature: Nature): Promise<string[]> {
-  const out: string[] = [];
-  const chance = Math.random;
-  Math.random = rng(seed ^ 0xc0de);
-  let at = 0;
-  try {
-    out.push(...(await run(name, seed, nature, STEPS, ({ c, net }, said) => {
-      // A query as it reads: an id in it stands by itself.
-      const wrote = net.wrote.slice(at).map((l) => l.replace(/%[0-9A-F]{2}/g, decodeURIComponent).replace(ONCE, ''));
-      const moments = Map.groupBy(wrote, (l) => parseFloat(l));
-      for (const l of moments.values()) out.push(...l.map((l) => [l.replace(ID, ''), l] as const).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)).map(([, l]) => l));
-      out.push(`answered ${JSON.stringify(said)}`, `shown ${JSON.stringify({ ...c.state, at: c.state.at > 0, orders: apart(c.state.orders), fills: apart(c.state.fills) }, sorted)}`);
-      at = net.wrote.length;
-    })));
-  } finally {
-    Math.random = chance;
-  }
-  const ids = new Map<string, number>();
-  return out.map((l) => l.replace(ID, (id) => `${id.replace(/^(tdx?|7).*/, '$1')}#${ids.get(id) ?? (ids.set(id, ids.size), ids.size - 1)}`));
-}
-
-for (const name of SHARED) {
-  if (!(name in ON_CORE) || (arg('only') && arg('only') !== name)) continue;
-  for (const [what, nature] of KINDS) {
-    if (arg('kind') && !what.includes(arg('kind')!)) continue;
-    test(`${name} on both cores, ${what}: the same is sent, said and shown`, async () => {
-      const all: string[] = [];
-      const how = { ...CALM, ...OWN[name], ...nature };
-      for (const hedge of [false, true]) for (let i = 0; i < RUNS; i++) {
-        const seed = (FROM + i) * 7919 + (hedge ? 1 : 0);
-        const now = { ...how, hedge, tidy: (FROM + i) % 2 === 1, usdc: IN_USDC.includes(name) && (FROM + i) % 3 === 0 };
-        const [ts, rust] = [await onCore(false, () => story(name, seed, now)), await onCore(true, () => story(name, seed, now))];
-        const k = ts.findIndex((l, i) => l !== rust[i]);
-        if (k >= 0 || ts.length !== rust.length) all.push(`seed ${seed}, line ${k} of ${ts.length}/${rust.length}:\n  before ${ts[k - 1]}\n  ts   ${ts[k]}\n  rust ${rust[k]}\n  then ${ts[k + 1]}\n  then ${rust[k + 1]}`.replace(/"/g, ''));
-        // For looking into: both told whole around it.
-        if (k >= 0 && arg('around')) for (const l of [ts, rust]) console.log(l.slice(Math.max(0, k - Number(arg('around'))), k + Number(arg('around'))).map((l) => l.replace(/"/g, '')).join('\n'), '\n-----');
-      }
-      // Two requests waiting on a line that closes are asked again over REST, in turn: which goes first is a toss-up, and all after it differs. So is which of two equal reads asked for at once is answered first.
-      if (all.length > (how.lose ? Math.ceil(RUNS / 5) : 0)) throw new Error(`${all.length} differ:\n${all.slice(0, Number(arg('show') ?? 6)).join('\n')}`);
     });
   }
 }

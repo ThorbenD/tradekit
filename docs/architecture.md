@@ -773,17 +773,21 @@ Once every host of it answers, each line the relay carried is opened anew beside
 the old one, logged in and pinged, and takes over when no request waits for its
 answer. A key bound to the server's address stays on the relay.
 
-An exchange's orders are moving from TypeScript (`trade/venues/`) to Rust
-(`crates/order`), one exchange at a time; Bybit is the first, off unless turned
-on. The core decides and touches nothing: it has no network, clock or keys, and
-imports nothing. What came in and the time go in, and what to ask, send and show
-comes out. `trade/core/` is its host in the trade worker: it opens the sockets,
-reads an account's key, signs and forgets it, and signs only what is on the
-exchange's list, which has no withdrawal and no transfer. Each exchange has a core
-of its own. One that stops on a fault answers whatever waited with "check the
-order before sending it again", and another is opened in its place. Until the
-TypeScript goes, the same random runs go through both, and what they send, say
-and show has to be the same.
+An exchange's orders are run by a core in Rust (`crates/order`): what an account
+holds, the limits every order is held to, the algorithms and the protection from
+liquidation. The core decides and touches nothing: it has no network, clock or
+keys, and imports nothing. What came in and the time go in, and what to ask, send
+and show comes out. `trade/core/` is its host in the trade worker: it opens the
+sockets, reads an account's key, signs and forgets it, and signs only what is on
+the exchange's list, which has no withdrawal and no transfer. Each exchange has a
+core of its own, a WebAssembly module fetched the first time an account of it is
+attached. One that stops on a fault answers whatever waited with "check the order
+before sending it again", and another is opened in its place. Its tests are random
+days on pretend exchanges that speak as each real one does
+(`trade/venues/*.stress.test.ts`), and the core's unit tests. Training's paper
+account and its algorithms stay in TypeScript (`trade/venues/paper.ts`,
+`trade/algos.ts`); the same random runs hold the two sets of algorithms to each
+other.
 
 Shapes are drawn with WebGL2 in the worker where the browser allows it there
 (iOS 17 and up, every current desktop browser) and with the worker's 2D canvas

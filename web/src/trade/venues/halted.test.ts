@@ -6,7 +6,6 @@
  */
 import './alone.ts';
 import { assertEquals, assertMatch } from 'jsr:@std/assert@1';
-import { onCore } from '../core/checks.ts';
 import { DEFAULT_GUARDS, type OrderRequest } from '../protocol.ts';
 import { bitget } from './bitget.harness.ts';
 import { rig } from './cex.harness.ts';
@@ -18,47 +17,30 @@ import { lt } from './lighter.harness.ts';
 interface Held {
   c: any;
   went: () => boolean;
-  /** Not on the core: what stands between an order and its line. */
-  wait: (open: Promise<void>) => void;
 }
-const cex = (name: 'binance' | 'bybit' | 'okx', line: string, op: RegExp) => (): Held => {
+const cex = (name: 'binance' | 'bybit' | 'okx', op: RegExp) => (): Held => {
   const r = rig(name);
-  return { c: r.c, went: () => r.asked().some((s: any) => op.test(s.op)), wait: (open) => (r.c[line].soon = () => open.then(() => true)) };
+  return { c: r.c, went: () => r.asked().some((s: any) => op.test(s.op)) };
 };
 const ALL: Record<string, () => Held> = {
-  binance: cex('binance', 'orders', /^order\.place$/),
-  bybit: cex('bybit', 'orders', /order\.create$|\/order\/create$/),
-  okx: cex('okx', 'user', /^order$|\/trade\/order$/),
+  binance: cex('binance', /^order\.place$/),
+  bybit: cex('bybit', /order\.create$|\/order\/create$/),
+  okx: cex('okx', /^order$|\/trade\/order$/),
   bitget: () => {
     const { c, sent } = bitget();
-    return { c, went: () => sent.some((m) => m.topic === 'place-order'), wait: (open) => (c.ready = open) };
+    return { c, went: () => sent.some((m) => m.topic === 'place-order') };
   },
   gate: () => {
     const { c, sent } = gate({ lists: { '/positions': [], '/accounts': {} } });
-    return { c, went: () => sent.some((m) => m.channel === 'futures.order_place'), wait: (open) => (c.ready = open) };
+    return { c, went: () => sent.some((m) => m.channel === 'futures.order_place') };
   },
   hyperliquid: () => {
     const { c, sent } = hl();
-    return {
-      ...{ c, went: () => sent.some((a) => a.type === 'order') },
-      wait: (open) => {
-        delete c.sendRaw;
-        const ask = c.hub.request;
-        Object.assign(c.hub, { nonces: { next: () => 1 }, signer: () => open.then(() => ({ hyperliquid: () => ({ r: new Uint8Array(32), s: new Uint8Array(32), v: 27 }) })), request: (what: string, b: any) => (what === 'action' ? (sent.push(b.action), Promise.reject(new Error('no answer'))) : ask(what, b)) });
-      },
-    };
+    return { c, went: () => sent.some((a) => a.type === 'order') };
   },
   lighter: () => {
     const { c, sent } = lt();
-    return {
-      ...{ c, went: () => sent.some((t) => t.op === 'order') },
-      wait: (open) => {
-        delete c.send;
-        c.line = open;
-        c.nonce = 1;
-        Object.assign(c.hub, { api: { chain: 1 }, signer: async () => (t: any) => (t.op === 'order' && sent.push(t), { txType: 14, txInfo: '{}' }) });
-      },
-    };
+    return { c, went: () => sent.some((t) => t.op === 'order') };
   },
 };
 
@@ -69,13 +51,11 @@ for (const [name, account] of Object.entries(ALL)) {
     sanitizeResources: false,
     fn: async () => {
       for (const reduceOnly of [false, true]) {
-        const { c, went, wait } = account();
+        const { c, went } = account();
         let up = () => {};
         const open = new Promise<void>((done) => (up = done));
-        if (onCore(name)) {
-          const act = c.act.bind(c);
-          c.act = (a: any) => (a.do === 'ready' ? void open.then(() => act(a)) : act(a));
-        } else wait(open);
+        const act = c.act.bind(c);
+        c.act = (a: any) => (a.do === 'ready' ? void open.then(() => act(a)) : act(a));
         const order: OrderRequest = { coin: 'BTC', buy: true, size: 0.01, kind: 'limit', price: 44_000, reduceOnly, guards: DEFAULT_GUARDS };
         const asked = c.place(order);
         await new Promise((done) => setTimeout(done, 5));
@@ -84,9 +64,7 @@ for (const [name, account] of Object.entries(ALL)) {
         up();
         const no = await asked;
         if (!reduceOnly) assertMatch(String(no), /kill switch was pressed/);
-        // Signed for Lighter's TypeScript is not sent: there the answer alone says it.
-        if (name !== 'lighter' || onCore(name)) assertEquals(went(), reduceOnly);
-        else if (reduceOnly) assertEquals(/kill switch/.test(String(no)), false);
+        assertEquals(went(), reduceOnly);
         await off;
       }
     },

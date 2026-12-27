@@ -6,32 +6,17 @@
 import { assert, assertEquals, assertStringIncludes } from 'jsr:@std/assert';
 import { PARTNER } from '../partner.ts';
 import { baseOf, DEFAULT_GUARDS, isSpot, spotPair, type AccountRef, type AccountState, type OrderRequest } from '../protocol.ts';
-import { BitgetConn } from './bitget.ts';
+import { bitget as account } from './bitget.harness.ts';
 import { gate as rig } from './gate.harness.ts';
-import { GateSpotHub } from './gate-spot.ts';
 import type { Child } from './common.ts';
 
 const test = (name: string, fn: () => Promise<void> | void) => Deno.test({ name, fn, sanitizeOps: false, sanitizeResources: false });
-const ref = (venue: string) => ({ id: 'acct', venue, network: 'testnet', owner: 'k', label: venue, mode: 'trade', agent: 'k' }) as unknown as AccountRef;
-const env = (says: any[] = []) => ({ say: (m: any) => says.push(m), secret: async () => new TextEncoder().encode('{"k":"k","s":"s","p":"p"}'), activity: () => () => {}, auth: () => ({}) });
-const BOOKS = () => ({ BTC: { bid: 45_000, ask: 45_000.1 }, 'BTC/USDT': { bid: 44_990, ask: 45_010 } }) as Record<string, { bid: number; ask: number }>;
 const buy = (o: Partial<OrderRequest> = {}): OrderRequest => ({ coin: 'BTC/USDT', buy: true, size: 0.01, kind: 'limit', price: 44_000, guards: { ...DEFAULT_GUARDS, slippage: 0.01 }, ...o });
 
-/** Bitget's connection, its hub knowing BTC as a perpetual and on spot. */
-function bitget(answer: (m: any) => any = (m) => ({ event: 'trade', id: m.id, code: '0', args: m.args.map(() => ({ code: '0' })) })) {
-  const perp = { coin: 'BTC', symbol: 'BTCUSDT', szDecimals: 4, pxDecimals: 1, maxLeverage: 100, minUsd: 5, tick: 0.1, step: 0.0001, minQty: 0.0001 };
-  const spot = { coin: 'BTC/USDT', symbol: 'BTCUSDT', szDecimals: 6, pxDecimals: 2, maxLeverage: 1, minUsd: 1, tick: 0.01, step: 0.000001, minQty: 0.000001 };
-  const books = BOOKS();
-  const sent: any[] = [];
-  const rest: { method: string; path: string; params: any }[] = [];
-  const hub = { env: env(), network: 'testnet', books, byCoin: new Map([['BTC', perp], ['BTC/USDT', spot]]), bySymbol: new Map([['BTCUSDT', perp]]), spotBySymbol: new Map([['BTCUSDT', spot]]), best: async (c: string) => books[c]! };
-  const c = new BitgetConn(ref('bitget'), hub as never) as any;
-  c.stopped = false;
-  c.ws = { readyState: WebSocket.OPEN, send: (s: string) => (sent.push(JSON.parse(s)), queueMicrotask(() => c.onMessage(answer(JSON.parse(s))))) };
-  c.readyNow();
-  c.rest = async (method: string, path: string, params: any) => (rest.push({ method, path, params }), { error: null, data: { list: [] } });
-  const push = (topic: string, data: unknown[], action = 'update') => c.onMessage({ action, arg: { instType: 'UTA', topic }, data });
-  return { c, sent, rest, push, state: () => c.state as AccountState };
+/** Bitget's, its hub knowing BTC as a perpetual and on spot. */
+function bitget(answer?: (m: any) => any) {
+  const r = account(answer, false, true);
+  return { ...r, push: (topic: string, data: unknown[], action = 'update') => r.c.onMessage({ action, arg: { instType: 'UTA', topic }, data }) };
 }
 
 /** Gate's, its spot side logged in on a socket of its own: what goes over that is `sent`. */
@@ -73,13 +58,16 @@ test("Bitget: a spot order and fill are the pair's, not the perpetual's of the s
   assertEquals([x!.coin, x!.dir, x!.pnl, Math.round(x!.fee * 1e6) / 1e6], ['BTC/USDT', 'Buy', 0, 0.44]);
 });
 
-test("Bitget: open spot orders read whole replace spot's alone", () => {
-  const { c, state } = bitget();
-  const o = (orderId: string, category: string) => ({ symbol: 'BTCUSDT', orderId, side: 'buy', orderType: 'limit', price: '44000', qty: '0.01', cumExecQty: '0', orderStatus: 'live', category, createdTime: '1700000000000' });
-  c.readOrders([o('1', 'spot'), o('2', 'usdt-futures')]);
-  c.readOrders([o('3', 'spot')], c.lists.asking(), 'spot');
-  assertEquals([...c.open.keys()].sort(), ['2', '3']);
-  assertEquals(state().orders.length, 2);
+test("Bitget: open spot orders read whole replace spot's alone", async () => {
+  const { c, push, state } = bitget();
+  // Its lists as far as its stream.
+  c.lag = 0;
+  const o = (orderId: string, category: string) => ({ symbol: 'BTCUSDT', orderId, clientOid: `td${orderId}`, side: 'buy', orderType: 'limit', price: '44000', qty: '0.01', cumExecQty: '0', orderStatus: 'live', category, createdTime: '1700000000000' });
+  push('order', [o('1', 'spot'), o('2', 'usdt-futures')]);
+  // Spot's list has another, the perpetuals' does not come.
+  c.rest = async (_: string, path: string, { category }: any) => (path.endsWith('/unfilled-orders') ? (/spot/i.test(category) ? { error: null, data: { list: [o('3', 'spot')] } } : { error: 'busy', data: null }) : { error: null, data: { list: [] } });
+  await c.snapshot(false);
+  assertEquals(state().orders.map((x) => [x.coin, x.cloid]).sort(), [['BTC', 'td2'], ['BTC/USDT', 'td3']]);
 });
 
 test('Bitget: a spot limit goes to the spot category, in coins, with no side of a position or reduce-only', async () => {
@@ -103,8 +91,7 @@ test('Bitget: a market buy and sell are limits within the slippage, filled at on
 
 test('Bitget: with no socket the same order goes over REST under SPOT, and a perpetual under its own', async () => {
   const { c, rest } = bitget();
-  c.ws = null;
-  c.ready = new Promise(() => {});
+  c.there = false;
   await c.place(buy());
   await c.place(buy({ coin: 'BTC' }));
   assertEquals(rest.filter((r) => r.path.endsWith('place-order')).map((r) => r.params.category), ['SPOT', 'USDT-FUTURES']);
@@ -119,12 +106,13 @@ test('Bitget: a spot order is cancelled and moved on spot; the kill switch takes
   await c.move(spot, 43_000);
   assertEquals([sent[0].category, sent[0].topic, sent[0].args[0].price], ['spot', 'modify-order', '43000.00']);
   await c.cancel(state().orders.map(({ coin, oid }) => ({ coin, oid })));
-  assertEquals(sent.slice(1).map((m) => [m.category, m.topic, m.args.length]), [['spot', 'cancel-order', 1], ['usdt-futures', 'cancel-order', 1]]);
+  assertEquals(sent.slice(1).map((m) => [m.category, m.topic, m.args.length]).sort(), [['spot', 'cancel-order', 1], ['usdt-futures', 'cancel-order', 1]]);
   sent.length = 0;
   // Before the first reading it says what it could not take off; after, nothing is amiss.
   assertStringIncludes((await c.flatten(null, DEFAULT_GUARDS)) ?? '', 'not read yet');
   c.spotKnown = true;
   sent.length = 0;
+  push('order', [o('3', 'spot'), o('4', 'usdt-futures')]);
   assertEquals(await c.flatten(null, DEFAULT_GUARDS), null);
   assertEquals(sent.filter((m) => m.topic.includes('cancel')).map((m) => m.category).sort(), ['spot', 'usdt-futures']);
   assert(!sent.some((m) => m.category === 'spot' && m.topic === 'place-order'), 'a coin owned was sold');
@@ -211,21 +199,14 @@ test('Gate: with no spot socket the same goes over REST, a move as PATCH; a refu
   assertEquals(await no.c.flatten(null, DEFAULT_GUARDS), null);
 });
 
-test('Gate: the pairs it lists are the USDT ones that trade now, and a price pushed is the pair’s own', async () => {
-  const books = {} as Record<string, { bid: number; ask: number }>;
-  let read = 0;
-  const list = [
+test('Gate: the pairs it lists are the USDT ones that trade now', () => {
+  const { c } = gate();
+  c.hub.listed([
     { id: 'BTC_USDT', base: 'BTC', quote: 'USDT', trade_status: 'tradable', precision: 1, amount_precision: 5, min_base_amount: '0.00001', min_quote_amount: '3' },
     { id: 'OLD_USDT', base: 'OLD', quote: 'USDT', trade_status: 'untradable', precision: 4, amount_precision: 1 },
     { id: 'ETH_BTC', base: 'ETH', quote: 'BTC', trade_status: 'tradable', precision: 6, amount_precision: 3 },
-  ];
-  const hub = new GateSpotHub('testnet', async () => list, books, { markets: () => read++, priced: () => {}, depth: () => {} });
-  await hub.start();
-  assertEquals([read, [...hub.byCoin.keys()]], [1, ['BTC/USDT']]);
-  const m = hub.byCoin.get('BTC/USDT')!;
-  assertEquals([m.tick, m.step, m.minUsd, m.szDecimals], [0.1, 0.00001, 3, 5]);
-  hub.onMessage({ channel: 'spot.book_ticker', event: 'update', result: { s: 'BTC_USDT', b: '44990', a: '45010' } });
-  assertEquals(books, { 'BTC/USDT': { bid: 44_990, ask: 45_010 } });
+  ], true);
+  assertEquals([...c.hub.spotBySymbol.values()], [{ coin: 'BTC/USDT', szDecimals: 5, pxDecimals: 1, maxLeverage: 1, minUsd: 3 }]);
 });
 
 test('Gate: a list of spot orders read before a push came never undoes it', async () => {
@@ -252,7 +233,7 @@ const child = (o: Partial<Child> = {}): Child => ({ id: 't-td1', coin: 'BTC/USDT
 test("Bitget: an algo's orders on spot are placed, moved and cancelled on spot, never on the perpetual of the same symbol, hedge mode or not", async () => {
   for (const hedge of [false, true]) {
     const { c, sent } = bitget();
-    c.hedge = hedge;
+    c.setHedge(hedge);
     assertEquals(await c.childPlace([child()], null), null);
     assertEquals(await c.childPlace(Array.from({ length: 25 }, (_, i) => child({ id: `td${i}`, tif: 'Ioc', buy: false })), null), null);
     assertEquals(await c.childMove(child({ price: 44_100, size: 0.004 }), null), null);
@@ -274,8 +255,7 @@ test("Bitget: an algo's orders on spot are placed, moved and cancelled on spot, 
 
 test("Bitget: with no socket an algo's spot orders go over REST under SPOT", async () => {
   const { c, rest } = bitget();
-  c.ws = null;
-  c.ready = new Promise(() => {});
+  c.there = false;
   await c.childPlace([child(), child({ id: 'td2' })], null);
   await c.childMove(child(), null);
   await c.childCancel([child()], null);

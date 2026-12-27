@@ -10,7 +10,6 @@ import { DEFAULT_GUARDS, type OrderRequest } from '../protocol.ts';
 import { tradesOf } from '../trips.ts';
 import { fillEvents, newSeen } from '../fill-events.ts';
 import { fillNames } from '../round-trips.ts';
-import { didOf } from './bitget.ts';
 import { bitget, REF } from './bitget.harness.ts';
 import { unanswered } from './common.ts';
 
@@ -608,7 +607,12 @@ test('in one-way mode Bitget says only buy_single and sell_single: a close is st
 });
 
 test('every word Bitget has for a fill is read, in either position mode', () => {
-  const did = (tradeSide: string, side: string, hedge = false, more = {}) => didOf({ tradeSide, side, ...more }, hedge);
+  const did = (tradeSide: string, side: string, hedge = false, more = {}) => {
+    const { c, state } = conn();
+    c.setHedge(hedge);
+    c.onMessage(push('fill', [{ symbol: 'BTCUSDT', execId: '1', orderId: '1', side, tradeSide, execPrice: '45000', execQty: '0.01', execTime: '1', ...more }]));
+    return state().fills[0]!.dir;
+  };
   // By Bitget itself: a liquidation, a part of one, a delivery, an auto-deleveraging.
   assertEquals(['burst_sell_single', 'reduce_sell_single', 'delivery_sell_single', 'dte_sys_adl_sell_in_single_side_mode'].map((w) => did(w, 'sell')), Array(4).fill('Close Long'));
   assertEquals([did('burst_buy_single', 'buy'), did('buy_single', 'buy'), did('sell_single', 'sell'), did('', 'buy'), did('open', 'buy')], ['Close Short', 'Buy', 'Sell', 'Buy', 'Buy']);

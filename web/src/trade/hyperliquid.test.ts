@@ -2,14 +2,15 @@
 // hyperliquid-python-sdk's own signing tests (tests/signing_test.py), run through
 // tradoor's MessagePack, wire format and the signer module as the browser loads it.
 import { assert, assertEquals, assertThrows } from 'jsr:@std/assert@1';
-import { actions, approveAgent, isMarketCloid, newCloid, Nonces, orderWire, refusal, roundPrice, roundSize, signAction, splitSignature, toWire, type Asset } from './hyperliquid.ts';
+import { approveAgent, Nonces, signAction, splitSignature } from './hyperliquid.ts';
 import { pack } from './msgpack.ts';
 import { fromHex, loadSigner, toHex } from './signer.ts';
 
 const signer = await loadSigner(await Deno.readFile(new URL('../wasm/trade/trade.wasm', import.meta.url)));
 const KEY = '0x0123456789012345678901234567890123456789012345678901234567890123';
 const key = () => fromHex(KEY);
-const asset = (n: number, szDecimals = 4): Asset => ({ name: 'ETH', asset: n, szDecimals, maxLeverage: 25, onlyIsolated: false });
+/** An order of the coin numbered `a`, as the core writes it (crates/order, `hyperliquid/wire.rs`), and the action of one. */
+const one = (o: object) => ({ type: 'order', orders: [{ a: 1, b: true, p: '100', s: '100', r: false, t: { limit: { tif: 'Gtc' } }, ...o }], grouping: 'na' });
 
 Deno.test('an action is signed as the SDK signs it, on mainnet and testnet', () => {
   const dummy = { type: 'dummy', num: 100_000_000_000 };
@@ -22,16 +23,16 @@ Deno.test('an action is signed as the SDK signs it, on mainnet and testnet', () 
 });
 
 Deno.test('orders: a limit, one with an id, and a stop', () => {
-  const limit = actions.order([orderWire({ asset: asset(1), buy: true, price: 100, size: 100 })]);
+  const limit = one({});
   assertEquals(signAction(signer, key(), limit, 0, 'mainnet').signature, { r: '0xd65369825a9df5d80099e513cce430311d7d26ddf477f5b3a33d2806b100d78e', s: '0x2b54116ff64054968aa237c20ca9ff68000f977c93289157748a3162b6ea940e', v: 28 });
-  const withId = actions.order([orderWire({ asset: asset(1), buy: true, price: 100, size: 100, cloid: '0x00000000000000000000000000000001' })]);
+  const withId = one({ c: '0x00000000000000000000000000000001' });
   assertEquals(signAction(signer, key(), withId, 0, 'testnet').signature, { r: '0xeba0664bed2676fc4e5a743bf89e5c7501aa6d870bdb9446e122c9466c5cd16d', s: '0x7f3e74825c9114bc59086f1eebea2928c190fdfbfde144827cb02b85bbe90988', v: 28 });
-  const stop = actions.order([orderWire({ asset: asset(1), buy: true, price: 100, size: 100, trigger: { price: 103, market: true, tpsl: 'sl' } })]);
+  const stop = one({ t: { trigger: { isMarket: true, triggerPx: '103', tpsl: 'sl' } } });
   assertEquals(signAction(signer, key(), stop, 0, 'mainnet').signature, { r: '0x98343f2b5ae8e26bb2587daad3863bc70d8792b09af1841b6fdd530a2065a3f9', s: '0x6b5bb6bb0633b710aa22b721dd9dee6d083646a5f8e581a20b545be6c1feb405', v: 27 });
 });
 
 Deno.test('a real order hashes as the exchange hashed it', () => {
-  const action = actions.order([orderWire({ asset: asset(4), buy: true, price: 1670.1, size: 0.0147, tif: 'Ioc' })]);
+  const action = one({ a: 4, p: '1670.1', s: '0.0147', t: { limit: { tif: 'Ioc' } } });
   const nonce = new Uint8Array(8);
   new DataView(nonce.buffer).setBigUint64(0, 1677777606040n);
   const packed = pack(action);
@@ -39,20 +40,6 @@ Deno.test('a real order hashes as the exchange hashed it', () => {
   data.set(packed);
   data.set(nonce, packed.length);
   assertEquals(toHex(signer.keccak(data)), '0fcbeda5ae3c4950a548021552a4fea2226858c4453571bf3f24ba017eac2908');
-});
-
-Deno.test('prices and sizes as the exchange takes them', () => {
-  assertEquals(roundPrice(1670.123456, 4), 1670.1);
-  assertEquals(roundPrice(0.000123456, 0), 0.000123);
-  assertEquals(roundPrice(97_123.4, 5), 97123);
-  assertEquals(roundPrice(123_456.7, 5), 123457);
-  assertEquals(roundPrice(2.345678, 1), 2.3457);
-  assertEquals(roundSize(0.01999, 3), 0.019);
-  assertEquals(roundSize(1.2, 1), 1.2);
-  assertEquals(toWire(100), '100');
-  assertEquals(toWire(1670.1), '1670.1');
-  assertEquals(toWire(0.0147), '0.0147');
-  assertEquals(toWire(-0), '0');
 });
 
 Deno.test('MessagePack refuses a fraction, which would sign differently', () => {
@@ -76,18 +63,4 @@ Deno.test('the approval the wallet signs names the key, the network and the expi
   assertEquals(action.signatureChainId, '0xa4b1');
   const sig = splitSignature(`0x${'11'.repeat(32)}${'22'.repeat(32)}01`);
   assertEquals(sig.v, 28);
-});
-
-Deno.test('a trading key Hyperliquid no longer knows is said plainly', () => {
-  const no = refusal({ status: 'err', response: 'User or API Wallet 0xaf0a40447c06e7fe1145a8c8419ee0675871db10 does not exist.' });
-  assertEquals(/connect the wallet again/.test(no ?? ''), true);
-});
-
-Deno.test("a market order's id says so, and no other order's does", () => {
-  for (let i = 0; i < 2000; i++) {
-    const m = newCloid(true), l = newCloid();
-    assert(isMarketCloid(m) && m.startsWith('0x7d0a') && m.length === 34);
-    assert(!isMarketCloid(l) && l.startsWith('0x7d0a'));
-  }
-  assert(!isMarketCloid(null) && !isMarketCloid('0x4d0a7d00'));
 });

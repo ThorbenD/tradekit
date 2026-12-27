@@ -1,4 +1,4 @@
-/** Where Bitget is, and how it knows a request for an account's: what its two ways in (`bitget.ts`, `../core/bitget.ts`) share. */
+/** Where Bitget is, and how it knows a request for an account's: for `../core/bitget.ts`. */
 import type { Network } from '../protocol';
 import { hmac256b64, type Creds } from './rest';
 

@@ -2,12 +2,10 @@
 // Lighter's account side without a network: what a live account's lists carry that a testnet one's did not, and what is said of an order.
 import './alone.ts';
 import { assertAlmostEquals, assertEquals, assertMatch } from 'jsr:@std/assert@1';
-import { onCore } from '../core/checks.ts';
 import { DEFAULT_GUARDS } from '../protocol.ts';
 import { guard, lt, order, trade } from './lighter.harness.ts';
 
 const test = (name: string, fn: () => Promise<void> | void) => Deno.test({ name, fn, sanitizeOps: false, sanitizeResources: false });
-const rust = onCore('lighter');
 
 test('spot orders and trades are left out, by their name: the market number does not tell', () => {
   const { orders, trades, state } = lt();
@@ -130,38 +128,36 @@ test('an entry with a TP and a stop goes as one: the exits of no size, one of wh
   assertEquals(sent[0]!.orders.map((o: any) => [o.base, o.ask, o.type, o.reduce, o.trigger]), [[1000, 0, 0, 0, 0], [0, 1, 4, 1, 460_000], [0, 1, 2, 1, 430_000]]);
 });
 
-// What Lighter takes is not done yet. The core waits to be told: of these the TypeScript says that they are on.
-if (rust) {
-  test('an order Lighter took and then ended as it came is a refusal, in words, and is said once', async () => {
-    const says: [string, string][] = [];
-    const end = async (status: string, more = {}) => {
-      const { c } = lt(() => ({ row: { status, remaining_base_amount: '0', ...more } }));
-      c.hub.env.activity = () => (state: string, detail: string) => says.push([state, detail]);
-      return await c.place(LIMIT);
-    };
-    assertMatch(await end('canceled-post-only'), /^Post only, and it would have crossed the book/);
-    assertMatch(await end('canceled-margin-not-allowed'), /^There is not enough margin free/);
-    assertEquals(says.filter(([state]) => state === 'refused').length, 2);
-  });
+// What Lighter takes is not done yet: whether it was is waited for.
+test('an order Lighter took and then ended as it came is a refusal, in words, and is said once', async () => {
+  const says: [string, string][] = [];
+  const end = async (status: string, more = {}) => {
+    const { c } = lt(() => ({ row: { status, remaining_base_amount: '0', ...more } }));
+    c.hub.env.activity = () => (state: string, detail: string) => says.push([state, detail]);
+    return await c.place(LIMIT);
+  };
+  assertMatch(await end('canceled-post-only'), /^Post only, and it would have crossed the book/);
+  assertMatch(await end('canceled-margin-not-allowed'), /^There is not enough margin free/);
+  assertEquals(says.filter(([state]) => state === 'refused').length, 2);
+});
 
-  test('a transaction that was taken and not carried out is a refusal, with why', async () => {
-    const { c, state, orders } = lt(() => ({ no: '{"code":21739,"message":"not enough margin to create the order"}' }));
-    assertMatch(await c.place(LIMIT), /^There is not enough margin free for it \(not enough margin/);
-    orders([order('5')]);
-    assertMatch(await c.move(state().orders[0], 44_500), /not enough margin/);
-    assertEquals(state().orders[0]!.price, 45_000);
-  });
+test('a transaction that was taken and not carried out is a refusal, with why', async () => {
+  const { c, state, orders } = lt(() => ({ no: '{"code":21739,"message":"not enough margin to create the order"}' }));
+  assertMatch(await c.place(LIMIT), /^There is not enough margin free for it \(not enough margin/);
+  orders([order('5')]);
+  assertMatch(await c.move(state().orders[0], 44_500), /not enough margin/);
+  assertEquals(state().orders[0]!.price, 45_000);
+});
 
-  test("a position's stop is moved where it stands; one whose price is past already is not sent", async () => {
-    const { c, sent, hold, orders, state } = lt();
-    hold(0.5);
-    orders([guard('5', 'stop-loss', '44000.0')]);
-    assertEquals(await c.exits('BTC', null, 44_500), null);
-    assertEquals(sent.map((t) => [t.op, t.index, t.base, t.trigger]), [['modify', '5', 0, 445_000]]);
-    assertMatch(await c.exits('BTC', null, 46_000), /already past this trigger/);
-    assertEquals([sent.length, state().orders.map((o) => o.trigger)], [1, [44_500]]);
-  });
-}
+test("a position's stop is moved where it stands; one whose price is past already is not sent", async () => {
+  const { c, sent, hold, orders, state } = lt();
+  hold(0.5);
+  orders([guard('5', 'stop-loss', '44000.0')]);
+  assertEquals(await c.exits('BTC', null, 44_500), null);
+  assertEquals(sent.map((t) => [t.op, t.index, t.base, t.trigger]), [['modify', '5', 0, 445_000]]);
+  assertMatch(await c.exits('BTC', null, 46_000), /already past this trigger/);
+  assertEquals([sent.length, state().orders.map((o) => o.trigger)], [1, [44_500]]);
+});
 
 /** What it reads over REST, a path's last word at a time; the rest as the harness has it. */
 const reads = (c: any, of: Record<string, () => object>) => {
@@ -172,7 +168,7 @@ const reads = (c: any, of: Record<string, () => object>) => {
   };
 };
 
-if (rust) test('trades made between the last few the line begins with and the latest read are not lost', async () => {
+test('trades made between the last few the line begins with and the latest read are not lost', async () => {
   const { c, state } = lt();
   const made = (n: number) => trade({ trade_id: n, trade_id_str: String(n), timestamp: n });
   // The first read is of before them all.
@@ -183,7 +179,7 @@ if (rust) test('trades made between the last few the line begins with and the la
   assertEquals(state().fills.map((f) => f.time / 1000), [4, 3, 2, 1]);
 });
 
-if (rust) test('an answer from before does not bring back an order that is off', async () => {
+test('an answer from before does not bring back an order that is off', async () => {
   const { c, orders, state } = lt();
   const row = order('5', { client_order_index: 77, client_order_id: '77' });
   orders([row]);

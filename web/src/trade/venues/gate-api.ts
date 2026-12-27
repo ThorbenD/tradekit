@@ -1,4 +1,4 @@
-/** Where Gate is, and how it knows a request for an account's: what its two ways in (`gate.ts`, `../core/gate.ts`) share. */
+/** Where Gate is, and how it knows a request for an account's: for `../core/gate.ts`. */
 import { PARTNER } from '../partner';
 import type { Network } from '../protocol';
 import { hmac512hex, sha512hex, type Creds } from './rest';

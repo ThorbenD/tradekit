@@ -153,8 +153,8 @@ impl Exchange for Binance {
         })
     }
 
-    fn login_refusal(&self, code: f64, said: &str) -> String {
-        words::refusal(&print(code), said, false)
+    fn login_refusal(&self, code: f64, said: &str, spot: bool) -> String {
+        words::refusal(&print(code), said, spot)
     }
 
     fn desk(&self) -> Box<dyn Desk> {

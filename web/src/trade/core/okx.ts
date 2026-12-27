@@ -3,7 +3,7 @@ import { PARTNER } from '../partner';
 import { num } from '../venues/common';
 import { LATE_MS, login, ping, REST, signedHeaders, WS } from '../venues/okx-api';
 import { Feed, Line, loggedIn } from '../venues/reach';
-import type { Exchange } from './hub';
+import { MAY_WITHDRAW, type Exchange } from './hub';
 
 /** News of a topic goes to the core as it came; an answer to a ping, a login or a subscription is read here. */
 const news = (to: (raw: string) => void) => (raw: string) => raw.includes('"arg"') && raw.includes('"data"') && (to(raw), true);
@@ -45,7 +45,7 @@ export const OKX: Exchange = {
   lines(conn) {
     const { hub } = conn;
     const { reach, env } = hub;
-    const said = (m: any): string => hub.core.look({ of: 'words', code: Number(m.code), text: m.msg ?? '' });
+    const said = (m: any): string => hub.words(m.code, m.msg);
     const open = async (path: string, line: string) => {
       const ws = await reach.socket(`${WS[hub.network]}/${path}`, { env, line }, !!conn.ref.bound);
       try {
@@ -81,6 +81,16 @@ export const OKX: Exchange = {
     const full = tagged(path, body);
     const headers = await signedHeaders(c, reach.now(), method, `${path}${plain && '?'}${plain}`, full);
     return { query: plain, body: full, headers: reach.demo ? { ...headers, 'x-simulated-trading': '1' } : headers };
+  },
+
+  /** Let read and trade, and not withdraw. */
+  async tries(conn) {
+    const { no, got } = await conn.once('GET', '/api/v5/account/config');
+    if (no) throw new Error(no);
+    const may = String(got.data?.[0]?.perm ?? '');
+    if (!may.includes('trade')) throw new Error(conn.hub.words(50120));
+    if (may.includes('withdraw')) throw new Error(MAY_WITHDRAW);
+    return 0;
   },
 
   /** Past its time OKX drops it: an order held up on the way is not placed after tradoor has stopped waiting. A cancel takes none. */

@@ -89,10 +89,6 @@ jobs:
         working-directory: web
         run: deno task test
 
-      - name: Order tests on the Rust core
-        working-directory: web
-        run: deno task test:core
-
       - name: Web build
         working-directory: web
         run: deno task build

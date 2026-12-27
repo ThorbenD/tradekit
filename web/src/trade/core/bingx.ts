@@ -9,7 +9,7 @@ import { BUSY, freeAt, HOSTS, PING, signedQuery, SPOT_PING, type Params } from '
 import { num, unanswered } from '../venues/common';
 import { Pace } from '../venues/pace';
 import { Feed, Line } from '../venues/reach';
-import type { CoreConn, Exchange } from './hub';
+import { KEY_REFUSED, MAY_WITHDRAW, type CoreConn, type Exchange } from './hub';
 import { FirstLine, Listen } from './listen';
 
 /** News goes to the core as it came: a ping and a pong are read here. */
@@ -36,7 +36,7 @@ function listening(conn: CoreConn): Listen {
     const { refused, status, json } = await reach.signed(env, host, { method, path: STREAM, ...(await signed(conn, params, true)) });
     const [code, text] = [num(json?.code), String(json?.msg ?? '')];
     if (BUSY.has(String(code))) pace.close(method, freeAt(String(code), text));
-    return { no: refused || (code ? (conn.hub.core.look({ of: 'words', code, text }) ?? `BingX refused it (${code})`) : null), status, json };
+    return { no: refused || (code ? conn.hub.words(code, text) : null), status, json };
   };
   return new Listen({
     async ask() {
@@ -53,6 +53,9 @@ function listening(conn: CoreConn): Listen {
     every: 25 * 60_000,
   });
 }
+
+/** What a key may do, by its number there. */
+const MAY = { read: 2, futures: 3, withdraw: 5 };
 
 export const BINGX: Exchange = {
   venue: 'bingx',
@@ -112,6 +115,23 @@ export const BINGX: Exchange = {
   },
 
   sign: (conn, { query, quiet }) => signed(conn, Object.fromEntries(new URLSearchParams(query)), quiet),
+
+  /** Let read the account and trade perpetuals, and not withdraw. */
+  async tries(conn) {
+    const { no, got } = await conn.once('GET', '/openApi/swap/v1/positionSide/dual');
+    if (no) throw new Error(no);
+    const may = await conn.once('GET', '/openApi/v1/account/apiPermissions');
+    const list = (may.got?.data ?? may.got)?.permissions;
+    // Not told what it may do, a key that may withdraw would be let in.
+    if (!Array.isArray(list) || !list.length) throw new Error(`BingX did not say whether this key may withdraw: try again in a moment${may.no ? ` (${may.no})` : ''}`);
+    const ids = list.map(Number);
+    if (ids.includes(MAY.withdraw)) throw new Error(MAY_WITHDRAW);
+    if (!(ids.includes(MAY.read) && ids.includes(MAY.futures))) throw new Error(conn.hub.words(100004));
+    // An order checked and never placed: a key that may only read is refused here, not on the first real one.
+    const test = await conn.once('POST', '/openApi/swap/v2/trade/order/test', `symbol=BTC-USDT&side=BUY&positionSide=${String((got.data ?? got).dualSidePosition) === 'true' ? 'LONG' : 'BOTH'}&type=MARKET&quantity=0.001`);
+    if (test.no && KEY_REFUSED.test(test.no)) throw new Error(test.no);
+    return 0;
+  },
 
   frame: () => Promise.reject(new Error('BingX takes nothing over a line')),
 };

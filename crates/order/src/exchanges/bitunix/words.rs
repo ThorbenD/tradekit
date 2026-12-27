@@ -86,9 +86,11 @@ pub fn refused(e: &Json) -> String {
     refusal(&of(["code", "errorCode"]), &of(["msg", "errorMsg"]))
 }
 
-/// Its stream's word on a login: it has no number there.
+/// Its word on a key: by its number over REST; its stream says why it takes no login and gives no number.
 pub fn login(code: &str, msg: &str) -> String {
-    if says(msg, &["token invalid"]) {
+    if word(code).is_some() {
+        refusal(code, msg)
+    } else if says(msg, &["token invalid"]) {
         NO_KEY.into()
     } else if msg.split(|c: char| !c.is_ascii_alphanumeric()).any(|w| w.eq_ignore_ascii_case("ip")) {
         ELSEWHERE.into()
@@ -121,6 +123,7 @@ mod tests {
         assert_eq!(login("0", "invalid params，Authorize: Token invalid"), NO_KEY);
         assert_eq!((login("0", "IP not allowed"), login("0", "wrong sign"), login("0", "timestamp")), (ELSEWHERE.into(), UNSIGNED.into(), CLOCK.into()));
         assert_eq!(login("0", "description"), "description");
+        assert_eq!((login("10007", "Token invalid"), login("10006", "too many in a short time")), (UNSIGNED.into(), LESS.into()));
         assert!([NO_KEY, ELSEWHERE, UNSIGNED].into_iter().all(key_refused) && !key_refused(CLOCK));
     }
 }

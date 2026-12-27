@@ -894,6 +894,86 @@ mod tests {
         assert_eq!((again(&l), l.positions.get("p1").map(|p| p.size)), (1, Some(0.01)));
     }
 
+    /// Every order there is, as a list asked for as this number tells it.
+    fn all(asked: u64) -> Option<Whole<'static>> {
+        Some(Whole { of: &|_| true, asked })
+    }
+
+    /// A line down, on an exchange whose lists may be two seconds behind.
+    fn trailing() -> Ledger {
+        let mut l = Ledger::new("Bitunix");
+        (l.lag, l.now) = (2_000.0, 10_000.0);
+        l
+    }
+
+    #[test]
+    fn an_order_learnt_to_be_over_by_asking_stays_so_and_what_it_filled_is_counted() {
+        let mut l = trailing();
+        l.kids.set(&"td1".into(), ());
+        let asked = l.asking();
+        l.tell(vec![told("1", "td1", true)], all(asked));
+        let now = l.child("td1");
+        assert_eq!((now.open, now.filled), (true, 0.0));
+        // Asked about by its id: filled.
+        let asked = l.asking();
+        let mut filled = told("1", "td1", false);
+        filled.past.order.size = 0.0;
+        l.tell(vec![filled], Some(Whole { of: &|_| false, asked }));
+        let now = l.child("td1");
+        assert_eq!((open(&l).len(), now.open, now.filled), (0, false, 0.01));
+        // A list that trails has it still.
+        let asked = l.asking();
+        l.tell(vec![told("1", "td1", true)], all(asked));
+        assert!(open(&l).is_empty() && !l.child("td1").open);
+    }
+
+    #[test]
+    fn an_order_that_filled_before_any_list_showed_it_is_not_brought_on_by_one() {
+        let mut l = trailing();
+        l.tell(vec![told("1", "td1", true)], None);
+        let before = l.asking();
+        l.now += 50.0;
+        l.tell(vec![told("1", "td1", false)], None);
+        let after = l.asking();
+        for asked in [before, after] {
+            l.tell(vec![told("1", "td1", true)], Some(Whole { of: &|_| false, asked }));
+            assert!(open(&l).is_empty());
+        }
+    }
+
+    #[test]
+    fn two_lists_asked_together_that_say_an_order_differently_have_a_third() {
+        let mut l = trailing();
+        l.tell(vec![told("1", "td1", true)], None);
+        l.now += 2_100.0;
+        l.wants.clear();
+        let (a, b) = (l.asking(), l.asking());
+        for (asked, price) in [(a, 44_100.0), (b, 44_200.0)] {
+            assert!(!l.once_more());
+            let mut at = told("1", "td1", true);
+            at.past.order.price = price;
+            l.tell(vec![at], all(asked));
+        }
+        assert!(l.once_more());
+        assert_eq!(l.open.get("1").map(|o| o.price), Some(44_100.0));
+    }
+
+    #[test]
+    fn a_list_just_after_one_that_showed_a_fill_does_not_take_the_position_back() {
+        let (mut l, ms) = (trailing(), Markets::default());
+        let read = |l: &mut Ledger, size: f64| {
+            let asked = l.asking();
+            l.hold(&ms, vec![("p1".into(), Held { coin: "BTC".into(), size, ..Held::default() })], Some(asked));
+            l.positions.get("p1").map(|p| p.size)
+        };
+        assert_eq!(read(&mut l, 0.01), Some(0.01));
+        l.now += 2_100.0;
+        assert_eq!((read(&mut l, 0.02), read(&mut l, 0.01)), (Some(0.02), Some(0.02)));
+        // Still so once the lists have caught up: it was sold.
+        l.now += 2_100.0;
+        assert_eq!(read(&mut l, 0.01), Some(0.01));
+    }
+
     #[test]
     fn an_order_in_anothers_place_is_known_by_the_first_ones_name() {
         let mut l = Ledger::new("Bybit");

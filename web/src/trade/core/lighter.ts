@@ -10,7 +10,7 @@
  * withdrawal of anything. A read of the account's own goes with a pass the key
  * signed, good for reading alone; it stays here, as the key does.
  */
-import { clientIndex, FORM, LIGHTER, lighterForm, PASS_S, type Tx } from '../lighter';
+import { FORM, LIGHTER, lighterForm, PASS_S, type Tx } from '../lighter';
 import type { LighterSign } from '../lighter-signer';
 import { toHex } from '../signer';
 import { Trunk } from '../venues/reach';
@@ -97,7 +97,6 @@ export function lighter(signer: () => Promise<LighterSign>): Exchange {
     venue: 'lighter',
     host: (network) => LIGHTER[network].http,
     relayed: false,
-    id: () => String(clientIndex()),
     user: (ref) => (ref.accountIndex === undefined ? '' : ref.mode === 'trade' ? `${ref.accountIndex}/${ref.apiKeyIndex}` : String(ref.accountIndex)),
     may: { GET: ['/api/v1/accountActiveOrders', '/api/v1/accountInactiveOrders', '/api/v1/accountOrders', '/api/v1/trades'], POST: ['/api/v1/sendTx', '/api/v1/sendTxBatch'], ask: ['send', 'watch'] },
     // A transaction carries no time but its end, four weeks on. Only whether the exchange answers is asked.

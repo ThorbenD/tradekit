@@ -1,19 +1,17 @@
-/**
- * An account on Hyperliquid for the tests, with nothing behind it but what a
- * test answers: the TypeScript one, or the order core's (`onCore`), driven the
- * same way.
- */
-import { AccountConn, coreVenue, onCore } from '../core/checks.ts';
-import { refusal, type ExchangeReply } from '../hyperliquid.ts';
+/** An account on Hyperliquid for the tests, with nothing behind it but what a test answers. */
+import { AccountConn, coreVenue } from '../core/checks.ts';
 import type { AccountRef, AccountState } from '../protocol.ts';
-import { HlConn } from './hl.ts';
 
 const BTC = { name: 'BTC', szDecimals: 5, maxLeverage: 40 };
 const PRICE = { bid: 44_999, ask: 45_001 };
 export const REF = { id: 'h', venue: 'hyperliquid', network: 'testnet', owner: '0xabc', label: 'H', mode: 'trade', agent: '0xagent', validUntil: 0, created: 0 } as unknown as AccountRef;
 
+export interface ExchangeReply {
+  status: 'ok' | 'err';
+  response?: unknown;
+}
 /** What an exchange answers an action: how each of it went. */
-export const went = (type: string, statuses: unknown[]): ExchangeReply => ({ status: 'ok', response: { type, data: { statuses } } }) as ExchangeReply;
+export const went = (type: string, statuses: unknown[]): ExchangeReply => ({ status: 'ok', response: { type, data: { statuses } } });
 
 export interface Rig {
   c: any;
@@ -65,33 +63,18 @@ export function hl(does?: (action: any, rig: Rig) => ExchangeReply | undefined):
   };
   let rig: Rig;
 
-  if (onCore('hyperliquid')) {
-    const { hub, conn } = coreVenue('hyperliquid', 'testnet', env, [BTC], [], REF, Core);
-    c = Object.assign(conn(), { does: answer });
-    Object.assign(hub, { own: { ...hub.own, read: async (_: unknown, _path: string, body: string) => JSON.stringify(read(JSON.parse(body).type)) } });
-    hub.books = { BTC: PRICE };
-    hub.add(c);
-    c.poke('live', [true]);
-    c.loaded = true;
-    const hear = (channel: string, data: unknown) => c.line(0).hear(JSON.stringify({ channel, data }));
-    return (rig = {
-      ...{ c, sent: c.sent, state: () => c.state },
-      orders: (list) => hear('openOrders', { dex: '', user: '0xabc', orders: (open = list) }),
-      fills: (list, first = false) => hear('userFills', { user: '0xabc', isSnapshot: first, fills: (past = list as any[]) }),
-      hold: (n) => ((size = n), hear('clearinghouseState', { dex: '', user: '0xabc', clearinghouseState: standing() })),
-    });
-  }
-  const sent: any[] = [];
-  c = new HlConn(REF, { env, network: 'testnet', assets: new Map([['BTC', { ...BTC, asset: 0, onlyIsolated: false }]]), markets: new Map([['BTC', { coin: 'BTC', szDecimals: 5, pxDecimals: 1, maxLeverage: 40, minUsd: 10 }]]), books: { BTC: PRICE }, marketPrice: async () => 45_000, request: async (_: string, b: any) => read(b.type) } as never);
-  c.sendRaw = async (action: any, _: string | null, off?: boolean) => {
-    sent.push(action);
-    const reply = answer(action);
-    return { reply, error: refusal(reply, off) };
-  };
+  const { hub, conn } = coreVenue('hyperliquid', 'testnet', env, [BTC], [], REF, Core);
+  c = Object.assign(conn(), { does: answer });
+  Object.assign(hub, { own: { ...hub.own, read: async (_: unknown, _path: string, body: string) => JSON.stringify(read(JSON.parse(body).type)) } });
+  hub.books = { BTC: PRICE };
+  hub.add(c);
+  c.poke('live', [true]);
+  c.loaded = true;
+  const hear = (channel: string, data: unknown) => c.line(0).hear(JSON.stringify({ channel, data }));
   return (rig = {
-    ...{ c, sent, state: () => c.state },
-    orders: (list) => c.readOrders((open = list)),
-    fills: (list, first = false) => c.readFills((past = list as any[]), first),
-    hold: (n) => ((size = n), c.readClearinghouse(standing())),
+    ...{ c, sent: c.sent, state: () => c.state },
+    orders: (list) => hear('openOrders', { dex: '', user: '0xabc', orders: (open = list) }),
+    fills: (list, first = false) => hear('userFills', { user: '0xabc', isSnapshot: first, fills: (past = list as any[]) }),
+    hold: (n) => ((size = n), hear('clearinghouseState', { dex: '', user: '0xabc', clearinghouseState: standing() })),
   });
 }

@@ -173,7 +173,7 @@ impl Exchange for Okx {
         })
     }
 
-    fn login_refusal(&self, code: f64, said: &str) -> String {
+    fn login_refusal(&self, code: f64, said: &str, _spot: bool) -> String {
         refusal(&print(code), said)
     }
 

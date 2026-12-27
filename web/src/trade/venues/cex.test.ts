@@ -7,7 +7,6 @@
 import { assert, assertEquals, assertMatch } from 'jsr:@std/assert';
 import { DEFAULT_GUARDS, type OrderRequest } from '../protocol.ts';
 import { BY_REST, NAMES, readOrder, rig, type Name, type Rig } from './cex.harness.ts';
-import { onCore } from '../core/checks.ts';
 import { unanswered } from './common.ts';
 
 // Timers the connection keeps (its throttled notices) outlive a test by design.
@@ -207,23 +206,6 @@ each('nothing is said of an account before it is read: a kill switch would take 
   await settle(80);
   assertEquals(r.state().at, 0);
   assertEquals(r.says.filter((m) => m.t === 'state'), []);
-});
-
-each('a list asked for before a push does not undo it', (r) => {
-  // The order core's own is in crates/order/src/ledger.rs.
-  if (onCore(r.name)) return;
-  r.c.lag = 0;
-  r.order({ id: '1', cid: 'td1', buy: true, price: 44_000, size: 0.01, state: 'open' });
-  const asked = r.c.pushes;
-  const listed = [...r.c.open].map(([id, o]: any) => ({ id, open: true, order: { ...o, status: 'open', statusTime: 0 } }));
-  r.order({ id: '1', cid: 'td1', buy: true, price: 44_000, size: 0.01, state: 'canceled' });
-  r.order({ id: '2', cid: 'td2', buy: true, price: 43_000, size: 0.01, state: 'open' });
-  // The list has the first, which is gone since, and not the second, which came since.
-  r.c.tell(listed, { of: (o: any) => o.trigger === null, asked });
-  assertEquals(r.state().orders.map((o) => o.cloid), ['td2']);
-  // One asked for later is the newer word.
-  r.c.tell([], { of: (o: any) => o.trigger === null, asked: r.c.pushes });
-  assertEquals(r.state().orders, []);
 });
 
 each('the same trouble is told once, however often it is met', (r) => {

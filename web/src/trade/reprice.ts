@@ -13,6 +13,3 @@ export function reprice<P extends Position>(p: P, price: number): P | null {
   const pnl = (price - p.entry) * p.size;
   return { ...p, pnl, roe: p.margin > 0 ? pnl / p.margin : p.roe, value: Math.abs(p.size) * price };
 }
-
-/** The middle of a book's best prices, or the one side there is. */
-export const midOf = (b: { bid: number; ask: number } | undefined): number => (!b ? 0 : b.bid > 0 && b.ask > 0 ? (b.bid + b.ask) / 2 : b.bid || b.ask);

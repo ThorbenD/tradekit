@@ -1,109 +1,19 @@
 /**
- * Hyperliquid's order API, as tradoor speaks it: the wire format of prices and
- * sizes, the actions (order, cancel, modify, leverage, a scheduled cancel), how
- * one is signed by the trading key and sent, and the message the owner's
- * wallet signs once to approve that key. As hyperliquid-python-sdk does it
- * (utils/signing.py, exchange.py), whose test vectors hyperliquid.test.ts checks.
+ * Hyperliquid's order API: where it is, how an action the order core wrote is
+ * signed by the trading key, and the message the owner's wallet signs once to
+ * approve that key. As hyperliquid-python-sdk does it (utils/signing.py,
+ * exchange.py), whose test vectors hyperliquid.test.ts checks.
  *
  * Nothing here holds a key or reaches the network; the trade worker does both.
  */
 import { pack, type Packable } from './msgpack';
-import type { Network, Tif } from './protocol';
+import type { Network } from './protocol';
 import { fromHex, toHex, type Signature, type Signer } from './signer';
-
-export type { Network, Tif };
 
 export const API: Record<Network, { http: string; ws: string; app: string }> = {
   mainnet: { http: 'https://api.hyperliquid.xyz', ws: 'wss://api.hyperliquid.xyz/ws', app: 'https://app.hyperliquid.xyz' },
   testnet: { http: 'https://api.hyperliquid-testnet.xyz', ws: 'wss://api.hyperliquid-testnet.xyz/ws', app: 'https://app.hyperliquid-testnet.xyz' },
 };
-
-/** A perpetual as the API numbers it: its place in the list is its asset id. */
-export interface Asset {
-  name: string;
-  asset: number;
-  szDecimals: number;
-  maxLeverage: number;
-  onlyIsolated: boolean;
-}
-
-/** `meta`'s universe, delisted coins left out but their numbers kept. */
-export function assetsOf(meta: { universe?: { name: string; szDecimals: number; maxLeverage: number; onlyIsolated?: boolean; isDelisted?: boolean }[] }): Asset[] {
-  return (meta.universe ?? []).flatMap((u, asset) => (u.isDelisted ? [] : [{ name: u.name, asset, szDecimals: u.szDecimals, maxLeverage: u.maxLeverage, onlyIsolated: !!u.onlyIsolated }]));
-}
-
-/**
- * A price the exchange takes: at most five significant figures and no more
- * than 6 − szDecimals decimals (8 on spot); a whole number always.
- */
-export function roundPrice(px: number, szDecimals: number, spot = false): number {
-  if (!(px > 0) || !Number.isFinite(px)) return 0;
-  if (px >= 1e5) return Math.round(px);
-  const decimals = Math.max(0, (spot ? 8 : 6) - szDecimals);
-  return Number(Number(px.toPrecision(5)).toFixed(decimals));
-}
-
-/** A size to the coin's decimals: down, so that a size worked out from money never comes to more. */
-export function roundSize(sz: number, szDecimals: number): number {
-  if (!(sz > 0) || !Number.isFinite(sz)) return 0;
-  const f = 10 ** szDecimals;
-  return Math.floor(sz * f + 1e-9) / f;
-}
-
-/** A number as the wire writes it: eight decimals at most, no trailing zeros (`float_to_wire`). */
-export function toWire(x: number): string {
-  const s = x.toFixed(8).replace(/\.?0+$/, '');
-  return s === '-0' || s === '' ? '0' : s;
-}
-
-// A type, not an interface: it must pass as something MessagePack packs.
-export type OrderWire = {
-  a: number;
-  b: boolean;
-  p: string;
-  s: string;
-  r: boolean;
-  t: { limit: { tif: Tif } } | { trigger: { isMarket: boolean; triggerPx: string; tpsl: 'tp' | 'sl' } };
-  c?: string;
-};
-
-/** An order's wire, its keys in the SDK's order: the hash depends on it. */
-export function orderWire(o: { asset: Asset; buy: boolean; price: number; size: number; reduceOnly?: boolean; tif?: Tif; trigger?: { price: number; market: boolean; tpsl: 'tp' | 'sl' }; cloid?: string }): OrderWire {
-  const t: OrderWire['t'] = o.trigger ? { trigger: { isMarket: o.trigger.market, triggerPx: toWire(roundPrice(o.trigger.price, o.asset.szDecimals)), tpsl: o.trigger.tpsl } } : { limit: { tif: o.tif ?? 'Gtc' } };
-  return { a: o.asset.asset, b: o.buy, p: toWire(roundPrice(o.price, o.asset.szDecimals)), s: toWire(roundSize(o.size, o.asset.szDecimals)), r: !!o.reduceOnly, t, ...(o.cloid ? { c: o.cloid } : {}) };
-}
-
-/** `na` alone; `normalTpsl` an entry then its take profit and stop, live once it fills; `positionTpsl` the position's own. */
-export type Grouping = 'na' | 'normalTpsl' | 'positionTpsl';
-
-export const actions = {
-  order: (orders: OrderWire[], grouping: Grouping = 'na', builder?: { b: string; f: number }) => ({ type: 'order', orders, grouping, ...(builder ? { builder } : {}) }),
-  cancel: (cancels: { asset: number; oid: number }[]) => ({ type: 'cancel', cancels: cancels.map((c) => ({ a: c.asset, o: c.oid })) }),
-  cancelByCloid: (cancels: { asset: number; cloid: string }[]) => ({ type: 'cancelByCloid', cancels: cancels.map((c) => ({ asset: c.asset, cloid: c.cloid })) }),
-  modify: (oid: number | string, order: OrderWire) => ({ type: 'modify', oid, order }),
-  batchModify: (modifies: { oid: number | string; order: OrderWire }[]) => ({ type: 'batchModify', modifies: modifies.map((m) => ({ oid: m.oid, order: m.order })) }),
-  leverage: (asset: number, cross: boolean, leverage: number) => ({ type: 'updateLeverage', asset, isCross: cross, leverage: Math.round(leverage) }),
-  /** USD moved into an isolated position's margin (below zero, out of it), in millionths as the exchange counts. */
-  margin: (asset: number, usd: number) => ({ type: 'updateIsolatedMargin', asset, isBuy: true, ntli: Math.round(usd * 1e6) }),
-  /** Every open order cancelled at that time unless moved again; `undefined` takes it back. At least 5 s ahead, 10 a day. */
-  scheduleCancel: (time?: number) => ({ type: 'scheduleCancel', ...(time !== undefined ? { time } : {}) }),
-};
-
-/** An order's id of tradoor's own: 16 bytes, the first two `7d0a` so tradoor knows its own orders. */
-export function newCloid(market = false): string {
-  const b = crypto.getRandomValues(new Uint8Array(16));
-  b[0] = 0x7d;
-  b[1] = 0x0a;
-  // A market order: the third byte `4d` (M). Hyperliquid has no market orders, only a limit past
-  // the book that fills or is cancelled at once (IOC), and calls it Limit; this is how tradoor knows it again.
-  if (market) b[2] = MARKET_BYTE;
-  else if (b[2] === MARKET_BYTE) b[2] = 0;
-  return `0x${toHex(b)}`;
-}
-const MARKET_BYTE = 0x4d;
-
-/** Whether this id is a market order tradoor sent (see newCloid). */
-export const isMarketCloid = (cloid: string | null | undefined): boolean => !!cloid && cloid.toLowerCase().startsWith('0x7d0a4d');
 
 /** Nonces: the time in milliseconds, never the same twice, never going back. */
 export class Nonces {
@@ -172,36 +82,4 @@ export function approveAgent(o: { network: Network; walletChain: number; agent: 
   };
   const action = { type: 'approveAgent', signatureChainId: `0x${o.walletChain.toString(16)}`, hyperliquidChain, agentAddress: message.agentAddress, agentName, nonce: o.nonce };
   return { typed, action };
-}
-
-/**
- * Whether a name in an account's orders, fills or funding is a perpetual tradoor trades there. A real account's
- * lists carry its spot (`@107`, `PURR/USDC`) and the other dexes' markets (`xyz:TSLA`) beside them.
- */
-export const isPerp = (coin: string): boolean => !/^@|[/:]/.test(coin);
-
-/** What `/exchange` answers for an order: each order's fate, in the order sent. */
-export type OrderStatus = { resting: { oid: number; cloid?: string } } | { filled: { totalSz: string; avgPx: string; oid: number; cloid?: string } } | { error: string } | 'success' | 'waitingForFill' | 'waitingForTrigger';
-
-export interface ExchangeReply {
-  status: 'ok' | 'err';
-  response?: string | { type: string; data?: { statuses?: (OrderStatus | { error: string })[] } };
-}
-
-/** The first refusal in a reply, in words; null when everything went through. `off`: orders that are to be gone, and one that is already is no refusal. */
-export function refusal(reply: ExchangeReply, off = false): string | null {
-  if (reply.status !== 'ok') return typeof reply.response === 'string' ? inWords(reply.response) : 'Refused';
-  const statuses = typeof reply.response === 'object' ? (reply.response.data?.statuses ?? []) : [];
-  for (const s of statuses) if (typeof s === 'object' && s && 'error' in s && !(off && /never placed, already cancell?ed, or filled/i.test(s.error))) return inWords(s.error);
-  return null;
-}
-
-/** Hyperliquid's terse refusals said plainly, its own words kept after. */
-function inWords(e: string): string {
-  // The book can sit percents away from the oracle (testnet, 2026-11-15: bid 63,786, oracle 65,507), and
-  // a price that far off is refused even at the best bid.
-  if (/too far from oracle/i.test(e)) return `The price is too far from Hyperliquid's oracle price, which its book can sit away from: a limit nearer the oracle rests until it fills (${e})`;
-  // The trading key is gone: it ran out, or the wallet approved a newer tradoor key elsewhere, which replaces it.
-  if (/User or API Wallet .* does not exist/i.test(e)) return 'Hyperliquid no longer knows this account\'s trading key: it expired, or this wallet approved tradoor again in another browser, which replaces it. Remove the account and connect the wallet again.';
-  return e;
 }

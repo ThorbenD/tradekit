@@ -113,7 +113,12 @@ impl Algo {
             if mid < b.low || mid > b.high {
                 return self.outside(a, t, b, left, far).await;
             }
-            self.is.borrow_mut().status = Status::Running;
+            // Said before its slice goes, whose answer may take its time.
+            if self.is.borrow().status == Status::Paused {
+                self.is.borrow_mut().status = Status::Running;
+                self.says("Back inside its bounds");
+                self.changed();
+            }
             // Back in its bounds: the time paused is added to the schedule, or every slice it missed went at once.
             if t.paused.get() > 0.0 {
                 t.shift.set(t.shift.get() + self.now() - t.paused.replace(0.0));

@@ -5,7 +5,7 @@ import { assert, assertAlmostEquals, assertEquals } from 'jsr:@std/assert@1';
 import { Runner, split, type Place } from './algos.ts';
 import { HALTED, unanswered } from './venues/common.ts';
 import type { AlgoSpec, AlgoState, Books, Guards, MarketInfo } from './protocol.ts';
-import type { Child, Conn } from './venues/common.ts';
+import type { Child, ChildConn } from './venues/common.ts';
 
 const GUARDS: Guards = { maxUsd: 1_000_000, band: 0.05, slippage: 0.01 };
 const MARKET: MarketInfo = { coin: 'BTC', szDecimals: 5, pxDecimals: 1, maxLeverage: 40, minUsd: 10 };
@@ -55,7 +55,7 @@ class Fake {
     },
     flatten: async () => (this.log.push('flatten'), null),
     place: async (req: { buy: boolean; size: number; kind: string }) => (this.log.push(`order ${req.kind} ${req.buy ? 'buy' : 'sell'} ${req.size}`), null),
-  } as unknown as Conn;
+  } as unknown as ChildConn;
   candleList: { t: number; o: number; h: number; l: number; c: number; usd: number }[] = [];
   place: Place = { conn: () => this.conn, books: () => this.books, market: () => MARKET, want: () => {}, candles: async () => this.candleList };
 

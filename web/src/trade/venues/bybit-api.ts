@@ -1,4 +1,4 @@
-/** Where Bybit is, and how it knows a request for an account's: what its two ways in (`bybit.ts`, `../core/bybit.ts`) share. */
+/** Where Bybit is, and how it knows a request for an account's: for `../core/bybit.ts`. */
 import type { Network } from '../protocol';
 import { hmac256hex, type Creds } from './rest';
 

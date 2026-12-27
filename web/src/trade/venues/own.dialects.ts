@@ -1,7 +1,7 @@
 /**
  * How Bitget, Gate, Hyperliquid and Lighter speak, for the pretend exchange of the
  * stress runs (`cex.world.ts`), as `cex.dialects.ts` has the others: these
- * have an account's connection of their own (`bitget.ts`, `gate.ts`, `hl.ts`, `lighter.ts`).
+ * have a harness of their own (`bitget.harness.ts`, `gate.harness.ts`, `hl.harness.ts`, `lighter.harness.ts`).
  *
  * What their pages leave open goes one way or the other, a run at a time.
  */

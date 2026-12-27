@@ -1,17 +1,16 @@
 /**
  * Liquidation protection on the order core, step by step, where the random
  * days (`../venues/protect.stress.test.ts`) do not go: what it keeps, and a
- * core that stops on a fault. Its decisions are tested one by one on the
- * TypeScript (`../protector.test.ts`), and the two held to each other there.
+ * core that stops on a fault. Its decisions are tested one by one on the page's
+ * own protection (`../protector.test.ts`), and the two held to each other there.
  */
 import '../venues/alone.ts';
 import { assert, assertEquals } from 'jsr:@std/assert';
 import { CALM, open, type Trip } from '../venues/cex.trip.ts';
 import type { Side } from '../venues/cex.world.ts';
 import { DEFAULT_GUARDS } from '../protocol.ts';
-import { run } from './checks.ts';
 
-const test = (name: string, fn: () => Promise<void> | void) => Deno.test({ name, fn: () => run(true, async () => void (await fn())), sanitizeOps: false, sanitizeResources: false });
+const test = (name: string, fn: () => Promise<void> | void) => Deno.test({ name, fn, sanitizeOps: false, sanitizeResources: false });
 const RULES = { buffer: 1, warn: 5, act: 2, action: 'reduce', part: 25, times: 2, addUsd: 50 } as const;
 const guards = { ...DEFAULT_GUARDS, maxUsd: 0 };
 

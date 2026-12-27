@@ -183,8 +183,8 @@ impl Door {
             // The smallest change of a price around this one.
             #[cfg(feature = "checks")]
             "tick" => return self.hub.markets.borrow().by_coin.get(text(&j, "coin")).map_or(String::new(), |m| crate::figures::print(m.grid.tick_at(num(&j, "price")))),
-            // What a line's login was refused with.
-            "words" => return no_json(&Some(self.hub.own.login_refusal(num(&j, "code"), text(&j, "text")))),
+            // What a login or a key was refused with.
+            "words" => return no_json(&Some(self.hub.own.login_refusal(num(&j, "code"), text(&j, "text"), yes(&j, "spot")))),
             _ => {}
         }
         let Some(a) = self.hub.account(text(&j, "account")) else { return String::new() };
@@ -194,7 +194,7 @@ impl Door {
                 a.ledger.borrow().json(num(&j, "seen") as u32)
             }
             #[cfg(feature = "checks")]
-            _ => older::look(&a, &j),
+            _ => by_hand::look(&a, &j),
             #[cfg(not(feature = "checks"))]
             _ => String::new(),
         }
@@ -231,7 +231,7 @@ async fn answer(hub: &Rc<Hub>, what: &str) -> Option<String> {
         }
         _ => {
             #[cfg(feature = "checks")]
-            if let Some(work) = older::of_hub(hub.clone(), j) {
+            if let Some(work) = by_hand::of_hub(hub.clone(), j) {
                 return Some(work.await);
             }
             let Some(a) = hub.account(text(j, "account")) else { return Some(error(NOT_THERE)) };
@@ -267,7 +267,7 @@ async fn answer(hub: &Rc<Hub>, what: &str) -> Option<String> {
                     });
                 }
                 #[cfg(feature = "checks")]
-                _ => return Some(older::of_account(a, j)?.await),
+                _ => return Some(by_hand::of_account(a, j)?.await),
                 #[cfg(not(feature = "checks"))]
                 _ => return None,
             }
@@ -276,9 +276,9 @@ async fn answer(hub: &Rc<Hub>, what: &str) -> Option<String> {
     Some(no_json(&no))
 }
 
-/// The algos in TypeScript, over the core: run so in the tests alone, against the core's own.
+/// The page's own algorithms (training's, in TypeScript) run over the core: in the tests alone, against the core's own.
 #[cfg(feature = "checks")]
-mod older {
+mod by_hand {
     use super::*;
     use crate::kinds::{Candle, Child, No};
     use crate::run::Soon;

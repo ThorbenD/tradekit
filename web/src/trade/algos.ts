@@ -25,7 +25,7 @@
  */
 import { inFull, six } from './price-text';
 import { baseOf, isSpot, LEFT, SPOT_QUOTE, type AlgoSpec, type AlgoState, type Books, type Condition, type FromWorker, type Guards, type MarketInfo } from './protocol';
-import { guard, HALTED, SPOT_REDUCE, TF_MS, throttle, unanswered, type Candle, type Child, type ChildNow, type Conn } from './venues/common';
+import { guard, HALTED, SPOT_REDUCE, TF_MS, throttle, unanswered, type Candle, type Child, type ChildConn, type ChildNow } from './venues/common';
 
 /** A size summed from fills, in words: 0.018, not 0.018000000000000002. */
 const amt = (n: number): string => String(+n.toFixed(8));
@@ -48,7 +48,7 @@ export function split(total: number, weights: number[], decimals: number): numbe
 }
 
 export interface Place {
-  conn(account: string): Conn | undefined;
+  conn(account: string): ChildConn | undefined;
   books(account: string): Books;
   market(account: string, coin: string): MarketInfo | undefined;
   /** Coins an algorithm watches, on the account's venue; an empty list lets go. */
@@ -59,7 +59,7 @@ export interface Place {
 }
 
 /** Why a spot account cannot pay for this: too little USDT free to buy with, or coin to sell. Not read yet, the exchange says. */
-function spotShort(c: Conn, coin: string, buy: boolean, size: number, worth: number): string | null {
+function spotShort(c: ChildConn, coin: string, buy: boolean, size: number, worth: number): string | null {
   const held = c.state.holdings;
   if (!held) return null;
   const asset = buy ? SPOT_QUOTE : baseOf(coin);
@@ -160,7 +160,7 @@ abstract class Algo {
     return { ...waits, unsure: true };
   }
 
-  private async ask(c: Conn, ch: Child, p: Placed) {
+  private async ask(c: ChildConn, ch: Child, p: Placed) {
     p.asking = true;
     const from = p.seen ? p.lost : p.at;
     const said = await c.childLook!(ch).catch(() => 'unanswered' as const);
@@ -544,7 +544,12 @@ class Twap extends Algo {
         this.lot = s.lots;
         return;
       }
-      this.state.status = 'running';
+      // Said before its slice goes, whose answer may take its time.
+      if (this.state.status === 'paused') {
+        this.state.status = 'running';
+        this.state.detail = 'Back inside its bounds';
+        this.onChange();
+      }
       // Back in its bounds: the time paused added to the schedule, or every slice it missed went at once.
       if (this.pausedAt) {
         this.shift += Date.now() - this.pausedAt;
@@ -652,7 +657,7 @@ class OneShot extends Algo {
     if (this.spec.kind === 'scale' && this.no && this.state.filled > 0) this.state.detail = `${this.no}: ${amt(this.state.filled)} filled before the rest was taken back`;
   }
 
-  private make(c: Conn, bs: { near: number; far: number }): Child[] | string {
+  private make(c: ChildConn, bs: { near: number; far: number }): Child[] | string {
     const s = this.spec;
     if (s.kind === 'scale') {
       const n = Math.max(2, Math.min(100, Math.round(s.count)));

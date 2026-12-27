@@ -1,15 +1,13 @@
-/**
- * An account on Bitget for the tests, logged in on a line and with REST that a
- * test answers: the TypeScript one, or the order core's (`onCore`), driven the
- * same way.
- */
-import { AccountConn, coreVenue, onCore } from '../core/checks.ts';
+/** An account on Bitget for the tests, logged in on a line and with REST that a test answers. */
+import { AccountConn, coreVenue } from '../core/checks.ts';
 import type { AccountRef, AccountState } from '../protocol.ts';
-import { BitgetConn } from './bitget.ts';
 
 const BTC = { coin: 'BTC', symbol: 'BTCUSDT', szDecimals: 4, pxDecimals: 1, maxLeverage: 100, minUsd: 5, tick: 0.1, step: 0.0001, minQty: 0.0001 };
 const BTC_USDC = { ...BTC, coin: 'BTC-USDC', symbol: 'BTCPERP', maxLeverage: 125 };
 const PRICE = { bid: 45_000, ask: 45_000.1 };
+/** The pair of the same name on spot, as Bitget lists it. */
+const PAIR = { symbol: 'BTCUSDT', baseCoin: 'BTC', quoteCoin: 'USDT', status: 'online', pricePrecision: '2', quantityPrecision: '6', minOrderQty: '0.000001', minOrderAmount: '1' };
+const SPOT_PRICE = { bid: 44_990, ask: 45_010 };
 export const REF = { id: 'acct', venue: 'bitget', network: 'testnet', owner: '', label: 'Bitget 1', mode: 'trade', agent: 'key' } as unknown as AccountRef;
 
 /** A market as Bitget lists it. */
@@ -32,13 +30,15 @@ export interface Rig {
 class Core extends AccountConn {
   answer!: (m: any) => any;
   sent!: any[];
+  /** Whether its line is there. */
+  there = true;
   /** Taken away, REST goes the way it does in the app. */
   rest?: Rest;
 
   override act(a: any): void {
     const reply = (ok: boolean, text: string) => this.core.reply(a.id, ok, 0, text);
     if (a.do === 'lines' || a.do === 'tell') return;
-    if (a.do === 'ready') return reply(true, '');
+    if (a.do === 'ready') return reply(this.there, '');
     if (a.do === 'ask') {
       const m = JSON.parse(this.hub.own.frame('1', a.op, a.text, this) as string);
       this.sent.push(m);
@@ -61,7 +61,7 @@ class Core extends AccountConn {
   }
 }
 
-export function bitget(answer: (m: any) => any = (m) => ({ event: 'trade', id: m.id, code: '0', args: m.args.map(() => ({ code: '0' })) }), usdc = false): Rig {
+export function bitget(answer: (m: any) => any = (m) => ({ event: 'trade', id: m.id, code: '0', args: m.args.map(() => ({ code: '0' })) }), usdc = false, spot = false): Rig {
   const sent: any[] = [];
   const rest: Rig['rest'] = [];
   let book = Infinity;
@@ -79,30 +79,14 @@ export function bitget(answer: (m: any) => any = (m) => ({ event: 'trade', id: m
   let c: any;
   const env = { say() {}, secret: async () => new TextEncoder().encode('{"k":"k","s":"s","p":"p"}'), activity: () => () => {}, auth: () => ({}) };
   const markets = usdc ? [BTC, BTC_USDC] : [BTC];
-  const books = Object.fromEntries(markets.map((m) => [m.coin, PRICE]));
+  const books = { ...Object.fromEntries(markets.map((m) => [m.coin, PRICE])), ...(spot ? { 'BTC/USDT': SPOT_PRICE } : {}) };
   const none: Rest = async (method, path, params) => (rest.push({ method, path, params }), { error: null, data: { list: [] } });
-  if (onCore('bitget')) {
-    const { hub, conn } = coreVenue('bitget', 'testnet', env, markets.map(listed), [], REF, Core);
-    c = Object.assign(conn(), { answer: answers, sent, rest: none });
-    hub.books = books;
-    hub.add(c);
-    c.poke('live', [true]);
-    if (!usdc) c.poke('usdcUnread', false);
-    c.loaded = true;
-    return { c, sent, rest, state: () => c.state, thin: (size) => (book = size), mark: (price) => hub.mark({ coin: 'BTC' }, price) };
-  }
-  const hub = { env, network: 'testnet', books, marks: {} as Record<string, number>, byCoin: new Map(markets.map((m) => [m.coin, m])), bySymbol: new Map(markets.map((m) => [m.symbol, m])), best: async () => PRICE, ...(usdc ? { usdc: 'there' } : {}) };
-  c = new BitgetConn(REF, hub as never);
-  c.stopped = false;
-  c.ws = {
-    readyState: WebSocket.OPEN,
-    send(s: string) {
-      const m = JSON.parse(s);
-      sent.push(m);
-      queueMicrotask(() => c.onMessage(answers(m)));
-    },
-  };
-  c.readyNow();
-  c.rest = none;
-  return { c, sent, rest, state: () => c.state, thin: (size) => (book = size), mark: (price) => ((hub.marks = { BTC: price }), c.priced()) };
+  const { hub, conn } = coreVenue('bitget', 'testnet', env, markets.map(listed), spot ? [PAIR] : [], REF, Core);
+  c = Object.assign(conn(), { answer: answers, sent, rest: none });
+  hub.books = books;
+  hub.add(c);
+  c.poke('live', [true]);
+  if (!usdc) c.poke('usdcUnread', false);
+  c.loaded = true;
+  return { c, sent, rest, state: () => c.state, thin: (size) => (book = size), mark: (price) => hub.mark({ coin: 'BTC' }, price) };
 }

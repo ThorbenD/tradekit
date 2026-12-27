@@ -204,7 +204,7 @@ impl Exchange for Lighter {
     }
 
     /// Nothing logs in there: what is an account's alone is asked for with a pass its key signed.
-    fn login_refusal(&self, _code: f64, said: &str) -> String {
+    fn login_refusal(&self, _code: f64, said: &str, _spot: bool) -> String {
         said.into()
     }
 

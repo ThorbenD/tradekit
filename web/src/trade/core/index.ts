@@ -8,6 +8,7 @@ import gate from '../../wasm/order/order-gate.wasm?url';
 import hl from '../../wasm/order/order-hyperliquid.wasm?url';
 import lt from '../../wasm/order/order-lighter.wasm?url';
 import okx from '../../wasm/order/order-okx.wasm?url';
+import type { Venue } from '../protocol';
 import type { VenueDeps, VenueModule } from '../venues/index';
 import { BINANCE } from './binance';
 import { BINGX } from './bingx';
@@ -15,16 +16,28 @@ import { BITGET } from './bitget';
 import { BITUNIX } from './bitunix';
 import { BYBIT } from './bybit';
 import { GATE } from './gate';
-import { CoreConn, CoreHub, type Exchange } from './hub';
+import { CoreConn, CoreHub, tried, type Exchange } from './hub';
 import { hyperliquid } from './hyperliquid';
 import { lighter } from './lighter';
 import { compiled } from './module';
 import { OKX } from './okx';
 
-function on(url: string, own: (deps: VenueDeps) => Exchange): VenueModule {
-  let module: Promise<WebAssembly.Module> | undefined;
-  const load = () => (module ??= compiled(url).catch((e) => ((module = undefined), Promise.reject(e))));
-  return { hub: (network, env, deps) => new CoreHub(own(deps), network, env, load), conn: (ref, hub) => new CoreConn(ref, hub as CoreHub) };
+function on(url: string, own: Exchange | ((deps: VenueDeps) => Exchange)): VenueModule {
+  let core: Promise<WebAssembly.Module> | undefined;
+  const load = () => (core ??= compiled(url).catch((e) => ((core = undefined), Promise.reject(e))));
+  const module: VenueModule = { hub: (network, env, deps) => new CoreHub(typeof own === 'function' ? own(deps) : own, network, env, load), conn: (ref, hub) => new CoreConn(ref, hub as CoreHub) };
+  // Those of a wallet are asked for by the worker, and need none of it.
+  return typeof own === 'function' ? module : { ...module, tried: async (network, env, key, bound) => tried(own, await load(), network, env, key, bound) };
 }
 
-export const ON_CORE = { binance: on(binance, () => BINANCE), bingx: on(bingx, () => BINGX), bitget: on(bitget, () => BITGET), bitunix: on(bitunix, () => BITUNIX), bybit: on(bybit, () => BYBIT), gate: on(gate, () => GATE), hyperliquid: on(hl, (d) => hyperliquid(d.hlSigner)), lighter: on(lt, (d) => lighter(d.lighterSigner)), okx: on(okx, () => OKX) };
+export const EXCHANGES: Record<Exclude<Venue, 'paper'>, VenueModule> = {
+  binance: on(binance, BINANCE),
+  bingx: on(bingx, BINGX),
+  bitget: on(bitget, BITGET),
+  bitunix: on(bitunix, BITUNIX),
+  bybit: on(bybit, BYBIT),
+  gate: on(gate, GATE),
+  hyperliquid: on(hl, (d) => hyperliquid(d.hlSigner)),
+  lighter: on(lt, (d) => lighter(d.lighterSigner)),
+  okx: on(okx, OKX),
+};

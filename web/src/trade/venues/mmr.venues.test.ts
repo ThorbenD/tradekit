@@ -4,11 +4,11 @@
  * 0.02 BTC long at 45,000: worth 900, 4.50 its maintenance, 80 behind it, liquidated at 41,206.03. So 80 / 4.5.
  */
 import { assert, assertAlmostEquals, assertEquals } from 'jsr:@std/assert@1';
-import type { AccountRef, AccountState } from '../protocol.ts';
+import type { AccountState } from '../protocol.ts';
 import { mmrOf } from '../mmr.ts';
 import { rig, type Name, type Rig } from './cex.harness.ts';
-import { HlConn } from './hl.ts';
-import { LighterConn } from './lighter.ts';
+import { hl } from './hl.harness.ts';
+import { lt } from './lighter.harness.ts';
 
 const test = (name: string, fn: () => Promise<void> | void) => Deno.test({ name: `mmr: ${name}`, fn, sanitizeOps: false, sanitizeResources: false });
 const RATIO = 80 / 4.5;
@@ -83,22 +83,25 @@ for (const name of ['binance', 'bybit', 'okx', 'bingx', 'bitunix'] as const) {
 }
 
 test('hyperliquid: half the initial margin at the most leverage', () => {
-  const c = new HlConn({ id: 'h', venue: 'hyperliquid', network: 'mainnet', owner: '0xabc', label: 'H', mode: 'trade' } as unknown as AccountRef, { assets: new Map() } as never) as any;
-  c.changed = () => {};
-  const position = (type: string) => ({ position: { coin: 'BTC', szi: '0.02', entryPx: '45000', positionValue: '900', unrealizedPnl: '0', returnOnEquity: '0', liquidationPx: LIQ, leverage: { type, value: 20 }, maxLeverage: 100, marginUsed: '45', cumFunding: { sinceOpen: '0' } } });
+  const { c, state } = hl();
+  c.hub.listed([{ name: 'BTC', szDecimals: 5, maxLeverage: 100 }], false);
+  const position = (type: string) => ({ position: { coin: 'BTC', szi: '0.02', entryPx: '45000', positionValue: '900', unrealizedPnl: '0', returnOnEquity: '0', liquidationPx: LIQ, leverage: { type, value: 20 }, maxLeverage: 100, marginUsed: type === 'cross' ? '45' : '80', cumFunding: { sinceOpen: '0' } } });
   for (const type of ['cross', 'isolated']) {
-    c.readClearinghouse({ marginSummary: { accountValue: '80', totalMarginUsed: '45', totalNtlPos: '900' }, withdrawable: '35', assetPositions: [position(type)] });
-    const m = ratio(c.state);
+    const clearinghouseState = { marginSummary: { accountValue: '80', totalMarginUsed: '45', totalNtlPos: '900' }, withdrawable: '35', time: Date.now(), assetPositions: [position(type)] };
+    c.line(0).hear(JSON.stringify({ channel: 'clearinghouseState', data: { dex: '', user: '0xabc', clearinghouseState } }));
+    assertEquals(state().positions[0]!.cross, type === 'cross');
+    const m = ratio(state());
     assertAlmostEquals(m!.at, RATIO, 0.001);
     assert(m!.sure);
   }
 });
 
 test('lighter: its market’s maintenance margin', () => {
-  const c = new LighterConn({ id: 'l', venue: 'lighter', network: 'mainnet', owner: '0xabc', label: 'L', mode: 'trade', accountIndex: 7 } as unknown as AccountRef, { books: {}, byCoin: new Map([['BTC', { id: 1, coin: 'BTC', maint: 0.005 }]]), byId: new Map() } as never) as any;
-  c.changed = () => {};
-  c.readAll({ positions: { 1: { symbol: 'BTC', position: '0.02', sign: 1, avg_entry_price: '45000', position_value: '900', unrealized_pnl: '0', liquidation_price: LIQ, initial_margin_fraction: '5.00', margin_mode: 0, allocated_margin: '0', total_funding_paid_out: '0' } } }, true);
-  const m = ratio(c.state);
+  const { c, state } = lt();
+  c.hub.listed([{ symbol: 'BTC', market_id: 1, price_decimals: 1, size_decimals: 5, market_type: 'perp', status: 'active', min_base_amount: '0.00020', min_quote_amount: '10.000000', default_initial_margin_fraction: 500, min_initial_margin_fraction: 200, maintenance_margin_fraction: 50, market_config: { market_margin_mode: 0 } }], false);
+  const row = { symbol: 'BTC', market_id: 1, position: '0.02', sign: 1, avg_entry_price: '45000', position_value: '900', unrealized_pnl: '0', liquidation_price: LIQ, initial_margin_fraction: '5.00', margin_mode: 0, allocated_margin: '0', total_funding_paid_out: '0' };
+  c.line(0).hear(JSON.stringify({ type: 'subscribed/account_all', channel: 'account_all:7', trades: {}, positions: { 1: row } }));
+  const m = ratio(state());
   assertAlmostEquals(m!.at, RATIO, 0.001);
   assert(m!.sure);
 });

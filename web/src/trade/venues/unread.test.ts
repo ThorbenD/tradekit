@@ -2,46 +2,50 @@
 import { assertEquals, assertRejects } from 'jsr:@std/assert';
 import type { FromWorker } from '../protocol.ts';
 import { rig, type Name } from './cex.harness.ts';
-import { Reading } from './common.ts';
 import type { Route } from './route.ts';
 
 const NAMES: Name[] = ['binance', 'bybit', 'okx', 'bingx', 'bitunix'];
 const whys = (says: FromWorker[]) => says.flatMap((m) => (m.t === 'unread' ? [m.why] : []));
 
-const reading = () => {
-  const said: (string | null)[] = [];
-  return { said, r: new Reading((why) => said.push(why)) };
-};
+/** An account whose reads end as a test says: refused by Bybit with a number, never answered (words), or read. */
+function reading(loaded: boolean) {
+  const { c, hub, says } = rig('bybit');
+  c.loaded = loaded;
+  const real = hub.reach.signed;
+  // The clock read again after a read that was lost changes nothing here.
+  (hub as unknown as { setClock(): Promise<void> }).setClock = () => Promise.reject(new Error('no clock'));
+  const read = async (no: number | string | null) => {
+    hub.reach.signed = no === null ? real : async () => (typeof no === 'number' ? { json: { retCode: no, retMsg: '', result: {} }, status: 200, refused: null } : { json: null, status: 0, refused: no });
+    await c.snapshot();
+  };
+  return { c, says, read, said: () => whys(says) };
+}
+const [BOUND, EXPIRED] = ['This API key is bound to another IP address: on Bybit, take its IP addresses off', 'This API key has expired: make a new one on Bybit'];
 
-Deno.test('an account never read says why at once, once, and again when the reason changes', () => {
-  const { said, r } = reading();
-  r.failed('bound to another IP');
-  r.failed('bound to another IP');
-  r.failed('expired');
-  r.came();
-  r.came();
-  assertEquals(said, ['bound to another IP', 'expired', null]);
+Deno.test('an account never read says why at once, once, and again when the reason changes', async () => {
+  const { c, read, said } = reading(false);
+  for (const no of [10010, 10010, 33004, null, null]) await read(no);
+  assertEquals(said(), [BOUND, EXPIRED, null]);
+  c.unsubscribe();
 });
 
-Deno.test('one read before misses two reads in a row unsaid, and the third is said', () => {
-  const { said, r } = reading();
-  r.came();
-  r.failed('no line');
-  r.failed('no line');
-  r.came();
-  r.failed('no line');
-  r.failed('no line');
-  assertEquals(said, []);
-  r.failed('no line');
-  assertEquals(said, ['no line']);
+Deno.test('one read before misses two reads in a row unsaid, and the third is said', async () => {
+  const { c, read, said } = reading(false);
+  for (const no of [null, 10010, 10010, null, 10010, 10010]) await read(no);
+  assertEquals(said(), []);
+  await read(10010);
+  assertEquals(said(), [BOUND]);
+  c.unsubscribe();
 });
 
-Deno.test('locked keys are left to the ticket, and a read with no reason still has words', () => {
-  const { said, r } = reading();
-  r.failed('The keys are locked: unlock them to trade');
-  assertEquals(said, []);
-  r.failed('');
-  assertEquals(said, ['no answer came']);
+Deno.test('locked keys are left to the ticket, and a read with no reason still has words', async () => {
+  const { c, read, said } = reading(false);
+  await read('The keys are locked: unlock them to trade');
+  assertEquals(said(), []);
+  await read('');
+  assertEquals(said().length, 1);
+  assertEquals(!!said()[0], true);
+  c.unsubscribe();
 });
 
 Deno.test("Bybit's key bound to another address: the page is told so, and shown no empty account", async () => {

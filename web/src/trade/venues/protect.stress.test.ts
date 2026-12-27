@@ -4,14 +4,13 @@
  * and whole, and one that is gone leaves none; it acts no more often than it
  * may, and never opens anything.
  *
- * And on the exchanges of `cex.ts`, whose requests are the same in both versions
- * (`../protector.ts`, crates/order `protect`), the same is placed, moved and
- * closed at the same moments, and the same is said.
+ * And the core's (crates/order, `protect`) and the page's, which guards
+ * Training's positions (`../protector.ts`), place, move and close the same at
+ * the same moments on the same account, and say the same.
  *
- * Longer: `deno test … protect.stress.test.ts -- runs=60 only=okx kind=bad core=rust`.
+ * Longer: `deno test … protect.stress.test.ts -- runs=60 only=okx kind=bad`.
  */
 import './alone.ts';
-import { onCore as isCore, run as onCore } from '../core/checks.ts';
 import { covers, guardAt, liqIn } from '../liq.ts';
 import { Protector, type Guarded, type ProtectNotice, type ProtectRules } from '../protector.ts';
 import { DEFAULT_GUARDS } from '../protocol.ts';
@@ -28,25 +27,25 @@ const ALONE: Any[] = ['hyperliquid', 'lighter'];
 const NO_STOPS: Any[] = ['bitget'];
 const START = 1_766_534_400_000;
 
-/** The protection over an account, whichever version runs it. */
-function protection(t: Trip, name: Any, rules: ProtectRules, g: typeof DEFAULT_GUARDS): { told: string[]; kept: () => Guarded[]; stop: () => void } {
+/** The protection over an account: the core's `own`, or the page's. */
+function protection(t: Trip, own: boolean, rules: ProtectRules, g: typeof DEFAULT_GUARDS): { told: string[]; kept: () => Guarded[]; stop: () => void } {
   const { c, hub, clock } = t;
   const told: string[] = [];
   const tell = ({ account: _, ...n }: ProtectNotice) => told.push(`${((clock.now - START) / 1000).toFixed(2)} told ${JSON.stringify(Object.entries({ ...n, distance: n.distance.toFixed(6), liq: r1(n.liq) }).filter(([k]) => k !== 't').sort())}`);
-  if (isCore(name)) {
+  if (own) {
     let kept: Guarded[] = [];
     const say = hub.env.say;
     hub.env.say = (m: any) => (m.t === 'protect' ? tell(m) : m.t === 'guarded' ? (kept = m.sides) : say(m));
     hub.protect({ rules, lead: true, guards: g, kept: [] });
     return { told, kept: () => kept, stop: () => hub.protect({ rules: null, lead: true, guards: g }) };
   }
-  const most = (coin: string) => (hub.byCoin.get(coin) ?? hub.markets.get(coin))?.maxLeverage ?? 0;
+  const most = (coin: string) => hub.markets.get(coin)?.maxLeverage ?? 0;
   const p = new Protector({
     now: () => clock.now,
     accounts: () => [{ id: c.ref.id, state: c.state }],
     liqOf: (_, pos) => liqIn(pos, c.state, most),
     free: () => c.state.withdrawable,
-    decimals: (_, coin) => (({ szDecimals: size, pxDecimals: price }) => ({ size, price }))(hub.byCoin.get(coin) ?? hub.markets.get(coin)),
+    decimals: (_, coin) => (({ szDecimals: size, pxDecimals: price }) => ({ size, price }))(hub.markets.get(coin)),
     stop: (_, coin, buy, size, trigger) => c.place({ coin, buy, size, kind: 'stop', trigger, reduceOnly: true, guards: g }),
     reduce: (_, coin, buy, size) => c.place({ coin, buy, size, kind: 'market', reduceOnly: true, guards: g }),
     move: (_, o, price) => c.move(o, price),
@@ -61,7 +60,7 @@ function protection(t: Trip, name: Any, rules: ProtectRules, g: typeof DEFAULT_G
 }
 
 /** A few minutes of a position, or two, the price on its way to the liquidation and back. */
-async function walk(name: Any, seed: number, nature: Nature): Promise<{ out: string[]; problems: string[] }> {
+async function walk(name: Any, seed: number, nature: Nature, own = true): Promise<{ out: string[]; problems: string[] }> {
   const t = await open(name, seed, nature);
   const { c, x, net, clock, price, problems, coin } = t;
   const random = rng(seed ^ 0x5afe);
@@ -87,7 +86,7 @@ async function walk(name: Any, seed: number, nature: Nature): Promise<{ out: str
     // Its looks at whole half seconds, whatever the entry took: every step below comes 137 ms after them.
     await clock.advance(500 - ((clock.now - START) % 500));
     x.log.length = 0;
-    const p = protection(t, name, rules, g);
+    const p = protection(t, own, rules, g);
     // Between two of its looks, never at the moment of one.
     await clock.advance(137);
     let way = 1;
@@ -163,23 +162,21 @@ const KINDS: [string, Partial<Nature>][] = [
 ];
 const how = (name: Any, i: number, nature: Partial<Nature>): Nature => ({ ...CALM, ...OWN[name], ...nature, hedge: !ALONE.includes(name) && i % 2 === 0, usdc: IN_USDC.includes(name) && i % 3 === 0 });
 for (const name of [...NAMES, 'bitget', 'gate', ...ALONE] as Any[]) {
-  // There is no TypeScript of it that these could run on.
-  const here = <T>(does: () => Promise<T>) => (ALONE.includes(name) ? onCore(true, does) : does());
   if (arg('only') && arg('only') !== name) continue;
   for (const [what, nature] of KINDS) {
     if (arg('kind') && !what.includes(arg('kind')!)) continue;
     test(`${name} protection, ${what}: every position has its guard, and none is left behind`, async () => {
       const all: string[] = [];
-      for (let i = 0; i < RUNS; i++) all.push(...(await here(() => walk(name, (FROM + i) * 7919, how(name, FROM + i, nature)))).problems);
+      for (let i = 0; i < RUNS; i++) all.push(...(await walk(name, (FROM + i) * 7919, how(name, FROM + i, nature))).problems);
       if (all.length) throw new Error(`${all.length} problems:\n${all.slice(0, Number(arg('show') ?? 8)).join('\n')}`);
     });
   }
-  if (!NAMES.some((n) => n === name) || (arg('kind') && !'both'.includes(arg('kind')!))) continue;
-  test(`${name} protection on both cores: the same is placed, moved and closed at the same moments, and the same is said`, async () => {
+  if (arg('kind') && !'both'.includes(arg('kind')!)) continue;
+  test(`${name} protection, the core's and the page's: the same is placed, moved and closed at the same moments, and the same is said`, async () => {
     const all: string[] = [];
     for (let i = 0; i < RUNS; i++) {
       const seed = (FROM + i) * 7919;
-      const [ts, rust] = [(await onCore(false, () => walk(name, seed, how(name, FROM + i, {})))).out, (await onCore(true, () => walk(name, seed, how(name, FROM + i, {})))).out];
+      const [ts, rust] = [(await walk(name, seed, how(name, FROM + i, {}), false)).out, (await walk(name, seed, how(name, FROM + i, {}))).out];
       const same = (a: string, b = '') => a === b || (a.replace(/^\S+/, '') === b.replace(/^\S+/, '') && Math.abs(parseFloat(a) - parseFloat(b)) < 0.1);
       const k = ts.findIndex((l, i) => !same(l, rust[i]));
       if (arg('tell')) for (const [by, l] of [['ts', ts], ['rust', rust]] as const) Deno.writeTextFileSync(`${arg('tell')}-${by}.txt`, l.join('\n'));

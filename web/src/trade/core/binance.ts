@@ -8,10 +8,10 @@
  * given out for that (`listen.ts`).
  */
 import { PARTNER } from '../partner';
-import { HOSTS, PING, refusal, signedParams, signedQuery, STREAM_PING } from '../venues/binance-api';
+import { HOSTS, PING, signedParams, signedQuery, STREAM_PING } from '../venues/binance-api';
 import { num } from '../venues/common';
 import { Feed, Line, loggedIn } from '../venues/reach';
-import type { CoreConn, Exchange } from './hub';
+import { KEY_REFUSED, type CoreConn, type Exchange } from './hub';
 import { FirstLine, Listen } from './listen';
 
 /** What names its kind is news, and goes to the core as it came; an answer has none, and is read here. */
@@ -27,7 +27,7 @@ function listening(conn: CoreConn): Listen {
   const { reach, env, host } = conn.hub;
   const ask = async (method: 'POST' | 'PUT') => {
     const { refused, json } = await reach.signed(env, host, { method, path: '/fapi/v1/listenKey', headers: { 'X-MBX-APIKEY': (await conn.creds(true)).k } });
-    return { no: refused ?? (num(json?.code) < 0 ? refusal(json) : null), json };
+    return { no: refused ?? (num(json?.code) < 0 ? conn.hub.words(json.code, json.msg) : null), json };
   };
   return new Listen(
     {
@@ -107,7 +107,7 @@ export const BINANCE: Exchange = {
       const ws = await reach.socket(h.spotOrders, { env, line: 'spot' });
       try {
         const params = await signedParams(await conn.creds(true), {}, reach.now());
-        return await loggedIn(ws, 'Binance', { id: 'login', method: 'userDataStream.subscribe.signature', params }, (m) => (m.id !== 'login' ? undefined : m.status === 200 ? null : refusal(m.error, true)));
+        return await loggedIn(ws, 'Binance', { id: 'login', method: 'userDataStream.subscribe.signature', params }, (m) => (m.id !== 'login' ? undefined : m.status === 200 ? null : hub.words(m.error?.code, m.error?.msg, true)));
       } catch (e) {
         ws.close();
         throw e;
@@ -123,6 +123,17 @@ export const BINANCE: Exchange = {
   async sign(conn, { query, quiet }) {
     const c = await conn.creds(quiet);
     return { query: await signedQuery(c, Object.fromEntries(new URLSearchParams(query)), conn.hub.reach.now()), headers: { 'X-MBX-APIKEY': c.k } };
+  },
+
+  async tries(conn) {
+    await signedQuery(await conn.creds(), {}, 0).catch(() => Promise.reject(new Error('This is not a key Binance signs with: paste its secret, or the private key of the pair you made, whole')));
+    const { no, got } = await conn.once('GET', '/fapi/v1/accountConfig');
+    if (no) throw new Error(no);
+    if (got.canTrade === false) throw new Error('Binance does not let this account trade futures now: open Futures on Binance first');
+    // An order checked and never placed: a key that may only read is refused here, not on the first real one.
+    const test = await conn.once('POST', '/fapi/v1/order/test', `symbol=BTCUSDT&side=BUY&type=MARKET&quantity=0.002${got.dualSidePosition ? '&positionSide=LONG' : ''}`);
+    if (test.no && KEY_REFUSED.test(test.no)) throw new Error('This API key may only read: turn Futures on for it on Binance. Binance lets a key trade only when it is bound to IP addresses, or when it is a key pair you made yourself');
+    return 0;
   },
 
   async frame(id, method, text, conn) {

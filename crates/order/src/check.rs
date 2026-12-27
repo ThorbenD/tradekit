@@ -1,5 +1,5 @@
-//! The core asked one thing at a time, for the tests that hold it to the
-//! TypeScript it replaces: a list of questions in, a list of answers out.
+//! The core asked one thing at a time, for the tests that work each sum out
+//! again in JavaScript: a list of questions in, a list of answers out.
 //! `[["px", 100.15, …grid], …]` → `["100.2", …]`. Nothing of the app asks here.
 
 use crate::figures::{decimals_of, fixed, grouped, print, round, round_to};

@@ -1,19 +1,55 @@
 /**
- * The order core in Rust held to the TypeScript it replaces: both are asked the
- * same, on numbers an exchange sends and on those it never should, and every
- * answer has to be the same one, to the last digit and the last word.
+ * The order core's sums, on numbers an exchange sends and on those it never
+ * should: each is worked out here a second time, in the plainest words
+ * JavaScript has for it, and every answer has to be the same one, to the last
+ * digit and the last word.
  *
  * Longer: `deno test … module.test.ts -- runs=200000 from=7`.
  */
 import { assert, assertEquals } from 'jsr:@std/assert@1';
 import { decimalsOf } from '../../lib/format.ts';
-import type { Guards, MarketInfo, OrderRequest, Position } from '../protocol.ts';
-import { midOf, reprice } from '../reprice.ts';
-import { decimals, fixed, onStep, px, pxWithin, qty, restOf, type Market } from '../venues/cex.ts';
+import type { Guards, MarketInfo, OpenOrder, OrderRequest, Position } from '../protocol.ts';
+import { reprice } from '../reprice.ts';
 import { rng } from '../venues/cex.world.ts';
-import { guard, isPartial, marketBound, partialSize, spotRefusal, tpslOf, triggerLimit } from '../venues/common.ts';
+import { guard, isPartial, partialSize, tpslOf } from '../venues/common.ts';
 import { compiled, OWN } from './checks.ts';
 import { Core } from './module.ts';
+
+// ---- the sums the page has no use for itself ----
+
+/** A market with its grid: the smallest change of a price and of a size, what a unit of the exchange's holds, and the decimals each is written with. */
+interface Market extends MarketInfo {
+  symbol: string;
+  tick: number;
+  step: number;
+  minQty: number;
+  lot: number;
+  digits: number;
+  band: number;
+}
+const fixed = (v: number, decimals: number): string => v.toFixed(Math.max(0, Math.min(20, decimals)));
+/** The decimals a step is written with: 3 for 0.001, none for 10, 13 for BABYDOGE's on Bybit spot. */
+const decimals = (step: number): number => (step > 0 && step < 1e-9 ? decimalsOf(Number(step.toPrecision(6))) : (step.toFixed(12).replace(/0+$/, '').split('.')[1] ?? '').length);
+/** Down to the grid, never more than asked. */
+const onStep = (m: Market, size: number): number => Number(fixed(Math.floor(size / m.step + 1e-9) * m.step, m.szDecimals));
+const qty = (m: Market, size: number): string => fixed((Math.floor(size / m.step + 1e-9) * m.step) / m.lot, m.digits);
+const px = (m: Market, price: number): string => fixed(Math.round(price / m.tick) * m.tick, m.pxDecimals);
+/** Towards the book, never past the guard. */
+const pxWithin = (m: Market, price: number, buy: boolean): number => Number(fixed((buy ? Math.floor(price / m.tick + 1e-9) : Math.ceil(price / m.tick - 1e-9)) * m.tick, m.pxDecimals));
+/** What goes on again of an order taken off to move it: 0, too little for an order of its own. */
+function restOf(m: Market, o: OpenOrder, filled: number, price: number): number {
+  const rest = onStep(m, o.origSize - Math.max(filled || 0, o.origSize - o.size));
+  return rest >= m.minQty && rest * price >= m.minUsd ? rest : 0;
+}
+function spotRefusal(req: OrderRequest): string | null {
+  if (req.kind !== 'market' && req.kind !== 'limit') return 'A spot market takes market and limit orders in tradoor for now, no stops';
+  if (req.tp || req.sl) return 'A spot order takes no TP / SL in tradoor yet';
+  return req.reduceOnly ? 'Reduce only is for perpetuals: a spot sell only ever sells what you own' : null;
+}
+/** A market order's worst price: the slippage asked for, between 0.1% and 5%. */
+const marketBound = (req: OrderRequest, best: number): number => best * (1 + (req.buy ? 1 : -1) * Math.min(0.05, Math.max(0.001, req.guards.slippage)));
+const triggerLimit = (buy: boolean, trigger: number): number => (buy ? trigger * 1.1 : trigger * 0.9);
+const midOf = (b: { bid: number; ask: number } | undefined): number => (!b ? 0 : b.bid > 0 && b.ask > 0 ? (b.bid + b.ask) / 2 : b.bid || b.ask);
 
 const arg = (k: string, or: number) => Number(Deno.args.find((a) => a.startsWith(`${k}=`))?.slice(k.length + 1) ?? or);
 const [RUNS, FROM] = [arg('runs', 4_000), arg('from', 1)];
@@ -59,7 +95,7 @@ const yes = () => random() < 0.5;
 /** The next number up, the next down, and a little further. */
 const HAIRS = [1 + 2 ** -52, 1 - 2 ** -53, 1 + 1e-9, 1 - 1e-9, 1 + 1e-7, 1 - 1e-7];
 
-/** Each question: what goes to the core, and what the TypeScript answers. */
+/** Each question: what goes to the core, and what it has to answer. */
 const QUESTIONS: Record<string, () => [unknown[], unknown]> = {
   fixed: () => ((v, d) => [[v, d], fixed(v, d)] as [unknown[], unknown])(some(-22, 22), whole(26) - 2),
   roundTo: () => ((v, d) => [[v, d], Number(v.toFixed(d))] as [unknown[], unknown])(some(-22, 22), whole(21)),
@@ -138,7 +174,7 @@ Deno.test('each module imports nothing, knows its own exchange alone and has non
 });
 
 for (const [name, make] of Object.entries(QUESTIONS)) {
-  Deno.test(`${name}: the core answers as the TypeScript does`, () => {
+  Deno.test(`${name}: the core's sum is the one worked out here`, () => {
     const wrong: string[] = [];
     for (let done = 0; done < RUNS; done += 1_000) {
       const asked = Array.from({ length: Math.min(1_000, RUNS - done) }, make);

@@ -5,7 +5,6 @@
  */
 import { assert, assertEquals, assertMatch } from 'jsr:@std/assert';
 import { DEFAULT_GUARDS, type OrderRequest } from '../protocol.ts';
-import { readFunding } from './bybit.ts';
 import { login, signedHeaders } from './bybit-api.ts';
 import { rig } from './cex.harness.ts';
 import { hmac256hex } from './rest.ts';
@@ -97,12 +96,6 @@ test('funding is not a fill, and a close’s PnL comes from the fill', () => {
   const f = { category: 'linear', symbol: 'BTCUSDT', execId: 'e1', orderId: '1', orderLinkId: 'td1', side: 'Sell', execPrice: '45200', execQty: '0.004', execPnl: '1.2', execFee: '0.108', feeCurrency: '', closedSize: '0.004', isMaker: false, execTime: '1700000002000' };
   r.c.hear({ topic: 'execution', data: [{ ...f, execType: 'Trade' }, { ...f, execId: 'e2', execType: 'Funding' }] });
   assertEquals(r.state().fills.map((x) => [x.dir, x.pnl, x.fee, x.crossed]), [['Close Long', 1.2, 0.108, true]]);
-});
-
-test('funding: a settlement alone, its rate and the position it was on', () => {
-  const of = (s: string) => (s === 'BTCUSDT' ? 'BTC' : undefined);
-  assertEquals(readFunding({ symbol: 'BTCUSDT', type: 'SETTLEMENT', funding: '-0.375', feeRate: '0.0001', size: '0.02', transactionTime: '1700000000000' }, of), { coin: 'BTC', time: 1_700_000_000_000, amount: -0.375, rate: 0.0001, size: 0.02 });
-  assertEquals(readFunding({ symbol: 'BTCUSDT', type: 'TRADE', funding: '', transactionTime: '1' }, of), null);
 });
 
 test('a 401 with no words in it is a key Bybit does not know', async () => {

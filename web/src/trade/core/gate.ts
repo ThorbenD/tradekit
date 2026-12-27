@@ -14,9 +14,9 @@ const news = (to: (raw: string) => void) => (raw: string) => raw.includes('"resu
 /** Gate answers a request twice: that it took it (`ack`), then how it went. */
 const answers = (m: any): string | undefined => (m.ack === true ? undefined : (m.request_id ?? m.data?.result?.req_id));
 
-/** An account's socket, logged in and told what to follow. */
-async function open(conn: CoreConn, kind: Kind): Promise<WebSocket> {
-  const { reach, network, core } = conn.hub;
+/** An account's socket, logged in and told what to follow: nothing, where only its key is tried. */
+async function open(conn: CoreConn, kind: Kind, trying = false): Promise<WebSocket> {
+  const { reach, network, words } = conn.hub;
   const ws = await reach.only(HOSTS[network][kind === 'spot' ? 'spot' : 'ws']);
   let uid = '';
   try {
@@ -24,8 +24,9 @@ async function open(conn: CoreConn, kind: Kind): Promise<WebSocket> {
     await loggedIn(ws, 'Gate', await login(kind, c, secs(reach.now())), (m) => {
       if (m.header?.channel !== `${kind}.login`) return undefined;
       uid = String(m.data?.result?.uid ?? '');
-      return String(m.header.status) === '200' ? null : core.look({ of: 'words', code: 0, text: JSON.stringify(m.data?.errs ?? {}) });
+      return String(m.header.status) === '200' ? null : words(0, JSON.stringify(m.data?.errs ?? {}));
     });
+    if (trying) return ws;
     // The perpetuals' are followed by the account's number: as the login names it, or as its figures did.
     const channels = await follows(kind, uid || (conn.state.uid ?? ''), c, secs(reach.now()));
     for (const m of channels) ws.send(JSON.stringify(m));
@@ -46,7 +47,6 @@ export const GATE: Exchange = {
   // It answers a page what is public, on the real exchange alone, and refuses it what is signed.
   relayed: 'signed',
   carried: true,
-  prefix: 't-',
   may: {
     GET: [...of(PERPS, ['accounts', 'positions', 'orders', 'orders/{}', 'my_trades', 'price_orders', 'account_book']), ...of(SPOT, ['accounts', 'open_orders', 'orders', 'orders/{}', 'my_trades'])],
     POST: [...of(PERPS, ['orders', 'price_orders', 'positions/{}/leverage', 'dual_comp/positions/{}/leverage']), `${SPOT}/orders`],
@@ -91,6 +91,12 @@ export const GATE: Exchange = {
     // Signed, and so sent, sorted and unencoded.
     const plain = [...new URLSearchParams(query)].sort(([a], [b]) => (a < b ? -1 : 1)).map((kv) => kv.join('=')).join('&');
     return { query: plain, headers: await signedHeaders(c, secs(conn.hub.reach.now()), method, path, plain, body) };
+  },
+
+  /** Taken once a login signed with it goes through. */
+  async tries(conn) {
+    (await open(conn, 'futures', true)).close();
+    return 0;
   },
 
   async frame(id, op, params, conn) {

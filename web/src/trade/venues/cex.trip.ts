@@ -1,15 +1,13 @@
-/** An account of `cex.ts` on a pretend exchange (`cex.world.ts`), read once and followed: what the random tests set out from. */
+/** An account on a pretend exchange (`cex.world.ts`), read once and followed: what the random tests set out from. */
 import type { AccountRef } from '../protocol.ts';
 import { unanswered } from './common.ts';
-import { coreVenue, onCore } from '../core/checks.ts';
+import { coreVenue } from '../core/checks.ts';
 import { venue, type Name } from './cex.harness.ts';
-import { BitgetConn, BitgetHub } from './bitget.ts';
 import { DIALECTS } from './cex.dialects.ts';
-import { GateConn, GateHub } from './gate.ts';
 import { Bitget, Gate, Hyperliquid, Lighter, Q } from './own.dialects.ts';
 import { Clock, Exchange, Luck, Net, put, q8, SIDES, type Nature, type Side } from './cex.world.ts';
 
-/** Those of `cex.ts`, and those with a connection of their own. */
+/** Those of `cex.harness.ts`, and the other four. */
 export type Any = Name | 'bitget' | 'gate' | 'hyperliquid' | 'lighter';
 
 /** What is each exchange's own. */
@@ -46,23 +44,13 @@ const HL_PERP = { name: 'BTC', szDecimals: 5, maxLeverage: 40 };
 /** Lighter's. */
 const LT_PERP = { symbol: 'BTC', market_id: 1, market_type: 'perp', status: 'active', min_base_amount: '0.00020', min_quote_amount: '10.000000', size_decimals: 5, price_decimals: 1, default_initial_margin_fraction: 500, min_initial_margin_fraction: 200, maintenance_margin_fraction: 120, market_config: { market_margin_mode: 0 } };
 
-/** The two that sign with a key of their own, on the core alone. */
-const signed = (name: 'hyperliquid' | 'lighter', env: any) =>
-  coreVenue(name, 'mainnet', env, [name === 'lighter' ? LT_PERP : HL_PERP], [], { id: 'acct', venue: name, network: 'mainnet', owner: '0xabc', label: `${name} 1`, mode: 'trade', agent: '0xagent', validUntil: 0, created: 0, ...(name === 'lighter' ? { accountIndex: 7, apiKeyIndex: 128 } : {}) });
-
-/** Bitget's or Gate's hub with its markets listed, nothing opened, and an account on it. */
-function own(name: 'bitget' | 'gate', env: any): { hub: any; conn: () => any } {
-  const ref = { id: 'acct', venue: name, network: 'mainnet', owner: 'key', label: `${name} 1`, mode: 'trade', agent: 'key', validUntil: 0, created: 0 } as AccountRef;
-  if (onCore(name)) return name === 'gate' ? coreVenue(name, 'mainnet', env, [GT_PERP], [GT_SPOT], ref) : coreVenue(name, 'mainnet', env, BG_PERPS, [BG_SPOT], ref);
-  const hub: any = name === 'bitget' ? new BitgetHub('mainnet', env) : new GateHub('mainnet', env);
-  const both = { pxDecimals: 1, tick: 0.1, maxLeverage: 100 };
-  const [perp, spot] = [{ ...both, coin: 'BTC', szDecimals: name === 'gate' ? 4 : 3, minUsd: 5, step: 0.001, minQty: 0.001, symbol: 'BTCUSDT', contract: 'BTC_USDT', q: Q, minContracts: 1 }, { ...both, coin: 'BTC/USDT', szDecimals: 5, minUsd: 1, step: 0.00001, minQty: 0.00001, symbol: 'BTCUSDT', pair: 'BTC_USDT' }];
-  hub.byCoin.set('BTC', perp);
-  const usdc = { ...perp, coin: 'BTC-USDC', symbol: 'BTCPERP' };
-  if (name === 'bitget') hub.bySymbol.set('BTCUSDT', perp).set('BTCPERP', usdc), hub.byCoin.set('BTC-USDC', usdc), hub.markets.set('BTC-USDC', usdc), (hub.usdc = 'there'), hub.byCoin.set('BTC/USDT', spot), hub.spotBySymbol.set('BTCUSDT', spot);
-  else hub.byContract.set('BTC_USDT', perp), hub.spot.byCoin.set('BTC/USDT', spot), hub.spot.byPair.set('BTC_USDT', spot);
-  hub.markets.set('BTC', perp).set('BTC/USDT', spot);
-  return { hub, conn: () => (name === 'bitget' ? new BitgetConn(ref, hub) : new GateConn(ref, hub)) };
+/** Each with a hub of its own listing: nothing opened, and an account on it. */
+function hubOf(name: Any, env: any): { hub: any; conn: () => any } {
+  if (name !== 'bitget' && name !== 'gate' && name !== 'hyperliquid' && name !== 'lighter') return venue(name, env, IN_USDC.includes(name));
+  const own = name === 'hyperliquid' || name === 'lighter' ? { owner: '0xabc', agent: '0xagent' } : { owner: 'key', agent: 'key' };
+  const ref = { id: 'acct', venue: name, network: 'mainnet', label: `${name} 1`, mode: 'trade', validUntil: 0, created: 0, ...own, ...(name === 'lighter' ? { accountIndex: 7, apiKeyIndex: 128 } : {}) } as AccountRef;
+  const [perps, spots] = { bitget: [BG_PERPS, [BG_SPOT]], gate: [[GT_PERP], [GT_SPOT]], hyperliquid: [[HL_PERP], []], lighter: [[LT_PERP], []] }[name];
+  return coreVenue(name, 'mainnet', env, perps!, spots!, ref);
 }
 
 export interface Trip {
@@ -100,9 +88,7 @@ export async function open(name: Any, seed: number, nature: Nature): Promise<Tri
     },
     auth: () => ({}),
   };
-  /** With an account of its own, not `cex.ts`'s nor the core's. */
-  const older = (name === 'bitget' || name === 'gate') && !onCore(name);
-  const { hub, conn } = name === 'hyperliquid' || name === 'lighter' ? signed(name, env) : name === 'bitget' || name === 'gate' ? own(name, env) : venue(name, env, IN_USDC.includes(name));
+  const { hub, conn } = hubOf(name, env);
   const coin = nature.usdc ? 'BTC-USDC' : 'BTC';
   const c = conn();
 
@@ -141,11 +127,6 @@ export async function open(name: Any, seed: number, nature: Nature): Promise<Tri
   const time = () => `${((clock.now - 1_766_534_400_000) / 1000).toFixed(2)} s`;
 
   const quote = () => {
-    if (older) {
-      for (const k of [coin, 'BTC/USDT']) hub.books[k] = { bid: x.bid, ask: x.ask };
-      hub.marks[coin] = x.mark;
-      return c.priced();
-    }
     for (const [k, by] of [[coin, hub.bySymbol], ['BTC/USDT', hub.spotBySymbol]] as const) {
       const m = hub.byCoin.get(k);
       if (m && by.size) hub.quote(m, x.bid, x.ask);
@@ -178,40 +159,19 @@ export async function open(name: Any, seed: number, nature: Nature): Promise<Tri
   hub.followed = new Set([coin, 'BTC/USDT']);
   hub.add(c);
   quote();
-  const loaded = () => (!older ? c.loaded : name === 'bitget' ? c.ws && c.spotKnown && c.usdcKnown : c.ws && c.spot.known && c.spot.up);
-  for (let i = 0; i < 1800 && !loaded(); i++) await clock.advance(50);
-  if (!loaded()) throw new Error(`${name} never read the account`);
+  for (let i = 0; i < 1800 && !c.loaded; i++) await clock.advance(50);
+  if (!c.loaded) throw new Error(`${name} never read the account`);
   await clock.advance(1500);
 
   // Each order's own answer against what became of it: taken when it said so, not there when it said no.
-  const send = c.send?.bind(c);
-  if (older) {
-    const place = c.childPlace.bind(c);
-    c.childPlace = async (list: any[], what: string | null) => {
-      const no: string | null = await place(list, what);
-      for (const a of list) {
-        const there = x.all.some((o) => o.cid === a.id);
-        if (no === null && !there) problems.push(`${time()}: said to be taken, and the exchange never had it: ${a.buy ? 'buy' : 'sell'} ${a.size} @${a.price}`);
-        if (no !== null && !unanswered(no) && there && list.length === 1) problems.push(`${time()}: refused ("${no}"), and the exchange has it: ${a.buy ? 'buy' : 'sell'} ${a.size} @${a.price}`);
-      }
-      return no;
-    };
-  } else {
-    const told = (id: string, no: string | null, what: string) => {
-      const there = x.all.find((o) => o.cid === id);
-      const taken = no === null || /^The entry filled/.test(no);
-      if (taken && !there) problems.push(`${time()}: said to be taken, and the exchange never had it: ${what}`);
-      // Lighter takes one that finds nothing to fill at once, and is done with it: that is a refusal as much.
-      const nothing = there?.why === 'cross' || (name === 'lighter' && there?.state === 'canceled' && !there.filled);
-      if (!taken && !unanswered(no!) && there && !nothing) problems.push(`${time()}: refused ("${no}"), and the exchange has it: ${what}`);
-    };
-    if (onCore(name)) hub.onSent = (id: string, no: string | null) => told(id, no, id);
-    else c.send = async (asks: any[]) => {
-      const no: (string | null)[] = await send(asks);
-      asks.forEach((a, i) => told(a.id, no[i]!, `${a.buy ? 'buy' : 'sell'} ${a.size} @${a.price}`));
-      return no;
-    };
-  }
+  hub.onSent = (id: string, no: string | null) => {
+    const there = x.all.find((o) => o.cid === id);
+    const taken = no === null || /^The entry filled/.test(no);
+    if (taken && !there) problems.push(`${time()}: said to be taken, and the exchange never had it: ${id}`);
+    // Lighter takes one that finds nothing to fill at once, and is done with it: that is a refusal as much.
+    const nothing = there?.why === 'cross' || (name === 'lighter' && there?.state === 'canceled' && !there.filled);
+    if (!taken && !unanswered(no!) && there && !nothing) problems.push(`${time()}: refused ("${no}"), and the exchange has it: ${id}`);
+  };
   // Its public lines too: they would wake in the runs after this one.
   const shut = () => [hub.feeds, hub.feed].flat().forEach((f: any) => f?.stop?.());
   return { c, hub, coin, x, net, clock, problems, notes, until, price, home, close: () => (c.unsubscribe(), shut(), leave(), nature.block && route.back(), undo()) };

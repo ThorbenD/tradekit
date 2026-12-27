@@ -1,18 +1,10 @@
-/**
- * An account on Gate for the tests, logged in on a line and with REST that a
- * test answers: the TypeScript one, or the order core's (`onCore`), driven the
- * same way.
- */
-import { AccountConn, coreVenue, onCore } from '../core/checks.ts';
+/** An account on Gate for the tests, logged in on a line and with REST that a test answers. */
+import { AccountConn, coreVenue } from '../core/checks.ts';
 import type { AccountRef, AccountState } from '../protocol.ts';
-import { GateConn } from './gate.ts';
 
-/** BTC_USDT: a contract is 0.0001 BTC. */
-const BTC = { coin: 'BTC', contract: 'BTC_USDT', q: 0.0001, tick: 0.1, minContracts: 1, slip: 0.05, szDecimals: 4, pxDecimals: 1, maxLeverage: 125, minUsd: 1 };
-/** The same as Gate lists it. */
+/** BTC_USDT as Gate lists it: a contract is 0.0001 BTC. */
 const LISTED = { name: 'BTC_USDT', status: 'trading', in_delisting: false, quanto_multiplier: '0.0001', order_price_round: '0.1', order_size_min: 1, market_order_slip_ratio: '0.05', leverage_max: '125', mark_price: '10000' };
 /** And the pair of the same name on spot. */
-const PAIR = { coin: 'BTC/USDT', pair: 'BTC_USDT', szDecimals: 5, pxDecimals: 1, maxLeverage: 1, minUsd: 3, tick: 0.1, step: 0.00001, minQty: 0.00001 };
 const LISTED_PAIR = { id: 'BTC_USDT', base: 'BTC', quote: 'USDT', trade_status: 'tradable', precision: 1, amount_precision: 5, min_base_amount: '0.00001', min_quote_amount: '3' };
 const PRICE = { bid: 45_000, ask: 45_000.1 };
 const SPOT_PRICE = { bid: 44_990, ask: 45_010 };
@@ -101,50 +93,20 @@ export function gate(o: { answer?: (m: any) => any; lists?: Record<string, unkno
   const lists: Rest = async (method, path, params = {}, json) => (rest.push({ method, path, params, json }), { error: o.error ?? null, data: o.lists?.[path] ?? [] });
   const books = { BTC: PRICE, ...(o.spot ? { 'BTC/USDT': SPOT_PRICE } : {}) } as Record<string, typeof PRICE>;
   const req = (i: number) => sent[i].payload.req_param;
-  if (onCore('gate')) {
-    const { hub, conn } = coreVenue('gate', 'testnet', env, [LISTED], o.spot ? [LISTED_PAIR] : [], REF, Core);
-    c = Object.assign(conn(), { answer, over: [sent, spot], rest: lists });
-    hub.books = books;
-    hub.add(c);
-    c.poke('live', [true, true]);
-    c.loaded = true;
-    return {
-      ...{ c, sent, spot, rest, req },
-      state: () => c.state,
-      slip: (at) => c.poke('slip', { symbol: 'BTC_USDT', at }),
-      push: (channel, result) => c.line(1).hear(JSON.stringify({ channel, event: 'update', result })),
-      readSpot: () => c.do('snapshot'),
-      spotRead: () => (c.spotKnown = true),
-      spotDown: () => (c.spotLine = false),
-      spotless: () => c.poke('spotless', true),
-    };
-  }
-  const btc = { ...BTC };
-  const hub: any = { env, network: 'testnet', books, byCoin: new Map([['BTC', btc]]), byContract: new Map([['BTC_USDT', btc]]), best: async (coin: string) => books[coin] };
-  if (o.spot) hub.spot = { byCoin: new Map([['BTC/USDT', PAIR]]), byPair: new Map([['BTC_USDT', PAIR]]) };
-  c = new GateConn(REF, hub as never);
-  c.stopped = false;
-  const socket = (to: any[], hear: (m: any) => void) => ({
-    readyState: WebSocket.OPEN,
-    send(s: string) {
-      const m = JSON.parse(s);
-      to.push(m);
-      // Gate answers an API request twice: that it took it, then how it went.
-      queueMicrotask(() => (hear({ request_id: m.payload.req_id, ack: true }), hear(answer(m))));
-    },
-  });
-  c.ws = socket(sent, (m) => c.onMessage(m));
-  c.readyNow();
-  if (o.spot) Object.assign(c.spot, { stopped: false, up: true, ws: socket(spot, (m) => c.spot.onMessage(m)) });
-  c.rest = lists;
+  const { hub, conn } = coreVenue('gate', 'testnet', env, [LISTED], o.spot ? [LISTED_PAIR] : [], REF, Core);
+  c = Object.assign(conn(), { answer, over: [sent, spot], rest: lists });
+  hub.books = books;
+  hub.add(c);
+  c.poke('live', [true, true]);
+  c.loaded = true;
   return {
     ...{ c, sent, spot, rest, req },
     state: () => c.state,
-    slip: (at) => (btc.slip = at),
-    push: (channel, result) => c.spot.onMessage({ channel, event: 'update', result }),
-    readSpot: () => c.spot.snapshot(),
-    spotRead: () => (c.spot.known = true),
-    spotDown: () => Object.assign(c.spot, { up: false, ws: null }),
-    spotless: () => (c.spot.refused = true),
+    slip: (at) => c.poke('slip', { symbol: 'BTC_USDT', at }),
+    push: (channel, result) => c.line(1).hear(JSON.stringify({ channel, event: 'update', result })),
+    readSpot: () => c.do('snapshot'),
+    spotRead: () => (c.spotKnown = true),
+    spotDown: () => (c.spotLine = false),
+    spotless: () => c.poke('spotless', true),
   };
 }

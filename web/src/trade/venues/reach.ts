@@ -19,7 +19,6 @@
  */
 import { onWake } from '../../engine/reach';
 import type { Link } from '../protocol';
-import { WAKE_MS } from './alive';
 import type { Env } from './common';
 import { carry, exactly, type Carried } from './rest';
 import { byRelay, Mover, Route, routeOf, Unreached } from './route';
@@ -34,6 +33,8 @@ const RELAY_REST_MS = 15_000;
 /** How long an order waits for its answer, and for its socket before it goes over REST. */
 const ANSWER_MS = 10_000;
 export const SOCKET_WAIT_MS = 100;
+/** How long a line has to answer the ping sent as the page wakes: one from before may be open and dead, its prices old, and the browser can take minutes to say so. */
+export const WAKE_MS = 4_000;
 /** How often a line whose time is shown is timed. */
 const TIMED_MS = 5_000;
 

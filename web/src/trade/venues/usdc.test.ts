@@ -1,15 +1,9 @@
 /**
- * The perpetuals priced in USDC beside those in USDT, on the exchanges that
- * share `cex.ts`: a market of their own (`BTC-USDC`), counted as money, shown,
+ * The perpetuals priced in USDC beside those in USDT: a market of their own (`BTC-USDC`), counted as money, shown,
  * traded and closed. Bitget's are in `bitget.conn.test.ts`.
  */
 import { assert, assertEquals, assertMatch } from 'jsr:@std/assert';
 import { DEFAULT_GUARDS, type OrderRequest } from '../protocol.ts';
-import { readPerps } from './binance.ts';
-import { readPerps as bingxPerps } from './bingx.ts';
-import { readPairs } from './bitunix.ts';
-import { readMarkets } from './bybit.ts';
-import { onCore } from '../core/checks.ts';
 import { rig, type Name, type Rig } from './cex.harness.ts';
 
 const test = (name: string, fn: () => Promise<void> | void) => Deno.test({ name: `usdc: ${name}`, fn, sanitizeOps: false, sanitizeResources: false });
@@ -20,20 +14,14 @@ const by = (quoteCoin: string) => ({ symbol: quoteCoin === 'USDC' ? 'BTCPERP' : 
 const bx = (currency: string) => ({ symbol: `BTC-${currency}`, currency, status: 1, apiStateOpen: 'true', pricePrecision: 1, quantityPrecision: 4, tradeMinQuantity: 0.0001, tradeMinUSDT: 2 });
 const bu = (quote: string) => ({ symbol: `BTC${quote}`, base: 'BTC', quote, minTradeVolume: '0.001', basePrecision: 3, quotePrecision: 1, maxLeverage: 125, priceProtectScope: '0.05', symbolStatus: 'OPEN', isApiSupported: true });
 const both = <T>(of: (quote: string) => T): T[] => [of('USDC'), of('USDT')];
-const MARKETS: Record<string, () => any[]> = {
-  binance: () => readPerps(both(bn)),
-  bybit: () => readMarkets(both(by), false),
-  bingx: () => bingxPerps(both(bx)),
-  bitunix: () => readPairs(both(bu), both((q) => ({ symbol: `BTC${q}`, lastPrice: '45000' }))),
-};
-const VENUES = Object.keys(MARKETS) as Name[];
+const LISTED: Record<string, (quote: string) => unknown> = { binance: bn, bybit: by, bingx: bx, bitunix: bu };
+const VENUES = Object.keys(LISTED) as Name[];
 const SYMBOL: Record<string, string> = { binance: 'BTCUSDC', bybit: 'BTCPERP', bingx: 'BTC-USDC', bitunix: 'BTCUSDC' };
 
 /** An account on an exchange with both markets, and answers to the reads that matter: by what is asked, and with what. */
 function with2(name: Name, answer: (path: string, q: Record<string, string>) => unknown): Rig {
   const r = rig(name);
-  if (onCore(name)) r.hub.listed(both<unknown>({ binance: bn, bybit: by, bingx: bx, bitunix: bu }[name as string]!), false);
-  else r.hub.list(MARKETS[name]!(), r.hub.bySymbol);
+  r.hub.listed(both(LISTED[name]!), false);
   r.hub.books = { ...r.hub.books, 'BTC-USDC': { bid: 45_000, ask: 45_000.1 } };
   r.hub.marks = { ...r.hub.marks, 'BTC-USDC': 45_000 };
   const signed = r.hub.reach.signed;
@@ -74,8 +62,11 @@ const HELD: Record<string, (path: string, q: Record<string, string>) => unknown>
 };
 
 for (const name of VENUES) {
-  test(`${name}: a coin's two perpetuals are two markets, and USDT's keeps the coin's own name`, () => {
-    assertEquals(MARKETS[name]!().map((m) => [m.coin, m.symbol]), [['BTC-USDC', SYMBOL[name]], ['BTC', name === 'bingx' ? 'BTC-USDT' : 'BTCUSDT']]);
+  test(`${name}: a coin's two perpetuals are two markets, and USDT's keeps the coin's own name`, async () => {
+    const r = with2(name, () => undefined);
+    assertEquals([...r.hub.bySymbol.keys()].sort(), ['BTC', 'BTC-USDC']);
+    for (const coin of ['BTC-USDC', 'BTC']) assertEquals(await r.c.place(req({ coin })), null);
+    assertEquals(r.asked().map((s) => s.rows[0].symbol), [SYMBOL[name], name === 'bingx' ? 'BTC-USDT' : 'BTCUSDT']);
   });
 
   test(`${name}: USDC is money: in the equity, free for what it can open, and the size follows it`, async () => {

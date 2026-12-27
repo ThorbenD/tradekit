@@ -1,17 +1,17 @@
 /**
- * The algorithms on the five exchanges of `cex.ts`, on Bitget, Gate and Hyperliquid, under a price that moves
- * and a line that fails: whatever is lost on the way, one never fills more
- * than it was asked for, leaves no order behind, and says what it filled.
+ * The algorithms on every exchange, under a price that moves and a line that
+ * fails: whatever is lost on the way, one never fills more than it was asked
+ * for, leaves no order behind, and says what it filled.
  *
- * On the order core (`core=rust`) they are the core's own, or with `algos=ts` these over it.
- *
- * And where both versions are there, the same algorithm sends the same orders at the same moments on each.
+ * They are the core's own, or with `algos=ts` the page's (`../algos.ts`, which
+ * runs Training's and a basket over several exchanges) on the same accounts.
+ * And the same one sends the same orders at the same moments, whichever of the
+ * two runs it.
  *
  * Longer: `deno test … cex.algos.test.ts -- runs=60 only=okx kind=bad`.
  */
 import './alone.ts';
 import { Runner } from '../algos.ts';
-import { onCore as isCore, OWN as ON_CORE, run as onCore } from '../core/checks.ts';
 import { DEFAULT_GUARDS, type AlgoSpec, type AlgoState, type Condition, type Guards, type Timeframe } from '../protocol.ts';
 import { NAMES } from './cex.harness.ts';
 import { CALM, IN_USDC, open, OWN, ROUGH, type Any } from './cex.trip.ts';
@@ -34,8 +34,8 @@ async function run(name: Any, seed: number, nature: Nature): Promise<string[]> {
   const chance = Math.random;
   Math.random = rng(seed ^ 0xbeef);
   let algos: AlgoState[] = [];
-  const own = isCore(name) && arg('algos') !== 'ts';
-  const older = new Runner({ conn: () => c, books: () => hub.books, market: (_: string, coin: string) => hub.markets.get(coin) ?? hub.byCoin.get(coin), want: () => {}, candles: async () => [] }, (m) => m.t === 'algos' && (algos = m.algos));
+  const own = arg('algos') !== 'ts';
+  const older = new Runner({ conn: () => c, books: () => hub.books, market: (_: string, coin: string) => hub.markets.get(coin), want: () => {}, candles: async () => [] }, (m) => m.t === 'algos' && (algos = m.algos));
   const runner = own ? { start: (spec: AlgoSpec, g: Guards) => t.until<string | null>(c.algoStart(spec, g)), stop: (id: string) => hub.algoStop(id) } : older;
   try {
     for (let n = 0; n < EACH; n++) {
@@ -119,7 +119,7 @@ async function run(name: Any, seed: number, nature: Nature): Promise<string[]> {
   return problems;
 }
 
-/** One of any kind there is, with nothing left to chance in it: both versions are to do the same. */
+/** One of any kind there is, with nothing left to chance in it: both are to do the same. */
 function anyOf(random: () => number, account: string, coin: string, mark: number, spot: boolean, candles: boolean): AlgoSpec {
   const pick = <T>(list: T[]): T => list[Math.floor(random() * list.length)]!;
   const near = (by: number) => r1(mark * (1 + (random() - 0.5) * by));
@@ -147,15 +147,14 @@ function anyOf(random: () => number, account: string, coin: string, mark: number
 /** Its fields in one order, whoever wrote them. */
 const sorted = (v: unknown): unknown => (Array.isArray(v) ? v.map(sorted) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => (a < b ? -1 : 1)).map(([k, v]) => [k, sorted(v)])) : v);
 
-/** What the exchange saw of a few algorithms, one after another, and what each said as it went. */
-async function story(name: Any, seed: number, nature: Nature): Promise<string[]> {
+/** What the exchange saw of a few algorithms, one after another, and what each said as it went: the core's `own`, or the page's. */
+async function story(name: Any, seed: number, nature: Nature, own: boolean): Promise<string[]> {
   const out: string[] = [];
   const t = await open(name, seed, nature);
   const { c, hub, x, clock, price } = t;
   const random = rng(seed ^ 0xa190);
   const chance = Math.random;
   Math.random = rng(seed ^ 0xbeef);
-  const own = isCore(name);
   const older = new Runner({ conn: () => c, books: () => hub.books, market: (_: string, coin: string) => hub.markets.get(coin), want: (_: string, owner: string, coins: string[]) => hub.want(owner, coins), candles: (_: string, coin: string, tf: Timeframe, count: number) => hub.candles(coin, tf, count) }, () => {});
   // The page's own coins, which the core has been told of as they were set.
   if (!own) hub.follows.last = [[t.coin, 'BTC/USDT'], [], []];
@@ -211,30 +210,34 @@ const KINDS: [string, Partial<Nature>][] = [
 ];
 const ALL: Any[] = [...NAMES, 'bitget', 'gate', ...ALONE];
 for (const name of ALL) {
-  // There is no TypeScript of it that these could run on.
-  const here = <T>(does: () => Promise<T>) => (ALONE.includes(name) ? onCore(true, does) : does());
   if (arg('only') && arg('only') !== name) continue;
   for (const [what, nature] of KINDS) {
     // Gate's lines have no way round.
     if ((arg('kind') && !what.includes(arg('kind')!)) || (name === 'gate' && nature.block)) continue;
     test(`${name} algos, ${what}: no more than asked, nothing left behind, and it says what it filled`, async () => {
       const all: string[] = [];
-      for (let i = 0; i < RUNS; i++) all.push(...(await here(() => run(name, (FROM + i) * 6151, { ...CALM, ...OWN[name], ...nature, hedge: !ALONE.includes(name) && (FROM + i) % 2 === 0, usdc: IN_USDC.includes(name) && (FROM + i) % 3 === 0 }))));
+      for (let i = 0; i < RUNS; i++) all.push(...(await run(name, (FROM + i) * 6151, { ...CALM, ...OWN[name], ...nature, hedge: !ALONE.includes(name) && (FROM + i) % 2 === 0, usdc: IN_USDC.includes(name) && (FROM + i) % 3 === 0 })));
       if (all.length) throw new Error(`${all.length} problems:\n${all.slice(0, Number(arg('show') ?? 12)).join('\n')}`);
     });
   }
 }
 
-for (const name of NAMES) {
-  if (!(name in ON_CORE) || (arg('only') && arg('only') !== name)) continue;
-  test(`${name} algos on both cores: the same orders at the same moments, and the same is said`, async () => {
+for (const name of ALL) {
+  if (arg('only') && arg('only') !== name) continue;
+  test(`${name} algos, the core's and the page's: the same orders at the same moments, and the same is said`, async () => {
     const all: string[] = [];
     for (let i = 0; i < RUNS; i++) {
       const seed = (FROM + i) * 6151;
       const how = { ...CALM, ...OWN[name], hedge: (FROM + i) % 2 === 0, usdc: IN_USDC.includes(name) && (FROM + i) % 3 === 0 };
-      const [ts, rust] = [await onCore(false, () => story(name, seed, how)), await onCore(true, () => story(name, seed, how))];
+      const [ts, rust] = [await story(name, seed, how, false), await story(name, seed, how, true)];
       // Within a tenth of a second: how a kill switch's requests go out differs, and with it how long each is on its way.
-      const same = (a: string, b = '') => a === b || (a.replace(/^\S+/, '') === b.replace(/^\S+/, '') && Math.abs(parseFloat(a) - parseFloat(b)) < 0.1);
+      // The two ages a row ends on are in whole seconds, and may round to either side of one for it.
+      const ages = /,(-?\d+),(-?\d+)\]$/;
+      const near = (a: string, b: string) => {
+        const [x, y] = [ages.exec(a), ages.exec(b)];
+        return !!x && !!y && a.replace(ages, '') === b.replace(ages, '') && Math.abs(+x[1]! - +y[1]!) <= 1 && Math.abs(+x[2]! - +y[2]!) <= 1;
+      };
+      const same = (a: string, b = '') => a === b || near(a, b) || (a.replace(/^\S+/, '') === b.replace(/^\S+/, '') && Math.abs(parseFloat(a) - parseFloat(b)) < 0.1);
       const k = ts.findIndex((l, i) => !same(l, rust[i]));
       // For looking into: each told whole.
       if (arg('tell')) for (const [by, l] of [['ts', ts], ['rust', rust]] as const) Deno.writeTextFileSync(`${arg('tell')}-${by}.txt`, l.join('\n'));

@@ -1,25 +1,38 @@
 /**
- * The order core held against the TypeScript where the random tests
- * (`../venues/cex.stress.test.ts`) do not go: an exchange opened, its prices
- * and books, what is asked of an account now and then. The same goes in, and
- * the same has to come out. Then what is the host's own: what it will not sign,
- * and a core that stops on a fault.
+ * The order core where the random tests (`../venues/cex.stress.test.ts`) do not
+ * go: an exchange opened, its prices and books, what is asked of an account now
+ * and then. What it sends, says and answers is held to `hub.saved.json`, its
+ * answers when it was last held to the TypeScript it replaced. After a change
+ * that is meant to change them, write them again and read the difference:
+ * `deno test -A --no-check src/trade/core/hub.test.ts -- save`. Then what is the
+ * host's own: what it will not sign, and a core that stops on a fault.
  */
 import '../venues/alone.ts';
 import { assert, assertEquals, assertMatch, assertRejects } from 'jsr:@std/assert';
 import { timeText } from '../algos.ts';
-import { BybitHub } from '../venues/bybit.ts';
 import { rig, type Rig } from '../venues/cex.harness.ts';
 import { HALTED } from '../venues/common.ts';
 import { CALM } from '../venues/cex.trip.ts';
 import { Clock, Exchange, Luck, Net, put } from '../venues/cex.world.ts';
 import { BYBIT } from './bybit.ts';
-import { compiled, OWN, run } from './checks.ts';
+import { compiled, Hub, OWN } from './checks.ts';
 import { CoreHub, listed } from './hub.ts';
 import { lighter } from './lighter.ts';
 import { FELL } from './module.ts';
+import SAVED from './hub.saved.json' with { type: 'json' };
 
 const test = (name: string, fn: () => Promise<void> | void) => Deno.test({ name, fn, sanitizeOps: false, sanitizeResources: false });
+
+/** What came of each thing asked, by a name for it: the same as is saved, or saved. */
+const saves = Deno.args.includes('save');
+const saved: Record<string, unknown> = saves ? {} : SAVED;
+function held(name: string, came: unknown) {
+  if (!saves) return assertEquals(came, saved[name], name);
+  assert(!(name in saved), `${name} twice`);
+  saved[name] = came;
+}
+if (saves) globalThis.addEventListener('unload', () => Deno.writeTextFileSync(new URL('./hub.saved.json', import.meta.url), `{\n${Object.entries(saved).map(([k, v]) => `${JSON.stringify(k)}: ${Array.isArray(v) ? `[\n${v.map((x) => JSON.stringify(x)).join(',\n')}\n]` : JSON.stringify(v)}`).join(',\n')}\n}\n`));
+
 const sorted = (_: string, v: unknown): unknown => (v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => (a < b ? -1 : 1))) : v);
 
 const perp = (base: string, quote = 'USDT', tick = '0.10', more = {}) => ({ symbol: quote === 'USDC' ? `${base}PERP` : `${base}${quote}`, contractType: 'LinearPerpetual', status: 'Trading', baseCoin: base, quoteCoin: quote, leverageFilter: { maxLeverage: '100.00' }, priceFilter: { tickSize: tick }, lotSizeFilter: { minOrderQty: '0.001', qtyStep: '0.001', minNotionalValue: '5' }, riskParameters: { priceLimitRatioX: '0.01' }, ...more });
@@ -28,7 +41,7 @@ const SPOTS = ['BTC', 'ETH'].map((b) => ({ symbol: `${b}USDT`, status: 'Trading'
 const bars = Array.from({ length: 5 }, (_, i) => [String(1_766_534_400_000 - i * 900_000), '45000.1', '45100', '44900.25', String(45_000 + i), '12.5', '562500.75']);
 
 /** An exchange opened on a pretend network, and all that it sent and said, as `play` goes. */
-async function opened(rust: boolean, play: (h: any, tell: (kind: string, m: unknown) => void, at: { clock: Clock; net: Net; out: string[] }) => Promise<void>, answer: (path: string, q: Record<string, string>) => unknown = () => undefined): Promise<string[]> {
+async function opened(play: (h: any, tell: (kind: string, m: unknown) => void, at: { clock: Clock; net: Net; out: string[] }) => Promise<void>, answer: (path: string, q: Record<string, string>) => unknown = () => undefined): Promise<string[]> {
   const clock = new Clock();
   const net = new Net(clock, new Exchange(clock, { ...CALM, latency: [20, 20] }, new Luck(1)));
   const out: string[] = [];
@@ -40,7 +53,7 @@ async function opened(rust: boolean, play: (h: any, tell: (kind: string, m: unkn
   } as never;
   const undo = put(clock, net);
   const env = { say: (m: unknown) => out.push(`${clock.now} said ${JSON.stringify(m, sorted)}`), secret: async () => null, activity: () => () => {}, auth: () => ({}) } as never;
-  const hub: any = rust ? new CoreHub(BYBIT, 'mainnet', env, async () => compiled()) : new BybitHub('mainnet', env);
+  const hub: any = new Hub(BYBIT, 'mainnet', env, async () => compiled());
   try {
     await play(hub, (line, m) => { for (const s of net.socks) if (s.line === line) net.tell(s, m); }, { clock, net, out });
   } finally {
@@ -49,11 +62,11 @@ async function opened(rust: boolean, play: (h: any, tell: (kind: string, m: unkn
   }
   return out;
 }
-/** The same on both, line for line. */
-async function same(play: Parameters<typeof opened>[1], answer?: Parameters<typeof opened>[2]) {
-  const [ts, rust] = [even(await opened(false, play, answer)), even(await opened(true, play, answer))];
-  assertEquals(rust, ts);
-  assert(ts.length > 2);
+/** As it is saved, line for line. */
+async function same(name: string, play: Parameters<typeof opened>[0], answer?: Parameters<typeof opened>[1]) {
+  const came = even(await opened(play, answer));
+  assert(came.length > 2);
+  held(name, came);
 }
 /** Of what was asked and said in one moment, what was asked first, by its words: which of the two went first is a toss-up. */
 const even = (out: string[]): string[] => {
@@ -73,7 +86,7 @@ async function until<T>(clock: Clock, p: Promise<T>): Promise<T | string> {
 }
 
 test('an exchange opened: its markets, the prices and the book of what is followed, and what goes with a line that drops', () =>
-  same(async (h, tell, { clock, net, out }) => {
+  same('opened', async (h, tell, { clock, net, out }) => {
     await until(clock, h.start());
     await clock.advance(200);
     const books = () => out.push(`books ${JSON.stringify(h.books, sorted)}`);
@@ -112,13 +125,13 @@ test('an exchange opened: its markets, the prices and the book of what is follow
 
 test('spot not listed at first is asked for again, and an exchange with no markets or a refusal does not open', async () => {
   let n = 0;
-  await same(async (h, _, { clock, out }) => {
+  await same('spot late', async (h, _, { clock, out }) => {
     n = 0;
     out.push(String(await until(clock, h.start())));
     await clock.advance(70_000);
   }, (path, q) => (path.endsWith('/instruments-info') && q.category === 'spot' && n++ < 2 ? { retCode: 10016, retMsg: 'busy' } : undefined));
-  await same(async (h, _, { clock, out }) => void out.push(String(await until(clock, h.start()))), (path) => (path.endsWith('/instruments-info') ? { retCode: 0, result: { list: [] } } : undefined));
-  await same(async (h, _, { clock, out }) => void out.push(String(await until(clock, h.start()))), (path) => (path.endsWith('/instruments-info') ? { retCode: 10006, retMsg: 'Too many visits!' } : undefined));
+  await same('no markets', async (h, _, { clock, out }) => void out.push(String(await until(clock, h.start()))), (path) => (path.endsWith('/instruments-info') ? { retCode: 0, result: { list: [] } } : undefined));
+  await same('refused', async (h, _, { clock, out }) => void out.push(String(await until(clock, h.start()))), (path) => (path.endsWith('/instruments-info') ? { retCode: 10006, retMsg: 'Too many visits!' } : undefined));
 });
 
 // ---- what is asked of an account now and then ----
@@ -133,56 +146,54 @@ const lined = (sent: unknown[][]): unknown[][] => {
   return [...rest, ...reads.sort((a, b) => (JSON.stringify(a) < JSON.stringify(b) ? -1 : 1))];
 };
 
-/** One thing asked of an account on both: what was sent for it, what the person was told, and what came of it. */
-async function each(what: (r: Rig) => Promise<unknown>, answers: Record<string, unknown> = {}) {
-  const [ts, rust] = await Promise.all([false, true].map(async (rust) => {
-    const r = await run(rust, async () => rig('bybit'));
-    const signed = r.hub.reach.signed;
-    r.hub.reach.signed = async (...a: any[]) => {
-      const said = await signed(...a);
-      const x = answers[a[2].path];
-      return x ? { ...said, json: { retCode: 0, retMsg: 'OK', result: { list: x } } } : said;
-    };
-    const came = await what(r).catch((e) => `threw ${e.message}`);
-    await new Promise((done) => setTimeout(done, 30));
-    const { at: _, ...state } = r.state();
-    return JSON.parse(JSON.stringify({ came, sent: lined(r.sent.map((s) => [s.op, s.rows, s.ws])), notes: r.notes, state, told: r.says.filter((m) => m.t === 'error') }, sorted).replace(/tdx?[0-9a-z]{9,}/g, '').replace(/((?:start|end)Time":)"?\d{13}"?/g, '$10'));
-  }));
-  assertEquals(rust, ts);
-  return ts.came;
+/** One thing asked of an account: what was sent for it, what the person was told, and what came of it. */
+async function each(name: string, what: (r: Rig) => Promise<unknown>, answers: Record<string, unknown> = {}) {
+  const r = rig('bybit');
+  const signed = r.hub.reach.signed;
+  r.hub.reach.signed = async (...a: any[]) => {
+    const said = await signed(...a);
+    const x = answers[a[2].path];
+    return x ? { ...said, json: { retCode: 0, retMsg: 'OK', result: { list: x } } } : said;
+  };
+  const came = await what(r).catch((e) => `threw ${e.message}`);
+  await new Promise((done) => setTimeout(done, 30));
+  const { at: _, ...state } = r.state();
+  const all = JSON.parse(JSON.stringify({ came, sent: lined(r.sent.map((s) => [s.op, s.rows, s.ws])), notes: r.notes, state, told: r.says.filter((m) => m.t === 'error') }, sorted).replace(/tdx?[0-9a-z]{9,}/g, '').replace(/((?:start|end)Time":)"?\d{13}"?/g, '$10'));
+  held(name, all);
+  return all.came;
 }
 
-test('leverage, margin, the orders past and the funding paid: the same is asked and the same comes of it', async () => {
+test('leverage, margin, the orders past and the funding paid: what is asked, and what comes of it', async () => {
   const held = (r: Rig) => (r.position(0.02, { entry: 45_000, mark: 45_100, cross: false }), r);
-  assertEquals(await each((r) => r.c.leverage('BTC', 7.4, true)), null);
-  assertMatch(await each((r) => r.c.leverage('BTC', 900, false)), /for the whole account/);
-  await each((r) => r.c.leverage('NOWHERE', 5, true));
-  await each((r) => (r.refuse(/leverage/, 110043, 'leverage not modified'), r.c.leverage('BTC', 5, true)));
-  await each((r) => (r.refuse(/leverage/, 110013, 'no'), r.c.leverage('BTC', 5, true)));
-  await each((r) => held(r).c.margin('BTC', 25.5));
-  await each((r) => held(r).c.margin('BTC', -10));
-  await each((r) => r.c.margin('BTC', 10));
-  await each((r) => (r.refuse(/margin/, 110044, 'no'), held(r).c.margin('BTC', 10)));
-  assertEquals((await each((r) => r.c.history(), { '/v5/order/history': past })).length, 2);
-  await each((r) => (r.refuse(/history/, 10016, 'no'), r.c.history()));
-  const list = await each((r) => r.c.fundingHistory(Date.now() - 10 * DAY), { '/v5/account/transaction-log': paid });
+  assertEquals(await each('leverage', (r) => r.c.leverage('BTC', 7.4, true)), null);
+  assertMatch(await each('leverage past the most', (r) => r.c.leverage('BTC', 900, false)), /for the whole account/);
+  await each('leverage of nothing', (r) => r.c.leverage('NOWHERE', 5, true));
+  await each('leverage as it was', (r) => (r.refuse(/leverage/, 110043, 'leverage not modified'), r.c.leverage('BTC', 5, true)));
+  await each('leverage refused', (r) => (r.refuse(/leverage/, 110013, 'no'), r.c.leverage('BTC', 5, true)));
+  await each('margin', (r) => held(r).c.margin('BTC', 25.5));
+  await each('margin out', (r) => held(r).c.margin('BTC', -10));
+  await each('margin of nothing', (r) => r.c.margin('BTC', 10));
+  await each('margin refused', (r) => (r.refuse(/margin/, 110044, 'no'), held(r).c.margin('BTC', 10)));
+  assertEquals((await each('history', (r) => r.c.history(), { '/v5/order/history': past })).length, 2);
+  await each('history refused', (r) => (r.refuse(/history/, 10016, 'no'), r.c.history()));
+  const list = await each('funding', (r) => r.c.fundingHistory(Date.now() - 10 * DAY), { '/v5/account/transaction-log': paid });
   assertEquals(list.length, 4);
-  await each((r) => (r.refuse(/transaction-log/, 10018, 'no', 9), r.c.fundingHistory(Date.now() - 10 * DAY)));
+  await each('funding refused', (r) => (r.refuse(/transaction-log/, 10018, 'no', 9), r.c.fundingHistory(Date.now() - 10 * DAY)));
 });
 
-test('orders of every kind, and every refusal in words, are the same', async () => {
+test('orders of every kind, and every refusal in words', async () => {
   const guards = { maxUsd: 0, slippage: 0.01, band: 0.2 } as never;
   const o = { coin: 'BTC', buy: true, size: 0.0125, kind: 'limit', price: 44_000.05, tif: 'Gtc', guards };
-  for (const req of [o, { ...o, tif: 'Alo' }, { ...o, kind: 'market', price: undefined, buy: false }, { ...o, tp: 46_000, sl: 43_000 }, { ...o, tp: 43_000 }, { ...o, sl: 45_000 }, { ...o, kind: 'stop', trigger: 46_000, price: undefined }, { ...o, kind: 'stop', trigger: 44_000, price: undefined }, { ...o, kind: 'stopLimit', trigger: 46_000, price: 46_010 }, { ...o, kind: 'stopLimit', trigger: 46_000, price: undefined }, { ...o, reduceOnly: true }, { ...o, coin: 'NOWHERE' }, { ...o, coin: 'BTC/USDT' }, { ...o, coin: 'BTC/USDT', kind: 'market', price: undefined }, { ...o, coin: 'BTC/USDT', reduceOnly: true }, { ...o, coin: 'BTC/USDT', tp: 50_000 }, { ...o, size: 0.0001 }, { ...o, size: 1e9 }, { ...o, price: undefined }, { ...o, price: -1 }, { ...o, size: NaN }, { ...o, guards: { maxUsd: 100, slippage: 0.01, band: 0.2 } }, { ...o, guards: { maxUsd: 0, slippage: 0.01, band: 0.01 } }])
-    await each((r) => r.c.place(req as never));
+  for (const [i, req] of [o, { ...o, tif: 'Alo' }, { ...o, kind: 'market', price: undefined, buy: false }, { ...o, tp: 46_000, sl: 43_000 }, { ...o, tp: 43_000 }, { ...o, sl: 45_000 }, { ...o, kind: 'stop', trigger: 46_000, price: undefined }, { ...o, kind: 'stop', trigger: 44_000, price: undefined }, { ...o, kind: 'stopLimit', trigger: 46_000, price: 46_010 }, { ...o, kind: 'stopLimit', trigger: 46_000, price: undefined }, { ...o, reduceOnly: true }, { ...o, coin: 'NOWHERE' }, { ...o, coin: 'BTC/USDT' }, { ...o, coin: 'BTC/USDT', kind: 'market', price: undefined }, { ...o, coin: 'BTC/USDT', reduceOnly: true }, { ...o, coin: 'BTC/USDT', tp: 50_000 }, { ...o, size: 0.0001 }, { ...o, size: 1e9 }, { ...o, price: undefined }, { ...o, price: -1 }, { ...o, size: NaN }, { ...o, guards: { maxUsd: 100, slippage: 0.01, band: 0.2 } }, { ...o, guards: { maxUsd: 0, slippage: 0.01, band: 0.01 } }].entries())
+    await each(`order ${i + 1}`, (r) => r.c.place(req as never));
   for (const code of [10001, 10002, 10003, 10004, 10005, 10006, 10010, 10016, 10018, 10024, 33004, 110003, 110007, 110017, 110020, 110079, 110090, 110094, 110123, 170131, 170193, 170218, 0.5, 999999])
-    await each((r) => (r.refuse(/order\.create/, code, code > 99_999 ? 'something else' : ''), r.c.place(o as never)));
+    await each(`refused ${code}`, (r) => (r.refuse(/order\.create/, code, code > 99_999 ? 'something else' : ''), r.c.place(o as never)));
 });
 
 // ---- the host's own ----
 
 test('what is not on its list is not signed, whatever asks for it, and no list has a transfer or a withdrawal', async () => {
-  const r = await run(true, async () => rig('bybit'));
+  const r = rig('bybit');
   let asked = 0;
   r.hub.reach.signed = r.c.orders.ask = async () => (asked++, { json: {}, status: 200, refused: null });
   const said: unknown[][] = [];
@@ -286,7 +297,7 @@ test("a path with an order's id in it is on the list for one id, and for nothing
 
 test('the kill switch pressed while an algorithm asks for its first price, or one held on a condition does: it does not start', async () => {
   let quotes = true;
-  await opened(true, async (h, _, { clock, out }) => {
+  await opened(async (h, _, { clock, out }) => {
     await until(clock, h.start());
     const { CoreConn } = await import('./hub.ts');
     h.env.secret = async () => new TextEncoder().encode('{"k":"k","s":"s"}');
@@ -326,7 +337,7 @@ test('the kill switch pressed while an algorithm asks for its first price, or on
 
 test('a core that stops on a fault answers what was under way, says so, and is opened again with its accounts', async () => {
   const says: any[] = [];
-  await opened(true, async (h, _, { clock }) => {
+  await opened(async (h, _, { clock }) => {
     await until(clock, h.start());
     h.env.say = (m: unknown) => says.push(m);
     h.follow(['BTC'], [], []);
@@ -359,8 +370,7 @@ test('a core that stops on a fault answers what was under way, says so, and is o
     assertMatch(told[0]!, /asked for by a test/);
     assertEquals(await until(clock, under), FELL);
     assertEquals(says.at(-1).message, "Bybit: tradoor's order core stopped on a fault of its own and is starting again. Check your orders");
-    // Asked while it is down: an id is an id all the same; the rest is refused in words, nothing sent.
-    assertMatch(c.childId('BTC'), /^td[0-9a-z]{9,}$/);
+    // Asked while it is down: refused in words, nothing sent.
     assertEquals(await until(clock, c.cancel([{ coin: 'BTC', oid: 1 }])), FELL);
     // Its algorithm went with it, and is not said to run.
     const ended = [['failed', "tradoor's order core stopped on a fault of its own: check its orders"]];

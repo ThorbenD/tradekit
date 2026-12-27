@@ -23,12 +23,6 @@ export interface Tx {
   txInfo: string;
 }
 
-/** An id of tradoor's own for an order: unique across markets, under 2^47, its top seven bits `LIGHTER_TAG` so tradoor knows its own fills. */
-export function clientIndex(): number {
-  const b = crypto.getRandomValues(new Uint32Array(2));
-  return LIGHTER_TAG * 2 ** 40 + (b[0]! & 0xff) * 2 ** 32 + b[1]!;
-}
-
 const answer = (res: Response): Promise<any> => res.json().catch(() => ({ code: res.status, message: `Lighter answered ${res.status}` }));
 
 /** A read of its REST; its refusal thrown in words. */

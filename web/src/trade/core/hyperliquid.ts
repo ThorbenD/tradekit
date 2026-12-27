@@ -9,7 +9,7 @@
  * or that carries anything beside what its kind has, is not signed. What is
  * signed is what was read, packed here, and never bytes from the core.
  */
-import { API, newCloid, Nonces, signAction } from '../hyperliquid';
+import { API, Nonces, signAction } from '../hyperliquid';
 import type { Signer } from '../signer';
 import { Trunk, type Lost } from '../venues/reach';
 import { withKey } from '../venues/rest';
@@ -51,7 +51,6 @@ export function hyperliquid(signer: () => Promise<Signer>): Exchange {
     venue: 'hyperliquid',
     host: (network) => API[network].http,
     relayed: false,
-    id: newCloid,
     user: (ref) => ref.owner,
     may: { POST: ['/exchange'], ask: [...MAY.keys()] },
     // An action's time is this device's own: it may be a day off. Only whether the exchange answers is asked.
