@@ -317,6 +317,12 @@ To run it manually, open **Actions → GitHub Release → Run workflow**, select
 
 **Rollout order for `v0.15.0.1`:** (1) merge, (2) on the Pi, from the merged checkout: stop the timer with `sudo systemctl stop tradoor-update.timer` and wait until `systemctl is-active tradoor-update.service` prints `inactive`, so no update runs while the script is replaced; then `sudo deploy/pi/install.sh` and `sudo tradoor-update check`; then start the timer again with `sudo systemctl start tradoor-update.timer`, (3) publish the release. The Pi installs it with the first nightly run after the 24-hour cooldown, or sooner with `sudo tradoor-update build v0.15.0.1` and `sudo tradoor-update deploy v0.15.0.1`. Step 2 can come before or after step 3: until it runs, the old updater leaves `v0.15.0.1` alone.
 
+**What to know for `v0.15.0.2`** (the aggregated market panes; nothing in `deploy/pi/` changed, so no `install.sh` run is needed, and the release installs like any other):
+- **New tables.** At start the server creates `volume_minute`, `perp_minute` and `liquidation_venue_minute` itself (`CREATE TABLE IF NOT EXISTS`, outside `migrations/`). The migrations are unchanged, so the updater's schema check and a rollback to `v0.15.0.1` are not affected; after a rollback the tables stay and go unused.
+- **`TRADOOR_OPEN_INTEREST` now sets the load.** The new volume and perp metrics recorders (premium, funding per venue) keep exactly the coins in this list, not every coin a chart asks for. Each coin adds about 11 OKX requests a minute; keep the list at about 15 coins or fewer. Coins outside the list are not recorded by them.
+- **First run.** Each coin's history (400 days of hours, 16 days of minutes) is backfilled once, one coin at a time, about 40 minutes a coin (≈ 6 h for 9 coins), within a backfill's share of each exchange. The panes fill in as it goes; the live readings start at once. After a restart only the open stretch is caught up.
+- **Logs to watch.** An hourly funding check (at :30) logs `funding check` with counts; a warning names any venue whose stored funding is apart from the venue's own, a rate the venue has but nothing stored, or a stored rate the check could not read again.
+
 For a manual-only release cycle, set the repository Actions variable `RELEASE_ON_PUSH` to `false` before updating a release branch.
 
 Keys: `a–z` symbol · `← →` timeframe · `/` or `Ctrl K` commands · `?` help · `Esc` cancel · `Delete` remove a drawing.
