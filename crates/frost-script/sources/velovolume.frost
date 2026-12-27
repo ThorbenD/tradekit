@@ -1,0 +1,34 @@
+// Velo · Aggregated Volume
+// Velo's Aggregated Volume and Aggregated Spot Volume in one pane, two lines:
+// the chart coin's volume on Velo's eight perpetuals, and on its four spot
+// markets (Binance, Bybit and OKX tether, Coinbase dollar), in dollars or coins.
+// Kept by the tradoor server a minute at a time from the exchanges' own bars and
+// summed there, so the chart loads one answer per line, not a dozen markets.
+// Dollars are each exchange's quote volume or contracts at face value
+// (Coinbase and Hyperliquid: coins at the bar's typical price). As a script:
+// volume("volume-usd@binance-usdt,okx-usd") sums any of the server's markets.
+pane own
+input binance = true "Binance USDT Perp"
+input bybit = true "Bybit USDT Perp"
+input okx = true "OKX USDT Swap"
+input deribit = true "Deribit USD Perp"
+input hyperliquid = true "Hyperliquid USD Perp"
+input binanceusd = true "Binance USD Perp"
+input bybitusd = true "Bybit USD Perp"
+input okxusd = true "OKX USD Perp"
+input sbinance = true "Binance USDT"
+input scoinbase = true "Coinbase USD"
+input sbybit = true "Bybit USDT"
+input sokx = true "OKX USDT"
+input measure = "Dollars" from "Dollars", "Coins" "Measure"
+
+title("Velo · Aggregated Volume · " + (measure == "Dollars" ? "USD" : "Coin"))
+
+// The markets ticked, as the server names them; a leading comma is read past.
+kind = measure == "Dollars" ? "volume-usd@" : "volume@"
+perps = kind + (binance ? ",binance-usdt" : "") + (bybit ? ",bybit-usdt" : "") + (okx ? ",okx-usdt" : "") + (deribit ? ",deribit-usd" : "") + (hyperliquid ? ",hyperliquid-usd" : "") + (binanceusd ? ",binance-usd" : "") + (bybitusd ? ",bybit-usd" : "") + (okxusd ? ",okx-usd" : "")
+spots = kind + (sbinance ? ",binance-spot" : "") + (scoinbase ? ",coinbase-spot" : "") + (sbybit ? ",bybit-spot" : "") + (sokx ? ",okx-spot" : "")
+
+// A bar where one of the markets that list the coin had no figure is drawn faint.
+plot(volume(perps), "Volume", open(perps) < high(perps) ? alpha(#2962ff, 0.35) : #2962ff)
+plot(volume(spots), "Spot Volume", open(spots) < high(spots) ? alpha(#f0b90b, 0.35) : #f0b90b)

@@ -82,6 +82,10 @@ fn source(name: &str) -> &'static str {
         "flowmarks" => include_str!("../sources/flowmarks.frost"),
         "fvg" => include_str!("../sources/fvg.frost"),
         "aggregatedvolume" => include_str!("../sources/aggregatedvolume.frost"),
+        "velovolume" => include_str!("../sources/velovolume.frost"),
+        "velofunding" => include_str!("../sources/velofunding.frost"),
+        "velopremium" => include_str!("../sources/velopremium.frost"),
+        "veloliquidations" => include_str!("../sources/veloliquidations.frost"),
         "aggregatedliquidations" => include_str!("../sources/aggregatedliquidations.frost"),
         "aggregatedfunding" => include_str!("../sources/aggregatedfunding.frost"),
         "longshortratio" => include_str!("../sources/longshortratio.frost"),
@@ -852,6 +856,31 @@ fn aggregated_volume_adds_up_each_ticked_exchange_coloured_by_their_delta() {
 }
 
 #[test]
+fn velo_volume_draws_perp_and_spot_as_two_series() {
+    let (time, [open, high, low, close, volume], _) = two_markets();
+    let bare = Bars { time: &time, open: &open, high: &high, low: &low, close: &close, volume: &volume, buy: &[], others: &[] };
+    let first = run(source("velovolume"), &[], &bare, 2).unwrap();
+    // Two answers of the server, each summed over Velo's markets: no market loaded in the browser.
+    assert_eq!(first.wanted, ["volume-usd@,binance-usdt,bybit-usdt,okx-usdt,deribit-usd,hyperliquid-usd,binance-usd,bybit-usd,okx-usd", "volume-usd@,binance-spot,coinbase-spot,bybit-spot,okx-spot"]);
+    assert_eq!(first.title.as_deref(), Some("Velo · Aggregated Volume · USD"));
+    let n = time.len();
+    let given = |m: &str| {
+        let v = if m.contains("spot") { 40.0 } else { 100.0 };
+        [vec![v; n], vec![v; n], vec![v; n], vec![v; n], vec![v; n], vec![f64::NAN; n]]
+    };
+    let out = run_given("velovolume", &[], &bare, given);
+    assert_eq!((line(&out, "Volume").to_vec(), line(&out, "Spot Volume").to_vec()), (vec![100.0; n], vec![40.0; n]));
+    // Coins, and Deribit and Coinbase left out: the 13th input after eight perp and four spot boxes.
+    let mut inputs = vec![1.0; 12];
+    inputs[3] = 0.0;
+    inputs[9] = 0.0;
+    inputs.push(1.0);
+    let coins = run(source("velovolume"), &inputs, &bare, 2).unwrap();
+    assert_eq!(coins.wanted, ["volume@,binance-usdt,bybit-usdt,okx-usdt,hyperliquid-usd,binance-usd,bybit-usd,okx-usd", "volume@,binance-spot,bybit-spot,okx-spot"]);
+    assert_eq!(coins.title.as_deref(), Some("Velo · Aggregated Volume · Coin"));
+}
+
+#[test]
 fn aggregated_liquidations_put_shorts_above_and_longs_below() {
     let (time, [open, high, low, close, volume], _) = two_markets();
     let bare = Bars { time: &time, open: &open, high: &high, low: &low, close: &close, volume: &volume, buy: &[], others: &[] };
@@ -886,6 +915,113 @@ fn aggregated_funding_reads_the_average_or_the_close_in_any_hours() {
     let close_24 = run_given("aggregatedfunding", &[0.0, 24.0, 1.0], &bare, given);
     assert!(line(&close_24, "Funding").iter().all(|v| (v - 0.06).abs() < 1e-12));
     assert_eq!(close_24.title.as_deref(), Some("Aggregated Funding · 24h · Close"));
+}
+
+const VELO8: &str = ",binance-usdt,bybit-usdt,okx-usdt,deribit-usd,hyperliquid-usd,binance-usd,bybit-usd,okx-usd";
+
+#[test]
+fn velo_funding_defaults_to_one_hour_close() {
+    let (time, [open, high, low, close, volume], _) = two_markets();
+    let bare = Bars { time: &time, open: &open, high: &high, low: &low, close: &close, volume: &volume, buy: &[], others: &[] };
+    let n = time.len();
+    let nan = vec![f64::NAN; n];
+    // The server's close 0.001 % an hour, its average 0.002, every venue counted.
+    let given = |m: &str| {
+        assert_eq!(m, format!("funding@{VELO8}~oi"), "Velo's eight, weighed by open interest");
+        [vec![8.0; n], nan.clone(), nan.clone(), vec![0.001; n], vec![0.002; n], nan.clone()]
+    };
+    let out = run_given("velofunding", &[], &bare, given);
+    assert!(line(&out, "Funding").iter().all(|v| (v - 0.001).abs() < 1e-12), "{:?}", line(&out, "Funding"));
+    assert_eq!(out.title.as_deref(), Some("Velo · Aggregated Funding · 1h · Close · OI-weighted · 8 venues"));
+    // Eight boxes, then Scaled per (1 Hour, 8 Hours, 24 Hours, 1 Year), View (Close, Average), Aggregation (OI-weighted, Average).
+    let mut eight_average = vec![1.0; 8];
+    eight_average.extend([1.0, 1.0]);
+    let avg = run_given("velofunding", &eight_average, &bare, given);
+    assert!(line(&avg, "Funding").iter().all(|v| (v - 0.016).abs() < 1e-12), "eight hours of the average");
+    let mut year = vec![1.0; 8];
+    year.push(3.0);
+    let yearly = run_given("velofunding", &year, &bare, given);
+    assert!(line(&yearly, "Funding").iter().all(|v| (v - 0.001 * 8760.0).abs() < 1e-9));
+    let mut equal = vec![1.0; 8];
+    equal.extend([0.0, 0.0, 1.0]);
+    equal[3] = 0.0;
+    let named = run(source("velofunding"), &equal, &bare, 2).unwrap().wanted;
+    assert_eq!(named, [format!("funding@{}~avg", VELO8.replace(",deribit-usd", ""))]);
+}
+
+#[test]
+fn velo_premium_reads_selected_venues() {
+    let (time, [open, high, low, close, volume], _) = two_markets();
+    let bare = Bars { time: &time, open: &open, high: &high, low: &low, close: &close, volume: &volume, buy: &[], others: &[] };
+    let first = run(source("velopremium"), &[], &bare, 2).unwrap();
+    assert_eq!(first.wanted, [format!("premium@{VELO8}~avg")]);
+    assert_eq!(first.title.as_deref(), Some("Velo · Aggregated Premium · % · Average · Average · 8 venues"));
+    let mut one_off = vec![1.0; 8];
+    one_off[4] = 0.0;
+    let without = run(source("velopremium"), &one_off, &bare, 2).unwrap();
+    assert_eq!(without.wanted, [format!("premium@{}~avg", VELO8.replace(",hyperliquid-usd", ""))]);
+    // Measure USD, OI-weighted, Close: the 9th to 11th inputs.
+    let mut usd = vec![1.0; 8];
+    usd.extend([1.0, 1.0, 1.0]);
+    assert_eq!(run(source("velopremium"), &usd, &bare, 2).unwrap().wanted, [format!("premium-usd@{VELO8}~oi")]);
+    let n = time.len();
+    let given = |_: &str| [vec![8.0; n], vec![f64::NAN; n], vec![f64::NAN; n], vec![0.04; n], vec![0.02; n], vec![f64::NAN; n]];
+    assert!(line(&run_given("velopremium", &[], &bare, given), "Premium").iter().all(|v| (v - 0.02).abs() < 1e-12), "Velo's View Average");
+    // MA window 3 over the closes.
+    let mut ma = vec![1.0; 8];
+    ma.extend([0.0, 0.0, 1.0, 3.0]);
+    let steps = |_: &str| [vec![8.0; n], vec![f64::NAN; n], vec![f64::NAN; n], (0..n).map(|i| i as f64).collect(), vec![0.0; n], vec![f64::NAN; n]];
+    let smooth = run_given("velopremium", &ma, &bare, steps);
+    assert_eq!(line(&smooth, "Premium")[3], 2.0, "(1 + 2 + 3) / 3");
+}
+
+#[test]
+fn bars_with_fewer_venues_are_dimmed() {
+    let (time, [open, high, low, close, volume], _) = two_markets();
+    let bare = Bars { time: &time, open: &open, high: &high, low: &low, close: &close, volume: &volume, buy: &[], others: &[] };
+    let n = time.len();
+    // Open the venues counted, high those that list the coin: six of the eight (no Deribit, say).
+    let given = |_: &str| [(0..n).map(|i| if i == 2 { 5.0 } else { 6.0 }).collect(), vec![6.0; n], vec![0.04; n], vec![0.04; n], vec![0.02; n], vec![f64::NAN; n]];
+    for script in ["velopremium", "velofunding", "velovolume"] {
+        let out = run_given(script, &[], &bare, given);
+        let colors = out.plots[0].colors.clone().unwrap_or_else(|| panic!("{script}: coloured bar by bar"));
+        assert_ne!(colors[2], colors[1], "{script}: 5 of the 6 listing the coin is drawn dimmed");
+        assert_eq!(colors[1], colors[3], "{script}: 6 of 6 is not, though 8 are ticked");
+    }
+}
+
+#[test]
+fn velo_liquidations_default_to_coins() {
+    let (time, [open, high, low, close, volume], _) = two_markets();
+    let bare = Bars { time: &time, open: &open, high: &high, low: &low, close: &close, volume: &volume, buy: &[], others: &[] };
+    let n = time.len();
+    let given = |m: &str| {
+        assert_eq!(m, format!("liquidations@{VELO8}"));
+        [vec![10.0; n], vec![10.0; n], vec![10.0; n], vec![10.0; n], vec![10.0; n], vec![7.0; n]]
+    };
+    let out = run_given("veloliquidations", &[], &bare, given);
+    assert_eq!(line(&out, "Shorts"), vec![7.0; n]);
+    assert_eq!(line(&out, "Longs"), vec![-3.0; n]);
+    assert_eq!(out.title.as_deref(), Some("Velo · Aggregated Liquidations · Coin · 8 venues"));
+    let mut dollars = vec![1.0; 8];
+    dollars.push(1.0);
+    let usd = run_given("veloliquidations", &dollars, &bare, |m| {
+        assert_eq!(m, format!("liquidations-usd@{VELO8}"));
+        [vec![10.0; n], vec![10.0; n], vec![10.0; n], vec![10.0; n], vec![10.0; n], vec![7.0; n]]
+    });
+    assert_eq!(line(&usd, "Shorts"), vec![7.0; n]);
+}
+
+#[test]
+fn velo_liquidations_read_selected_venues() {
+    let (time, [open, high, low, close, volume], _) = two_markets();
+    let bare = Bars { time: &time, open: &open, high: &high, low: &low, close: &close, volume: &volume, buy: &[], others: &[] };
+    let mut no_okx = vec![1.0; 8];
+    no_okx[2] = 0.0;
+    no_okx[7] = 0.0;
+    let wanted = run(source("veloliquidations"), &no_okx, &bare, 2).unwrap();
+    assert_eq!(wanted.wanted, [format!("liquidations@{}", VELO8.replace(",okx-usdt", "").replace(",okx-usd", ""))]);
+    assert_eq!(wanted.title.as_deref(), Some("Velo · Aggregated Liquidations · Coin · 6 venues"));
 }
 
 #[test]

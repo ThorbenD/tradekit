@@ -4,7 +4,7 @@
  * picker and the settings dialog; the engine's own list (tradoor-core studies)
  * holds only what it computes with.
  */
-import { OI_VENUES } from '../engine/open-interest';
+import { OI_EXPLICIT, OI_VENUES } from '../engine/open-interest';
 import type { StudyDefinition, StudyLine, StudyParam } from '../engine/protocol';
 import { readStyles, type StudyStyles } from './study-style';
 
@@ -239,6 +239,8 @@ export interface ParamUi {
   band?: number;
   /** One checkbox per bit, with these names. */
   bits?: readonly string[];
+  /** OR'ed into the value whenever the bits are changed (the OI study's explicit-choice flag). */
+  flag?: number;
   /** A box to tick: 1 on, 0 off. */
   toggle?: boolean;
 }
@@ -319,7 +321,7 @@ const PARAMS: Record<string, Record<string, ParamUi>> = {
     band: { label: 'Value area', hint: 'Standard deviations of price around the VWAP to its VAH and VAL. One holds about two thirds of the volume' },
   },
   oi: {
-    venues: { label: 'Venues', bits: OI_VENUES.map((v) => OI_LABELS[v]) },
+    venues: { label: 'Venues', bits: OI_VENUES.map((v) => OI_LABELS[v]), flag: OI_EXPLICIT },
     measure: { label: 'Measure', options: ['Coins', 'USD'] },
     view: { label: 'View', options: ['Candles', 'Line'] },
   },

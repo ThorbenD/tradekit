@@ -206,6 +206,11 @@ pub const LIQUIDATION_FEEDS: [&LiquidationFeed; 13] = [
     &nado::LIQUIDATIONS,
 ];
 
+/// The coin-margined perpetuals that need a socket of their own (OKX's come on its one
+/// channel). Their hits carry their exchange's id like the rest and are named `<COIN>USD`;
+/// these ids only name the sockets.
+pub const COIN_MARGINED_FEEDS: [&LiquidationFeed; 2] = [&binance::LIQUIDATIONS_COIN, &bybit::LIQUIDATIONS_INVERSE];
+
 pub const fn secs(s: u64) -> Duration {
     Duration::from_secs(s)
 }
@@ -296,6 +301,53 @@ mod tests {
         assert_eq!(binance_subscribe(&tickers, &none), [r#"{"id":1,"method":"SUBSCRIBE","params":["btcusdt@forceOrder","solusdt@forceOrder"]}"#]);
         assert_eq!(bybit_subscribe(&tickers, &none).len(), 2, "one Bybit topic a frame");
         assert!(bybit_subscribe(&tickers, &none)[1].contains("allLiquidation.SOLUSDT"));
+    }
+
+    // dstream.binance.com's forceOrder, as fstream's: `q` in contracts of `contractSize` dollars.
+    const COIN_FORCE_ORDER: &str = r#"{"e":"forceOrder","E":1798318000100,"o":{"s":"BTCUSD_PERP","ps":"BTCUSD","S":"SELL","o":"LIMIT","f":"IOC","q":"5","p":"49500.0","ap":"50000.0","X":"FILLED","l":"5","z":"5","T":1798318000000}}"#;
+
+    #[test]
+    fn binance_coin_margined_counts_contracts_at_face_value() {
+        let feed = &binance::LIQUIDATIONS_COIN;
+        let lookup = Lookup { sizes: HashMap::from([("BTCUSD_PERP".to_string(), 100.0)]), ..Lookup::default() };
+        assert_eq!((feed.parse)(COIN_FORCE_ORDER, &lookup), [Hit { venue: "binance-perp", symbol: "BTCUSD".into(), time: 1798318000000, price: 50000.0, qty: 0.01, long: true }], "5 × 100 USD at 50 000 is 0.01 BTC");
+        assert!((feed.parse)(COIN_FORCE_ORDER, &Lookup::default()).is_empty(), "no contract size, no hit");
+        let quarterly = COIN_FORCE_ORDER.replace("BTCUSD_PERP", "BTCUSD_260327");
+        let both = Lookup { sizes: HashMap::from([("BTCUSD_PERP".to_string(), 100.0), ("BTCUSD_260327".to_string(), 100.0)]), ..Lookup::default() };
+        assert!((feed.parse)(&quarterly, &both).is_empty(), "a quarterly is not the perpetual");
+        assert_eq!((feed.subscribe)(&["BTCUSDT".to_string(), "ETHUSDC".to_string()], &Lookup::default()), [r#"{"id":1,"method":"SUBSCRIBE","params":["btcusd_perp@forceOrder","ethusd_perp@forceOrder"]}"#]);
+        let info = serde_json::from_str(r#"{"symbols":[{"symbol":"BTCUSD_PERP","contractType":"PERPETUAL","contractSize":100},{"symbol":"BTCUSD_260327","contractType":"CURRENT_QUARTER","contractSize":100},{"symbol":"ETHUSD_PERP","contractType":"PERPETUAL","contractSize":10}]}"#).unwrap();
+        assert_eq!(binance::coin_contract_sizes(&info), HashMap::from([("BTCUSD_PERP".to_string(), 100.0), ("ETHUSD_PERP".to_string(), 10.0)]));
+    }
+
+    #[test]
+    fn bybit_inverse_sizes_are_dollars() {
+        let feed = &bybit::LIQUIDATIONS_INVERSE;
+        let hits = (feed.parse)(r#"{"topic":"allLiquidation.BTCUSD","type":"snapshot","ts":1798318000200,"data":[{"T":1798318000100,"s":"BTCUSD","S":"Buy","v":"500","p":"50000"}]}"#, &Lookup::default());
+        assert_eq!(hits, [Hit { venue: "bybit-perp", symbol: "BTCUSD".into(), time: 1798318000100, price: 50000.0, qty: 0.01, long: true }]);
+        assert_eq!((feed.subscribe)(&["BTCUSDT".to_string(), "SOLUSDT".to_string()], &Lookup::default()), [r#"{"args":["allLiquidation.BTCUSD"],"op":"subscribe"}"#, r#"{"args":["allLiquidation.SOLUSD"],"op":"subscribe"}"#]);
+        assert!(feed.url.ends_with("/v5/public/inverse"));
+        // Bybit's list: SOL has an inverse perpetual, XAU none, BTC a quarterly besides.
+        let info = serde_json::from_str(r#"{"retCode":0,"result":{"category":"inverse","list":[{"symbol":"BTCUSD","contractType":"InversePerpetual","status":"Trading"},{"symbol":"BTCUSDH27","contractType":"InverseFutures","status":"Trading"},{"symbol":"SOLUSD","contractType":"InversePerpetual","status":"Trading"}]}}"#).unwrap();
+        let mut lookup = Lookup::default();
+        (feed.prepare.unwrap().read)(&info, &mut lookup);
+        assert_eq!((feed.subscribe)(&["BTCUSDT".to_string(), "XAUUSDT".to_string(), "SOLUSDT".to_string()], &lookup), [r#"{"args":["allLiquidation.BTCUSD"],"op":"subscribe"}"#, r#"{"args":["allLiquidation.SOLUSD"],"op":"subscribe"}"#], "no topic for a coin without one");
+    }
+
+    #[test]
+    fn okx_usd_swaps_count_dollar_contracts_in_coins() {
+        let text = r#"{"arg":{"channel":"liquidation-orders","instType":"SWAP"},"data":[{"details":[{"bkLoss":"0","bkPx":"50000","ccy":"","posSide":"short","side":"buy","sz":"3","ts":"1798318000300"}],"instFamily":"BTC-USD","instId":"BTC-USD-SWAP","instType":"SWAP","uly":"BTC-USD"}]}"#;
+        let info = serde_json::from_str(r#"{"data":[{"instId":"BTC-USDT-SWAP","ctType":"linear","ctVal":"0.01"},{"instId":"BTC-USD-SWAP","ctType":"inverse","ctVal":"100"}]}"#).unwrap();
+        let mut lookup = Lookup::default();
+        (okx::LIQUIDATIONS.prepare.unwrap().read)(&info, &mut lookup);
+        assert_eq!((okx::LIQUIDATIONS.parse)(text, &lookup), [Hit { venue: "okx-perp", symbol: "BTCUSD".into(), time: 1798318000300, price: 50000.0, qty: 0.006, long: false }], "3 × 100 USD at 50 000 is 0.006 BTC");
+        assert_eq!(okx::contract_sizes(&info), HashMap::from([("BTC-USDT-SWAP".to_string(), 0.01)]), "the linear sizes others read stay as they were");
+    }
+
+    #[test]
+    fn coin_margined_feeds_are_followed_beside_the_rest() {
+        assert_eq!(COIN_MARGINED_FEEDS.map(|f| f.id), ["binance-coin", "bybit-inverse"]);
+        assert!(LIQUIDATION_FEEDS.iter().all(|f| !COIN_MARGINED_FEEDS.iter().any(|c| c.id == f.id)));
     }
 
     // Captured 2026-09-23 unless marked otherwise.

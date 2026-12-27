@@ -38,6 +38,14 @@ pub const LONG_SHORT: Kind = Kind { name: "long-short", step: 5 * MINUTE, scales
 pub const FUNDING: Kind = Kind { name: "funding", step: HOUR, scales: &[6], fold: Fold::Mean };
 /// Each venue's open interest in coins, in `open_interest::OiVenue::ALL` order.
 pub const OPEN_INTEREST: Kind = Kind { name: "open-interest", step: HOUR, scales: &[4; 15], fold: Fold::Last };
+/// Coins then dollars traded on each of `volume::Market::ALL`, summed.
+pub const VOLUME: Kind = Kind { name: "volume", step: MINUTE, scales: &crate::volume::SCALES, fold: Fold::Sum };
+/// Longs' and shorts' coins and dollars on each of Velo's eight perpetuals (`liquidations::VENUE_IDS`), summed.
+pub const LIQUIDATIONS_VENUE: Kind = Kind { name: "liquidations-venue", step: MINUTE, scales: &crate::liquidations::VENUE_SCALES, fold: Fold::Sum };
+/// Each of Velo's eight perpetuals' premium (percent) and funding (percent an hour), the minute's average.
+pub const PERP_AVG: Kind = Kind { name: "perp-avg", step: MINUTE, scales: &crate::perp_metrics::AVG_SCALES, fold: Fold::Mean };
+/// The same as the minute ended, and each one's index price.
+pub const PERP_LAST: Kind = Kind { name: "perp-last", step: MINUTE, scales: &crate::perp_metrics::LAST_SCALES, fold: Fold::Last };
 
 pub fn step_name(step: i64) -> String {
     match step {
@@ -122,11 +130,64 @@ pub fn fold(rows: &Series, step: i64, how: Fold) -> Series {
 
 pub struct Archive {
     root: PathBuf,
+    /// Kinds whose recorder has not yet caught up the days it was away for:
+    /// none of their days is closed until it has (a restart past midnight).
+    held: std::sync::Mutex<std::collections::HashSet<&'static str>>,
+    released: tokio::sync::Notify,
 }
+
+/// Kinds held by a recorder still catching up, released when this is dropped.
+pub struct Holding {
+    archive: std::sync::Arc<Archive>,
+    kinds: &'static [&'static Kind],
+}
+
+impl Drop for Holding {
+    fn drop(&mut self) {
+        for kind in self.kinds {
+            self.archive.release(kind);
+        }
+    }
+}
+
+/// A catch-up that some exchange broke off is tried again this many times, a
+/// HISTORY_WAIT apart, before its days close with what was read.
+pub const CATCH_UP_ROUNDS: usize = 3;
+
+/// One history read at a time across the fork's recorders (volume, perp
+/// metrics): their catch-ups and backfills take turns, never run side by side.
+pub static HISTORY_LANE: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+/// History reads start this long after the server, once open interest's backfill
+/// (which weighs funding) has had its head start, as funding.rs waits.
+pub const HISTORY_WAIT: std::time::Duration = std::time::Duration::from_secs(120);
 
 impl Archive {
     pub fn new(data_dir: &Path) -> Self {
-        Self { root: data_dir.join("metrics") }
+        Self { root: data_dir.join("metrics"), held: Default::default(), released: tokio::sync::Notify::new() }
+    }
+
+    /// No day of `kind` is closed until [`Archive::release`]: its recorder is still catching up.
+    pub fn hold(&self, kind: &Kind) {
+        self.held.lock().unwrap_or_else(|e| e.into_inner()).insert(kind.name);
+    }
+
+    /// Caught up: `kind`'s days may close, at once rather than at the next hour.
+    pub fn release(&self, kind: &Kind) {
+        self.held.lock().unwrap_or_else(|e| e.into_inner()).remove(kind.name);
+        self.released.notify_one();
+    }
+
+    pub fn is_held(&self, kind: &Kind) -> bool {
+        self.held.lock().unwrap_or_else(|e| e.into_inner()).contains(kind.name)
+    }
+
+    /// [`Archive::hold`] for as long as the guard lives: released when it is dropped,
+    /// so a fill that ends early or panics never leaves its kinds' days open for good.
+    pub fn hold_while(self: &std::sync::Arc<Self>, kinds: &'static [&'static Kind]) -> Holding {
+        for kind in kinds {
+            self.hold(kind);
+        }
+        Holding { archive: self.clone(), kinds }
     }
 
     fn dir(&self, kind: &Kind, coin: &str, step: i64) -> PathBuf {
@@ -166,6 +227,24 @@ impl Archive {
         let tmp = marker.with_extension("tmp");
         std::fs::write(&tmp, end.to_string())?;
         std::fs::rename(&tmp, &marker)?;
+        Ok(())
+    }
+
+    fn filled_marker(&self, kind: &Kind, coin: &str, step: i64) -> PathBuf {
+        self.dir(kind, coin, step).join("filled")
+    }
+
+    /// Whether a coin's history of `step` was once filled in whole from the exchanges.
+    pub fn filled(&self, kind: &Kind, coin: &str, step: i64) -> bool {
+        self.filled_marker(kind, coin, step).exists()
+    }
+
+    pub fn mark_filled(&self, kind: &Kind, coin: &str, step: i64) -> anyhow::Result<()> {
+        let marker = self.filled_marker(kind, coin, step);
+        if let Some(dir) = marker.parent() {
+            std::fs::create_dir_all(dir)?;
+        }
+        std::fs::write(marker, crate::liquidations::now_ms().to_string())?;
         Ok(())
     }
 
@@ -315,7 +394,7 @@ pub struct Source {
     pub drop: Option<&'static str>,
 }
 
-pub const SOURCES: [Source; 4] = [
+pub const SOURCES: [Source; 8] = [
     Source {
         kind: &LIQUIDATIONS,
         day: "SELECT coin, time, long_qty, short_qty, long_usd, short_usd FROM liquidation_minute WHERE time >= $1 AND time < $2 ORDER BY coin, time",
@@ -340,7 +419,22 @@ pub const SOURCES: [Source; 4] = [
         venues: true,
         drop: None,
     },
+    Source { kind: &VOLUME, day: crate::volume::DAY_QUERY, venues: false, drop: Some("volume_minute") },
+    Source { kind: &LIQUIDATIONS_VENUE, day: crate::liquidations::VENUE_DAY_QUERY, venues: false, drop: Some("liquidation_venue_minute") },
+    // Both kinds come from one table: perp_metrics.rs drops its rows once both have the day.
+    Source { kind: &PERP_AVG, day: crate::perp_metrics::DAY_QUERY_AVG, venues: false, drop: None },
+    Source { kind: &PERP_LAST, day: crate::perp_metrics::DAY_QUERY_LAST, venues: false, drop: None },
 ];
+
+/// The tables the fork's kinds are filed from, made by their modules rather than by
+/// migrations (spec §5.7b): all of them, so a day is never closed against a missing one.
+pub async fn create_fork_tables(pool: &deadpool_postgres::Pool) -> anyhow::Result<()> {
+    let client = pool.get().await?;
+    for table in [crate::volume::TABLE, crate::perp_metrics::TABLE, crate::liquidations::VENUE_TABLE] {
+        client.batch_execute(table).await?;
+    }
+    Ok(())
+}
 
 /// Late hits are still being added this long after a minute ends.
 const SETTLE_MS: i64 = 20 * MINUTE;
@@ -350,7 +444,10 @@ pub fn start(pool: deadpool_postgres::Pool, archive: std::sync::Arc<Archive>) {
     tokio::spawn(async move {
         let mut every = tokio::time::interval(std::time::Duration::from_secs(3_600));
         loop {
-            every.tick().await;
+            tokio::select! {
+                _ = every.tick() => {}
+                _ = archive.released.notified() => {}
+            }
             for source in &SOURCES {
                 if let Err(e) = close(&pool, &archive, source).await {
                     tracing::error!(kind = source.kind.name, error = %e, "closing days into the metric files");
@@ -399,8 +496,12 @@ async fn file_old_open_interest(pool: &deadpool_postgres::Pool, archive: &Archiv
 
 async fn close(pool: &deadpool_postgres::Pool, archive: &Archive, source: &Source) -> anyhow::Result<()> {
     let kind = source.kind;
+    if archive.is_held(kind) {
+        return Ok(());
+    }
     let client = pool.get().await?;
-    let table = source.drop.unwrap_or(if source.venues { "open_interest" } else { "funding" });
+    // The perp kinds share one table and drop nothing here: perp_metrics.rs trims it once both have the day.
+    let table = source.drop.unwrap_or(if source.venues { "open_interest" } else if kind.name.starts_with("perp-") { "perp_minute" } else { "funding" });
     let mut day = match archive.closed(kind) {
         Some(end) => end,
         None => match client.query_one(&format!("SELECT MIN(time) FROM {table}"), &[]).await?.get::<_, Option<i64>>(0) {
@@ -543,6 +644,114 @@ mod tests {
         let (binance, bybit) = (0, crate::open_interest::OiVenue::ALL.iter().position(|v| *v == crate::open_interest::OiVenue::BybitUsdt).unwrap());
         assert_eq!((at(hour(60))[binance], at(hour(60))[bybit]), (10.0, 20.0));
         assert_eq!(at(hour(50))[binance], 11.0);
+    }
+
+    /// A day of perp minutes into both kinds of files, read from their own table.
+    #[test]
+    fn a_hold_ends_with_its_guard_even_when_the_fill_panics() {
+        let dir = std::env::temp_dir().join(format!("tradoor-holding-{}", std::process::id()));
+        let archive = std::sync::Arc::new(Archive::new(&dir));
+        let holding = archive.hold_while(&[&VOLUME, &PERP_AVG]);
+        assert!(archive.is_held(&VOLUME) && archive.is_held(&PERP_AVG));
+        let fill = std::thread::spawn(move || {
+            let _holding = holding;
+            panic!("a fill that breaks");
+        });
+        assert!(fill.join().is_err());
+        assert!(!archive.is_held(&VOLUME) && !archive.is_held(&PERP_AVG), "released by the unwinding");
+    }
+
+    /// I1: the server stopped at 22:00 and came back the next morning. The day it left
+    /// must not be filed before the recorder has caught up its last two hours.
+    #[tokio::test]
+    #[ignore = "needs a Postgres at DATABASE_URL"]
+    async fn a_day_is_not_closed_before_its_recorder_caught_up() {
+        let url = std::env::var("DATABASE_URL").expect("DATABASE_URL");
+        let pool = deadpool_postgres::Config { url: Some(url), ..Default::default() }.create_pool(Some(deadpool_postgres::Runtime::Tokio1), tokio_postgres::NoTls).unwrap();
+        let client = pool.get().await.unwrap();
+        client.batch_execute(crate::volume::TABLE).await.unwrap();
+        const C: &str = "ZZHOLD";
+        client.execute("DELETE FROM volume_minute WHERE coin = $1", &[&C]).await.unwrap();
+        let day = (crate::liquidations::now_ms() / DAY - 2) * DAY;
+        let put = |t: i64| {
+            let client = &client;
+            async move {
+                let row = vec![1.0; 12];
+                client.execute("INSERT INTO volume_minute (coin, time, base, quote) VALUES ($1, $2, $3, $4) ON CONFLICT DO NOTHING", &[&C, &t, &row, &row]).await.unwrap();
+            }
+        };
+        // Recorded until 22:00, then the server was away.
+        put(day + 21 * HOUR).await;
+        let dir = std::env::temp_dir().join(format!("tradoor-hold-files-{}", std::process::id()));
+        let archive = Archive::new(&dir);
+        archive.mark_closed(&VOLUME, day).unwrap();
+        let source = SOURCES.iter().find(|s| s.kind.name == VOLUME.name).unwrap();
+        // Started again: the recorder holds the kind until it has caught up.
+        archive.hold(&VOLUME);
+        close(&pool, &archive, source).await.unwrap();
+        assert_eq!(archive.closed(&VOLUME), Some(day), "held: the day stays open");
+        // The catch-up writes the minutes it was away for, then lets the day close.
+        put(day + 23 * HOUR).await;
+        archive.release(&VOLUME);
+        close(&pool, &archive, source).await.unwrap();
+        let filed: Vec<i64> = archive.read(&VOLUME, C, day, day + DAY, MINUTE).iter().map(|r| r.0).collect();
+        let left: i64 = client.query_one("SELECT count(*) FROM volume_minute WHERE coin = $1", &[&C]).await.unwrap().get(0);
+        client.execute("DELETE FROM volume_minute WHERE coin = $1", &[&C]).await.unwrap();
+        let closed = archive.closed(&VOLUME);
+        std::fs::remove_dir_all(&dir).ok();
+        assert!(closed.unwrap() > day, "released: the day is closed");
+        assert_eq!(filed, [day + 21 * HOUR, day + 23 * HOUR], "the hour caught up is in the file");
+        assert_eq!(left, 0);
+    }
+
+    #[tokio::test]
+    #[ignore = "needs a Postgres at DATABASE_URL"]
+    async fn a_perp_day_is_filed_as_averages_and_lasts() {
+        let url = std::env::var("DATABASE_URL").expect("DATABASE_URL");
+        let pool = deadpool_postgres::Config { url: Some(url), ..Default::default() }.create_pool(Some(deadpool_postgres::Runtime::Tokio1), tokio_postgres::NoTls).unwrap();
+        let client = pool.get().await.unwrap();
+        client.batch_execute(crate::perp_metrics::TABLE).await.unwrap();
+        const C: &str = "ZZPDAY";
+        client.execute("DELETE FROM perp_minute WHERE coin = $1", &[&C]).await.unwrap();
+        let day = (crate::liquidations::now_ms() / DAY - 3) * DAY;
+        let eight = |v: f64| vec![v; 8];
+        for (i, p) in [0.1, 0.3].into_iter().enumerate() {
+            client
+                .execute(
+                    "INSERT INTO perp_minute (coin, time, premium_avg, premium_last, funding_avg, funding_last, index_last, samples) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
+                    &[&C, &(day + i as i64 * MINUTE), &eight(p), &eight(p + 1.0), &eight(0.001), &eight(0.002), &eight(100.0), &eight(4.0)],
+                )
+                .await
+                .unwrap();
+        }
+        let dir = std::env::temp_dir().join(format!("tradoor-perp-files-{}", std::process::id()));
+        let archive = Archive::new(&dir);
+        for source in SOURCES.iter().filter(|s| s.kind.name.starts_with("perp-")) {
+            close(&pool, &archive, source).await.unwrap();
+        }
+        let left: i64 = client.query_one("SELECT count(*) FROM perp_minute WHERE coin = $1", &[&C]).await.unwrap().get(0);
+        client.execute("DELETE FROM perp_minute WHERE coin = $1", &[&C]).await.unwrap();
+        let avg = archive.read(&PERP_AVG, C, day, day + DAY, HOUR);
+        let last = archive.read(&PERP_LAST, C, day, day + DAY, HOUR);
+        let closed = (archive.closed(&PERP_AVG), archive.closed(&PERP_LAST));
+        std::fs::remove_dir_all(&dir).ok();
+        assert_eq!(left, 2, "the table is trimmed by perp_metrics.rs, not here");
+        let hour = |rows: &[(i64, i64, Vec<f64>)]| rows.iter().find(|r| r.1 == HOUR).map(|r| r.2.clone()).expect("an hour filed");
+        assert!((hour(&avg)[0] - 0.2).abs() < 1e-6 && (hour(&avg)[8] - 0.001).abs() < 1e-8, "averages averaged: {:?}", hour(&avg));
+        assert!((hour(&last)[0] - 1.3).abs() < 1e-6 && (hour(&last)[16] - 100.0).abs() < 1e-6, "lasts kept: {:?}", hour(&last));
+        assert!(closed.0.is_some_and(|c| c > day) && closed.1.is_some_and(|c| c > day));
+    }
+
+    #[test]
+    fn a_history_filled_in_whole_is_marked_per_coin_and_step() {
+        let dir = std::env::temp_dir().join(format!("tradoor-archive-filled-{}", std::process::id()));
+        let archive = Archive::new(&dir);
+        assert!(!archive.filled(&VOLUME, "BTC", HOUR));
+        archive.mark_filled(&VOLUME, "BTC", HOUR).unwrap();
+        assert!(archive.filled(&VOLUME, "BTC", HOUR));
+        assert!(!archive.filled(&VOLUME, "BTC", MINUTE) && !archive.filled(&VOLUME, "ETH", HOUR), "a stopped minute fill is done again");
+        assert!(archive.since(&VOLUME, "BTC").is_none(), "the marker is not a file of rows");
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]

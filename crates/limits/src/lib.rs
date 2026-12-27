@@ -525,6 +525,34 @@ pub async fn send_within(request: reqwest::RequestBuilder, patience: Duration) -
     Ok(response)
 }
 
+/// The share of an exchange a process's history reads may take: a backfill's,
+/// and never more than the process's own, which they are counted in as well.
+pub fn history_share(role: Role) -> f64 {
+    Role::Backfill.share().min(role.share())
+}
+
+static HISTORY: OnceLock<Book> = OnceLock::new();
+
+/// A history page of this process (a backfill inside the server): paced to
+/// [`history_share`] of its exchange, waiting as a backfill does, and counted in
+/// the process's own share too, so live reads keep the rest of it.
+pub async fn send_history(request: reqwest::RequestBuilder) -> Result<reqwest::Response, Error> {
+    let patience = Role::Backfill.patience();
+    // A look at the request, to price it; one that cannot be built fails in send_within.
+    let probe = request.try_clone().and_then(|r| r.build().ok());
+    if let Some((bucket, built)) = probe.and_then(|r| Some((r.url().host_str().and_then(bucket)?, r))) {
+        let history = HISTORY.get_or_init(|| Book::new(history_share(book().0)));
+        let body = built.body().and_then(|b| b.as_bytes()).unwrap_or(&[]);
+        let cost = weight(bucket, built.url().path(), built.url().query().unwrap_or(""), body);
+        match history.reserve(bucket, cost, now_ms(), patience.as_millis() as i64) {
+            Err(until) => return Err(Error::Held { bucket: bucket.name(), until }),
+            Ok(wait) if wait > 0 => tokio::time::sleep(Duration::from_millis(wait as u64)).await,
+            Ok(_) => {}
+        }
+    }
+    send_within(request, patience).await
+}
+
 /// `request.send_limited()` for `request.send()`: [`send`] and [`send_within`] as methods.
 pub trait Limited {
     fn send_limited(self) -> impl std::future::Future<Output = Result<reqwest::Response, Error>> + Send;
@@ -602,6 +630,14 @@ mod tests {
         // The first minute may also spend the ten seconds piled up at the start.
         assert!(spent <= 1200.0 + book.capacity(Bucket::BinanceFutures), "{spent}");
         assert!(spent >= 1100.0, "{spent}");
+    }
+
+    #[test]
+    fn history_reads_take_a_backfills_share_within_the_process() {
+        assert_eq!(history_share(Role::Server), 0.15);
+        assert_eq!(history_share(Role::Backfill), 0.15);
+        // OKX: the server's 300 a minute, of which its history may take 90.
+        assert_eq!(Book::new(history_share(Role::Server)).budget(Bucket::Okx), 90.0);
     }
 
     #[test]

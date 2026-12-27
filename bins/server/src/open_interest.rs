@@ -285,16 +285,24 @@ pub fn parse_bybit_marks(v: &Value) -> HashMap<i64, f64> {
 
 pub struct Http {
     client: reqwest::Client,
+    /// History pages: paced to a backfill's share, so live reads keep the rest.
+    history: bool,
 }
 
 impl Http {
     pub fn new(doh: &Arc<crate::dns::Doh>) -> anyhow::Result<Self> {
         let client = reqwest::Client::builder().dns_resolver(doh.resolver()).user_agent(concat!("tradoor/", env!("CARGO_PKG_VERSION"))).timeout(Duration::from_secs(15)).build()?;
-        Ok(Self { client })
+        Ok(Self { client, history: false })
+    }
+
+    /// For backfills and catch-ups: within a backfill's share of each exchange (tradoor_limits::send_history).
+    pub fn history(doh: &Arc<crate::dns::Doh>) -> anyhow::Result<Self> {
+        Ok(Self { history: true, ..Self::new(doh)? })
     }
 
     async fn json(&self, req: reqwest::RequestBuilder) -> Result<Value, String> {
-        let resp = req.send_limited().await.map_err(|e| e.to_string())?;
+        let resp = if self.history { tradoor_limits::send_history(req).await } else { req.send_limited().await };
+        let resp = resp.map_err(|e| e.to_string())?;
         let status = resp.status();
         let body = resp.text().await.map_err(|e| e.to_string())?;
         if !status.is_success() {
@@ -331,6 +339,17 @@ fn reading(result: Result<Option<f64>, String>) -> Reading {
     }
 }
 
+/// A venue's state after a read, from the one before: a first "not listed" is only
+/// `doubted` and asked again at the next poll; a second in a row leaves it out.
+fn next_state(before: Option<&str>, read: &Reading) -> &'static str {
+    match read {
+        Reading::Coins(_) => "ok",
+        Reading::Unlisted if matches!(before, Some("doubted" | "unlisted")) => "unlisted",
+        Reading::Unlisted => "doubted",
+        Reading::Failed(_) => "failing",
+    }
+}
+
 async fn current(http: &Http, venue: OiVenue, coin: &Coin, hyperliquid: &Option<Value>) -> Reading {
     let (name, bare) = (&coin.name, &coin.bare);
     let result: Result<Option<f64>, String> = async {
@@ -355,6 +374,7 @@ async fn current(http: &Http, venue: OiVenue, coin: &Coin, hyperliquid: &Option<
                 if v["retCode"] != 0 {
                     return Ok(None);
                 }
+                crate::perp_metrics::seen(name, venue, crate::perp_metrics::parse_bybit(&v));
                 parse_bybit_ticker(&v).map(|(oi, _)| oi)
             }
             OiVenue::OkxUsdt => parse_okx_current(&http.get(&format!("{OKX}/api/v5/public/open-interest?instType=SWAP&instId={bare}-USDT-SWAP")).await?).map(|c| c / coin.mult),
@@ -362,7 +382,9 @@ async fn current(http: &Http, venue: OiVenue, coin: &Coin, hyperliquid: &Option<
                 if coin.mult != 1.0 || !matches!(bare.as_str(), "BTC" | "ETH") {
                     return Ok(None);
                 }
-                parse_deribit(&http.get(&format!("{DERIBIT}/api/v2/public/get_book_summary_by_instrument?instrument_name={bare}-PERPETUAL")).await?)
+                let v = http.get(&format!("{DERIBIT}/api/v2/public/get_book_summary_by_instrument?instrument_name={bare}-PERPETUAL")).await?;
+                crate::perp_metrics::seen(name, venue, crate::perp_metrics::parse_deribit(&v));
+                parse_deribit(&v)
             }
             OiVenue::Hyperliquid => match (coin.hyperliquid(), hyperliquid) {
                 (Some(n), Some(v)) => parse_hyperliquid(v, &n),
@@ -375,7 +397,9 @@ async fn current(http: &Http, venue: OiVenue, coin: &Coin, hyperliquid: &Option<
                 }
                 let (oi_url, premium_url) = (format!("{BINANCE_COIN}/dapi/v1/openInterest?symbol={bare}USD_PERP"), format!("{BINANCE_COIN}/dapi/v1/premiumIndex?symbol={bare}USD_PERP"));
                 let (oi, premium) = tokio::join!(http.get(&oi_url), http.get(&premium_url));
-                parse_binance_coin(&oi?, &premium?, bare)
+                let premium = premium?;
+                crate::perp_metrics::seen(name, venue, crate::perp_metrics::parse_binance(&premium, 8.0));
+                parse_binance_coin(&oi?, &premium, bare)
             }
             OiVenue::BybitUsd => {
                 if coin.mult != 1.0 {
@@ -385,6 +409,7 @@ async fn current(http: &Http, venue: OiVenue, coin: &Coin, hyperliquid: &Option<
                 if v["retCode"] != 0 {
                     return Ok(None);
                 }
+                crate::perp_metrics::seen(name, venue, crate::perp_metrics::parse_bybit(&v));
                 parse_bybit_ticker(&v).and_then(|(usd, mark)| (mark > 0.0).then(|| usd / mark))
             }
             // Not in its documentation, but public: it answers without a key.
@@ -462,7 +487,7 @@ async fn history(http: &Http, venue: OiVenue, coin: &Coin, from: i64, to: i64, h
 #[serde(rename_all = "camelCase")]
 pub struct VenueHealth {
     pub venue: &'static str,
-    /// `ok`, `unlisted` or `failing`.
+    /// `ok`, `doubted` (not listed once, asked again), `unlisted` or `failing`.
     pub state: &'static str,
     pub error: Option<String>,
     #[serde(skip)]
@@ -531,6 +556,9 @@ impl Recorder {
             let now = now_ms();
             // One Hyperliquid call covers every coin.
             let hyperliquid = self.http.post(HYPERLIQUID, &json!({ "type": "metaAndAssetCtxs" })).await.ok();
+            if let Some(v) = &hyperliquid {
+                crate::perp_metrics::seen_hyperliquid(&self.coins(), v);
+            }
             let hyperliquid = Arc::new(hyperliquid);
             let mut rows: Vec<(String, &'static str, f64)> = Vec::new();
             for name in self.coins() {
@@ -541,15 +569,17 @@ impl Recorder {
                     let (recorder, coin, hl) = (self.clone(), coin.clone(), hyperliquid.clone());
                     reads.spawn(async move { (venue, current(&recorder.http, venue, &coin, &hl).await) });
                 }
-                let mut health: Vec<VenueHealth> = self.health(&name).into_iter().filter(|h| skip.contains(&h.venue)).collect();
+                let before = self.health(&name);
+                let mut health: Vec<VenueHealth> = before.iter().filter(|h| skip.contains(&h.venue)).cloned().collect();
                 while let Some(Ok((venue, read))) = reads.join_next().await {
-                    let (state, error, unlisted_at) = match read {
+                    let state = next_state(before.iter().find(|h| h.venue == venue.id()).map(|h| h.state), &read);
+                    let (error, unlisted_at) = match read {
                         Reading::Coins(v) => {
                             rows.push((name.clone(), venue.id(), v));
-                            ("ok", None, 0)
+                            (None, 0)
                         }
-                        Reading::Unlisted => ("unlisted", None, now),
-                        Reading::Failed(e) => ("failing", Some(e), 0),
+                        Reading::Unlisted => (None, now),
+                        Reading::Failed(e) => (Some(e), 0),
                     };
                     health.push(VenueHealth { venue: venue.id(), state, error, unlisted_at });
                 }
@@ -1040,6 +1070,16 @@ mod tests {
         assert_eq!(parse_okx_history(&v), vec![(1_790_140_200_000, 30_054.3561), (1_790_140_500_000, 30_049.8126)]);
         let v: Value = serde_json::from_str(r#"{"retCode":0,"result":{"list":[["1790140800000","86836.7","86879.48","86727","86783.06"]]}}"#).unwrap();
         assert_eq!(parse_bybit_marks(&v).get(&1_790_140_800_000), Some(&86_783.06));
+    }
+
+    #[test]
+    fn one_not_listed_answer_is_a_doubt_two_in_a_row_leave_the_venue_out() {
+        assert_eq!(next_state(Some("ok"), &Reading::Unlisted), "doubted");
+        assert_eq!(next_state(None, &Reading::Unlisted), "doubted");
+        assert_eq!(next_state(Some("doubted"), &Reading::Unlisted), "unlisted");
+        assert_eq!(next_state(Some("unlisted"), &Reading::Unlisted), "unlisted");
+        assert_eq!(next_state(Some("doubted"), &Reading::Coins(1.0)), "ok");
+        assert_eq!(next_state(Some("failing"), &Reading::Unlisted), "doubted");
     }
 
     #[test]

@@ -1,0 +1,30 @@
+// Velo · Aggregated Premium
+// Velo's Aggregated Premium: how far each of Velo's eight perpetuals trades
+// above or below its index, (mark − index) / index in percent or mark − index
+// in dollars, put together over the venues ticked, all alike (Velo's Average)
+// or weighted by open interest; each bar the average over its minutes or its
+// last, smoothed over the MA window. Kept per venue by the tradoor server; a
+// bar where one of the venues listing the coin had no reading is drawn faint.
+// As a script: close("premium@binance-usdt,okx-usd~avg"), its volume the bar's
+// average, its open the venues counted and its high those listing the coin.
+pane own
+input binance = true "Binance USDT Perp"
+input bybit = true "Bybit USDT Perp"
+input okx = true "OKX USDT Swap"
+input deribit = true "Deribit USD Perp"
+input hyperliquid = true "Hyperliquid USD Perp"
+input binanceusd = true "Binance USD Perp"
+input bybitusd = true "Bybit USD Perp"
+input okxusd = true "OKX USD Perp"
+input measure = "%" from "%", "USD" "Measure"
+input aggregation = "Average" from "Average", "OI-weighted" "Aggregation"
+input view = "Average" from "Average", "Close" "View"
+input ma = 1 min 1 max 500 "MA Window"
+
+title("Velo · Aggregated Premium · " + measure + " · " + aggregation + " · " + view + " · " + str((binance ? 1 : 0) + (bybit ? 1 : 0) + (okx ? 1 : 0) + (deribit ? 1 : 0) + (hyperliquid ? 1 : 0) + (binanceusd ? 1 : 0) + (bybitusd ? 1 : 0) + (okxusd ? 1 : 0)) + " venues")
+
+name = (measure == "%" ? "premium@" : "premium-usd@") + (binance ? ",binance-usdt" : "") + (bybit ? ",bybit-usdt" : "") + (okx ? ",okx-usdt" : "") + (deribit ? ",deribit-usd" : "") + (hyperliquid ? ",hyperliquid-usd" : "") + (binanceusd ? ",binance-usd" : "") + (bybitusd ? ",bybit-usd" : "") + (okxusd ? ",okx-usd" : "") + (aggregation == "Average" ? "~avg" : "~oi")
+
+raw = view == "Close" ? close(name) : volume(name)
+premium = ma > 1 ? sum(raw, ma) / ma : raw
+plot(premium, "Premium", open(name) < high(name) ? alpha(#ab47bc, 0.35) : #ab47bc)

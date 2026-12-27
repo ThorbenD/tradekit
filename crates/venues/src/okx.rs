@@ -168,7 +168,7 @@ pub(crate) mod trades {
 
 // ---------------------------------------------------------- liquidations
 
-pub use liquidations::{contract_sizes, LIQUIDATIONS};
+pub use liquidations::{contract_sizes, inverse_sizes, LIQUIDATIONS};
 
 /// Its public liquidation stream (see feed). Every swap on one channel, counted in contracts: the sizes are fetched first.
 mod liquidations {
@@ -178,7 +178,18 @@ mod liquidations {
 
     use crate::feed::{Hit, Lookup, LiquidationFeed, Prepare, secs, number, int, value, hit};
 
-    pub const LIQUIDATIONS: LiquidationFeed = LiquidationFeed { ping: Some((|| "ping".into(), secs(25))), silence: secs(90), prepare: Some(Prepare { url: "https://www.okx.com/api/v5/public/instruments?instType=SWAP", read: |v, lookup| lookup.sizes = contract_sizes(v) }), ..LiquidationFeed::new("okx-perp", "wss://ws.okx.com/ws/v5/public", subscribe, parse) };
+    pub const LIQUIDATIONS: LiquidationFeed = LiquidationFeed {
+        ping: Some((|| "ping".into(), secs(25))),
+        silence: secs(90),
+        prepare: Some(Prepare {
+            url: "https://www.okx.com/api/v5/public/instruments?instType=SWAP",
+            read: |v, lookup| {
+                lookup.sizes = contract_sizes(v);
+                lookup.sizes.extend(inverse_sizes(v));
+            },
+        }),
+        ..LiquidationFeed::new("okx-perp", "wss://ws.okx.com/ws/v5/public", subscribe, parse)
+    };
 
     /// OKX and Bitget send every market's liquidations on one channel.
     fn subscribe(_: &[String], _: &Lookup) -> Vec<String> {
@@ -186,7 +197,8 @@ mod liquidations {
     }
 
     /// OKX's `liquidation-orders`: every swap, sizes in contracts. A `sell` closes
-    /// a long; `bkPx` is the bankruptcy price. Only USDT swaps, named by coin.
+    /// a long; `bkPx` is the bankruptcy price. USDT swaps named by coin, their
+    /// contracts coins; USD swaps named `BTCUSD`, their contracts dollars.
     pub fn parse(text: &str, lookup: &Lookup) -> Vec<Hit> {
         let v = value(text);
         if v["arg"]["channel"] != "liquidation-orders" {
@@ -195,12 +207,24 @@ mod liquidations {
         let mut out = Vec::new();
         for pair in v["data"].as_array().into_iter().flatten() {
             let Some(inst) = pair["instId"].as_str() else { continue };
-            let (Some(coin), Some(&size)) = (inst.strip_suffix("-USDT-SWAP"), lookup.sizes.get(inst)) else { continue };
+            let Some(&size) = lookup.sizes.get(inst) else { continue };
+            let (symbol, inverse) = match (inst.strip_suffix("-USDT-SWAP"), inst.strip_suffix("-USD-SWAP")) {
+                (Some(coin), _) => (coin.to_string(), false),
+                (_, Some(coin)) => (format!("{coin}USD"), true),
+                _ => continue,
+            };
             for d in pair["details"].as_array().into_iter().flatten() {
-                out.extend(hit("okx-perp", coin, int(&d["ts"]), number(&d["bkPx"]), number(&d["sz"]).map(|c| c * size), d["side"] == "sell"));
+                let price = number(&d["bkPx"]);
+                let qty = number(&d["sz"]).map(|c| c * size).and_then(|q| if inverse { price.filter(|p| *p > 0.0).map(|p| q / p) } else { Some(q) });
+                out.extend(hit("okx-perp", symbol.clone(), int(&d["ts"]), price, qty, d["side"] == "sell"));
             }
         }
         out
+    }
+
+    /// OKX inverse swaps' `ctVal`, the dollars in a contract.
+    pub fn inverse_sizes(v: &Value) -> HashMap<String, f64> {
+        v["data"].as_array().into_iter().flatten().filter(|i| i["ctType"] == "inverse").filter_map(|i| Some((i["instId"].as_str()?.to_string(), number(&i["ctVal"])?))).collect()
     }
 
     /// OKX linear swaps' `ctVal`, the coins in a contract.
