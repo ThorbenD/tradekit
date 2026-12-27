@@ -2236,6 +2236,24 @@ impl Chart {
         self.pinned(group, index, self.line_scale(study, key))
     }
 
+    /// Where RSI's and Stoch RSI's 20 and 80 are drawn: their own panes, and a pane one of them
+    /// was moved into, on its scale there; each once.
+    pub(crate) fn guide_scales(&self) -> Vec<(Rect, PriceScale)> {
+        let mut out: Vec<(Rect, PriceScale)> = self.panes.iter().filter(|p| matches!(p.group, Group::Pct | Group::Stoch)).map(|p| (p.plot, p.scale)).collect();
+        for (index, study) in self.visible_studies().filter(|(_, s)| matches!(s.group, Group::Pct | Group::Stoch)) {
+            let group = self.pane_group(study);
+            let (Some(pane), Some(line)) = (self.panes.iter().find(|p| p.group == group), study.lines.first()) else { continue };
+            if matches!(group, Group::Pct | Group::Stoch) {
+                continue;
+            }
+            let scale = self.pinned(group, index, self.line_scale(study, line.key)).unwrap_or(pane.scale);
+            if !out.iter().any(|(r, s)| *r == pane.plot && s.y(80.0) == scale.y(80.0)) {
+                out.push((pane.plot, scale));
+            }
+        }
+        out
+    }
+
     /// The line a study's candles go with: its close, the first line drawn as none that keeps a
     /// badge (open interest's, a script's), else its first.
     fn candle_key(study: &ComputedStudy) -> Option<&'static str> {
@@ -3192,10 +3210,10 @@ impl Chart {
 
         // ---- guides under everything in the lower panes
         let guides = self.styles.of("pct", "guides");
-        for pane in self.panes.iter().filter(|p| matches!(p.group, Group::Pct | Group::Stoch) && !guides.off) {
-            f.clip(Some(pane.plot));
+        for (plot, scale) in if guides.off { Vec::new() } else { self.guide_scales() } {
+            f.clip(Some(plot));
             for level in [self.styles.number("pct", "lower", 20.0), self.styles.number("pct", "upper", 80.0)] {
-                let y = pane.scale.y(level) as f32;
+                let y = scale.y(level) as f32;
                 f.dashed_line(0.0, y, plot_w, y, guides.width.unwrap_or(1.0), guides.color.unwrap_or(t.border), 4.0, 4.0);
             }
         }

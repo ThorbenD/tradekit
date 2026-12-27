@@ -273,3 +273,21 @@ fn a_guest_s_candles_go_on_its_scale() {
     assert_eq!(c.candle_scale(home.group, i, oi).price(home.plot.y as f64), home.scale.price(home.plot.y as f64));
 }
 
+#[test]
+fn rsi_keeps_its_guides_away_from_home() {
+    let mut c = chart();
+    c.set_studies("rsi:14");
+    c.render(NOW);
+    let home = c.guide_scales();
+    assert_eq!(home.len(), 1, "in its own pane");
+    c.set_study_panes("rsi:14=price");
+    c.render(NOW);
+    let away = c.guide_scales();
+    assert_eq!(away.len(), 1, "on the candles too");
+    let (plot, scale) = away[0];
+    assert_eq!(plot, c.panes[0].plot, "in the price pane");
+    let (i, _) = shown(&c, "rsi:14");
+    let left = c.pinned(Group::Price, i, 1).expect("RSI's scale");
+    assert_eq!(scale.y(80.0), left.y(80.0), "at 80 on RSI's own scale");
+}
+
