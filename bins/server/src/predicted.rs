@@ -163,6 +163,16 @@ pub fn refused(venue: OiVenue, v: &Value) -> Option<String> {
     }
 }
 
+/// A refusal that names the contract as one the venue does not have: Bybit's invalid symbol,
+/// OKX's unknown instrument.
+pub fn not_listed(venue: OiVenue, v: &Value) -> bool {
+    match venue {
+        OiVenue::BybitUsdt | OiVenue::BybitUsd => v["retCode"] == 10001 && v["retMsg"].as_str().is_some_and(|m| m.contains("Symbol Is Invalid")),
+        OiVenue::OkxUsdt | OiVenue::OkxUsd => v["code"] == "51001",
+        _ => false,
+    }
+}
+
 /// Minutes (Binance, Bybit) or readings (OKX, about one a minute) a page holds.
 pub fn page(venue: OiVenue) -> i64 {
     match venue {
@@ -407,6 +417,12 @@ mod tests {
         assert!(refused(OiVenue::OkxUsd, &json!({"code": "50011", "msg": "Too Many Requests", "data": []})).is_some());
         assert!(refused(OiVenue::OkxUsd, &json!({"code": "0", "data": []})).is_none());
         assert!(refused(OiVenue::BinanceUsdt, &json!([])).is_none());
+        // A contract the venue does not have (gold has no coin-margined swap) is not listed: on a
+        // first page, nothing to read rather than a read that failed.
+        assert!(not_listed(OiVenue::BybitUsd, &json!({"retCode": 10001, "retMsg": "params error: Symbol Is Invalid"})));
+        assert!(not_listed(OiVenue::OkxUsd, &json!({"code": "51001", "msg": "Instrument ID, Instrument ID code, or Spread ID doesn't exist."})));
+        assert!(!not_listed(OiVenue::BybitUsdt, &json!({"retCode": 10006, "retMsg": "Too many visits"})));
+        assert!(!not_listed(OiVenue::OkxUsd, &json!({"code": "50011", "msg": "Too Many Requests"})));
     }
 
     #[test]

@@ -897,6 +897,8 @@ impl Recorder {
             let Some(url) = predicted::url(venue, coin, at, before) else { return Ok(out) };
             let page = match self.get_patiently(&url).await {
                 Ok(v) => match predicted::refused(venue, &v) {
+                    // A contract the venue does not have: nothing to read, as for an unlisted 400.
+                    Some(_) if pages == 0 && predicted::not_listed(venue, &v) => return Ok(out),
                     Some(e) => return Err(e),
                     None => predicted::parse(venue, &v),
                 },
