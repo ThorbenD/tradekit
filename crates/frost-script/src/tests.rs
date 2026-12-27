@@ -881,6 +881,13 @@ fn velo_volume_draws_perp_and_spot_as_two_series() {
 }
 
 #[test]
+fn velo_volume_overlays_its_two_lines_on_two_scales() {
+    // As on Velo: perpetuals in yellow on the pane's own right scale, spot in grey on the left.
+    let out = check(source("velovolume")).unwrap();
+    assert_eq!(out.scales, [(1, 1)], "Spot Volume on the left, Volume on the right");
+}
+
+#[test]
 fn aggregated_liquidations_put_shorts_above_and_longs_below() {
     let (time, [open, high, low, close, volume], _) = two_markets();
     let bare = Bars { time: &time, open: &open, high: &high, low: &low, close: &close, volume: &volume, buy: &[], others: &[] };

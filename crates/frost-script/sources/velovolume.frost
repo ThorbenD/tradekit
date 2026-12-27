@@ -30,5 +30,6 @@ perps = kind + (binance ? ",binance-usdt" : "") + (bybit ? ",bybit-usdt" : "") +
 spots = kind + (sbinance ? ",binance-spot" : "") + (scoinbase ? ",coinbase-spot" : "") + (sbybit ? ",bybit-spot" : "") + (sokx ? ",okx-spot" : "")
 
 // A bar where one of the markets that list the coin had no figure is drawn faint.
-plot(volume(perps), "Volume", open(perps) < high(perps) ? alpha(#2962ff, 0.35) : #2962ff)
-plot(volume(spots), "Spot Volume", open(spots) < high(spots) ? alpha(#f0b90b, 0.35) : #f0b90b)
+// As on Velo, overlaid: perpetuals in yellow on the right scale, spot in grey on one of its own at the left.
+plot(volume(perps), "Volume", open(perps) < high(perps) ? alpha(#f0b90b, 0.35) : #f0b90b)
+plot(volume(spots), "Spot Volume", open(spots) < high(spots) ? alpha(#9598a1, 0.35) : #9598a1, scale = left)
