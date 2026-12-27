@@ -274,6 +274,16 @@ tokio-postgres) in `tradoor-server` and `tradoor-core`, PostgreSQL 18.
 
 - [ ] Repeat the Task 1.4 measurements on the final branch. Repeat the Pi measurement with all recorders. Update `results.md` and spec §8 (final thresholds). Commit. Ask Thorben for live approval (German, short).
 
+## Follow-up — overlays once the general multi-scale feature lands
+
+The Velo work is building a general feature: any study series on a left, right or overlay scale, and moving
+studies into another pane. The boards build no scale or pane-merging logic of their own. Once it lands:
+- Day and Swing: spot CVD and perp CVD in one pane, each on its own scale (Phase 3 panes), instead of two panes.
+- OI with funding overlaid in one pane, freeing a pane on the phone.
+- Premium over funding where the two are read together.
+Each is a change to the board definitions in `boards.ts` (pane weights and phone folds with it), tested as in
+Phase 1.
+
 ## Phase 6 — Options data (not part of this plan; needs a separate approval)
 
 ATM IV, 25-delta skew and options OI by strike from Deribit `get_book_summary_by_currency?kind=option` (1 call / 5 min, ≈ 300 KB). This phase needs its own spec section and Pi measurement before any code.
