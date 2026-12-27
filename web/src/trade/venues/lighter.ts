@@ -10,20 +10,12 @@
  * Open orders need an auth token signed by the key: a watched account shows
  * its positions and trades, not its orders.
  */
-import { loadLighterSigner } from '../lighter-signer';
-import { fromHex, toHex } from '../signer';
+import { clientIndex, LIGHTER, lighterGet, lighterSend, PASS_S, type Tx } from '../lighter';
+import type { LighterSign } from '../lighter-signer';
+import { toHex } from '../signer';
 import { isSpot, LEFT, type AccountRef, type Fill, type FundingPay, type Guards, type Link, type MarketInfo, type Network, type OpenOrder, type OrderRequest, type PastOrder, type Position } from '../protocol';
 import { alive } from './alive';
 import { emptyState, Follows, guard, HALTED, isPartial, KEPT, leftOver, num, partialSize, throttle, tpslOf, triggerLimit, type Candle, type Child, type Conn, type Env, type Hub } from './common';
-import { LIGHTER_TAG } from '../counted';
-
-export const LIGHTER: Record<Network, { http: string; ws: string; chain: number; app: string }> = {
-  mainnet: { http: 'https://mainnet.zklighter.elliot.ai', ws: 'wss://mainnet.zklighter.elliot.ai/stream', chain: 304, app: 'https://app.lighter.xyz' },
-  testnet: { http: 'https://api.testnet.lighter.xyz', ws: 'wss://api.testnet.lighter.xyz/stream', chain: 300, app: 'https://testnet.app.lighter.xyz' },
-};
-
-/** The API key index tradoor takes unless told otherwise: one of its own, so no other app's key is replaced. */
-export const TRADOOR_KEY_INDEX = 128;
 
 interface Market extends MarketInfo {
   id: number;
@@ -35,8 +27,6 @@ interface Market extends MarketInfo {
   /** Its maintenance margin, a share of a position's value. */
   maint: number;
 }
-
-type SignerCall = (req: Record<string, unknown>) => Record<string, any>;
 
 /** Order types and times in force, as Lighter numbers them. */
 const TYPE = { limit: 0, market: 1, stopLoss: 2, stopLossLimit: 3, takeProfit: 4, takeProfitLimit: 5 } as const;
@@ -59,39 +49,19 @@ export class LighterHub implements Hub {
   private depthOut = new Map<string, () => void>();
   private closed = false;
   private sayBooks = throttle(80, () => this.env.say({ t: 'books', venue: 'lighter', network: this.network, books: this.books }));
-  private signerCall: Promise<SignerCall> | null = null;
 
   constructor(
     readonly network: Network,
     readonly env: Env,
-    private signerUrl: () => string,
+    /** tradoor's Lighter signer, loaded the first time it is needed. */
+    readonly signer: () => Promise<LighterSign>,
   ) {}
 
   get api() {
     return LIGHTER[this.network];
   }
 
-  /** tradoor's Lighter signer, loaded the first time it is needed. */
-  signer(): Promise<SignerCall> {
-    this.signerCall ??= loadLighterSigner(this.signerUrl());
-    return this.signerCall;
-  }
-
-  async get(path: string, auth?: string): Promise<any> {
-    const res = await fetch(`${this.api.http}${path}`, auth ? { headers: { Authorization: auth } } : {});
-    const body = await res.json().catch(() => ({ code: res.status, message: `Lighter answered ${res.status}` }));
-    if (body.code && body.code !== 200) throw new Error(body.message ?? `Lighter answered ${body.code}`);
-    return body;
-  }
-
-  /** Sends signed transactions; the refusal in words, or null. */
-  async sendTx(txs: { txType: number; txInfo: string }[]): Promise<{ error: string | null; hash?: string }> {
-    const one = txs.length === 1;
-    const body = one ? new URLSearchParams({ tx_type: String(txs[0]!.txType), tx_info: txs[0]!.txInfo }) : new URLSearchParams({ tx_types: JSON.stringify(txs.map((t) => t.txType)), tx_infos: JSON.stringify(txs.map((t) => t.txInfo)) });
-    const res = await fetch(`${this.api.http}/api/v1/${one ? 'sendTx' : 'sendTxBatch'}`, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body });
-    const r = await res.json().catch(() => ({ code: res.status, message: `Lighter answered ${res.status}` }));
-    return r.code === 200 ? { error: null, hash: r.tx_hash ?? r.tx_hash?.[0] } : { error: r.message ?? `Refused (${r.code})` };
-  }
+  get = (path: string, auth?: string): Promise<any> => lighterGet(this.network, path, auth);
 
   async start() {
     const d = await this.get('/api/v1/orderBookDetails?filter=perp');
@@ -272,12 +242,6 @@ export class LighterHub implements Hub {
   }
 }
 
-/** An id of tradoor's own for an order: unique across markets, under 2^47, its top seven bits `LIGHTER_TAG` so tradoor knows its own fills. */
-const clientIndex = () => {
-  const b = crypto.getRandomValues(new Uint32Array(2));
-  return LIGHTER_TAG * 2 ** 40 + (b[0]! & 0xff) * 2 ** 32 + b[1]!;
-};
-
 const KIND: Record<string, string> = { limit: 'Limit', market: 'Market', 'stop-loss': 'Stop Market', 'stop-loss-limit': 'Stop Limit', 'take-profit': 'Take Profit Market', 'take-profit-limit': 'Take Profit Limit', twap: 'TWAP', 'twap-sub': 'TWAP slice', liquidation: 'Liquidation' };
 const TIF_NAME: Record<string, string> = { 'good-till-time': 'Gtc', 'post-only': 'Alo', 'immediate-or-cancel': 'Ioc' };
 
@@ -387,7 +351,7 @@ export class LighterConn implements Conn {
   private async token(): Promise<string> {
     if (this.auth && this.auth.until > Date.now() + 60_000) return this.auth.token;
     const signer = await this.hub.signer();
-    const deadline = Math.floor(Date.now() / 1000) + 7 * 3600;
+    const deadline = Math.floor(Date.now() / 1000) + PASS_S;
     const r = await this.withKey((key) => signer({ op: 'auth', key, chain: this.hub.api.chain, account: this.idx, apiKey: this.ref.apiKeyIndex, deadline }));
     if (r.error) throw new Error(r.error);
     this.auth = { token: r.authToken, until: deadline * 1000 };
@@ -452,8 +416,12 @@ export class LighterConn implements Conn {
     const taker = t.is_maker_ask ? buy : !buy;
     // A premium account's fee, in millionths of the trade's worth; a standard one's has none.
     const fee = (num(t.usd_amount) * num(taker ? t.taker_fee : t.maker_fee)) / 1e6;
+    // What a close made is left out of the stream: what it closed had cost says it.
+    const [had, cost] = [num(taker ? t.taker_position_size_before : t.maker_position_size_before), num(taker ? t.taker_entry_quote_before : t.maker_entry_quote_before)];
+    const closed = had > 0 !== buy ? Math.min(num(t.size), Math.abs(had)) : 0;
+    const made = (buy ? t.bid_account_pnl : t.ask_account_pnl) ?? (closed > 0 ? closed * (num(t.price) - cost / Math.abs(had)) * Math.sign(had) : 0);
     const cloid = buy ? (t.bid_client_id_str ?? t.bid_client_id) : (t.ask_client_id_str ?? t.ask_client_id);
-    return { coin: t.market_symbol ?? this.hub.byId.get(t.market_id)?.coin ?? '', price: num(t.price), size: num(t.size), buy, time: num(t.timestamp), dir: buy ? 'Buy' : 'Sell', pnl: num(buy ? t.bid_account_pnl : t.ask_account_pnl), fee, oid: this.oidOf(buy ? (t.bid_id_str ?? t.bid_id) : (t.ask_id_str ?? t.ask_id)), tid: t.trade_id, crossed: taker, ...(cloid !== undefined ? { cloid: String(cloid) } : {}) };
+    return { coin: t.market_symbol ?? this.hub.byId.get(t.market_id)?.coin ?? '', price: num(t.price), size: num(t.size), buy, time: num(t.timestamp), dir: buy ? 'Buy' : 'Sell', pnl: num(made), fee, oid: this.oidOf(buy ? (t.bid_id_str ?? t.bid_id) : (t.ask_id_str ?? t.ask_id)), tid: t.trade_id, crossed: taker, ...(cloid !== undefined ? { cloid: String(cloid) } : {}) };
   }
 
   readStats(s: any) {
@@ -528,16 +496,16 @@ export class LighterConn implements Conn {
    * One at a time: Lighter takes a key's nonces in order, and two sent at once (a basket's legs)
    * could arrive the wrong way round — the later nonce first, refused as invalid.
    */
-  private send(what: string, make: (sign: (req: Record<string, unknown>) => Promise<{ txType: number; txInfo: string }>) => Promise<{ txType: number; txInfo: string }[]>, quiet = false): Promise<string | null> {
+  private send(what: string, make: (sign: (req: Record<string, unknown>) => Promise<Tx>) => Promise<Tx[]>, quiet = false): Promise<string | null> {
     const run = this.line.then(() => this.sendNow(what, make, quiet));
     this.line = run.catch(() => {});
     return run;
   }
 
-  private async sendNow(what: string, make: (sign: (req: Record<string, unknown>) => Promise<{ txType: number; txInfo: string }>) => Promise<{ txType: number; txInfo: string }[]>, quiet: boolean): Promise<string | null> {
+  private async sendNow(what: string, make: (sign: (req: Record<string, unknown>) => Promise<Tx>) => Promise<Tx[]>, quiet: boolean): Promise<string | null> {
     if (this.ref.mode !== 'trade') return 'Watching only: this account has no API key';
     const note = quiet ? () => {} : this.hub.env.activity(this.ref.id, what);
-    let txs: { txType: number; txInfo: string }[];
+    let txs: Tx[];
     try {
       if (this.nonce === null) this.nonce = (await this.hub.get(`/api/v1/nextNonce?account_index=${this.idx}&api_key_index=${this.ref.apiKeyIndex}`)).nonce as number;
       const signer = await this.hub.signer();
@@ -558,7 +526,7 @@ export class LighterConn implements Conn {
     if (!txs.length) return null;
     note('sent', '');
     try {
-      const r = await this.hub.sendTx(txs);
+      const r = await lighterSend(this.hub.network, txs);
       // A refusal by the API leaves the nonces unused: read the next one afresh.
       if (r.error) this.nonce = null;
       note(r.error ? 'refused' : 'ok', r.error ?? 'accepted');
@@ -830,6 +798,3 @@ export function readFunding(f: any, coinOf: (market: number) => string | undefin
   const size = num(f.position_size);
   return { coin, time: num(f.timestamp) * 1000, amount: num(f.change), rate: num(f.rate), size: f.position_side === 'short' ? -size : size };
 }
-
-/** A Lighter key as kept: its hex, back to bytes. */
-export const keyBytes = (hex: string): Uint8Array => fromHex(hex.trim());

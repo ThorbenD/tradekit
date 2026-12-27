@@ -15,7 +15,7 @@ import { EXCHANGES, ExchangeLogo } from '../lib/exchanges';
 import { VenueLogo } from './venue-logo';
 import { API } from './hyperliquid';
 import { addable, netName, TRIED_VENUES, VENUE_INFO, VENUE_LIST, VENUE_NAME, type AccountRef, type Network, type Venue } from './protocol';
-import { LIGHTER, TRADOOR_KEY_INDEX } from './venues/lighter';
+import { LIGHTER, TRADOOR_KEY_INDEX } from './lighter';
 import { tl, tlf, tlx } from '../lib/i18n';
 import { everyExchange, trying } from './present';
 import { closeOverlay, setJournalOpen, setTrainingOpen } from '../app/ui';

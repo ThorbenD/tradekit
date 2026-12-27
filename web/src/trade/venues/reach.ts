@@ -178,7 +178,7 @@ export class Reach {
     try {
       const res = await fetch(`${host}${req.path}${req.query ? `?${req.query}` : ''}`, {
         method: req.method,
-        headers: { ...req.headers, ...partner, ...(req.body ? { 'content-type': 'application/json' } : {}) },
+        headers: { ...(req.body ? { 'content-type': 'application/json' } : {}), ...req.headers, ...partner },
         ...(req.body ? { body: req.body } : {}),
         signal: abort.signal,
       });

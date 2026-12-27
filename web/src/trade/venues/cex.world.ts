@@ -136,6 +136,8 @@ export interface Algo {
   at: number;
   /** It goes with its position, whatever its size. */
   tied?: boolean;
+  /** It came with an entry, beside any its position had: both stand until one is set for the position. */
+  entry?: boolean;
 }
 export const isWhole = (a: Algo): boolean => (a.tp ?? a.sl)!.size === 0;
 
@@ -232,7 +234,7 @@ export class Exchange {
   note = (what: string) => void (this.log.push(`${((this.clock.now - 1_766_534_400_000) / 1000).toFixed(2)} ${what}`), this.log.length > 400 && this.log.shift());
 
   /** The account as it is now, kept for the lists that come later. */
-  private keep() {
+  keep() {
     const v: View = { at: this.clock.now, pos: { long: { ...this.pos.long }, short: { ...this.pos.short } }, orders: [...this.orders.values()].map((o) => ({ ...o })), algos: [...this.algos.values()].map((a) => structuredClone(a)), fills: this.fills.slice(), owned: { ...this.owned } };
     if (this.views[this.views.length - 1]?.at === v.at) this.views.pop();
     this.views.push(v);
@@ -632,12 +634,15 @@ export interface Dialect extends Teller {
   astray(where: string, text: string): boolean;
 }
 
+/** A body as it was sent: JSON, or a form's fields. */
+const bodied = (b: string | undefined): any => (!b ? null : /^\s*[[{]/.test(b) ? JSON.parse(b) : Object.fromEntries(new URLSearchParams(b)));
+
 const RAW = /"#(\d+)"/g;
 /** JSON with the ids marked `#` as bare numbers, however long, as Binance and BingX send them. */
 const wire = (m: unknown): string => (typeof m === 'string' ? m : JSON.stringify(m).replace(RAW, '$1'));
 
 /** A request without what is new each time: its time, its signature, tradoor's own ids. */
-const plain = (text: string): string => text.replace(/\btdx?[0-9a-z]{9,}|\b0x7d0a[0-9a-f]{28}|"id":\d+|\b\d{13}\b|\b[0-9a-f]{64}\b/g, '');
+const plain = (text: string): string => text.replace(/\btdx?[0-9a-z]{9,}|\b10[23]\d{12}\b|\b0x7d0a[0-9a-f]{28}|"id":\d+|\b\d{13}\b|\b[0-9a-f]{64}\b/g, '');
 
 export class Net {
   socks = new Set<Sock>();
@@ -786,7 +791,7 @@ export class Net {
         this.asked.push({ what: `${method} ${url.pathname}`, at: this.clock.now });
         const time = this.timed(url);
         if (!time) this.right(url.pathname, `${url.search} ${body ?? ''}`);
-        const answer = time ? wire(time) : this.dialect.named(url.pathname, wire(this.x.luck.during(plain(`${method} ${url} ${body ?? ''}`), () => this.dialect.rest(method, url.pathname, Object.fromEntries(url.searchParams), body ? JSON.parse(body) : null))));
+        const answer = time ? wire(time) : this.dialect.named(url.pathname, wire(this.x.luck.during(plain(`${method} ${url} ${body ?? ''}`), () => this.dialect.rest(method, url.pathname, Object.fromEntries(url.searchParams), bodied(body)))));
         if (random() < nature.hang) return;
         if (!read && random() < nature.lose) return void this.clock.set(() => reject(new TypeError('Failed to fetch')), delay());
         this.clock.set(() => resolve({ ok: true, status: 200, text: async () => answer, json: async () => JSON.parse(answer) }), delay());

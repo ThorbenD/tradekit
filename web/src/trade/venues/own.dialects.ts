@@ -1,12 +1,12 @@
 /**
- * How Bitget, Gate and Hyperliquid speak, for the pretend exchange of the
+ * How Bitget, Gate, Hyperliquid and Lighter speak, for the pretend exchange of the
  * stress runs (`cex.world.ts`), as `cex.dialects.ts` has the others: these
- * have an account's connection of their own (`bitget.ts`, `gate.ts`, `hl.ts`).
+ * have an account's connection of their own (`bitget.ts`, `gate.ts`, `hl.ts`, `lighter.ts`).
  *
  * What their pages leave open goes one way or the other, a run at a time.
  */
 import { Words } from './cex.dialects.ts';
-import { isWhole, q8, r1, SIDES, type Algo, type Dialect, type Fill, type Leg, type Ord, type Side, type Sock, type View, type Why } from './cex.world.ts';
+import { isWhole, q8, r1, SIDES, type Algo, type Dialect, type Exchange, type Fill, type Leg, type Ord, type Side, type Sock, type View, type Why } from './cex.world.ts';
 
 const n = Number;
 const s = String;
@@ -539,3 +539,278 @@ export class Hyperliquid extends Words implements Dialect {
     this.update(this.bareStop(a), how === 'on' ? 'open' : how === 'fired' ? 'triggered' : this.x.pos[a.side].size ? 'canceled' : 'reduceOnlyCanceled');
   }
 }
+
+/** All a transaction carries that tradoor may sign, by its kind. */
+const LT_KEYS: Record<string, string> = { order: 'order', grouped: 'grouping,orders', cancel: 'market,index', cancelAll: 'cancelTif,cancelTime,cancelMarket', modify: 'market,index,base,price,trigger', leverage: 'market,fraction,marginMode' };
+const LT_TYPES = ['limit', 'market', 'stop-loss', 'stop-loss-limit', 'take-profit', 'take-profit-limit'];
+/** How it words what became of a transaction it had taken. */
+const LT_NO: Record<Why, [number, string]> = { chance: [21199, 'refused by chance'], gone: [21709, 'order is inactive'], reduce: [21738, 'invalid reduce only direction'], past: [21706, ''], taken: [21706, ''], cross: [21706, ''], mode: [21706, ''], poor: [21739, 'not enough margin to create the order'], state: [21706, ''], position: [21738, 'invalid reduce only direction'] };
+/** A stop of an entry's own that waits for it to fill. */
+type Kid = { id: string; cid: string; which: 'tp' | 'sl'; trigger: number; of: Ord };
+
+/**
+ * Lighter: a transaction is taken, or not, by its form and its number; what
+ * becomes of it comes a moment later, on the account's own channels. They
+ * begin with all there is, in their place among the news; its REST is behind.
+ */
+export class Lighter extends Words implements Dialect {
+  readonly orders = /jsonapi\/sendtx/;
+  override named = (_: string, text: string): string => text;
+  override astray = (): boolean => false;
+  line = () => 'user';
+
+  private channels = new WeakMap<Sock, Set<string>>();
+  private next = 1;
+  private lever = '5.00';
+  private kids: Kid[] = [];
+  private done = new Map<string, Row>();
+  private over = new Map<string, { row: Row; at: number }>();
+  private does = { wordy: this.x.random() < 0.5, wordFirst: this.x.random() < 0.5, first: this.x.random() < 0.5 };
+
+  heard(k: Sock, text: string) {
+    const m = JSON.parse(text);
+    if (m.type === 'ping') return this.net.tell(k, { type: 'pong' });
+    if (m.type.startsWith('jsonapi/')) {
+      const { id, tx_type, tx_info, tx_types, tx_infos } = m.data;
+      const txs = m.type === 'jsonapi/sendtx' ? [tx_info] : JSON.parse(tx_infos).map((t: string) => JSON.parse(t));
+      if ((tx_types ? JSON.parse(tx_types) : [tx_type]).length !== txs.length) throw new Error(`Lighter was sent ${text}`);
+      const { code, message, tx_hash } = this.takes(txs);
+      return this.net.tell(k, code === 200 ? { type: m.type, id, data: { code, tx_hash } } : { error: { code, message }, id });
+    }
+    const on = this.channels.get(k) ?? new Set();
+    this.channels.set(k, on);
+    const [what, of] = m.channel.split('/');
+    const channel = `${what}:${of}`;
+    const refused = (code: number, message: string) => this.net.tell(k, { error: { code, message } });
+    if (m.type === 'unsubscribe') return on.delete(channel) ? this.net.tell(k, `{"type": "unsubscribed", "channel": "${channel}"}`) : refused(30002, `Not Subscribed to : ${channel}`);
+    if (/^(ticker|market_stats|order_book)$/.test(what)) {
+      on.add(channel);
+      // As it stands, once it is followed: the prices a line that dropped took with it.
+      const size = '1.00000';
+      const is = { ticker: { ticker: { s: 'BTC', a: { price: s(this.x.ask), size }, b: { price: s(this.x.bid), size } } }, market_stats: { market_stats: { symbol: 'BTC', market_id: 1, mark_price: s(this.x.mark) } } }[what as 'ticker'];
+      return void (is && this.net.tell(k, { ...is, channel, type: `subscribed/${what}` }));
+    }
+    if (of !== '7') throw new Error(`Lighter was asked for ${m.channel}`);
+    if (on.has(channel)) return refused(30003, `Already Subscribed to : ${channel}`);
+    if (/orders|tx/.test(what) && m.auth !== 'pass 7') return refused(20013, `invalid auth: ${channel}`);
+    on.add(channel);
+    const now = this.now();
+    const all = { account_all: { account: 7, positions: { 1: this.posRow(now) }, trades: { 1: now.fills.slice(-5).map((f) => this.trade(f)) } }, user_stats: { stats: this.stats }, account_all_positions: { positions: { 1: this.posRow(now) } }, account_all_orders: { account: 7, orders: this.open(now).length ? { 1: this.open(now) } : {} }, account_tx: { txs: [...this.done.values()].slice(-5) } }[what as 'account_all'];
+    this.net.tell(k, { ...all, channel, type: `subscribed/${what}` });
+  }
+
+  /** What changed, to whoever follows it. */
+  private tells(what: string, of: Row) {
+    for (const s of this.net.socks) if (this.channels.get(s)?.has(`${what}:7`)) this.net.tell(s, { ...of, channel: `${what}:7`, type: `update/${what}` });
+  }
+
+  rest(method: string, path: string, q: Record<string, string>, b: any): unknown {
+    const what = path.replace('/api/v1/', '');
+    const { x } = this;
+    const ok = (of: Row) => ({ code: 200, ...of });
+    if (method === 'POST') return this.takes((what === 'sendTx' ? [b.tx_info] : JSON.parse(b.tx_infos)).map((t: string) => JSON.parse(t)));
+    if ((q.account_index ?? (q.by === 'index' ? q.value : '7')) !== '7') throw new Error(`Lighter was asked ${path} of ${q.account_index}`);
+    const v = x.view();
+    if (path === '/') return { status: 200, network_id: 1 };
+    if (what === 'nextNonce') return ok({ nonce: this.next });
+    if (what === 'tx') return this.done.has(q.value!) ? ok(this.done.get(q.value!)!) : { code: 21500, message: 'transaction not found' };
+    if (what === 'account') return ok({ accounts: [{ available_balance: '100000', collateral: '100000', total_asset_value: '100000', positions: [this.posRow(v)] }] });
+    if (what === 'orderBookOrders') return ok({ bids: [{ price: s(x.bid) }], asks: [{ price: s(x.ask) }] });
+    if (what === 'trades') return ok({ trades: v.fills.slice(-100).map((f) => this.trade(f)).reverse() });
+    if (what === 'accountActiveOrders') return ok({ orders: this.open(v) });
+    if (what === 'accountInactiveOrders') return ok({ orders: x.all.filter((o) => o.state !== 'open').slice(-100).map(this.row).reverse() });
+    if (what !== 'accountOrders') throw new Error(`Lighter was asked ${method} ${path}`);
+    const cid = q.client_order_indexes!;
+    const was = this.over.get(cid);
+    if (was && was.at <= v.at) return ok({ orders: [was.row] });
+    const o = x.look({ cid });
+    const stop = v.algos.find((a) => a.cid === cid) ?? x.stops.find((a) => a.cid === cid && a.at <= v.at);
+    return ok({ orders: o ? [this.row(o)] : stop ? [v.algos.includes(stop) ? this.stopRow(stop) : { ...this.stopRow(stop), status: 'canceled', trigger_status: 'na' }] : [] });
+  }
+
+  // ---- what is done ----
+
+  /** Transactions taken, all of them or none, by their numbers; carried out a moment later. */
+  private takes(txs: Row[]): { code: number; message?: string; tx_hash?: string | string[] } {
+    for (const { op, nonce, chain, account, apiKey, ...of } of txs) if (Object.keys(of).join() !== LT_KEYS[op] || chain !== 304 || account !== 7 || apiKey !== 128) throw new Error(`Lighter was sent ${op} ${JSON.stringify(of)}`);
+    if (txs.length > 50) throw new Error('more than fifty at once');
+    if (txs[0]!.nonce !== this.next || txs.some((t, i) => t.nonce !== this.next + i)) return { code: 21104, message: 'invalid nonce' };
+    if (this.x.no()) return this.x.random() < 0.3 ? { code: 23000, message: 'Too Many Requests!' } : { code: LT_NO.chance[0], message: LT_NO.chance[1] };
+    this.next += txs.length;
+    const hashes = txs.map((t) => `hash${t.nonce}`);
+    // In their order, however long the first of them takes.
+    this.due = Math.max(this.due, this.net.clock.now + 20 + this.x.random() * (this.x.nature.lose ? 700 : 280));
+    this.net.clock.set(() => txs.forEach((t, i) => this.carry(t, hashes[i]!)), this.due - this.net.clock.now);
+    return { code: 200, tx_hash: hashes.length === 1 ? hashes[0]! : hashes };
+  }
+  private due = 0;
+
+  private carry(t: Row, hash: string) {
+    const word = (no: Why | null) => {
+      const [code, message] = no ? LT_NO[no] : [0, ''];
+      const row = { hash, type: 14, info: JSON.stringify({ ...t, ...(t.op === 'leverage' ? { InitialMarginFraction: t.fraction } : {}) }), event_info: JSON.stringify({ ae: !no ? '' : this.does.wordy ? message : JSON.stringify({ code, message }) }), status: 3, account_index: 7, nonce: t.nonce, api_key_index: 128 };
+      this.done.set(hash, row);
+      this.tells('account_tx', { txs: [row] });
+    };
+    // Nothing says which comes first; a refusal has nothing beside it.
+    if (this.does.wordFirst && !['cancel', 'modify'].includes(t.op) && !this.x.nature.refuse) return word(null), void this.does_(t);
+    word(this.does_(t));
+  }
+
+  private does_(t: Row): Why | null {
+    const { x } = this;
+    if (t.op === 'order') return this.one(t.order);
+    if (t.op === 'grouped') return this.entry(t.orders);
+    if (t.op === 'cancel') return this.off(t.index);
+    if (t.op === 'cancelAll') return x.sure(() => ([...x.orders.values(), ...x.algos.values()].forEach((o) => this.off(o.id)), null));
+    if (t.op === 'modify') return this.change(t);
+    this.lever = (t.fraction / 100).toFixed(2);
+    this.tells('account_all', { account: 7, positions: { 1: this.posRow(this.now()) }, trades: {} });
+    return null;
+  }
+
+  /** In whole steps, tradoor's name for it, and never one sent before. */
+  private right(o: Row) {
+    if (o.market !== 1 || !Object.values(o).every(Number.isSafeInteger) || o.clientOrder < 0x5d * 2 ** 40 || o.clientOrder >= 0x5e * 2 ** 40 || !(o.price > 0) || (o.base === 0) !== (o.base === 0 && o.type > 1 && o.reduce === 1)) throw new Error(`Lighter was sent an order as ${JSON.stringify(o)}`);
+    if (taken(this.x, s(o.clientOrder))) throw new Error(`the id ${o.clientOrder} was sent twice`);
+    if ((o.expiry === 0) !== (o.type < 2 && o.tif === 0) || (o.type > 1) !== o.trigger > 0 || (o.type === 1 && o.tif !== 0)) throw new Error(`Lighter was sent an order as ${JSON.stringify(o)}`);
+  }
+
+  private one(o: Row, tp = 0, sl = 0): Why | null {
+    this.right(o);
+    const { x } = this;
+    const [cid, buy, reduce] = [s(o.clientOrder), !o.ask, !!o.reduce];
+    if (o.type > 1) {
+      if (x.no()) return 'chance';
+      const which = o.type > 3 ? 'tp' : 'sl';
+      const side: Side = buy !== reduce ? 'long' : 'short';
+      if (reduce && !x.pos[side].size) return 'position';
+      this.on({ id: x.id(), cid, side, buy, reduce, tp: null, sl: null, [which]: { trigger: o.trigger / 10, price: o.type % 2 ? o.price / 10 : 0, size: o.base / 1e5 }, tied: !o.base });
+      return null;
+    }
+    const r = x.place({ cid, spot: false, buy, reduce, price: o.price / 10, size: o.base / 1e5, tif: (['Ioc', 'Gtc', 'Alo'] as const)[o.tif as 0], tp, sl, hedged: false }, 'cancel');
+    if (!('no' in r)) return null;
+    // Refused as it is carried out; or made, and over in the same moment.
+    if (this.does.first) return r.no;
+    // Over as it came: in its lists like any other.
+    const row = this.row({ id: x.id(), cid, spot: false, buy, side: 'long', reduce, price: o.price / 10, size: o.base / 1e5, first: 0, filled: 0, tif: 'Gtc', tp: 0, sl: 0, at: this.net.clock.now, upd: this.net.clock.now, state: 'canceled', why: r.no === 'reduce' ? 'reduce' : '', root: null });
+    this.over.set(cid, { row, at: this.net.clock.now });
+    this.tells('account_all_orders', { account: 7, orders: { 1: [row] } });
+    return null;
+  }
+
+  /** An entry's TP / SL are there from the start, and wait for it. */
+  private entry([o, ...exits]: Row[]): Why | null {
+    exits.forEach((e) => this.right(e));
+    if (exits.some((e) => !e.reduce || e.ask === o!.ask || e.base !== 0 || e.expiry !== exits[0]!.expiry)) throw new Error('an exit that does not close its entry');
+    const at = (tp: boolean) => exits.find((e) => e.type === (tp ? 4 : 2));
+    this.ways.set(s(o!.clientOrder), { tp: s(at(true)?.clientOrder ?? ''), sl: s(at(false)?.clientOrder ?? '') });
+    return this.one(o!, (at(true)?.trigger ?? 0) / 10, (at(false)?.trigger ?? 0) / 10);
+  }
+  private ways = new Map<string, { tp: string; sl: string }>();
+  attach(side: Side, tp: number, sl: number, _: number, cid: string) {
+    for (const [which, trigger] of [['tp', tp], ['sl', sl]] as const) if (trigger) this.on({ id: this.x.id(), cid: this.ways.get(cid)![which], side, buy: side === 'short', reduce: true, tp: null, sl: null, [which]: { trigger, price: 0, size: 0 }, tied: true, entry: true });
+  }
+
+  /** A stop on; one the price is past already fires there and then. */
+  private on(of: Omit<Algo, 'at'>) {
+    const { x } = this;
+    const a: Algo = { ...of, at: this.net.clock.now };
+    x.algos.set(a.id, a);
+    x.stops.push(a);
+    const [which, leg] = this.legOf(a);
+    x.note(`stop on ${a.buy ? 'buy' : 'sell'}${a.reduce ? '' : ' entry'} ${which} ${leg.trigger}${leg.size ? ` size ${leg.size}` : ''}`);
+    this.algo(a, 'on');
+    x.keep();
+    if (x.past(a.buy, which, leg.trigger)) this.net.clock.set(() => x.move(x.mark), 0);
+  }
+
+  private stopOf = (index: string): Algo | undefined => [...this.x.algos.values()].find((a) => a.id === index || a.cid === index);
+  private by = (index: string) => (this.x.orders.has(index) ? { id: index } : { cid: index });
+
+  private off(index: string): Why | null {
+    const a = this.stopOf(index);
+    return a ? this.x.algoCancel(a.id) : this.x.cancel(this.by(index));
+  }
+
+  /** Changed where it is, to all of its size; one with a trigger only while it waits for that. */
+  private change({ index, base, price, trigger }: Row): Why | null {
+    const { x } = this;
+    const a = this.stopOf(index);
+    if (!a) {
+      const o = x.find(this.by(index));
+      // Nothing comes of it, and nothing says so.
+      if (o && trigger) return null;
+      if (o && base !== Math.round(o.size * 1e5)) throw new Error(`Lighter was asked to change an order of ${o.size} to ${base}`);
+      return x.amend(this.by(index), price / 10, base / 1e5, 'cancel') === 'cross' ? null : x.find(this.by(index)) || !o ? (o ? null : 'gone') : null;
+    }
+    const [which, leg] = this.legOf(a);
+    if (!trigger || base !== Math.round(leg.size * 1e5)) throw new Error(`Lighter was asked to change a stop of ${leg.size} to ${base} at ${trigger}`);
+    if (x.no()) return 'chance';
+    a[which] = { ...leg, trigger: trigger / 10, price: leg.price ? price / 10 : 0 };
+    x.note(`stop now ${which} ${trigger / 10}`);
+    this.algo(a, 'on');
+    x.keep();
+    if (x.past(a.buy, which, trigger / 10)) this.net.clock.set(() => x.move(x.mark), 0);
+    return null;
+  }
+
+  // ---- how it has them ----
+
+  private now = (): View => ({ at: this.net.clock.now, pos: this.x.pos, orders: [...this.x.orders.values()], algos: [...this.x.algos.values()], fills: this.x.fills, owned: this.x.owned });
+  private stats = { collateral: '100000.000000', portfolio_value: '100000.000000', leverage: '0.00', available_balance: '100000.000000', margin_usage: '0.00', buying_power: '0' };
+  private posRow = (v: View): Row => {
+    const side: Side = v.pos.short.size > 0 ? 'short' : 'long';
+    const { size, avg } = v.pos[side];
+    return { market_id: 1, symbol: 'BTC', initial_margin_fraction: this.lever, sign: side === 'short' ? -1 : 1, position: size.toFixed(5), avg_entry_price: s(avg), position_value: s(size * this.x.mark), unrealized_pnl: '0.000000', liquidation_price: '0', margin_mode: 0, allocated_margin: '0.000000' };
+  };
+
+  private bare = (id: string, cid: string, buy: boolean, at: number, upd: number): Row => ({ order_index: `#${id}`, order_id: id, client_order_index: n(cid || 0), client_order_id: cid || '0', market_index: 1, market_symbol: 'BTC', is_ask: !buy, timestamp: Math.floor(at / 1000), updated_at: Math.floor(upd / 1000), to_trigger_order_id_0: '0', parent_order_id: '0' });
+  private row = (o: Ord): Row => {
+    const from = o.from && this.legOf(o.from.a);
+    const kind = from ? `${from[0] === 'tp' ? 'take-profit' : 'stop-loss'}${from[1].price ? '-limit' : ''}` : o.tif === 'Ioc' ? 'market' : 'limit';
+    const status = o.state !== 'canceled' ? o.state : { cross: 'canceled-post-only', ioc: 'canceled-not-enough-liquidity', reduce: 'canceled-reduce-only', user: 'canceled', moved: 'canceled', '': 'canceled-margin-not-allowed' }[o.why];
+    return {
+      ...this.bare(o.id, o.cid, o.buy, o.at, o.upd),
+      ...{ type: kind, price: s(o.price), initial_base_amount: (from && !from[1].size ? 0 : o.size).toFixed(5), remaining_base_amount: q8(o.state === 'open' ? o.size - o.filled : 0).toFixed(5), filled_base_amount: o.filled.toFixed(5), filled_quote_amount: s(avgOf(o, this.x.fills) * o.filled) },
+      ...{ time_in_force: { Ioc: 'immediate-or-cancel', Gtc: 'good-till-time', Alo: 'post-only' }[o.tif], reduce_only: o.reduce, trigger_price: s(from?.[1].trigger ?? 0), trigger_status: 'na', status },
+      ...(o.tp || o.sl ? { to_trigger_order_id_0: '71' } : {}),
+    };
+  };
+  private stopRow = (a: Algo): Row => {
+    const [which, leg] = this.legOf(a);
+    return { ...this.bare(a.id, a.cid, a.buy, a.at, a.at), type: `${which === 'tp' ? 'take-profit' : 'stop-loss'}${leg.price ? '-limit' : ''}`, price: s(leg.price || r1(leg.trigger * (a.buy ? 1.1 : 0.9))), initial_base_amount: leg.size.toFixed(5), remaining_base_amount: leg.size.toFixed(5), filled_base_amount: '0.00000', filled_quote_amount: '0', time_in_force: leg.price ? 'good-till-time' : 'immediate-or-cancel', reduce_only: a.reduce, trigger_price: s(leg.trigger), trigger_status: 'mark-price', status: 'pending' };
+  };
+  /** An entry's own TP and SL, that wait for it. */
+  private waiting = (o: Ord): Row[] => (['tp', 'sl'] as const).filter((k) => o[k]).map((which) => ({ ...this.stopRow({ id: `8${o.id.slice(2)}${which === 'tp' ? 0 : 1}`, cid: this.ways.get(o.cid)?.[which] ?? '', side: o.side, buy: !o.buy, reduce: true, tp: null, sl: null, [which]: { trigger: o[which], price: 0, size: 0 }, at: o.at }), trigger_status: 'parent-order', parent_order_id: o.id }));
+  private open = (v: View): Row[] => [...v.orders.flatMap((o) => [this.row(o), ...this.waiting(o)]), ...v.algos.map(this.stopRow)];
+  private trade = (f: Fill): Row => {
+    const [own, other] = f.order.buy ? ['bid', 'ask'] : ['ask', 'bid'];
+    return { trade_id: n(f.id), trade_id_str: f.id, type: 'trade', market_id: 1, market_symbol: 'BTC', size: f.qty.toFixed(5), price: s(f.price), usd_amount: s(f.qty * f.price), [`${own}_id`]: `#${f.order.id}`, [`${own}_id_str`]: f.order.id, [`${own}_client_id`]: n(f.order.cid || 0), [`${own}_client_id_str`]: f.order.cid || '0', [`${own}_account_id`]: 7, [`${other}_account_id`]: 9, is_maker_ask: f.maker !== f.order.buy, timestamp: f.at };
+  };
+
+  // ---- what it tells ----
+
+  order(o: Ord, f?: Fill) {
+    // Cancelled with some of it left, it takes its TP / SL along, whatever it filled; ended by the exchange, only where it filled nothing.
+    if (o.state === 'canceled' && o.why === 'user') o.tp = o.sl = 0;
+    // One that fires at the market is never said to rest.
+    const update = () => (o.tif === 'Ioc' && o.state === 'open' ? null : this.tells('account_all_orders', { account: 7, orders: { 1: [this.row(o), ...(o.state === 'open' ? this.waiting(o) : [])] } }));
+    const fill = () => f && this.tells('account_all', { account: 7, positions: {}, trades: { 1: [this.trade(f)] } });
+    if (this.x.random() < 0.5) update(), fill();
+    else fill(), update();
+  }
+  position() {
+    const positions = { 1: this.posRow(this.now()) };
+    this.tells('account_all', { account: 7, positions, trades: {} });
+    this.tells('account_all_positions', { positions });
+  }
+  wallet() {}
+  algo(a: Algo, how: 'on' | 'off' | 'fired') {
+    if (how === 'fired') return;
+    const over = this.x.pos[a.side].size ? 'canceled' : 'canceled-reduce-only';
+    this.tells('account_all_orders', { account: 7, orders: { 1: [how === 'on' ? this.stopRow(a) : { ...this.stopRow(a), status: over, trigger_status: 'na' }] } });
+  }
+}
+/** Whether an order or a stop of this name was ever there. */
+const taken = (x: Exchange, cid: string): boolean => x.all.some((o) => o.cid === cid) || x.stops.some((a) => a.cid === cid);

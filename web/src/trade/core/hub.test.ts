@@ -14,6 +14,7 @@ import { Clock, Exchange, Luck, Net, put } from '../venues/cex.world.ts';
 import { BYBIT } from './bybit.ts';
 import { compiled, OWN, run } from './checks.ts';
 import { CoreHub, listed } from './hub.ts';
+import { lighter } from './lighter.ts';
 import { FELL } from './module.ts';
 
 const test = (name: string, fn: () => Promise<void> | void) => Deno.test({ name, fn, sanitizeOps: false, sanitizeResources: false });
@@ -227,6 +228,49 @@ test('of Hyperliquid, the actions an order needs are signed as they were read, e
   for (const s of sent) says.push(s.request.payload.nonce), assertEquals([s.method, s.request.type, s.request.payload.action], ['post', 'action', order]);
   assertEquals(new Set(says).size, 5);
   assert(keys.length === 5 && keys.every((k) => k.every((b) => b === 0)), 'each key is wiped once it has signed');
+});
+
+test('of Lighter, the transactions an order needs are signed as they were read; no other, none with more in it, and the pass stays with the host', async () => {
+  const [keys, asked]: [Uint8Array[], any[]] = [[], []];
+  const own = lighter(async () => (req) => (asked.push(req), req.op === 'auth' ? { authToken: 'the pass' } : { txType: 14, txInfo: JSON.stringify({ op: req.op, nonce: req.nonce }) }));
+  const env = { say() {}, secret: async () => (keys.push(new Uint8Array(40).fill(7)), keys.at(-1)!), activity: () => () => {}, auth: () => ({}) };
+  const conn = { hub: { env, network: 'mainnet', name: 'Lighter' }, ref: { id: 'l', accountIndex: 7, apiKeyIndex: 128 } } as never;
+  const refused = async (rows: unknown) => {
+    const text = JSON.stringify(rows);
+    await assertRejects(async () => await own.frame('td1', 'send', text, conn), Error, 'nothing was sent');
+    for (const path of ['/api/v1/sendTx', '/api/v1/sendTxBatch']) await assertRejects(async () => await own.sign(conn, { method: 'POST', path, query: '', body: text, quiet: false } as never), Error, 'nothing was sent');
+  };
+  const o = { market: 1, clientOrder: 103_000_000_000_000, base: 1000, price: 450_000, ask: 0, type: 0, tif: 1, reduce: 0, trigger: 0, expiry: -1 };
+  const order = { op: 'order', order: o, nonce: 5 };
+  const cancel = { op: 'cancel', market: 1, index: '31243722692189773', nonce: 5 };
+  // Money sent off, another key let in, or its secret asked for: whatever name they go by.
+  for (const op of ['withdraw', 'transfer', 'changePubKey', 'auth', 'generate', 'createSubAccount', 'updatePublicPool', 'mintShares', 'constructor', '__proto__', '']) {
+    await refused([{ op, nonce: 5 }]);
+    await refused([{ ...order, op }]);
+    // Nor behind one that is.
+    await refused([order, { op, nonce: 6 }]);
+  }
+  for (const bad of [{ ...order, account: 9 }, { ...order, key: '0x1' }, { op: 'order', nonce: 5 }, { op: 'order', order: { ...o, integrator: 9 }, nonce: 5 }, { op: 'order', order: { ...o, base: '1000' }, nonce: 5 }, { op: 'order', order: { ...o, base: 0.5 }, nonce: 5 }, { op: 'order', order: null, nonce: 5 }, { op: 'grouped', grouping: 3, orders: o, nonce: 5 }, { op: 'grouped', grouping: 3, orders: [o, { ...o, more: 1 }], nonce: 5 }, { ...cancel, index: '1 or 2' }, { ...cancel, index: 5 }, { ...cancel, index: '-1' }, { ...cancel, nonce: '5' }]) await refused([bad]);
+  for (const none of [[], {}, null, order]) await refused(none);
+  for (const [text, says] of [['account_all_orders/8', /does not follow/], ['account_all_orders/7/8', /does not follow/], ['account_all/7', /does not follow/], ['constructor/7', /does not follow/], ['', /does not follow/]] as const) assertMatch((await assertRejects(async () => await own.frame('td1', 'watch', text, conn), Error)).message, says);
+  assertEquals([keys.length, asked.length], [0, 0], 'the key is not even read for one');
+
+  const one = JSON.parse(await own.frame('td1', 'send', JSON.stringify([order]), conn) as string);
+  assertEquals(one, { type: 'jsonapi/sendtx', data: { id: 'td1', tx_type: 14, tx_info: { op: 'order', nonce: 5 } } });
+  const two = JSON.parse(await own.frame('td2', 'send', JSON.stringify([cancel, { ...order, nonce: 6 }]), conn) as string);
+  assertEquals([JSON.parse(two.data.tx_types), JSON.parse(two.data.tx_infos).map((t: string) => JSON.parse(t).nonce)], [[14, 14], [5, 6]]);
+  // Whose it is, and on which network, is said here and nowhere else.
+  assertEquals(asked.map(({ key: _, ...r }) => r), [{ ...order }, cancel, { ...order, nonce: 6 }].map((r) => ({ ...r, chain: 304, account: 7, apiKey: 128 })));
+  const form = await own.sign(conn, { method: 'POST', path: '/api/v1/sendTx', query: '', body: JSON.stringify([order]), quiet: false } as never);
+  assertEquals([form.headers, new URLSearchParams(form.body).get('tx_info')], [{ 'content-type': 'application/x-www-form-urlencoded' }, '{"op":"order","nonce":5}']);
+
+  // One pass for a while: in a read's header, in a private channel's question, and in no public one's.
+  const read = await own.sign(conn, { method: 'GET', path: '/api/v1/accountActiveOrders', query: 'account_index=7', body: '', quiet: true } as never);
+  assertEquals(read, { headers: { authorization: 'the pass' } });
+  assertEquals(JSON.parse(await own.frame('td3', 'watch', 'account_tx/7', conn) as string), { type: 'subscribe', channel: 'account_tx/7', auth: 'the pass' });
+  assertEquals(JSON.parse(await own.frame('td4', 'watch', 'account_all_positions/7', conn) as string), { type: 'subscribe', channel: 'account_all_positions/7' });
+  assertEquals(asked.filter((r) => r.op === 'auth').length, 1);
+  assert(keys.length === 4 && keys.every((k) => k.every((b) => b === 0)), 'each key is wiped once it has signed');
 });
 
 test("a path with an order's id in it is on the list for one id, and for nothing put in its place", () => {

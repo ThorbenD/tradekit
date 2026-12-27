@@ -15,17 +15,15 @@ import { API } from './hyperliquid';
 import { Runner } from './algos';
 import { askHolder, untilAnswered, type Holder } from './holder';
 import * as keys from './keystore';
+import { LIGHTER, lighterGet, lighterSend, type Tx } from './lighter';
+import { loadLighterSigner } from './lighter-signer';
 import { spelt } from './price-text';
 import { isSpot, type AccountRef, type Activity, type FromWorker, type Network, type ToWorker, type Venue } from './protocol';
-import { fromHex, loadSigner, toHex, type Signer } from './signer';
+import { fromHex, loadSigner, toHex } from './signer';
 import type { Conn, Env, Hub } from './venues/common';
 import { keyPair } from './venues/rest';
 import { moduleOf } from './venues/index';
 import { PAPER_REF } from './venues/paper';
-import type { LighterHub } from './venues/lighter';
-
-/** Lighter's addresses, with its module: loaded only for a Lighter account. */
-const lighterApi = async () => (await import('./venues/lighter')).LIGHTER;
 
 const scope = self as unknown as DedicatedWorkerGlobalScope;
 // An account's fills (up to 2000) cross to the page only when they changed: its state goes up to
@@ -43,8 +41,13 @@ let urls = { hyperliquid: '', lighter: '' };
 /** On the order core in Rust, where it runs the exchange. */
 let core = false;
 let auth: Record<string, string> = {};
-let hlSigner: Promise<Signer> | null = null;
-const signer = () => (hlSigner ??= loadSigner(urls.hyperliquid));
+/** Loaded the first time it is needed; one that did not load is tried again the next. */
+function once<T>(load: () => Promise<T>): () => Promise<T> {
+  let it: Promise<T> | undefined;
+  return () => (it ??= load().catch((e) => ((it = undefined), Promise.reject(e))));
+}
+const signer = once(() => loadSigner(urls.hyperliquid));
+const lighterSigner = once(() => loadLighterSigner(urls.lighter));
 
 const hubs = new Map<string, Hub>();
 const conns = new Map<string, Conn>();
@@ -115,7 +118,7 @@ async function hubOf(venue: Venue, network: Network): Promise<Hub> {
   let next = starting.get(key);
   if (!next) {
     next = (async () => {
-      const hub = (await moduleOf(venue, core)).hub(network, env, { hlSigner: signer, lighterSignerUrl: () => urls.lighter });
+      const hub = (await moduleOf(venue, core)).hub(network, env, { hlSigner: signer, lighterSigner });
       try {
         await hub.start();
       } catch (e) {
@@ -186,7 +189,7 @@ async function keep(ref: Omit<AccountRef, 'id' | 'created'>, secret?: Uint8Array
 const isAddress = (v: string) => /^0x[0-9a-f]{40}$/.test(v);
 
 async function lighterMaster(network: Network, owner: string): Promise<number> {
-  const res = await fetch(`${(await lighterApi())[network].http}/api/v1/accountsByL1Address?l1_address=${owner}`);
+  const res = await fetch(`${LIGHTER[network].http}/api/v1/accountsByL1Address?l1_address=${owner}`);
   const r = await res.json();
   if (r.code === 21100 || !r.sub_accounts?.length) throw new Error('No Lighter account for this address yet: deposit on Lighter first');
   const master = (r.sub_accounts as { account_type: number; index: number }[]).find((a) => a.account_type === 0) ?? r.sub_accounts[0];
@@ -268,21 +271,16 @@ async function hlImport(network: Network, owner: string, label: string, keyHex: 
 
 // ---- Lighter's API keys --------------------------------------------------------
 
-const lighterPending = new Map<string, { privateKey: string; publicKey: string; txType: number; txInfo: string }>();
-
-async function lighterHub(network: Network) {
-  return (await hubOf('lighter', network)) as LighterHub;
-}
+const lighterPending = new Map<string, Tx & { privateKey: string; publicKey: string }>();
 
 /** A new API key made here, and its registration signed by it: the owner's wallet signs the message next. */
 async function lighterKey(network: Network, owner: string, accountIndex: number, apiKeyIndex: number) {
-  const hub = await lighterHub(network);
-  const call = await hub.signer();
+  const call = await lighterSigner();
   const k = call({ op: 'generate' });
   if (k.error) throw new Error(k.error);
   const idx = accountIndex > 0 ? accountIndex : await lighterMaster(network, owner);
-  const nonce = (await hub.get(`/api/v1/nextNonce?account_index=${idx}&api_key_index=${apiKeyIndex}`)).nonce;
-  const tx = call({ op: 'changePubKey', key: k.privateKey, chain: (await lighterApi())[network].chain, account: idx, apiKey: apiKeyIndex, nonce, pubKey: k.publicKey });
+  const nonce = (await lighterGet(network, `/api/v1/nextNonce?account_index=${idx}&api_key_index=${apiKeyIndex}`)).nonce;
+  const tx = call({ op: 'changePubKey', key: k.privateKey, chain: LIGHTER[network].chain, account: idx, apiKey: apiKeyIndex, nonce, pubKey: k.publicKey });
   if (tx.error) throw new Error(tx.error);
   lighterPending.set(`${network}:${owner}:${idx}`, { privateKey: k.privateKey, publicKey: k.publicKey, txType: tx.txType, txInfo: tx.txInfo });
   return { messageToSign: tx.messageToSign as string, accountIndex: idx };
@@ -292,16 +290,15 @@ async function lighterRegister(m: Extract<ToWorker, { t: 'lighterRegister' }>): 
   const slot = `${m.network}:${m.owner}:${m.accountIndex}`;
   const p = lighterPending.get(slot);
   if (!p) return 'The API key was not kept: start again';
-  const hub = await lighterHub(m.network);
   const info = JSON.parse(p.txInfo);
   info.L1Sig = m.l1Sig;
-  const sent = await hub.sendTx([{ txType: p.txType, txInfo: JSON.stringify(info) }]);
+  const sent = await lighterSend(m.network, [{ txType: p.txType, txInfo: JSON.stringify(info) }]);
   if (sent.error) return sent.error;
   // Accepted is not yet done: wait until the exchange lists the key.
   const want = p.publicKey.replace(/^0x/, '').toLowerCase();
   const until = Date.now() + 30_000;
   for (;;) {
-    const r = await hub.get(`/api/v1/apikeys?account_index=${m.accountIndex}&api_key_index=${m.apiKeyIndex}`).catch(() => null);
+    const r = await lighterGet(m.network, `/api/v1/apikeys?account_index=${m.accountIndex}&api_key_index=${m.apiKeyIndex}`).catch(() => null);
     if (r?.api_keys?.[0]?.public_key?.toLowerCase() === want) break;
     if (Date.now() > until) return 'Lighter took the key but has not listed it yet: try connecting again in a minute';
     await new Promise((r) => setTimeout(r, 1000));
@@ -317,14 +314,13 @@ async function lighterRegister(m: Extract<ToWorker, { t: 'lighterRegister' }>): 
 
 /** A key made on Lighter's own API page, pasted: kept once the exchange takes an auth token it signed. */
 async function lighterImport(network: Network, owner: string, label: string, keyHex: string, accountIndex: number | undefined, apiKeyIndex: number): Promise<string | null> {
-  const hub = await lighterHub(network);
-  const call = await hub.signer();
+  const call = await lighterSigner();
   const idx = accountIndex && accountIndex > 0 ? accountIndex : await lighterMaster(network, owner);
   const hex = keyHex.trim().startsWith('0x') ? keyHex.trim() : `0x${keyHex.trim()}`;
-  const r = call({ op: 'auth', key: hex, chain: (await lighterApi())[network].chain, account: idx, apiKey: apiKeyIndex, deadline: Math.floor(Date.now() / 1000) + 600 });
+  const r = call({ op: 'auth', key: hex, chain: LIGHTER[network].chain, account: idx, apiKey: apiKeyIndex, deadline: Math.floor(Date.now() / 1000) + 600 });
   if (r.error) return `That is not a Lighter API key: ${r.error}`;
   try {
-    await hub.get(`/api/v1/accountLimits?account_index=${idx}`, r.authToken);
+    await lighterGet(network, `/api/v1/accountLimits?account_index=${idx}`, r.authToken);
   } catch {
     return `That key is not registered at index ${apiKeyIndex} of account ${idx}`;
   }

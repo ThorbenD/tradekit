@@ -8,8 +8,9 @@ mod bitget;
 mod bybit;
 mod gate;
 mod hyperliquid;
+mod lighter;
 
-pub use {bitget::Bitget, bybit::Bybit, gate::Gate, hyperliquid::Hyperliquid};
+pub use {bitget::Bitget, bybit::Bybit, gate::Gate, hyperliquid::Hyperliquid, lighter::Lighter};
 
 /// Any of them by name: for a program that trades on them all.
 pub fn exchange(id: &str) -> Option<Box<dyn Exchange>> {
@@ -18,6 +19,7 @@ pub fn exchange(id: &str) -> Option<Box<dyn Exchange>> {
         "bybit" => Box::new(bybit::Bybit),
         "gate" => Box::new(gate::Gate::default()),
         "hyperliquid" => Box::new(hyperliquid::Hyperliquid),
+        "lighter" => Box::new(lighter::Lighter::default()),
         _ => return None,
     })
 }

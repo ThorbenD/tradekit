@@ -8,13 +8,14 @@
  * training opens with the paper venue alone, none of the exchanges' code.
  */
 import type { AccountRef, Network, Venue } from '../protocol';
+import type { LighterSign } from '../lighter-signer';
 import type { Signer } from '../signer';
 import type { Conn, Env, Hub } from './common';
 
 /** What some venues need from the worker: the signers, loaded once. */
 export interface VenueDeps {
   hlSigner: () => Promise<Signer>;
-  lighterSignerUrl: () => string;
+  lighterSigner: () => Promise<LighterSign>;
 }
 
 export interface VenueModule {
@@ -29,7 +30,7 @@ const LOADERS: Record<Venue, () => Promise<VenueModule>> = {
   },
   lighter: async () => {
     const { LighterConn, LighterHub } = await import('./lighter');
-    return { hub: (n, env, d) => new LighterHub(n, env, d.lighterSignerUrl), conn: (ref, hub) => new LighterConn(ref, hub as InstanceType<typeof LighterHub>) };
+    return { hub: (n, env, d) => new LighterHub(n, env, d.lighterSigner), conn: (ref, hub) => new LighterConn(ref, hub as InstanceType<typeof LighterHub>) };
   },
   bitget: async () => {
     const { BitgetConn, BitgetHub } = await import('./bitget');
@@ -71,6 +72,7 @@ const ON_CORE: Partial<Record<Venue, () => Promise<VenueModule>>> = {
   bybit: async () => (await import('../core/index')).ON_CORE.bybit,
   gate: async () => (await import('../core/index')).ON_CORE.gate,
   hyperliquid: async () => (await import('../core/index')).ON_CORE.hyperliquid,
+  lighter: async () => (await import('../core/index')).ON_CORE.lighter,
 };
 
 const loaded = new Map<Venue, Promise<VenueModule>>();

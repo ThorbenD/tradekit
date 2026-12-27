@@ -18,6 +18,8 @@ const arg = (k: string) => Deno.args.find((a) => a.startsWith(`${k}=`))?.slice(k
 const RUNS = Number(arg('runs') ?? 3);
 const FROM = Number(arg('from') ?? 1);
 const EACH = Number(arg('each') ?? 4);
+/** With perpetuals alone, a coin held one way, and no server in between. */
+const ALONE: Any[] = ['hyperliquid', 'lighter'];
 
 async function run(name: Any, seed: number, nature: Nature): Promise<string[]> {
   const t = await open(name, seed, nature);
@@ -31,7 +33,7 @@ async function run(name: Any, seed: number, nature: Nature): Promise<string[]> {
   const runner = new Runner({ conn: () => c, books: () => hub.books, market: (_: string, coin: string) => hub.markets.get(coin) ?? hub.byCoin.get(coin), want: () => {}, candles: async () => [] }, (m) => m.t === 'algos' && (algos = m.algos));
   try {
     for (let n = 0; n < EACH; n++) {
-      const spot = random() < 0.3 && name !== 'bitunix' && name !== 'hyperliquid';
+      const spot = random() < 0.3 && name !== 'bitunix' && !ALONE.includes(name);
       const buy = spot ? random() < 0.5 : random() < 0.5;
       const coin = spot ? 'BTC/USDT' : t.coin;
       const size = q8(0.02 + Math.floor(random() * 30) / 1000);
@@ -71,7 +73,7 @@ async function run(name: Any, seed: number, nature: Nature): Promise<string[]> {
       if (/running|paused/.test(how)) await t.until(runner.stop(id));
       await clock.advance(rough ? 60_000 : 5_000);
       // Where no server is in between, the network has to let it through again.
-      while (name === 'hyperliquid' && net.blocked) await clock.advance(20_000);
+      while (ALONE.includes(name) && net.blocked) await clock.advance(20_000);
       for (let i = 0; i < 8 && c.unreadUntil; i++) await clock.advance(20_000);
       const mine = x.all.filter((o) => !before.has(o.id));
       const filled = q8(mine.reduce((sum, o) => sum + o.filled, 0));
@@ -105,16 +107,17 @@ const KINDS: [string, Partial<Nature>][] = [
   ['a bad line', ROUGH],
   ['a network that blocks it at times', { ...ROUGH, block: 0.03 }],
 ];
-for (const name of [...NAMES, 'bitget', 'gate', 'hyperliquid'] as Any[]) {
+const ALL: Any[] = [...NAMES, 'bitget', 'gate', ...ALONE];
+for (const name of ALL) {
   // There is no TypeScript of it that these could run on.
-  const here = <T>(does: () => Promise<T>) => (name === 'hyperliquid' ? onCore(true, does) : does());
+  const here = <T>(does: () => Promise<T>) => (ALONE.includes(name) ? onCore(true, does) : does());
   if (arg('only') && arg('only') !== name) continue;
   for (const [what, nature] of KINDS) {
     // Gate's lines have no way round.
     if ((arg('kind') && !what.includes(arg('kind')!)) || (name === 'gate' && nature.block)) continue;
     test(`${name} algos, ${what}: no more than asked, nothing left behind, and it says what it filled`, async () => {
       const all: string[] = [];
-      for (let i = 0; i < RUNS; i++) all.push(...(await here(() => run(name, (FROM + i) * 6151, { ...CALM, ...OWN[name], ...nature, hedge: name !== 'hyperliquid' && (FROM + i) % 2 === 0, usdc: IN_USDC.includes(name) && (FROM + i) % 3 === 0 }))));
+      for (let i = 0; i < RUNS; i++) all.push(...(await here(() => run(name, (FROM + i) * 6151, { ...CALM, ...OWN[name], ...nature, hedge: !ALONE.includes(name) && (FROM + i) % 2 === 0, usdc: IN_USDC.includes(name) && (FROM + i) % 3 === 0 }))));
       if (all.length) throw new Error(`${all.length} problems:\n${all.slice(0, Number(arg('show') ?? 12)).join('\n')}`);
     });
   }

@@ -3,12 +3,14 @@ import bitget from '../../wasm/order/order-bitget.wasm?url';
 import bybit from '../../wasm/order/order-bybit.wasm?url';
 import gate from '../../wasm/order/order-gate.wasm?url';
 import hl from '../../wasm/order/order-hyperliquid.wasm?url';
+import lt from '../../wasm/order/order-lighter.wasm?url';
 import type { VenueDeps, VenueModule } from '../venues/index';
 import { BITGET } from './bitget';
 import { BYBIT } from './bybit';
 import { GATE } from './gate';
 import { CoreConn, CoreHub, type Exchange } from './hub';
 import { hyperliquid } from './hyperliquid';
+import { lighter } from './lighter';
 import { compiled } from './module';
 
 function on(url: string, own: (deps: VenueDeps) => Exchange): VenueModule {
@@ -17,4 +19,4 @@ function on(url: string, own: (deps: VenueDeps) => Exchange): VenueModule {
   return { hub: (network, env, deps) => new CoreHub(own(deps), network, env, load), conn: (ref, hub) => new CoreConn(ref, hub as CoreHub) };
 }
 
-export const ON_CORE = { bitget: on(bitget, () => BITGET), bybit: on(bybit, () => BYBIT), gate: on(gate, () => GATE), hyperliquid: on(hl, (d) => hyperliquid(d.hlSigner)) };
+export const ON_CORE = { bitget: on(bitget, () => BITGET), bybit: on(bybit, () => BYBIT), gate: on(gate, () => GATE), hyperliquid: on(hl, (d) => hyperliquid(d.hlSigner)), lighter: on(lt, (d) => lighter(d.lighterSigner)) };

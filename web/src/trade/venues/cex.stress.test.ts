@@ -56,7 +56,7 @@ function mirror({ c, x, coin }: Trip): string[] {
 /** A side's whole-position TP and SL as the exchange holds them. */
 const fullOf = (x: Exchange, side: Side) => {
   const of = (k: 'tp' | 'sl') => [...x.algos.values()].filter((a) => a.reduce && a.side === side && a[k] && isWhole(a));
-  return { tp: of('tp')[0]?.tp?.trigger ?? null, sl: of('sl')[0]?.sl?.trigger ?? null, most: Math.max(of('tp').length, of('sl').length) };
+  return { tp: of('tp')[0]?.tp?.trigger ?? null, sl: of('sl')[0]?.sl?.trigger ?? null, most: Math.max(...(['tp', 'sl'] as const).map((k) => of(k).filter((a) => !a.entry).length)) };
 };
 
 /** A refusal that is the right answer to what was asked. */
@@ -83,7 +83,7 @@ async function run(name: Any, seed: number, nature: Nature, steps: number, each:
     /** Entries filled in part: one that goes leaves its own TP / SL on the position, as the exchange has it. */
     const leaving = () => [...x.orders.values()].filter((y) => y.filled > 0 && (y.tp || y.sl)).map((y) => ({ ...y }));
     /** One thing a trader does: what, and its answer to come. */
-    const act = (): { what: string; no: Promise<string | null>; kept?: { side: Side; tp: number | null; sl: number | null }; untouched?: Side; kill?: boolean; left?: ReturnType<typeof leaving> } | null => {
+    const act = (): { what: string; no: Promise<string | null>; sets?: { side: Side; at: number; tp: number | null; sl: number | null }; kept?: { side: Side; tp: number | null; sl: number | null }; untouched?: Side; kill?: boolean; left?: ReturnType<typeof leaving> } | null => {
       const kind = pick(kinds);
       const was = { long: fullOf(x, 'long'), short: fullOf(x, 'short') };
       // Two that came in one moment in one order, whichever way the list has them.
@@ -115,7 +115,7 @@ async function run(name: Any, seed: number, nature: Nature, steps: number, each:
         const long = side === 'long';
         const tp = random() < 0.7 ? away(long) : null;
         const sl = tp === null || random() < 0.6 ? away(!long) : null;
-        return { what: `${side} exits tp ${tp} sl ${sl}`, no: c.exits(coin, tp, sl), kept: { side, tp: tp ?? was[side].tp, sl: sl ?? was[side].sl } };
+        return { what: `${side} exits tp ${tp} sl ${sl}`, no: c.exits(coin, tp, sl), sets: { side, at: clock.now, tp, sl }, kept: { side, tp: tp ?? was[side].tp, sl: sl ?? was[side].sl } };
       }
       if (kind === 'part' && sides().length) {
         const side = pick(sides());
@@ -217,6 +217,8 @@ async function run(name: Any, seed: number, nature: Nature, steps: number, each:
       // A read that never came is asked for again, for as long as it takes: it is not lost while tradoor knows of it.
       for (let i = 0; i < 8 && (c.unreadUntil || c.reading || c.spot?.reading); i++) await clock.advance(20_000);
       const no = said.find((v) => v) ?? null;
+      // One set for the position takes the place of all it had, an entry's too: not of one that came only as it was set.
+      acts.forEach(({ sets: s }, i) => s && said[i] === null && x.algos.forEach((a) => a.side === s.side && a.at < s.at - 2_000 && ((s.tp !== null && a.tp) || (s.sl !== null && a.sl)) && (a.entry = false)));
       const where = `${name} seed ${seed}${nature.hedge ? ' hedge' : ''} step ${step}${what}${no ? ` → "${said.filter(Boolean).join('" "')}"` : ''}`;
       const came = () => `\n    ${x.log.slice(Number(arg("log") ?? (rough ? -14 : -8))).join(' | ')}${arg('wrote') ? `\n      ${net.wrote.slice(-Number(arg('wrote'))).join('\n      ')}` : ''}`;
       const tell = (s: string) => problems.push(`${where}: ${s}${came()}`);
@@ -250,7 +252,7 @@ async function run(name: Any, seed: number, nature: Nature, steps: number, each:
       if (a.kept && !no && !two && x.pos[a.kept.side].size > 0) {
         const now = fullOf(x, a.kept.side);
         // One as large as the position does as well, where the exchange refused one for all of it.
-        const is = (k: 'tp' | 'sl', at: number | null) => at === null || now[k] === at || (nature.refuse > 0 && [...x.algos.values()].some((o) => o.reduce && o.side === a.kept!.side && o[k]?.trigger === at && o[k]!.size >= x.pos[o.side].size));
+        const is = (k: 'tp' | 'sl', at: number | null) => at === null || now[k] === at || [...x.algos.values()].some((o) => o.entry && o.side === a.kept!.side && o[k]) || (nature.refuse > 0 && [...x.algos.values()].some((o) => o.reduce && o.side === a.kept!.side && o[k]?.trigger === at && o[k]!.size >= x.pos[o.side].size));
         if (!is('tp', a.kept.tp) || !is('sl', a.kept.sl)) tell(`the ${a.kept.side}'s TP / SL should be ${a.kept.tp}/${a.kept.sl}, the exchange has ${now.tp}/${now.sl}, nothing said`);
       }
       // Not closed, or not all of it, for whatever reason: its TP / SL stay on what is left, and that is said.
@@ -293,9 +295,9 @@ const KINDS: [string, Partial<Nature>][] = [
 /** Those with a pretend exchange that knows all of this. */
 const SHARED: Any[] = NAMES.filter((name) => name in DIALECTS);
 /** Written anew in the core, not from cex.ts: its random orders run there, and there is no other version to hold it against. */
-const CORE_ONLY: Any[] = ['bitget', 'gate', 'hyperliquid'];
+const CORE_ONLY: Any[] = ['bitget', 'gate', 'hyperliquid', 'lighter'];
 /** Its own way: a coin held one way alone, no server in between, and any number of TP / SL for a whole position. */
-const ALONE: Any[] = ['hyperliquid'];
+const ALONE: Any[] = ['hyperliquid', 'lighter'];
 for (const name of [...SHARED, ...CORE_ONLY]) {
   const here = <T>(does: () => Promise<T>) => (CORE_ONLY.includes(name) ? onCore(true, does) : does());
   if (arg('only') && arg('only') !== name) continue;

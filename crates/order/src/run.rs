@@ -121,7 +121,10 @@ struct Knock {
 
 impl Wake for Knock {
     fn wake(self: Arc<Self>) {
-        if let Ok(mut q) = self.queue.lock() {
+        // Once is enough, however many of what it waits for are over.
+        if let Ok(mut q) = self.queue.lock()
+            && !q.contains(&self.task)
+        {
             q.push(self.task);
         }
     }
@@ -323,12 +326,15 @@ impl Over {
     }
 
     pub fn came(&self) -> impl Future<Output = ()> + use<> {
-        let over = self.clone();
+        let (over, mut waits) = (self.clone(), false);
         poll_fn(move |cx| {
             if over.0.0.get() {
                 return Poll::Ready(());
             }
-            over.0.1.borrow_mut().push(cx.waker().clone());
+            // Its task may be looked at many times before that.
+            if !std::mem::replace(&mut waits, true) {
+                over.0.1.borrow_mut().push(cx.waker().clone());
+            }
             Poll::Pending
         })
     }
@@ -465,6 +471,33 @@ mod tests {
             run.turn();
         }
         assert_eq!(said(&run), ["a on", "c on", "a off", "b on", "c off", "b off", "d on", "d off"]);
+    }
+
+    /// Many of one task wait for each piece of news: it is looked at once for each, not once for all who wait.
+    #[test]
+    fn news_to_many_is_looked_at_once() {
+        let run = Run::new(1);
+        let (looks, news) = (Rc::new(Cell::new(0)), Rc::new(RefCell::new(Vec::<Over>::new())));
+        let (l, n) = (looks.clone(), news.clone());
+        run.spawn(async move {
+            let waits = |_| -> Soon<'_, ()> {
+                Box::pin(async {
+                    for _ in 0..50 {
+                        let over = Over::default();
+                        n.borrow_mut().push(over.clone());
+                        over.came().await;
+                        l.set(l.get() + 1);
+                    }
+                })
+            };
+            all((0..20).map(waits).collect()).await;
+        });
+        for _ in 0..50 {
+            run.turn();
+            news.take().iter().for_each(Over::set);
+        }
+        run.turn();
+        assert_eq!((looks.get(), news.borrow().len()), (1000, 0));
     }
 
     #[test]

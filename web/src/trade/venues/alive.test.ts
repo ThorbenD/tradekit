@@ -136,7 +136,7 @@ const HUBS: [string, () => any, (m: string) => unknown][] = [
   ['Gate', () => new GateHub('mainnet', env), (m) => (m.includes('futures.ping') ? { channel: 'futures.pong' } : undefined)],
   ["Gate's spot", () => { const h = new GateHub('mainnet', env) as any; h.spot.followed = new Set(['BTC']); h.spot.books = h.books; return h.spot; }, (m) => (m.includes('spot.ping') ? { channel: 'spot.pong' } : undefined)],
   ['Hyperliquid', () => new HlHub('mainnet', env, async () => null as never), (m) => (m.includes('"ping"') ? { channel: 'pong' } : undefined)],
-  ['Lighter', () => new LighterHub('mainnet', env, () => ''), (m) => (m.includes('"ping"') ? { type: 'pong' } : undefined)],
+  ['Lighter', () => new LighterHub('mainnet', env, async () => () => ({})), (m) => (m.includes('"ping"') ? { type: 'pong' } : undefined)],
 ];
 for (const [name, make, answer] of HUBS)
   test(`${name}: prices from a dead line are dropped and a new one opened; a live one stays`, async () => {

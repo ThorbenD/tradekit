@@ -6,17 +6,18 @@ import { venue, type Name } from './cex.harness.ts';
 import { BitgetConn, BitgetHub } from './bitget.ts';
 import { DIALECTS } from './cex.dialects.ts';
 import { GateConn, GateHub } from './gate.ts';
-import { Bitget, Gate, Hyperliquid, Q } from './own.dialects.ts';
+import { Bitget, Gate, Hyperliquid, Lighter, Q } from './own.dialects.ts';
 import { Clock, Exchange, Luck, Net, put, q8, SIDES, type Nature, type Side } from './cex.world.ts';
 
 /** Those of `cex.ts`, and those with a connection of their own. */
-export type Any = Name | 'bitget' | 'gate' | 'hyperliquid';
+export type Any = Name | 'bitget' | 'gate' | 'hyperliquid' | 'lighter';
 
 /** What is each exchange's own. */
 export const OWN: Record<Any, Partial<Nature>> = {
   bitget: { lag: 600 },
   gate: { lag: 600 },
   hyperliquid: { lag: 400, keepsId: true },
+  lighter: { lag: 800, keepsId: true },
   // Nothing says which of the two it does.
   binance: { stays: true },
   bybit: { keepsId: true },
@@ -41,6 +42,13 @@ const GT_SPOT = { id: 'BTC_USDT', base: 'BTC', quote: 'USDT', trade_status: 'tra
 
 /** Hyperliquid's. */
 const HL_PERP = { name: 'BTC', szDecimals: 5, maxLeverage: 40 };
+
+/** Lighter's. */
+const LT_PERP = { symbol: 'BTC', market_id: 1, market_type: 'perp', status: 'active', min_base_amount: '0.00020', min_quote_amount: '10.000000', size_decimals: 5, price_decimals: 1, default_initial_margin_fraction: 500, min_initial_margin_fraction: 200, maintenance_margin_fraction: 120, market_config: { market_margin_mode: 0 } };
+
+/** The two that sign with a key of their own, on the core alone. */
+const signed = (name: 'hyperliquid' | 'lighter', env: any) =>
+  coreVenue(name, 'mainnet', env, [name === 'lighter' ? LT_PERP : HL_PERP], [], { id: 'acct', venue: name, network: 'mainnet', owner: '0xabc', label: `${name} 1`, mode: 'trade', agent: '0xagent', validUntil: 0, created: 0, ...(name === 'lighter' ? { accountIndex: 7, apiKeyIndex: 128 } : {}) });
 
 /** Bitget's or Gate's hub with its markets listed, nothing opened, and an account on it. */
 function own(name: 'bitget' | 'gate', env: any): { hub: any; conn: () => any } {
@@ -78,7 +86,7 @@ export async function open(name: Any, seed: number, nature: Nature): Promise<Tri
   const clock = new Clock();
   const x = new Exchange(clock, nature, new Luck(seed));
   const net = new Net(clock, x);
-  net.dialect = new { ...DIALECTS, bitget: Bitget, gate: Gate, hyperliquid: Hyperliquid }[name](x, net);
+  net.dialect = new { ...DIALECTS, bitget: Bitget, gate: Gate, hyperliquid: Hyperliquid, lighter: Lighter }[name](x, net);
   const undo = put(clock, net);
   const problems: string[] = [];
   /** What the exchange undid after taking it, as the person is told. */
@@ -94,7 +102,7 @@ export async function open(name: Any, seed: number, nature: Nature): Promise<Tri
   };
   /** With an account of its own, not `cex.ts`'s nor the core's. */
   const older = (name === 'bitget' || name === 'gate') && !onCore(name);
-  const { hub, conn } = name === 'hyperliquid' ? coreVenue(name, 'mainnet', env, [HL_PERP], [], { id: 'acct', venue: name, network: 'mainnet', owner: '0xabc', label: 'Hyperliquid 1', mode: 'trade', agent: '0xagent', validUntil: 0, created: 0 }) : name === 'bitget' || name === 'gate' ? own(name, env) : venue(name, env, IN_USDC.includes(name));
+  const { hub, conn } = name === 'hyperliquid' || name === 'lighter' ? signed(name, env) : name === 'bitget' || name === 'gate' ? own(name, env) : venue(name, env, IN_USDC.includes(name));
   const coin = nature.usdc ? 'BTC-USDC' : 'BTC';
   const c = conn();
 
@@ -193,7 +201,9 @@ export async function open(name: Any, seed: number, nature: Nature): Promise<Tri
       const there = x.all.find((o) => o.cid === id);
       const taken = no === null || /^The entry filled/.test(no);
       if (taken && !there) problems.push(`${time()}: said to be taken, and the exchange never had it: ${what}`);
-      if (!taken && !unanswered(no!) && there && there.why !== 'cross') problems.push(`${time()}: refused ("${no}"), and the exchange has it: ${what}`);
+      // Lighter takes one that finds nothing to fill at once, and is done with it: that is a refusal as much.
+      const nothing = there?.why === 'cross' || (name === 'lighter' && there?.state === 'canceled' && !there.filled);
+      if (!taken && !unanswered(no!) && there && !nothing) problems.push(`${time()}: refused ("${no}"), and the exchange has it: ${what}`);
     };
     if (onCore(name)) hub.onSent = (id: string, no: string | null) => told(id, no, id);
     else c.send = async (asks: any[]) => {

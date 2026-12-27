@@ -34,6 +34,11 @@ path = "modules/hyperliquid.rs"
 crate-type = ["cdylib"]
 
 [[example]]
+name = "order-lighter"
+path = "modules/lighter.rs"
+crate-type = ["cdylib"]
+
+[[example]]
 name = "order-checks"
 path = "modules/checks.rs"
 crate-type = ["cdylib"]
