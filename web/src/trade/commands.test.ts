@@ -61,6 +61,12 @@ Deno.test('stops, closes, cancels, leverage and moves', () => {
   const c = one('close btc 50%');
   assert(c.kind === 'close' && !c.buy && c.size === 0.2);
   assertEquals(one('close').kind, 'flatten');
+  const r = one('reverse');
+  assert(r.kind === 'reverse' && !r.req.buy && r.req.coin === 'BTC', 'closed and opened by itself, never one order of double the size');
+  const w = one('when btc > 70000: reverse');
+  assert(w.kind === 'algo' && w.spec.kind === 'when' && w.spec.then.kind === 'order' && w.spec.then.req.size === 0.8 && !w.spec.then.req.buy, 'a condition sends one order');
+  const apart = read('when btc > 70000: reverse', { ...ctx, twoSided: () => true });
+  assert('error' in apart && /a condition cannot reverse one/.test(apart.error));
   const e = one('tp 62000 sl 2%');
   assert(e.kind === 'exits' && e.tp === 62_000);
   assertAlmostEquals(e.sl!, 59_000 * 0.98, 1e-6);

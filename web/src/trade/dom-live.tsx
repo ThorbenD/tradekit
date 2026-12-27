@@ -16,7 +16,7 @@ import { readJson, writePref } from '../lib/prefs';
 import { toast } from '../lib/toasts';
 import type { DomTrade } from '../panels/DomTrade';
 import type { Order, Position } from '../training/model';
-import { cancel, coinOfMarket, exits, flatten, follow, move, order, placeOf, resume, trade } from './client';
+import { cancel, coinOfMarket, exits, flatten, follow, move, order, placeOf, resume, reverse, trade } from './client';
 import { coins, price, usd } from './format';
 import { heldDecimals, baseOf, isExit, VENUE_INFO, VENUE_LIST, type Venue } from './protocol';
 import { tl } from '../lib/i18n';
@@ -125,7 +125,7 @@ export function liveDomTrade(market: Accessor<string>, panelId: string, bound: {
               data-tip="Close it and open as much the other way, at the market"
               onClick={() => {
                 const p = pos();
-                if (p) void act(() => order(id(), { coin: p.coin, buy: p.size < 0, size: Math.abs(p.size) * 2, kind: 'market' }));
+                if (p) void act(() => reverse(account()!, p.coin, p.size > 0));
               }}
             >
               {tl('Reverse')}

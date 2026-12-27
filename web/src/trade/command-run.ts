@@ -7,7 +7,7 @@ import { parseMarket } from '../lib/markets';
 import { readJson, writePref } from '../lib/prefs';
 import { toast } from '../lib/toasts';
 import { focusedPanel, marketOf, targetChart } from '../workspace/store';
-import { cancel, coinOfMarket, exits, flatten, follow, leverage, move, order, pickedAccount, placeOf, runAlgo, spotMarket, spotRead, start, trade } from './client';
+import { cancel, coinOfMarket, exits, flatten, follow, leverage, move, order, pickedAccount, placeOf, reverse, runAlgo, spotMarket, spotRead, start, trade } from './client';
 import { aliases, define, expand, read, TRADING_WORDS, type Action, type Ctx } from './commands';
 import './trade.css';
 
@@ -27,6 +27,7 @@ export function context(): Ctx {
     markets: (a) => trade.markets()[placeOf(a)],
     book: (a, coin) => trade.books()[placeOf(a)]?.[coin],
     position: (a, coin) => trade.states()[a.id]?.positions.find((p) => p.coin === coin && p.size !== 0),
+    twoSided: (a) => !!trade.states()[a.id]?.twoSided,
     orders: (a) => trade.states()[a.id]?.orders ?? [],
     maxSize: (a, coin, buy) => {
       const d = trade.states()[a.id]?.assetData[coin];
@@ -81,6 +82,8 @@ async function perform(a: Action): Promise<string | null> {
       return order(a.account.id, a.req);
     case 'algo':
       return runAlgo(a.spec);
+    case 'reverse':
+      return reverse(a.account, a.req.coin, !a.req.buy);
     case 'flatten':
       return flatten(a.account.id, a.coin, a.long);
     case 'close':

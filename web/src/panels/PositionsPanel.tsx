@@ -11,7 +11,7 @@ import { Portal } from 'solid-js/web';
 import { formatClock, formatDateTime } from '../lib/timezone';
 import { readJson, writePref } from '../lib/prefs';
 import { toast } from '../lib/toasts';
-import { cancel, closePrefs, liqOf, flatten, fundingHistory, history, isRead, mmrFor, openAccounts, order, placeOf, protectPrefs, trade, whyUnread } from '../trade/client';
+import { cancel, closePrefs, liqOf, flatten, fundingHistory, history, isRead, mmrFor, openAccounts, order, placeOf, protectPrefs, reverse, trade, whyUnread } from '../trade/client';
 import { distance, exitPnl, markOf } from '../trade/liq';
 import { MMR_BAD, MMR_WARN, mmrText } from '../trade/mmr';
 import { waitingExits } from '../trade/waiting-exits';
@@ -26,6 +26,7 @@ import { Amount } from '../trade/Amount';
 import { AlgoList } from '../trade/AlgoForm';
 import { KillAsk } from '../trade/KillAsk';
 import { Icon } from '../lib/icons';
+import { closedAnyway } from '../trade/reverse';
 import { CloseDialog, TpslDialog, type Anchor } from '../trade/PositionDialogs';
 import { AccountPicker, chartMarket, isTrainingPanel, Unread, useAccount, venueMarket, venueProduct } from './TradePanel';
 import { lastOf, watchDay } from '../lib/day-feed';
@@ -668,11 +669,12 @@ function PositionRow(props: { a: AccountRef; p: Position; many: boolean }) {
   const [busy, setBusy] = createSignal(false);
   const [card, setCard] = createSignal(false);
   /** Close at the market, waiting on a yes when asked to (Close by… has its own dialog). */
-  const [asking, setAsking] = createSignal<number | null>(null);
-  const want = (f: number) => {
+  const [asking, setAsking] = createSignal<number | 'reverse' | null>(null);
+  const want = (f: number | 'reverse') => {
     if (closePrefs().confirm) setAsking(f);
-    else void close(f);
+    else void go(f);
   };
+  const go = (f: number | 'reverse') => (f === 'reverse' ? turn() : close(f));
   const close = async (f: number) => {
     setAsking(null);
     setBusy(true);
@@ -680,6 +682,15 @@ function PositionRow(props: { a: AccountRef; p: Position; many: boolean }) {
     setBusy(false);
     // Refused, it says so where it was asked: the row alone would look as if nothing happened.
     if (no) toast({ tone: 'warn', title: no.startsWith(LEFT) ? tlf('{0} closed', p().coin) : tlf('{0} not closed', p().coin), body: no }, 10_000);
+  };
+  /** Closed, and as much opened the other way. The row goes with its position: its coin is kept for what is said after. */
+  const turn = async () => {
+    const { coin, size } = p();
+    setAsking(null);
+    setBusy(true);
+    const no = await reverse(a(), coin, size > 0);
+    setBusy(false);
+    if (no) toast({ tone: 'warn', title: closedAnyway(no) ? tlf('{0} closed', coin) : tlf('{0} not reversed', coin), body: no }, 10_000);
   };
   return (
     // A click anywhere on the row but its buttons shows its coin on the chart, its own exchange's; a finger on what has a tip shows that.
@@ -745,7 +756,7 @@ function PositionRow(props: { a: AccountRef; p: Position; many: boolean }) {
       </td>
       <td class="om-acts">
         <button class="tb" data-tip="A picture of the position, to share" onClick={() => setCard(true)}>
-          {tl('Share')}
+          <span>{tl('Share')}</span>
         </button>
         <Show when={card()}>
           <Portal>
@@ -757,14 +768,17 @@ function PositionRow(props: { a: AccountRef; p: Position; many: boolean }) {
             when={asking()}
             fallback={
               <span class="om-parts-wrap">
+                <button class="tb" disabled={busy()} data-tip="Close it and open as much the other way, at the market" onClick={() => want('reverse')}>
+                  <span>{tl('Reverse')}</span>
+                </button>
                 <button class="tb om-part-btn" classList={{ on: !!closing() }} disabled={busy()} data-tip="Close all or part of it, at the market or a limit price" onClick={(e) => setClosing(closing() ? null : anchor(e.currentTarget))}>
-                  {tl('Close by…')}
+                  <span>{tl('Close by…')}</span>
                 </button>
                 <Show when={closing()}>
                   {(at) => <CloseDialog a={a()} p={p()} mark={mark(a(), p().coin) ?? 0} liq={liqOf(a(), p())} dec={dec(a(), p().coin)} at={at()} onClose={() => setClosing(null)} />}
                 </Show>
                 <button class="tb om-close-btn" disabled={busy()} data-tip="Close at the market, and cancel this coin's orders" onClick={() => want(1)}>
-                  {tlx('position', 'Close')}
+                  <span>{tlx('position', 'Close')}</span>
                 </button>
               </span>
             }
@@ -772,13 +786,17 @@ function PositionRow(props: { a: AccountRef; p: Position; many: boolean }) {
             {(f) => (
               <span class="om-ask">
                 <span>
-                  {f() >= 1 ? tlf('Close all of {0}?', p().coin) : tlf('Close {0}% of {1}?', Math.round(f() * 100), p().coin)}
+                  {f() === 'reverse'
+                    ? tlf(p().size > 0 ? 'Close the {0} long, open as much short?' : 'Close the {0} short, open as much long?', p().coin)
+                    : Number(f()) >= 1
+                      ? tlf('Close all of {0}?', p().coin)
+                      : tlf('Close {0}% of {1}?', Math.round(Number(f()) * 100), p().coin)}
                 </span>
-                <button class="tb om-yes" disabled={busy()} onClick={() => void close(f())}>
-                  {tl('Yes')}
+                <button class="tb om-yes" disabled={busy()} onClick={() => void go(f())}>
+                  <span>{tl('Yes')}</span>
                 </button>
                 <button class="tb" onClick={() => setAsking(null)}>
-                  {tl('No')}
+                  <span>{tl('No')}</span>
                 </button>
               </span>
             )}

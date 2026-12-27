@@ -28,6 +28,8 @@ import { coinOfMarket, spotOfMarket } from './names';
 import { createPicks } from './picks';
 import { liqIn } from './liq';
 import { mmrOf, type Mmr } from './mmr';
+import { turnRound } from './reverse';
+import { HALTED } from './venues/common';
 import type { ProtectRules } from './protector';
 import { DEFAULT_GUARDS, isSpot, isUsdc, PAPER_ID, spotOn, spotPair, VENUE_INFO, type AccountRef, type AccountState, type Activity, type AlgoSpec, type AlgoState, type Books, type FromWorker, type FundingPay, type Guards, type Link, type MarketInfo, type Network, type OpenOrder, type OrderRequest, type PastOrder, type Position, type ProtectAsk, type ToWorker, type VaultState, type Venue } from './protocol';
 import { personalSign, signTyped, walletAccount, walletById, walletError } from './wallet';
@@ -332,7 +334,19 @@ export const addMargin = (account: string, coin: string, usd: number) => err(ask
  * One account's coin, one account, or with `account` null the kill switch: every account.
  * `long`: the side to close where a coin is held both ways (hedge mode); without it, both.
  */
-export const flatten = (account: string | null, coin: string | null, long?: boolean) => err(ask((id) => ({ t: 'flatten', id, account, coin, long, guards: guards() })));
+export const flatten = (account: string | null, coin: string | null, long?: boolean) => (coin === null && kills++, err(ask((id) => ({ t: 'flatten', id, account, coin, long, guards: guards() }))));
+/** Kill switches pressed so far: a reverse under way opens nothing after one. */
+let kills = 0;
+/** A coin's long or short closed, and as much opened the other way, at the market (reverse.ts); why not, or null. */
+export const reverse = (a: AccountRef, coin: string, long: boolean): Promise<string | null> => {
+  const before = kills;
+  return turnRound(
+    states()[a.id]?.positions.find((p) => p.coin === coin && (long ? p.size > 0 : p.size < 0)),
+    { market: markets()[placeOf(a)]?.get(coin), book: books()[placeOf(a)]?.[coin], guards: guardsFor(a) },
+    () => flatten(a.id, coin, long),
+    (req) => (kills === before ? order(a.id, req) : Promise.resolve(HALTED)),
+  );
+};
 /** Starts an algorithm; the reason it may not, or null. */
 export const runAlgo = (spec: AlgoSpec) => err(ask((id) => ({ t: 'algo', id, spec, guards: guards() })));
 /** How the accounts on the order core are protected from liquidation: it does that itself. */

@@ -31,6 +31,8 @@ export interface Ctx {
   markets(a: AccountRef): Map<string, MarketInfo> | undefined;
   book(a: AccountRef, coin: string): { bid: number; ask: number } | undefined;
   position(a: AccountRef, coin: string): Position | undefined;
+  /** Whether it holds a long and a short of one coin apart. */
+  twoSided?(a: AccountRef): boolean;
   orders(a: AccountRef): OpenOrder[];
   maxSize(a: AccountRef, coin: string, buy: boolean): number;
   /** The focused panel's market, for the coin. */
@@ -41,6 +43,8 @@ export interface Ctx {
 
 export type Action =
   | { kind: 'order'; account: AccountRef; req: Omit<OrderRequest, 'guards'>; worth: number }
+  /** `req`: the one order that does it where an account keeps one position a coin, for a condition, which sends one. */
+  | { kind: 'reverse'; account: AccountRef; req: Omit<OrderRequest, 'guards'>; worth: number }
   | { kind: 'algo'; account: AccountRef; spec: AlgoSpec; worth: number }
   | { kind: 'flatten'; account: AccountRef; coin: string | null; long?: boolean }
   | { kind: 'close'; account: AccountRef; coin: string; fraction: number; buy: boolean; size: number }
@@ -219,7 +223,9 @@ function readOne(raw: string, ctx: Ctx): Read {
   if (cond) {
     const inner = readOne(cond[4]!, ctx);
     if ('error' in inner) return inner;
-    const act = inner.actions[0];
+    const does = inner.actions[0];
+    if (does?.kind === 'reverse' && ctx.twoSided?.(does.account)) return { error: 'This account holds a long and a short of a coin apart: a condition cannot reverse one' };
+    const act = does?.kind === 'reverse' ? { ...does, kind: 'order' as const } : does;
     if (inner.actions.length !== 1 || !act || (act.kind !== 'order' && act.kind !== 'algo') || (act.kind === 'algo' && act.spec.kind === 'when')) return { error: 'After the colon: one order or one algorithm' };
     const text = cond[2] ?? `time ${cond[3]}`;
     const join: 'and' | 'or' = /\s+or\s+/i.test(text) ? 'or' : 'and';
@@ -363,7 +369,7 @@ function readOne(raw: string, ctx: Ctx): Read {
       const p = ctx.position(a, coin!);
       if (!p) return { error: `No ${coin} position to reverse${where}` };
       const ref = book ? (p.size < 0 ? book.ask : book.bid) : p.entry;
-      return { actions: [{ kind: 'order', account: a, req: { coin: coin!, buy: p.size < 0, size: Math.abs(p.size) * 2, kind: 'market' }, worth: Math.abs(p.size) * 2 * ref }], label: `Reverse the ${coin} ${p.size > 0 ? 'long into a short' : 'short into a long'}: ${fmt(Math.abs(p.size) * 2)} ${coin} at the market${where}` };
+      return { actions: [{ kind: 'reverse', account: a, req: { coin: coin!, buy: p.size < 0, size: Math.abs(p.size) * 2, kind: 'market' }, worth: Math.abs(p.size) * 2 * ref }], label: `Reverse the ${coin} ${p.size > 0 ? 'long into a short' : 'short into a long'}: ${fmt(Math.abs(p.size))} ${coin} closed, and as much opened, at the market${where}` };
     }
     case 'cancel': {
       const all = words[1] === 'all' || !coin;
