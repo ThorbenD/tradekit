@@ -55,9 +55,8 @@ Deno.test('swing board: a daily chart over its flow and positioning, a 4h chart 
   const [daily, four] = chartsOf('swing-btc');
   assertEquals(chartsOf('swing-btc').map((c) => c.timeframe), ['1d', '4h']);
   assert(chartsOf('swing-btc').every((c) => c.link === BOARD_LINK), 'one ticker for the board');
-  for (const s of [`oi:${VELO8_OI}`, 'fx-tradoor.velofunding:1:1:1:1:1:1:1:1:1:1', 'fx-tradoor.wavetrendmtf', 'vpvr:800:70:24', 'vwaplevels', 'liqmap:5']) assert(studies(daily!).includes(s), `daily holds ${s}`);
-  assert(!hidden(daily!).includes('ema200'), 'the 200 EMA shows');
-  for (const s of ['supertrend:10:3', 'fx-tradoor.velopremium', 'fx-tradoor.veloliquidations', 'fx-tradoor.wavetrendmtf', 'rsi:14', 'macd:12:26:9']) assert(studies(four!).includes(s), `4h holds ${s}`);
+  for (const s of [`oi:${VELO8_OI}`, 'fx-tradoor.velofunding:1:1:1:1:1:1:1:1:1:1', 'fx-tradoor.wavetrendmtf', 'vpvr:800:70:24', 'vwaplevels:6', 'liqmap:5', 'ema:200']) assert(studies(daily!).includes(s), `daily holds ${s}`);
+  for (const s of ['ema:200', 'supertrend:10:3', 'fx-tradoor.velopremium', 'fx-tradoor.veloliquidations', 'fx-tradoor.wavetrendmtf', 'rsi:14', 'macd:12:26:9']) assert(studies(four!).includes(s), `4h holds ${s}`);
   assert(hidden(four!).includes('macd:12:26:9'), 'MACD there, hidden');
   assertEquals([daily!.legendShut, four!.legendShut], [false, true]);
 });
@@ -69,7 +68,7 @@ Deno.test('day board: a 15m chart with the heatmap, a 5m footprint and a 1h char
   assertEquals(main.heat, true);
   for (const s of ['sessions', 'svp:1', 'vwap:0:1:2', 'liqmap:1', `oi:${VELO8_OI}`, 'fx-tradoor.velofunding', 'fx-tradoor.velopremium', 'fx-tradoor.veloliquidations', 'fx-tradoor.wavetrendmtf']) assert(studies(main).includes(s), `15m holds ${s}`);
   assertEquals([footprint.footprint, footprint.footprintProfile, footprint.footprintValueArea], [true, true, true]);
-  assert(studies(hour).includes('supertrend:10:3') && !hidden(hour).includes('ema200'), '1h: SuperTrend and the 200 EMA');
+  assert(studies(hour).includes('supertrend:10:3') && studies(hour).includes('ema:200'), '1h: SuperTrend and the 200 EMA');
 });
 
 Deno.test('every board reads back whole, every panel placed', () => {
