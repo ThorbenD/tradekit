@@ -196,3 +196,8 @@ The per-venue rates match. The weighted average that fits both of Velo's reading
 | Bybit two-sided, Hyperliquid at half weight | 0.00027 | 0.00022 |
 
 Only the last two fit both readings. Hyperliquid's +0.00125 %/h is what moves tradoor up.
+
+**Decided (Thorben, 2026-12-27): accuracy before Velo parity.**
+- Bybit stays one-sided, and funding stays weighted by one-sided OI with Hyperliquid in (spec §5.6c).
+- Velo's lower funding and higher OI are known deviations, not defects.
+- OI, with Bybit's two sides put back for the comparison, is within 0.1 % of Velo.

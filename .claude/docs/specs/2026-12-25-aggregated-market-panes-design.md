@@ -237,6 +237,16 @@ Branch (e1961fc) against the baseline before the new recorders (c7d5f25), both `
   (Binance USDT premium, OKX index), OKX marks for every swap in one; all-symbol answers were
   measured and rejected for bandwidth (≈ 800 MB/day vs ≈ 130 MB/day).
 
+### 5.6c Accuracy before Velo parity (Thorben, 2026-12-27)
+- The panes show the market as exactly as tradoor can, not as Velo shows it. Funding drives
+  buy and sell decisions here, as the sign of whether perps or spot move the market.
+- Bybit's open interest stays one-sided (`singleOpenInterest`). Velo counts both sides, so
+  tradoor's VELO8 OI is lower by Bybit's figure (≈ 12 % for BTC).
+- Funding stays weighted by each venue's one-sided OI, Hyperliquid included. Velo's average
+  comes out lower: per-venue rates match, but Velo appears to leave Hyperliquid out or give it
+  less weight (results.md, 2026-12-27).
+- A comparison with Velo counts as within tolerance where the gap is explained by these two.
+
 ### 5.6b Load after the review fixes (2026-12-27, details in results.md)
 - Volume and perp metrics keep `TRADOOR_OPEN_INTEREST`'s coins only (Thorben), so the load is
   what the list makes it.
