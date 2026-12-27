@@ -86,3 +86,53 @@ Found by the measurement and fixed (e1961fc): with 10 coins the first version's 
 mark and index reads took more than half of the server's OKX allowance (300 a minute) and held
 the screener's OKX lists back (66 "okx held back" in 40 min, baseline 2); after the fix 3 in
 the measured hour (baseline 2).
+
+## Review fixes: load at the configured coin count and the first run (2026-12-27)
+
+After the review (I2, I3). Volume and perp metrics now keep the configured coins only
+(`TRADOOR_OPEN_INTEREST`, decided by Thorben), not every coin a chart adds to open interest.
+Their catch-ups and backfills run one at a time, two minutes after start, within a backfill's
+share of each exchange: 15 %, which for OKX is 90 of the server's 300 a minute.
+
+Measured with one server at a time (two side by side share the exchanges' per-address limits:
+an attempt that ran two drew OKX refusals and was discarded). Every request was counted per
+exchange in a build used for measuring only.
+
+**Steady state, 9 coins** (BTC, ETH, SOL, XRP, BNB, DOGE, HYPE, SUI, XAU; WIF still in open
+interest from the database), 30 min after the catch-up, 02:12–02:42 UTC, whole server:
+
+| exchange | per minute, mean (max) | server's share |
+|---|---|---|
+| OKX | 171 requests (244) | 300 |
+| Hyperliquid | 418 weight (660) | 600 |
+| Binance futures | 225 weight (379) | 1 200 |
+| Bybit | 136 requests (291) | 1 800 |
+
+OKX was not held back once, and refused nothing. Getting there took two fixes the
+measurement found. Bursts at OKX's per-endpoint limit of twenty in two seconds drew refusals
+that paused every OKX read for one to four minutes:
+- the perp poll's index reads now spread over the poll (6051e39);
+- volume's minute reads now go a coin every two seconds (e805009).
+
+Hyperliquid's figure includes the screener, which takes what room there is.
+
+The recorders' own OKX load grows with the list by about 11 a minute per coin: the index for
+two swaps every 15 s, funding every 2 min, three bar reads a minute. Keep the list at about 15
+coins or fewer while the screener and open interest stay as they are.
+
+**First run**, on a new database with 9 coins:
+- each day's catch-up takes about 40 s a coin and kind;
+- the history (400 days of hours, 16 days of minutes, volume and perp metrics) took about
+  40 min for BTC and for ETH, so ≈ 6 h for 9 coins (OKX-bound at 90 a minute);
+- in that time the server's OKX reads were held back rarely, and the refusals were the bursts
+  fixed above;
+- at the next start a coin's levels are marked filled and only the open stretch is caught up.
+
+**Restart past midnight (I1), live:**
+- a server stopped on the 26th and started at 01:23 on the 27th kept the 26th open until it
+  had caught up every coin;
+- it then closed the day at 01:30 with the hours it had been away for in the files.
+
+**Release note (review Minor 8):** coin-margined liquidations now also count in the totals:
+the legacy `aggregatedliquidations` pane and the served `liquidations` kind rise by what
+Binance, Bybit and OKX liquidate in inverse contracts.

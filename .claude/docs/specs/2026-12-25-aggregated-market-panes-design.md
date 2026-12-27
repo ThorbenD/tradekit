@@ -233,6 +233,15 @@ Branch (e1961fc) against the baseline before the new recorders (c7d5f25), both `
   (Binance USDT premium, OKX index), OKX marks for every swap in one; all-symbol answers were
   measured and rejected for bandwidth (≈ 800 MB/day vs ≈ 130 MB/day).
 
+### 5.6b Load after the review fixes (2026-12-27, details in results.md)
+- Volume and perp metrics keep `TRADOOR_OPEN_INTEREST`'s coins only (Thorben), so the load is
+  what the list makes it.
+- Catch-ups and backfills run in turn, after a 2 min wait, within 15 % of each exchange counted
+  inside the server's share.
+- 9 coins, steady: OKX 171 of 300 a minute with none held back; Hyperliquid 418 of 600 weight.
+  About +11 OKX a minute per coin, so keep the list at about 15 or fewer.
+- First run ≈ 6 h for 9 coins.
+
 ### 5.7a Efficiency budgets (Thorben, 2026-12-26: as efficient as possible on mobile and on the Pi)
 Binding for every phase; each phase's acceptance measures them.
 
