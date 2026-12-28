@@ -141,6 +141,11 @@ pub fn push_clock(out: &mut String, parts: &[u64]) {
     }
 }
 
+/// How many letters `s` has. By hand: the library's count is a fast one for long texts, and weighs at each place it is asked.
+pub fn letters(s: &str) -> usize {
+    s.bytes().filter(|b| b & 0xc0 != 0x80).count()
+}
+
 /// `v` with the decimals it carries: `50`, `2.5`.
 pub fn plain(v: f64) -> String {
     fixed(v, decimals_of(v))

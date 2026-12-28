@@ -143,7 +143,7 @@ impl TextLayer {
         if let Some(chart) = under {
             self.texts(chart, None);
         }
-        crate::gl::fill_triangles(&self.ctx, frame);
+        crate::gl::fill_triangles(&self.ctx, frame, &frame.batches);
         self.texts(frame, None);
         self.draw_marks(frame);
     }
@@ -167,7 +167,7 @@ impl TextLayer {
             if let Some(chart) = under {
                 self.texts(chart, Some(pane));
             }
-            crate::gl::fill_triangles(ctx, over);
+            crate::gl::fill_triangles(ctx, over, &over.batches);
             self.texts(over, Some(pane));
             ctx.restore();
         }
@@ -190,11 +190,23 @@ impl TextLayer {
         }
     }
 
-    /// The frame's text. A canvas's state is costly to change — a font is parsed
+    /// The frame's text: what is at the back first, wiped where the candles and all else over it cross it.
+    fn texts(&self, frame: &Frame, pane: Option<Rect>) {
+        self.words(frame, pane, true);
+        if !frame.cut.is_empty() {
+            self.ctx.save();
+            let _ = self.ctx.set_global_composite_operation("destination-out");
+            crate::gl::fill_triangles(&self.ctx, frame, &frame.cut);
+            self.ctx.restore();
+        }
+        self.words(frame, pane, false);
+    }
+
+    /// Those at the back, or those over it. A canvas's state is costly to change — a font is parsed
     /// again each time it is set, and a clip is a save, a path and a restore — so
     /// texts in a row under the same clip share it, and a font, alignment or
     /// colour is set only when it is not the one already in place. With `pane`, those that reach into it alone.
-    fn texts(&self, frame: &Frame, pane: Option<Rect>) {
+    fn words(&self, frame: &Frame, pane: Option<Rect>, back: bool) {
         let ctx = &self.ctx;
         let mut clip: Option<Rect> = None;
         // What the canvas holds now; none where a restore may have put back another.
@@ -203,7 +215,7 @@ impl TextLayer {
         let mut baseline: Option<Baseline> = None;
         let mut color: Option<Color> = None;
         for t in &frame.texts {
-            if pane.is_some_and(|p| t.x < p.x || t.x > p.right() || t.y < p.y - t.size * 0.6 || t.y > p.bottom() + t.size * 0.6) {
+            if t.back != back || pane.is_some_and(|p| t.x < p.x || t.x > p.right() || t.y < p.y - t.size * 0.6 || t.y > p.bottom() + t.size * 0.6) {
                 continue;
             }
             // A text whole inside its clip needs none, and each is a save, a path and a restore. A monospace

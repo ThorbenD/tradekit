@@ -27,6 +27,7 @@
 //! table says what each came to: its volume, its delta, that delta as a share
 //! of the volume, and the most and least the delta reached on the way.
 
+use tradoor_core::format::letters;
 use tradoor_core::num::Within;
 use tradoor_core::Candle;
 use crate::color::Color;
@@ -635,7 +636,7 @@ fn fitted(view: &View<'_>, text: &str, room: f32, row: f32) -> Option<f32> {
 
 /// The same, with the biggest it may be written at given.
 fn fitted_up_to(view: &View<'_>, text: &str, room: f32, row: f32, largest: f32) -> Option<f32> {
-    let size = largest.min((room - 2.0) / (text.chars().count().max(1) as f32 * char_share(view)));
+    let size = largest.min((room - 2.0) / (letters(text).max(1) as f32 * char_share(view)));
     let smallest = if view.dpr >= 2.0 { SMALLEST_SHARP } else { SMALLEST_NUMBER };
     (row >= NUMBER_HEIGHT && room >= NARROWEST_NUMBER && size >= smallest).then_some(size)
 }
@@ -767,7 +768,7 @@ pub fn table_names(f: &mut Frame, theme: &Theme, axis: Rect, (top, height): (f32
     if row < NUMBER_HEIGHT {
         return;
     }
-    let longest = TABLE_ROWS.iter().map(|name| name.chars().count()).max().unwrap_or(1) as f32;
+    let longest = TABLE_ROWS.iter().map(|name| letters(name)).max().unwrap_or(1) as f32;
     let size = (row * 0.7).min(font).min((axis.w - 8.0) / (longest * share));
     for (at, r) in shown(stats).enumerate() {
         f.text(axis.x + 6.0, top + at as f32 * row + row / 2.0, TABLE_ROWS[r].to_string(), theme.text.with_alpha(190), Align::Left, Baseline::Middle, size, None, Some(axis));

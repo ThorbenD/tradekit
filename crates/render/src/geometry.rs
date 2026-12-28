@@ -80,6 +80,11 @@ pub fn distance_to_rect(p: Pt, a: Pt, b: Pt) -> f32 {
     distance_to_segment(p, (l, t), (r, t)).min(distance_to_segment(p, (r, t), (r, bo))).min(distance_to_segment(p, (r, bo), (l, bo))).min(distance_to_segment(p, (l, bo), (l, t)))
 }
 
+/// From the nearest stretch of a line through these points.
+pub fn polyline_distance(points: &[Pt], cursor: Pt) -> f32 {
+    points.windows(2).map(|w| distance_to_segment(cursor, w[0], w[1])).fold(f32::INFINITY, f32::min)
+}
+
 /// A few pixels of slack at a ray's or fib's starting edge.
 const HANDLE_SLACK: f32 = 4.0;
 
@@ -88,8 +93,7 @@ pub fn distance_to_drawing(kind: DrawingKind, points: &[Pt], cursor: Pt, fib_lev
     match kind {
         DrawingKind::Horizontal => return (cursor.1 - a.1).abs(),
         DrawingKind::Ray => return if cursor.0 >= a.0 - HANDLE_SLACK { (cursor.1 - a.1).abs() } else { f32::INFINITY },
-        DrawingKind::Text => return (cursor.0 - a.0).hypot(cursor.1 - a.1),
-        DrawingKind::Path | DrawingKind::Brush => return points.windows(2).map(|w| distance_to_segment(cursor, w[0], w[1])).fold(f32::INFINITY, f32::min),
+        DrawingKind::Path | DrawingKind::Brush => return polyline_distance(points, cursor),
         _ => {}
     }
     let Some(&b) = points.get(1) else { return f32::INFINITY };

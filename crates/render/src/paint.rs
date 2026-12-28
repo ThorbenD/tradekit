@@ -35,6 +35,8 @@ pub struct Batch {
     pub clip: Option<Rect>,
     /// `first` and `count` are of `points`: a line this wide through them, in this colour.
     pub line: Option<(f32, Color)>,
+    /// Sent to the back (`Frame::behind`): drawn from `Frame::ground` on, before all else from there.
+    pub back: bool,
 }
 
 /// The height of a point that is none: a line breaks there.
@@ -69,6 +71,8 @@ pub struct TextCmd {
     pub soft: bool,
     /// In bold whatever the theme says: a fill badge's B or S.
     pub bold: bool,
+    /// Under the candles, with the shapes sent there (`behind`).
+    pub back: bool,
     pub clip: Option<Rect>,
 }
 
@@ -123,6 +127,14 @@ pub struct Frame {
     /// stepped and beaded; a 2D canvas smooths its own edges, and fills a
     /// triangle in one colour, so it is not asked.
     pub smooth: bool,
+    /// The first batch of the candles: what is sent to the back is drawn right before it.
+    pub(crate) ground: usize,
+    /// What is drawn now goes to the back, and something has.
+    pub(crate) behind: bool,
+    pub(crate) sent: bool,
+    /// What is drawn over the texts at the back and crosses them, of the same corners as `batches`: the words are
+    /// on a canvas over the shapes, so it is wiped out of them. Empty on a chart with none at the back.
+    pub cut: Vec<Batch>,
 }
 
 /// Upright marks a pixel or so wide, one a bar. Zoomed out so far that several bars stand on one
@@ -180,7 +192,14 @@ impl Frame {
         self.texts.clear();
         self.icons.clear();
         self.strokes.clear();
-        self.batches.push(Batch { first: 0, count: 0, clip: None, line: None });
+        (self.behind, self.sent) = (false, false);
+        self.cut.clear();
+        self.open(None);
+    }
+
+    /// An empty batch for the triangles that come next.
+    fn open(&mut self, clip: Option<Rect>) {
+        self.batches.push(Batch { first: self.vertex_count() as u32, count: 0, clip, line: None, back: self.behind });
     }
 
     pub fn vertex_count(&self) -> usize {
@@ -188,7 +207,6 @@ impl Frame {
     }
 
     pub fn clip(&mut self, clip: Option<Rect>) {
-        let first = self.vertex_count() as u32;
         let last = self.batches.last_mut().unwrap();
         if last.clip == clip {
             return;
@@ -196,7 +214,7 @@ impl Frame {
         if last.count == 0 {
             last.clip = clip;
         } else {
-            self.batches.push(Batch { first, count: 0, clip, line: None });
+            self.open(clip);
         }
     }
 
@@ -476,8 +494,8 @@ impl Frame {
     /// A line through `points`, broken at each `GAP`: the graphics chip makes its corners.
     pub fn strip(&mut self, points: &[(f32, f32)], width: f32, color: Color) {
         let clip = self.batches.last().unwrap().clip;
-        self.batches.push(Batch { first: self.points.len() as u32, count: points.len() as u32, clip, line: Some((width, color)) });
-        self.batches.push(Batch { first: self.vertex_count() as u32, count: 0, clip, line: None });
+        self.batches.push(Batch { first: self.points.len() as u32, count: points.len() as u32, clip, line: Some((width, color)), back: self.behind });
+        self.open(clip);
         self.points.extend(points.iter().map(|p| [p.0, p.1]));
         self.points.push([-9.0, GAP]);
     }
@@ -625,13 +643,13 @@ impl Frame {
 
     #[allow(clippy::too_many_arguments)]
     pub fn text(&mut self, x: f32, y: f32, text: impl Into<String>, color: Color, align: Align, baseline: Baseline, size: f32, background: Option<Color>, clip: Option<Rect>) {
-        self.texts.push(TextCmd { x, y, text: text.into(), color, align, baseline, size, background, soft: false, bold: false, clip });
+        self.texts.push(TextCmd { x, y, text: text.into(), color, align, baseline, size, background, soft: false, bold: false, back: self.behind, clip });
     }
 
     /// Text in a box of its own, with soft corners: a position's label.
     #[allow(clippy::too_many_arguments)]
     pub fn boxed(&mut self, x: f32, y: f32, text: impl Into<String>, color: Color, align: Align, baseline: Baseline, size: f32, background: Color, clip: Option<Rect>) {
-        self.texts.push(TextCmd { x, y, text: text.into(), color, align, baseline, size, background: Some(background), soft: true, bold: false, clip });
+        self.texts.push(TextCmd { x, y, text: text.into(), color, align, baseline, size, background: Some(background), soft: true, bold: false, back: self.behind, clip });
     }
 
     /// Empties those of the first `written` texts that reach into `b`, whole: half a number says
@@ -642,10 +660,99 @@ impl Frame {
             let y = t.y + (0.5 - 0.5 * f32::from(t.baseline as u8)) * t.size;
             // Most are of other rows: their width is not asked for.
             if (y - b.y - b.h / 2.0).abs() < (b.h + t.size) / 2.0 {
-                let w = t.text.chars().count() as f32 * t.size * share;
+                let w = tradoor_core::format::letters(&t.text) as f32 * t.size * share;
                 let x = t.x - 0.5 * f32::from(t.align as u8) * w;
                 if x + w > b.x && x < b.right() {
                     t.text.clear();
+                }
+            }
+        }
+    }
+
+    /// All drawn from here on, the candles first, goes over what is sent to the back.
+    pub fn ground(&mut self, clip: Rect) {
+        self.open(Some(clip));
+        self.ground = self.batches.len() - 1;
+    }
+
+    /// Whether what comes next goes to the back, over what is there already: marked here, put in order once (`settle`).
+    pub fn behind(&mut self, on: bool) {
+        if self.behind != on {
+            (self.behind, self.sent) = (on, true);
+            self.open(self.batches[self.batches.len() - 1].clip);
+        }
+    }
+
+    /// Put the batches in the order they are drawn, what is sent to the back right before the candles: they alone
+    /// move, not a corner of theirs. And find what crosses the words there (`cut`). `share`: a letter's width, in
+    /// sizes. Nothing to do on a chart with nothing at the back.
+    pub fn settle(&mut self, share: f32) {
+        if !self.sent {
+            return;
+        }
+        let all = std::mem::take(&mut self.batches);
+        if self.texts.iter().any(|t| t.back) {
+            self.cross(&all, share);
+            self.cut = std::mem::take(&mut self.batches);
+        }
+        for pass in 0..3 {
+            for (i, b) in all.iter().enumerate() {
+                if pass == if i < self.ground { 0 } else { 2 - usize::from(b.back) } {
+                    self.batches.push(*b);
+                }
+            }
+        }
+    }
+
+    /// What of `all` crosses the texts at the back. The plot is told off in narrow columns, each with how far up and
+    /// down the words in it reach, so each shape is asked about once, not once a text. One caught that only passes
+    /// near is no harm: it wipes nothing but words it covers.
+    fn cross(&mut self, all: &[Batch], share: f32) {
+        const COLUMN: f32 = 8.0;
+        let mut reach = vec![(GAP, -GAP); (self.width / COLUMN) as usize + 1];
+        let last = reach.len();
+        // A cast from below zero is zero.
+        let columns = |lo: f32, hi: f32| (lo / COLUMN) as usize..((hi / COLUMN + 1.0) as usize).min(last);
+        for t in self.texts.iter().filter(|t| t.back) {
+            // Its bytes, not its letters: those of other scripts are wider, and take more of them.
+            let w = t.text.len() as f32 * t.size * share;
+            let x = t.x - 0.5 * f32::from(t.align as u8) * w;
+            // Its size up and down, whichever of its top, middle and foot is at `y`.
+            for c in columns(x - 8.0, x + w + 8.0) {
+                reach[c] = (reach[c].0.min(t.y - t.size), reach[c].1.max(t.y + t.size));
+            }
+        }
+        for b in all.iter().skip(self.ground).filter(|b| !b.back) {
+            let step = if b.line.is_some() { 1 } else { 3 };
+            let mut next = usize::MAX;
+            for i in (b.first as usize..(b.first + b.count) as usize).step_by(step) {
+                // A triangle, or a line up to this point from the one before.
+                let (corners, wide) = match b.line {
+                    Some((width, _)) => (self.points[i - 1..=i].as_flattened(), width),
+                    None => (&self.positions[i * 2..i * 2 + 6], 0.0),
+                };
+                let (mut lo, mut hi, mut top, mut foot) = (GAP, -GAP, GAP, -GAP);
+                for q in corners.chunks_exact(2) {
+                    (lo, hi, top, foot) = (lo.min(q[0]), hi.max(q[0]), top.min(q[1]), foot.max(q[1]));
+                }
+                // Past a line's start and at a break in it there is no point (`GAP`).
+                if foot == GAP || !columns(lo - wide, hi + wide).any(|c| foot + wide > reach[c].0 && top - wide < reach[c].1) {
+                    continue;
+                }
+                if i != next {
+                    self.open(b.clip);
+                }
+                next = i + step;
+                if let Some((width, color)) = b.line {
+                    // Its corners go after all the others, in no batch that is drawn.
+                    let [a, c] = [self.points[i - 1], self.points[i]];
+                    self.line(a[0], a[1], c[0], c[1], width, color);
+                } else if let Some(run) = self.batches.last_mut() {
+                    // A run of the triangles there are: from its first, not from the last corner stored.
+                    if run.count == 0 {
+                        run.first = i as u32;
+                    }
+                    run.count += 3;
                 }
             }
         }

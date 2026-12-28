@@ -233,6 +233,16 @@ pub struct StudySpec {
     pub params: Vec<f64>,
 }
 
+/// A name and its numbers, each after a `mark`: `ema:50`, `EMA 50`.
+fn listed(name: &str, numbers: &[f64], mark: char) -> String {
+    let mut out = name.to_string();
+    for v in numbers {
+        out.push(mark);
+        out += &plain(*v);
+    }
+    out
+}
+
 impl StudySpec {
     fn def(&self) -> &'static StudyDefinition {
         STUDIES.iter().find(|d| d.kind == self.kind).unwrap()
@@ -258,7 +268,7 @@ impl StudySpec {
         while n > kept && defaults.get(n - 1).is_some_and(|d| d.default == self.params[n - 1]) {
             n -= 1;
         }
-        std::iter::once(self.kind.as_str().to_string()).chain(self.params[..n].iter().map(|v| plain(*v))).collect::<Vec<_>>().join(":")
+        listed(self.kind.as_str(), &self.params[..n], ':')
     }
 
     /// `EMA 50`, `Stoch RSI 14 14 3 3`.
@@ -286,14 +296,14 @@ impl StudySpec {
             return label;
         }
         if self.kind == StudyKind::VisibleProfile {
-            return format!("{short} {}", self.param(0));
+            return listed(short, &[self.param(0) as f64], ' ');
         }
         if self.kind == StudyKind::LiqLevels {
             return format!("{short} {}", LIQ_WINDOWS[self.param(0).min(5)]);
         }
         // Its length and multiplier: the source and the ATR's working are in its settings.
         if self.kind == StudyKind::Supertrend {
-            return format!("{short} {} {}", self.param(0), plain(self.number(1)));
+            return listed(short, &[self.param(0) as f64, self.number(1)], ' ');
         }
         if self.kind == StudyKind::Vwap {
             let mut label = format!("{short} ");
@@ -318,7 +328,7 @@ impl StudySpec {
         if self.params.is_empty() || self.kind == StudyKind::VwapLevels {
             short.to_string()
         } else {
-            format!("{short} {}", self.params.iter().map(|v| plain(*v)).collect::<Vec<_>>().join(" "))
+            listed(short, &self.params, ' ')
         }
     }
 

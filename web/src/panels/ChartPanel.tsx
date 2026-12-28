@@ -19,7 +19,7 @@ import type { BacktestState } from '../lib/backtest-state';
 import { api, catalog, errorText, type AlertStyle, type ChartKind, type Drawing, type Product } from '../lib/api';
 import type { DrawingPatch } from '../components/DrawingSettings';
 import { defaultStyle, engineKind, rememberLook, visibleOn, type Style } from '../lib/drawing-style';
-import { orderOf, painted, reorder, type OrderMove } from '../lib/drawing-order';
+import { orderOf, painted, placed, reorder, type OrderMove } from '../lib/drawing-order';
 import { before, DrawingHistory, type DrawingChange, type DrawingRef, type Step } from '../lib/drawing-history';
 import { demoRate, forceFlatRenderer } from '../lib/demo';
 import { flowFlat, flowQuery } from '../lib/flow';
@@ -101,14 +101,9 @@ const DrawingSettings = lazy(() => import('../components/DrawingSettings').then(
 const StudySettings = lazy(() => import('../components/StudySettings').then((m) => ({ default: m.StudySettings })));
 const AlertStyleSettings = lazy(() => import('../components/AlertStyleSettings').then((m) => ({ default: m.AlertStyleSettings })));
 const ChartMark = lazy(() => import('../components/ChartMark').then((m) => ({ default: m.ChartMark })));
-const ORDER_MOVES: [OrderMove, string][] = [
-  ['front', 'Bring to front'],
-  ['forward', 'Bring forward'],
-  ['backward', 'Send backward'],
-  ['back', 'Send to back'],
-];
 /** A drawing copied, on any chart: Ctrl+V or the chart's menu puts it on the chart in use. */
 const [copied, setCopied] = createSignal<Pick<Drawing, 'kind' | 'points' | 'label' | 'style'> | null>(null);
+const OrderMenu = lazy(() => import('../components/OrderMenu').then((m) => ({ default: m.OrderMenu })));
 const DrawingToolbar = lazy(() => import('../components/DrawingToolbar').then((m) => ({ default: m.DrawingToolbar })));
 const LayersPanel = lazy(() => import('../components/LayersPanel').then((m) => ({ default: m.LayersPanel })));
 const DrawingSheet = lazy(() => import('../components/DrawingSheet').then((m) => ({ default: m.DrawingSheet })));
@@ -1800,13 +1795,14 @@ function ChartPanelMount(props: ChartPanelProps & { lost: () => void }) {
     const { order: _, ...style } = c.style;
     void saveDrawing({ kind: c.kind, points: c.points, label: c.label, style: Number.isFinite(top) && top !== 0 ? { ...style, order: top } : style });
   }
-  /** A drawing to the front or back, or a step either way; only the moved one is an undo step. */
+  /** A drawing to the front or under the candles, or a step either way; only the moved one is an undo step. */
   function moveDrawing(drawingId: number, move: OrderMove): void {
-    for (const [other, order] of reorder(drawings(), drawingId, move)) {
+    for (const [other, place] of reorder(drawings(), drawingId, move)) {
       const d = drawings().find((x) => x.id === other);
-      if (d) void changeDrawing(other, { style: { ...d.style, order } }, other === drawingId);
+      if (d) void changeDrawing(other, { style: placed(d.style, place) }, other === drawingId);
     }
   }
+  const canMove = (drawingId: number, move: OrderMove) => reorder(drawings(), drawingId, move).size > 0;
   /** Restyled, a drawing sets how the next of its kind looks. */
   const restyle = (d: Drawing, patch: Style) => {
     const style = { ...d.style, ...patch };
@@ -2903,7 +2899,7 @@ function ChartPanelMount(props: ChartPanelProps & { lost: () => void }) {
             )}
           </Show>
           <Show when={editing() === null && selectedDrawing()}>
-            {(d) => <DrawingToolbar drawing={d()} onRestyle={(patch) => restyle(d(), patch)} onSettings={() => setEditing(d().id)} onDelete={() => void deleteDrawing(d().id)} />}
+            {(d) => <DrawingToolbar drawing={d()} onRestyle={(patch) => restyle(d(), patch)} onSettings={() => setEditing(d().id)} canMove={(move) => canMove(d().id, move)} onMove={(move) => moveDrawing(d().id, move)} onDelete={() => void deleteDrawing(d().id)} />}
           </Show>
           <Show when={legend()?.mark}>{(m) => <ChartMark x={m().x} y={m().y} paused={paused()} />}</Show>
           <Show when={crossButton() !== '0' && !crossMoving() && clock()}>
@@ -3195,13 +3191,7 @@ function ChartPanelMount(props: ChartPanelProps & { lost: () => void }) {
                     {tl('Visual order')}<span class="dim">{orderOpen() ? '▾' : '▸'}</span>
                   </button>
                   <Show when={orderOpen()}>
-                    <For each={ORDER_MOVES}>
-                      {([move, label]) => (
-                        <button class="sub" onClick={act(() => moveDrawing(d.id, move))}>
-                          {tl(label)}
-                        </button>
-                      )}
-                    </For>
+                    <OrderMenu can={(move) => canMove(d.id, move)} onMove={(move) => act(() => moveDrawing(d.id, move))()} />
                   </Show>
                   <hr />
                   <button onClick={act(() => set({ locked: !d.style.locked }))}>

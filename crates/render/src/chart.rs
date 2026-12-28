@@ -8,7 +8,7 @@ use tradoor_core::num::Within;
 use tradoor_core::chart::{cut_front, engine_series_with, EngineSeries};
 use tradoor_core::indicators::Series;
 use tradoor_core::line::Line;
-use tradoor_core::format::{format_billions, format_compact, format_countdown, format_price, format_turnover, format_volume, price_precision, three_figures, whole};
+use tradoor_core::format::{format_billions, format_compact, format_countdown, format_price, format_turnover, format_volume, letters, price_precision, three_figures, whole};
 use tradoor_core::live::LiveBar;
 use tradoor_core::indicators::profile::value_area;
 use tradoor_core::indicators::bar_delta;
@@ -1378,14 +1378,11 @@ impl Chart {
                     let shift = whole::<usize>(offset.trim_start_matches('-')).unwrap_or(0).min(500);
                     let ahead = !offset.starts_with('-');
                     let moved = |xs: &[f64]| -> Vec<f64> {
-                        let mut xs = xs.to_vec();
-                        xs.resize(xs.len() + shift, f64::NAN);
-                        if ahead {
-                            xs.rotate_right(shift);
-                        } else {
-                            xs.drain(..shift);
-                        }
-                        xs
+                        // By a copy: turning a list in place (`rotate_right`) weighs a kilobyte of wasm.
+                        let mut out = vec![f64::NAN; if ahead { shift } else { 0 }];
+                        out.extend_from_slice(xs.get(if ahead { 0 } else { shift }..).unwrap_or_default());
+                        out.resize(xs.len() + if ahead { shift } else { 0 }, f64::NAN);
+                        out
                     };
                     let key = FORMULA_LINES[study.lines.len() % FORMULA_LINES.len()];
                     let style = small(style);
@@ -2091,7 +2088,16 @@ impl Chart {
     }
 
     pub fn pane_weights(&self) -> String {
-        self.stacked().iter().map(|(g, ..)| format!("{}:{}", g.as_str(), tradoor_core::format::fixed(self.weight(*g), 3))).collect::<Vec<_>>().join(",")
+        let mut out = String::new();
+        for (g, ..) in self.stacked() {
+            if !out.is_empty() {
+                out.push(',');
+            }
+            out += g.as_str();
+            out.push(':');
+            out += &tradoor_core::format::fixed(self.weight(g), 3);
+        }
+        out
     }
 
     pub fn set_drawings(&mut self, mut shapes: Vec<DrawingShape>) {
@@ -2963,6 +2969,7 @@ impl Chart {
         if self.axis_left {
             frame.swap_sides(self.plot_width());
         }
+        frame.settle(self.char_width / self.theme.font_px.max(1.0));
         self.frame = frame;
         &self.frame
     }
@@ -3225,7 +3232,7 @@ impl Chart {
         Some(DrawingShape { label, style, ..DrawingShape::new(None, kind, points) })
     }
 
-    /// A script's shapes and table, in its pane: lines, boxes, then labels over them, then the table over all.
+    /// A script's shapes, in its pane: lines, boxes, then labels over them.
     fn paint_art(&self, f: &mut Frame, pane: &PaneView, art: &tradoor_core::studies::FormulaArt) {
         let t = &self.theme;
         // A place counted from the right edge (`rightedge`) is worked out here, so it holds as the chart is zoomed.
@@ -3276,7 +3283,7 @@ impl Chart {
             let note = l.size > 3;
             let size = t.font_px * [0.8, 0.9, 1.0, 1.25][usize::from(l.size & 3)];
             let lines: Vec<&str> = l.text.split('\n').collect();
-            let widest = lines.iter().map(|s| s.chars().count()).max().unwrap_or(0) as f32;
+            let widest = lines.iter().map(|s| letters(s)).max().unwrap_or(0) as f32;
             let (pad_x, pad_y, gap, leading) = (5.0, 3.0, if note { 22.0 } else { 7.0 }, size * 1.3);
             let (w, h) = (widest * self.char_width * size / t.font_px + pad_x * 2.0, lines.len() as f32 * leading + pad_y * 2.0);
             let (px, py) = (x(l.x), y(l.y));
@@ -3334,28 +3341,26 @@ impl Chart {
                 }
             }
         }
+    }
+
+    /// A script's table, over all in its pane.
+    fn paint_table(&self, f: &mut Frame, pane: &PaneView, art: &tradoor_core::studies::FormulaArt) {
+        let t = &self.theme;
         if let (Some((down, across)), false) = (art.table, art.cells.is_empty()) {
             let size = t.font_px - 1.0;
-            let cols = art.cells.iter().map(|c| usize::from(c.col) + 1).max().unwrap_or(0);
-            let rows = art.cells.iter().map(|c| usize::from(c.row) + 1).max().unwrap_or(0);
-            let mut widths = vec![0f32; cols];
+            let row_h = size * 1.6;
+            // As many columns as a cell can name, those not there of no width.
+            let (mut widths, mut th) = ([0f32; 256], 0f32);
             for c in &art.cells {
-                let w = c.text.chars().count() as f32 * self.char_width * size / t.font_px + 14.0;
-                widths[usize::from(c.col)] = widths[usize::from(c.col)].max(w);
+                let w = &mut widths[usize::from(c.col)];
+                *w = w.max(letters(&c.text) as f32 * self.char_width * size / t.font_px + 14.0);
+                th = th.max((f32::from(c.row) + 1.0) * row_h);
             }
-            let (row_h, margin) = (size * 1.6, 8.0);
-            let (tw, th) = (widths.iter().sum::<f32>(), rows as f32 * row_h);
+            let tw = widths.iter().sum::<f32>();
             let plot = pane.plot;
-            let left = match across {
-                0 => plot.x + margin,
-                1 => plot.x + (plot.w - tw) / 2.0,
-                _ => plot.right() - tw - margin,
-            };
-            let top = match down {
-                0 => plot.y + margin,
-                1 => plot.y + (plot.h - th) / 2.0,
-                _ => plot.bottom() - th - margin,
-            };
+            // At the start, in the middle or at the end of the room there is.
+            let place = |at: u8, from: f32, room: f32| from + [8.0, room / 2.0, room - 8.0][usize::from(at.min(2))];
+            let (left, top) = (place(across, plot.x, plot.w - tw), place(down, plot.y, plot.h - th));
             f.rect(left, top, tw, th, t.label_background.with_alpha(230));
             for c in &art.cells {
                 let cx = left + widths[..usize::from(c.col)].iter().sum::<f32>();
@@ -3495,6 +3500,8 @@ impl Chart {
         f.clip(Some(price.plot));
         let foot = !tpo && self.footprint_drawn();
         let mut tpo_tags = Vec::new();
+        // What the reader sends to the back goes here, under the candles or the profiles.
+        f.ground(price.plot);
         if let (true, Some(profiles)) = (tpo, self.tpo_profiles.as_ref()) {
             let edge_x = |e: f64| self.time.edge_x(e) as f32;
             let y = |p: f64| price.scale.y(p) as f32;
@@ -3660,6 +3667,7 @@ impl Chart {
         let mut lines = Vec::new();
         for (index, study) in self.visible_studies() {
             let Some(pane) = self.panes.iter().find(|p| p.group == self.pane_group(study)) else { continue };
+            f.behind(self.styles.number(&study.id, "behind", 0.0) == 1.0);
             f.clip(Some(pane.plot));
             if study.kind == StudyKind::Cvd {
                 let zero = self.styles.of(&study.id, "zero");
@@ -3773,7 +3781,7 @@ impl Chart {
                 if let Some(price) = m.price {
                     let y = pane.scale.y(price) as f32;
                     f.circle(x, y, 3.5, color);
-                    let (w, h) = (m.text.chars().count() as f32 * self.char_width * size / t.font_px + 10.0, size + 6.0);
+                    let (w, h) = (letters(&m.text) as f32 * self.char_width * size / t.font_px + 10.0, size + 6.0);
                     let top = if m.above { y - 6.0 - h } else { y + 6.0 };
                     f.rect(x - w / 2.0, top, w, h, color);
                     f.text(x, top + h / 2.0, m.text.clone(), color.ink(), Align::Center, Baseline::Middle, size, None, Some(pane.plot));
@@ -3797,6 +3805,11 @@ impl Chart {
             }
             if let Some(art) = study.art.as_ref() {
                 self.paint_art(f, &pane, art);
+            }
+            // Its table is read over the candles, wherever the rest of it is.
+            f.behind(false);
+            if let Some(art) = study.art.as_ref() {
+                self.paint_table(f, &pane, art);
             }
         }
 
@@ -3921,7 +3934,7 @@ impl Chart {
             }
             let text = text.trim_end().to_string();
             // Its box stands where the group does (`tags`): a mirrored tag's right end, else its left.
-            let (h, w) = drawings::tag_size(&d.style, t, text.chars().count());
+            let (h, w) = drawings::tag_size(&d.style, t, letters(&text));
             let bx = if d.style.flip { at[2] - w - h / 2.0 - 10.0 } else { at[2] + w + h / 2.0 + 10.0 };
             if merges.len() < keys.len() {
                 merges.resize_with(keys.len(), || None);
@@ -3954,6 +3967,7 @@ impl Chart {
                     _ => {}
                 }
                 placed.hovered = placed.shape.id.is_some() && placed.shape.id == pointed.drawing;
+                f.behind(d.style.behind && !tagged);
                 f.clip(Some(placed.plot));
                 // A frame's words go over all its fills, so a number under a tag would be written across it: it is left out.
                 if let Some(tag) = drawings::tag_rect(&placed, t) {
@@ -3961,6 +3975,9 @@ impl Chart {
                     held.push(tag);
                 }
                 drawings::paint(f, &placed, placed.plot, t);
+                // Its dots over the candles, where they can be seen and held, whichever side of them it is on.
+                f.behind(false);
+                drawings::paint_handles(f, &placed, t);
                 drawing_tags.extend(drawings::profile_tags(&placed, t));
                 // A trading line's price, on the axis.
                 let s = &placed.shape.style;
@@ -4310,7 +4327,7 @@ impl Chart {
                         words.truncate(cut);
                         words.push('…');
                     }
-                    w = words.chars().count() as f32 * self.char_width + 10.0;
+                    w = letters(&words) as f32 * self.char_width + 10.0;
                     left = if self.axis_left { 0.0 } else { plot_w - w };
                     if held.iter().any(|h| h.x < left + w && h.right() > left && (h.y + h.h / 2.0 - badge.y).abs() < (h.h + badge_h) / 2.0) {
                         continue;
@@ -6229,6 +6246,7 @@ fn candle_widths(bar_spacing: f64, dpr: f32) -> (f32, f32) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::paint::{Batch, TextCmd};
 
     fn candles(n: usize) -> Vec<Candle> {
         (0..n)
@@ -7325,6 +7343,189 @@ mod tests {
         let frame = c.render(1_800_000_000_000);
         let hello = frame.texts.iter().find(|t| t.text == "Hello edge").expect("the text drawn");
         assert!(hello.x > width - 200.0, "from the right edge: {} of {width}", hello.x);
+    }
+
+    /// A frame's triangles in the order they are drawn: their corners and colour.
+    fn drawn(f: &Frame, batches: &[Batch]) -> Vec<([f32; 6], [u8; 4])> {
+        let of = |b: &Batch| (b.first as usize..(b.first + b.count) as usize).step_by(3).map(|v| (f.positions[v * 2..v * 2 + 6].try_into().unwrap(), f.colors[v]));
+        batches.iter().filter(|b| b.line.is_none()).flat_map(of).collect()
+    }
+
+    /// Those of the candles and all over them.
+    fn above(f: &Frame) -> Vec<([f32; 6], [u8; 4])> {
+        drawn(f, &f.batches[f.ground..].iter().copied().filter(|b| !b.back).collect::<Vec<_>>())
+    }
+
+    /// A text drawing on the middle of the newest bar but `back`, and where that is.
+    fn text_on_a_bar(c: &Chart, back: usize, behind: bool) -> (DrawingShape, (f32, f32)) {
+        let bar = &c.candles()[c.candles().len() - back];
+        let price = (bar.high + bar.low) / 2.0;
+        let mut d = DrawingShape::new(Some(7), DrawingKind::Text, vec![Anchor { time: bar.open_time as f64, price }]);
+        d.label = Some("Support here".into());
+        d.style.set("behind", if behind { "true" } else { "false" });
+        (d, (c.time.x((c.candles().len() - back) as f64) as f32, c.panes[0].scale.y(price) as f32))
+    }
+
+    #[test]
+    fn a_text_sent_to_the_back_is_wiped_where_the_candles_cross_it() {
+        let mut c = chart();
+        let (front, at) = text_on_a_bar(&c, 20, false);
+        c.set_drawings(vec![front]);
+        let f = c.render_base(1_800_000_000_000);
+        assert!(f.cut.is_empty() && !f.texts.iter().any(|t| t.back), "nothing at the back, nothing to do");
+        let (over, mut shapes) = (f.texts.len(), drawn(f, &f.batches));
+
+        c.set_drawings(vec![text_on_a_bar(&c, 20, true).0]);
+        let f = c.render_base(1_800_000_000_000).clone();
+        let back: Vec<&TextCmd> = f.texts.iter().filter(|t| t.back).collect();
+        assert_eq!((back.len(), back[0].text.as_str(), f.texts.len()), (1, "Support here", over));
+        let mut now = drawn(&f, &f.batches);
+        for list in [&mut shapes, &mut now] {
+            list.sort_by(|a, b| a.partial_cmp(b).unwrap());
+        }
+        assert_eq!(now, shapes, "the same shapes, in another order");
+        let cut = drawn(&f, &f.cut);
+        assert!(cut.len() < shapes.len() / 4, "only what is near: {} of {}", cut.len(), shapes.len());
+        // Of all drawn after it, all that touches the words is there: checked the slow way.
+        let t = back[0];
+        let w = t.text.len() as f32 * c.char_width * t.size / c.theme.font_px;
+        let left = t.x - 0.5 * f32::from(t.align as u8) * w;
+        let mid = t.y + (0.5 - 0.5 * f32::from(t.baseline as u8)) * t.size;
+        let touching = |list: Vec<([f32; 6], [u8; 4])>| -> Vec<_> {
+            list.into_iter().filter(|(p, _)| {
+                let (x0, x1) = (p[0].min(p[2]).min(p[4]), p[0].max(p[2]).max(p[4]));
+                let (y0, y1) = (p[1].min(p[3]).min(p[5]), p[1].max(p[3]).max(p[5]));
+                x1 > left && x0 < left + w && y1 > mid - t.size / 2.0 && y0 < mid + t.size / 2.0
+            }).collect()
+        };
+        let over = touching(above(&f));
+        assert!(over.iter().any(|(p, _)| (p[0] - at.0).abs() < 8.0), "the bar it stands on: {at:?} in {over:?}");
+        assert_eq!(touching(cut), over);
+    }
+
+    #[test]
+    fn a_line_the_graphics_chip_widens_wipes_the_words_at_the_back_too() {
+        let mut f = Frame { smooth: true, ..Frame::default() };
+        f.begin(800.0, 400.0, 1.0, Color::hex(0));
+        let plot = Rect { x: 0.0, y: 0.0, w: 800.0, h: 400.0 };
+        f.ground(plot);
+        f.behind(true);
+        f.text(400.0, 200.0, "behind", Color::hex(0xffffff), Align::Center, Baseline::Middle, 12.0, None, None);
+        f.behind(false);
+        let line: Vec<(f32, f32)> = (0..100).map(|i| (i as f32 * 8.0, 200.0)).collect();
+        f.polyline(&line, 2.0, Color::hex(0xff0000));
+        assert!(f.batches.iter().any(|b| b.line.is_some()), "a long line goes to the chip as points");
+        f.settle(0.6);
+        assert_eq!(f.cut.len(), 1, "the stretch over the word, as one");
+        let xs: Vec<f32> = drawn(&f, &f.cut).iter().flat_map(|(p, _)| [p[0], p[2], p[4]]).collect();
+        let (lo, hi) = xs.iter().fold((f32::MAX, f32::MIN), |(lo, hi), x| (lo.min(*x), hi.max(*x)));
+        assert!(lo <= 378.0 && hi >= 422.0 && lo > 340.0 && hi < 460.0, "{lo}..{hi}");
+    }
+
+    #[test]
+    fn what_is_sent_to_the_back_keeps_its_order_there_right_before_the_candles() {
+        let mut f = Frame::default();
+        f.begin(800.0, 400.0, 1.0, Color::hex(0));
+        let plot = Rect { x: 0.0, y: 0.0, w: 800.0, h: 400.0 };
+        let mut n = 0;
+        let mut rect = |f: &mut Frame, times: u32| for _ in 0..times {
+            n += 1;
+            f.rect(n as f32, 0.0, 1.0, 1.0, Color::hex(n));
+        };
+        rect(&mut f, 2); // 1 2: the grid
+        f.ground(plot);
+        rect(&mut f, 2); // 3 4: the candles
+        for _ in 0..2 {
+            f.behind(true);
+            rect(&mut f, 2); // 5 6, then 8 9: sent to the back
+            f.behind(false);
+            rect(&mut f, 1); // 7, then 10: over all
+        }
+        let stored = f.positions.clone();
+        f.settle(0.6);
+        let order: Vec<u8> = drawn(&f, &f.batches).iter().step_by(2).map(|(_, c)| c[2]).collect();
+        assert_eq!(order, [1, 2, 5, 6, 8, 9, 3, 4, 7, 10]);
+        assert_eq!((f.positions == stored, f.cut.len()), (true, 0), "no corner moves, and with no words at the back none is wiped");
+    }
+
+    #[test]
+    fn what_is_at_the_back_is_clicked_through_the_candles() {
+        for behind in [false, true] {
+            let mut c = chart();
+            let (d, at) = text_on_a_bar(&c, 20, behind);
+            c.set_drawings(vec![d]);
+            c.render(1_800_000_000_000);
+            assert_eq!(c.drawing_at(at.0 + 3.0, at.1), Some(7), "behind {behind}: on the candle it stands under");
+            assert_eq!(c.drawing_menu_at(at.0 + 3.0, at.1), Some(7));
+            click(&mut c, at.0 + 3.0, at.1);
+            assert_eq!(c.selected, Some(7), "behind {behind}: picked");
+            // Any of its letters, the last too, and not what is past them.
+            let (size, wide) = (c.theme.font_px + 1.0, "Support here".len() as f32);
+            for (letter, picked) in [(0.5, true), (6.0, true), (wide - 0.5, true), (wide + 3.0, false)] {
+                let x = at.0 + 6.0 + letter * size * 0.6;
+                assert_eq!(c.drawing_at(x, at.1 - 2.0 - size / 2.0), picked.then_some(7), "behind {behind}: letter {letter}");
+            }
+            assert_eq!(c.drawing_at(at.0 + 20.0, at.1 - size * 3.0), None, "above the words");
+            // Its dots are held over the candles: among the last shapes drawn, not the first.
+            let (dot, f) = (c.theme.drawing_selected, c.render_base(1_800_000_000_000));
+            let dots = above(f).iter().rposition(|(_, c)| *c == [dot.r, dot.g, dot.b, dot.a]);
+            assert!(dots.is_some(), "behind {behind}: over the candles");
+            // And dragged from there.
+            let was = c.drawings[0].points[0].price;
+            c.pointer_down(at.0 + 3.0, at.1, 0);
+            c.pointer_move(at.0 + 3.0, at.1 - 60.0);
+            c.pointer_up(at.0 + 3.0, at.1 - 60.0);
+            assert!(c.drawings[0].points[0].price > was, "behind {behind}: moved");
+        }
+    }
+
+    #[test]
+    fn a_box_at_the_back_is_under_the_candles_and_a_tagged_trading_line_never_is() {
+        let mut c = chart();
+        let n = c.candles().len();
+        let (a, b) = (c.candles()[n - 60].clone(), c.candles()[n - 10].clone());
+        let ink = Color::parse("#123456").unwrap();
+        let boxed = |behind: &str| {
+            let mut d = DrawingShape::new(Some(3), DrawingKind::Rect, vec![Anchor { time: a.open_time as f64, price: a.high * 1.01 }, Anchor { time: b.open_time as f64, price: b.low * 0.99 }]);
+            d.style = DrawingStyle::from_pairs([("fill", "#123456"), ("behind", behind)]);
+            d
+        };
+        let place = |c: &mut Chart| {
+            let bull = c.theme.bull.with_alpha(c.theme.candle_alpha);
+            let f = c.render_base(1_800_000_000_000);
+            let first = |k: Color| drawn(f, &f.batches).iter().position(|(_, c)| *c == [k.r, k.g, k.b, k.a]).expect("drawn");
+            (first(ink), first(bull))
+        };
+        c.set_drawings(vec![boxed("false")]);
+        let (fill, candle) = place(&mut c);
+        assert!(fill > candle);
+        c.set_drawings(vec![boxed("true")]);
+        let (fill, candle) = place(&mut c);
+        assert!(fill < candle);
+        let mut line = DrawingShape::new(Some(4), DrawingKind::Horizontal, vec![Anchor { time: a.open_time as f64, price: a.close }]);
+        line.style = DrawingStyle::from_pairs([("behind", "true"), ("compact", "true")]);
+        c.set_drawings(vec![line]);
+        c.render_base(1_800_000_000_000);
+        assert!(!c.frame().texts.iter().any(|t| t.back));
+    }
+
+    #[test]
+    fn an_indicator_set_behind_the_candles_takes_its_labels_there_but_not_its_table() {
+        let mut c = chart();
+        let n = c.candles().len();
+        let meta = "pane\t0\ndrawing\ttext\t1\t0\t0\t0\tSWEEP\t\ntable\t2\t0\ncell\t0\t0\t0\t0\tWins 60%\n";
+        c.set_formula("fx-sweep:1", "Sweeps", meta, &[(n - 20) as f64, c.candles()[n - 20].close], false);
+        let behind = |c: &mut Chart| {
+            let f = c.render_base(1_800_000_000_000);
+            assert!(f.texts.iter().any(|t| t.text == "Wins 60%" && !t.back), "its table is read over the candles");
+            f.texts.iter().any(|t| t.text == "SWEEP" && t.back)
+        };
+        assert!(!behind(&mut c));
+        c.set_styles("fx-sweep:1/behind=1");
+        assert!(behind(&mut c));
+        assert!(!c.frame().cut.is_empty());
+        c.set_styles("");
+        assert!(!behind(&mut c), "and back");
     }
 
     #[test]

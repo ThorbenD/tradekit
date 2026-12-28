@@ -2,23 +2,28 @@
 // Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
 
 /** The strip over the chart while a drawing is selected: its colour and width
- *  at hand, its saved styles, its lock, its settings, and delete. A locked one
+ *  at hand, its saved styles, its place before or behind the candles, its
+ *  lock, its settings, and delete. A locked one
  *  keeps only the lock and delete: it is not moved or edited until unlocked. */
 import { createSignal, For, Show } from 'solid-js';
 import { useDismiss } from '../lib/dismiss';
+import { OrderMenu } from './OrderMenu';
 import { StyleMenu } from './StyleMenu';
 import type { Drawing } from '../lib/api';
+import type { OrderMove } from '../lib/drawing-order';
 import { KIND_NAMES, recolored } from '../lib/drawing-options';
 import { defaultStyle, type Style } from '../lib/drawing-style';
 import { Icon } from '../lib/icons';
 import { ColorField } from './ColorField';
 import { tl } from '../lib/i18n';
 
-export function DrawingToolbar(props: { drawing: Drawing; onRestyle(patch: Style): void; onSettings(): void; onDelete(): void }) {
+export function DrawingToolbar(props: { drawing: Drawing; onRestyle(patch: Style): void; onSettings(): void; canMove(move: OrderMove): boolean; onMove(move: OrderMove): void; onDelete(): void }) {
   const d = () => props.drawing;
   const locked = () => d().style.locked === true;
   const [styles, setStyles] = createSignal(false);
   useDismiss(styles, () => setStyles(false));
+  const [order, setOrder] = createSignal(false);
+  useDismiss(order, () => setOrder(false));
   return (
     <div class="dtoolbar" onPointerDown={(e) => e.stopPropagation()} onDblClick={(e) => e.stopPropagation()} onContextMenu={(e) => e.stopPropagation()}>
       <span class="name">{tl(KIND_NAMES[d().kind] ?? d().kind)}</span>
@@ -36,6 +41,16 @@ export function DrawingToolbar(props: { drawing: Drawing; onRestyle(patch: Style
           <Show when={styles()}>
             <div class="menu" onPointerDown={(e) => e.stopPropagation()}>
               <StyleMenu kind={d().kind} style={d().style} onApply={(s) => props.onRestyle(s)} onDone={() => setStyles(false)} />
+            </div>
+          </Show>
+        </span>
+        <span class="dstyles">
+          <button classList={{ on: order() }} data-tip="Visual order" aria-label={tl('Visual order')} aria-expanded={order()} onClick={() => setOrder((v) => !v)}>
+            <Icon name="layers" size={13} />
+          </button>
+          <Show when={order()}>
+            <div class="menu order" onPointerDown={(e) => e.stopPropagation()}>
+              <OrderMenu can={props.canMove} onMove={props.onMove} />
             </div>
           </Show>
         </span>

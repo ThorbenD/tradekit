@@ -1378,6 +1378,7 @@ table.venues tr.off td { color: var(--dim); }
 .dinput { height: 26px; min-width: 0; width: 120px; padding: 0 6px; border: 1px solid var(--border); background: var(--surface-2); color: var(--text); font: inherit; font-size: .75rem; }
 .dinput.narrow { width: 74px; }
 .dinput.when { width: 172px; }
+.dinput.fit { width: auto; max-width: 100%; }
 .dinput:focus { border-color: var(--primary); outline: 0; }
 .dinput:disabled { color: var(--dim); }
 .dtext { width: 100%; min-height: 60px; padding: 6px; border: 1px solid var(--border); background: var(--surface-2); color: var(--text); font: inherit; font-size: .75rem; resize: vertical; box-sizing: border-box; }
@@ -1436,6 +1437,9 @@ table.venues tr.off td { color: var(--dim); }
 .dtoolbar .dstyles > button { display: flex; align-items: center; justify-content: center; width: 26px; height: 26px; color: var(--muted); }
 .dtoolbar .dstyles > button:hover, .dtoolbar .dstyles > button.on { color: var(--primary); background: var(--surface-3); }
 .dtoolbar .dstyles > .menu { top: 30px; left: -60px; width: 230px; }
+.dtoolbar .dstyles > .menu.order { right: 0; left: auto; width: auto; min-width: 150px; }
+.dtoolbar .menu.order button.sub { padding-left: 10px; }
+@media (pointer: coarse) { .dtoolbar .menu.order button.sub { padding: 9px 12px; } }
 /* A kind's saved styles (StyleMenu): a row each, and a name to save the look under. */
 .stylemenu { display: flex; flex-direction: column; padding: 2px 0; }
 .stylemenu .cap { padding: 6px 10px 3px; color: var(--dim); font-size: .625rem; letter-spacing: 0.14em; text-transform: uppercase; }

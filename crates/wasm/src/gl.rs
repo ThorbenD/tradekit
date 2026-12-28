@@ -6,7 +6,7 @@
 //! where it does not (iOS before 17, WebKit without a GPU). The 2D path is
 //! slower but draws the same frame, so a chart opens everywhere.
 
-use tradoor_render::{Color, Frame};
+use tradoor_render::{Batch, Color, Frame};
 use wasm_bindgen::{JsCast, JsValue};
 use web_sys::{OffscreenCanvas, WebGl2RenderingContext as GL, WebGlBuffer, WebGlProgram, WebGlShader, WebGlUniformLocation, WebGlVertexArrayObject, WebglLoseContext};
 
@@ -251,12 +251,13 @@ impl Flat {
         let _ = ctx.set_transform(dpr, 0.0, 0.0, dpr, 0.0, 0.0);
         ctx.set_fill_style_str(&frame.background.css());
         ctx.fill_rect(0.0, 0.0, f64::from(frame.width), f64::from(frame.height));
-        fill_triangles(ctx, frame);
+        fill_triangles(ctx, frame, &frame.batches);
     }
 }
 
-/// A frame's dashed lines and then its triangles drawn on a 2D canvas as it stands, over what it holds.
-pub fn fill_triangles(ctx: &web_sys::OffscreenCanvasRenderingContext2d, frame: &Frame) {
+/// A frame's dashed lines and then the triangles of `batches`, its own or its `cut`, drawn on a 2D canvas as it
+/// stands, over what it holds.
+pub fn fill_triangles(ctx: &web_sys::OffscreenCanvasRenderingContext2d, frame: &Frame, batches: &[Batch]) {
     for s in &frame.strokes {
         ctx.set_stroke_style_str(&s.color.css());
         ctx.set_line_width(f64::from(s.width));
@@ -267,7 +268,7 @@ pub fn fill_triangles(ctx: &web_sys::OffscreenCanvasRenderingContext2d, frame: &
         ctx.stroke();
     }
     let (p, c) = (&frame.positions, &frame.colors);
-    for batch in frame.batches.iter().filter(|b| b.count > 0) {
+    for batch in batches.iter().filter(|b| b.count > 0) {
         ctx.save();
         if let Some(clip) = batch.clip {
             ctx.begin_path();
