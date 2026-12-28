@@ -855,6 +855,12 @@ between them and carry the chart with it; the engine hears a pinch in the
 wheel's own language, since it knows nothing of fingers. The saved layout is not changed, so a wider window shows
 the splits again.
 
+A phone can also show two halves, one over the other (`workspace/halves.ts`),
+each a chart or any panel, chosen in the menu: the tape over the footprint, say.
+One of them is always a chart, for the bottom bar to act on, and the panel beside
+it follows its ticker, or gives it one. Which two, and where the bar between them
+was dragged, are kept by that browser for each desktop.
+
 A chart panel's canvases and engine slot live as long as the panel, not as long
 as its tab is shown: a browser allows a page about sixteen WebGL contexts and
 frees a dropped one lazily, so a context per mount blanks charts after a few tab

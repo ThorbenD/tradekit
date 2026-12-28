@@ -1237,10 +1237,38 @@ table.venues tr.off td { color: var(--dim); }
 .mshell.side > .mdock.folded > .mdock-head { display: none; }
 .mshell.side.sliding .canvasbox > canvas.drawn { width: 100vw; height: 100%; }
 .mshell.side.sliding > .mdock { top: 0; left: auto; }
-/* Two charts on a phone, one over the other. */
-.mstack { display: flex; flex: 1; flex-direction: column; min-width: 0; }
-.mstack > .panelbody { flex: 1; min-height: 0; }
-.mstack > .panelbody + .panelbody { border-top: 1px solid var(--border); }
+/* Two halves on a phone, one over the other, each a chart or any panel; the bar between them is dragged. */
+.mstack { display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; }
+.mhalf { flex: calc(var(--top) * 1000) 1 0; }
+.mhalf.lower { flex-grow: calc((1 - var(--top)) * 1000); }
+/* A panel in the top half carries the menu button and the logo a chart's toolbar has: over the start of its own
+   toolbar, which keeps that much clear and scrolls on under them. No row of the screen is spent on them. */
+.mhalf-head { position: absolute; top: 0; left: 0; z-index: 4; display: flex; align-items: center; height: 33px; padding-left: 4px; background: var(--surface-2); user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.mhalf-head .brand { align-self: stretch; margin: 0 6px 0 2px; }
+.mhalf.headed > .panelcol > .toolbar:first-child { padding-left: var(--head, 0px); scroll-padding-left: var(--head, 0px); }
+.mhalf.headed.rowed > .mhalf-head { position: static; flex: none; border-bottom: 1px solid var(--border); }
+.mhalf.headed.rowed > .panelcol > .toolbar:first-child { padding-left: 4px; }
+/* As on a chart, the ticker is the bottom bar's: its room is the logo's. */
+.mhalf.headed:not(.own) > .panelcol > .toolbar > :is(.symbol, .venue) { display: none; }
+/* What each half shows, in the menu. */
+.mdrawer .mhalf-row .grow { display: flex; flex-direction: column; gap: 8px; }
+.mdrawer .mhalf-row small { color: var(--muted); font-size: .6875rem; }
+.mdrawer .mhalf-row b { color: var(--primary); font-weight: 400; line-height: 1.35; }
+.mdrawer .mhalf-row :is(small, b) { text-box: trim-both cap alphabetic; }
+.mdrawer .mhalf-row > svg { flex: none; color: var(--muted); }
+/* The divider: a thin bar, taken by a thumb from a little over it. */
+.mdivide { position: relative; z-index: 5; display: flex; flex: 0 0 10px; align-items: center; justify-content: center; border-top: 1px solid var(--border); border-bottom: 1px solid var(--border); background: var(--surface); cursor: ns-resize; touch-action: none; -webkit-tap-highlight-color: transparent; }
+.mdivide::before { content: ''; position: absolute; inset: -9px 0 -3px; }
+.mdivide i { width: 40px; height: 3px; border-radius: 2px; background: var(--muted); opacity: .55; }
+.mdivide:active i { background: var(--primary); opacity: 1; }
+.mpick > button, .mpick-grid button { display: flex; align-items: center; gap: 8px; min-width: 0; min-height: 44px; padding: 8px 16px; text-align: left; color: var(--text); font-size: .8125rem; }
+.mpick button.cur { background: var(--surface-3); color: var(--primary); }
+.mpick .grow { flex: 1; min-width: 0; line-height: 1.35; }
+.mpick .kind { display: inline-flex; align-items: center; height: 17px; padding: 0 5px; color: var(--muted); font-size: .6875rem; }
+.mpick .swap { flex: none; color: var(--muted); }
+.mpick .grow, .mpick .kind > span { text-box: trim-both cap alphabetic; }
+.mpick hr { width: 100%; margin: 4px 0; border: 0; border-top: 1px solid var(--border); }
+.mpick-grid { display: grid; grid-template-columns: 1fr 1fr; }
 /* With two, one bottom bar for both, pinned over the status bar: it never moves,
    so a tap on the other chart resizes neither. The one it acts on has its ticker in the accent. */
 .mstack { padding-bottom: 40px; }
@@ -1249,7 +1277,7 @@ table.venues tr.off td { color: var(--dim); }
 /* Filled, not only coloured: a near-white accent beside near-white text would not show. */
 /* Trimmed to its capitals and grown evenly by a shadow, not padding: as much fill
    over the letters as under them, the line keeping its size, the OHLC uncovered. */
-.legend .title.inuse { background: var(--primary); box-shadow: 0 0 0 3px var(--primary); color: var(--bg); text-box: trim-both cap alphabetic; }
+.mstack.two .legend .title.inuse { background: var(--primary); box-shadow: 0 0 0 3px var(--primary); color: var(--bg); text-box: trim-both cap alphabetic; }
 .mdrawer .msync .mswitch { position: relative; flex: none; width: 30px; height: 16px; border-radius: 8px; background: var(--surface-3); border: 1px solid var(--border); }
 .mdrawer .msync .mswitch::after { content: ''; position: absolute; top: 2px; left: 2px; width: 10px; height: 10px; border-radius: 50%; background: var(--muted); transition: transform .15s; }
 .mdrawer .msync .mswitch.on { background: var(--primary); border-color: var(--primary); }
