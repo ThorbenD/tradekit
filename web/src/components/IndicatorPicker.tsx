@@ -327,7 +327,7 @@ export function IndicatorPicker(props: { panel: ChartPanelState; onClose(): void
             <Show
               when={tab() === 'community'}
               fallback={
-                <Show when={session()} fallback={<SignIn text="Sign in with Telegram to write Frost Scripts of your own, and to make them public." />}>
+                <Show when={session()} fallback={<SignIn text="Sign in to write and share your own Frost Scripts." />}>
                   <p>{tl('None yet. Write one with New Frost Script below, or open a copy of a built-in’s or a Community script’s.')}</p>
                 </Show>
               }
@@ -435,7 +435,7 @@ export function IndicatorPicker(props: { panel: ChartPanelState; onClose(): void
                       <Show when={section.title === 'Favourites' && !session() && favourites().length > 0}>
                         <button
                           class="ind-hint"
-                          data-tip="Without signing in, your favourites stay in this browser. Sign in with Telegram and they follow you to every device"
+                          data-tip="Without signing in, your favourites stay in this browser. Sign in and they follow you to every device"
                           onClick={() => {
                             props.onClose();
                             setOverlay({ kind: 'settings' });

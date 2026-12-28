@@ -1,6 +1,6 @@
 /**
  * Frost Script: the reader's own indicators, written in tradoor's small language
- * (crates/frost-script). Only an account writes them — signed in with Telegram — and
+ * (crates/frost-script). A signed-in account writes them and
  * they are kept on the server (bins/server scripts), so they follow it to every
  * device; this browser holds a copy of its account's to draw charts with at once.
  *
@@ -35,7 +35,7 @@ function held(): Formula[] {
 
 const [list, setList] = createSignal<Formula[]>(held());
 export const formulas = list;
-/** Whether this browser may write scripts: signed in with Telegram. */
+/** Whether this browser may write scripts: signed in. */
 export const canWrite = (): boolean => session() !== null;
 
 function keep(next: Formula[]): void {

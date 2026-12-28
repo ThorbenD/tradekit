@@ -68,16 +68,17 @@ pub struct Telegram {
     pool: deadpool_postgres::Pool,
     /// Sign-ins made here open accounts, and `/signout` ends their sessions.
     sessions: Arc<crate::session::Sessions>,
+    account_login: bool,
     /// The bot's @name, for the link Settings opens. Read once it answers.
     bot: RwLock<Option<String>>,
     out: mpsc::Sender<(i64, String, Option<i32>)>,
 }
 
 impl Telegram {
-    pub fn start(pool: deadpool_postgres::Pool, token: String, doh: &Arc<Doh>, sessions: Arc<crate::session::Sessions>) -> anyhow::Result<Arc<Self>> {
+    pub fn start(pool: deadpool_postgres::Pool, token: String, doh: &Arc<Doh>, sessions: Arc<crate::session::Sessions>, account_login: bool) -> anyhow::Result<Arc<Self>> {
         let http = reqwest::Client::builder().dns_resolver(doh.resolver()).timeout(Duration::from_secs(POLL_SECS + 15)).build()?;
         let (out, rx) = mpsc::channel(QUEUE);
-        let telegram = Arc::new(Self { http, token, pool, sessions, bot: RwLock::new(None), out });
+        let telegram = Arc::new(Self { http, token, pool, sessions, account_login, bot: RwLock::new(None), out });
         tokio::spawn(send_queued(telegram.clone(), rx));
         tokio::spawn(sweep(telegram.clone()));
         tokio::spawn(poll(telegram.clone()));
@@ -408,11 +409,18 @@ async fn poll(telegram: Arc<Telegram>) {
     }
 }
 
+/// Whether the server offers Telegram as an account key.
+pub fn account_login(telegram: Option<&Telegram>) -> bool {
+    telegram.is_some_and(|bot| bot.account_login)
+}
+
+const NOTIFICATIONS_ONLY: &str = "This bot only sends Tradoor notifications. Manage your account in Tradoor.";
+
 /// What the bot says back, if anything. It takes a link code, for alerts, or
 /// a sign-in code, which it asks the reader to confirm.
 async fn handle(telegram: &Telegram, update: &Incoming) -> Option<String> {
     if update.text.starts_with("/signout") {
-        return Some(sign_out_everywhere(telegram, update).await);
+        return Some(if telegram.account_login { sign_out_everywhere(telegram, update).await } else { NOTIFICATIONS_ONLY.into() });
     }
     if update.text.starts_with("/stop") {
         return Some(match forget(&telegram.pool, update.chat_id).await {
@@ -425,9 +433,16 @@ async fn handle(telegram: &Telegram, update: &Incoming) -> Option<String> {
         });
     }
     let Some(code) = start_code(&update.text) else {
-        return Some("Open Settings in tradoor: Sign in with Telegram keeps your drawings and layout with this account, and Connect Telegram sends your alerts here.".to_string());
+        return Some(if telegram.account_login {
+            "Open Settings in tradoor: Sign in with Telegram keeps your drawings and layout with this account, and Connect Telegram sends your alerts here."
+        } else {
+            "Open Settings → Notifications in Tradoor and choose Connect Telegram to send your alerts here."
+        }.into());
     };
     if let Some(code) = code.strip_prefix(account::START_PREFIX) {
+        if !telegram.account_login {
+            return Some(NOTIFICATIONS_ONLY.into());
+        }
         return ask_to_sign_in(telegram, update, code).await;
     }
     Some(match claim(&telegram.pool, code, update).await {
@@ -517,7 +532,9 @@ async fn pressed(telegram: &Telegram, press: &Pressed) {
         let _ = telegram.call("answerCallbackQuery", json!({ "callback_query_id": press.id })).await;
         return;
     };
-    let (toast, text) = if yes {
+    let (toast, text) = if !telegram.account_login {
+        ("Sign-in disabled", NOTIFICATIONS_ONLY)
+    } else if yes {
         match account::confirm(&telegram.pool, code, press.user, press.chat_id, press.name.as_deref()).await {
             // The id becomes an account's when the browser collects its session
             // (`Sessions::open`), not before: until then it is still that browser's
@@ -796,6 +813,25 @@ pub async fn unlink(State(state): State<AppState>, headers: HeaderMap, Path(chat
 
 #[cfg(test)]
 mod tests {
+    #[tokio::test]
+    async fn notifications_only_bot_refuses_account_commands() {
+        let Some(pool) = crate::test_database().await else { return };
+        let telegram = super::Telegram {
+            http: reqwest::Client::new(),
+            token: String::new(),
+            sessions: crate::session::Sessions::load(pool.clone()).await.unwrap(),
+            pool,
+            account_login: false,
+            bot: Default::default(),
+            out: tokio::sync::mpsc::channel(1).0,
+        };
+        let mut update = super::Incoming { id: 1, chat_id: -1, name: None, text: "/start in_oldcode".into(), user: Some(1), private: false };
+        assert_eq!(super::handle(&telegram, &update).await.as_deref(), Some("This bot only sends Tradoor notifications. Manage your account in Tradoor."));
+        update.text = "/signout".into();
+        assert_eq!(super::handle(&telegram, &update).await.as_deref(), Some("This bot only sends Tradoor notifications. Manage your account in Tradoor."));
+        update.text = "/start".into();
+        assert!(super::handle(&telegram, &update).await.unwrap().contains("Connect Telegram"));
+    }
     use super::*;
 
     #[test]

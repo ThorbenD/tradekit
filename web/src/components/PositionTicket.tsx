@@ -98,7 +98,7 @@ export function PositionTicket(props: {
   const made = createMemo(() => figures(entry(), stop(), target(), coins(), live(), dir));
   const hasAdds = () => live().some((l) => l.kind === 'add');
 
-  // The journal's side: kept for a browser signed in with Telegram.
+  // The journal's side: kept for a signed-in browser.
   const [signedIn, setSignedIn] = createSignal<boolean | null>(null);
   const [trade, setTrade] = createSignal<Trade | null>(null);
   const [strategy, setStrategy] = createSignal('');
@@ -158,7 +158,7 @@ export function PositionTicket(props: {
 
   return (
     <div class="ticket">
-      <Show when={signedIn() !== false} fallback={<p class="tnote">{tl('Strategy and notes go to the journal once you sign in with Telegram (Journal, in the top bar).')}</p>}>
+      <Show when={signedIn() !== false} fallback={<p class="tnote">{tl('Strategy and notes go to the journal once you sign in (Journal, in the top bar).')}</p>}>
         <StrategyPicker value={strategy()} onChange={setStrategy} />
       </Show>
 

@@ -243,7 +243,7 @@ impl Discord {
                 } else {
                     match held {
                         Some(other) if other != asker => {
-                            let offer = crate::account::offer(&client, session_hash.as_deref().unwrap_or_default(), &asker, &other).await?;
+                            let offer = crate::account::offer(&client, session_hash.as_deref().unwrap_or_default(), &asker, &other, "discord").await?;
                             (None, json!({ "state": "elsewhere", "offer": offer }))
                         }
                         held => {

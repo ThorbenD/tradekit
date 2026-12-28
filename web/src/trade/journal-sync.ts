@@ -3,7 +3,7 @@
  * worked into round trips — a position from flat back to flat, or still
  * open — and written to the journal, by where each came from, whenever they
  * change: their fills, and an open one's take profit and stop. Only for a
- * browser signed in with Telegram: the journal is an account's. Fills,
+ * signed-in browser: the journal is an account's. Fills,
  * prices and sizes go to tradoor's server for the journal; no key ever does.
  */
 import { createEffect, createMemo, createRoot } from 'solid-js';

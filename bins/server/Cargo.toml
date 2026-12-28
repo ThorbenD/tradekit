@@ -20,6 +20,7 @@ deadpool-postgres = "0.14.2"
 futures-util = { version = "0.3.34", default-features = false, features = ["alloc", "sink"] }
 reqwest = { version = "0.13.5", features = ["gzip"] }
 sha2 = "0.11.0"
+subtle = "2.6.1"
 ring = "0.17.14"
 base64 = "0.22.1"
 serde = { version = "1.0.229", features = ["derive"] }

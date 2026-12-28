@@ -89,7 +89,7 @@ https://github.com/user-attachments/assets/b2c01779-4422-43ef-a779-b952d131a8eb
 - Panes that move, fold and maximize, the price scale on either side, a watermark, grid and candle colours of your own
 - Drawings belong to the market and show on every chart and timeframe of it
 - Watchlists, 24 themes, a US economic calendar
-- Signed in with Telegram or Discord, the same workspace on every device
+- The same workspace on every device after signing in with Telegram, Discord or [Pocket ID on a configured server](deploy/pi/auth/README.md)
 - tradoor messenger: one public room for everyone on the site, with how many are online
 - Thirteen languages, chosen in Settings: English, Spanish, French, Portuguese, Russian, Turkish, Chinese, Japanese, Korean, Thai, Vietnamese, Indonesian and Malay
 
@@ -504,7 +504,7 @@ Every push runs the Rust tests, the WASM build, the web app's type check, build 
 
 <br>
 
-Each browser makes a random id (Settings → Advanced) that its drawings, layout, watchlists, indicators and alerts are kept under. Sign in with Telegram or Discord to carry them to other devices.
+Each browser makes a random id (Settings → Advanced) that its drawings, layout, watchlists, indicators and alerts are kept under. Sign in to your Tradoor account to carry them to other devices.
 
 ```sh
 docker compose exec server tradoor-server adopt <your-browser-id>   # claim drawings saved before ids existed

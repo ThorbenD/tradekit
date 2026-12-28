@@ -7,25 +7,7 @@
 //! skipped, and said so, where it does not.
 
 use super::*;
-use tokio::sync::OnceCell;
-
-static MIGRATED: OnceCell<()> = OnceCell::const_new();
-
-async fn database() -> Option<deadpool_postgres::Pool> {
-    let Some(url) = std::env::var("TRADOOR_TEST_DATABASE_URL").ok().filter(|u| !u.is_empty()) else {
-        // CI must run them: a skip there would pass as green.
-        assert!(std::env::var_os("CI").is_none(), "CI runs the Training scenarios: TRADOOR_TEST_DATABASE_URL must name its database");
-        eprintln!("TRADOOR_TEST_DATABASE_URL is not set: the Training scenarios are skipped");
-        return None;
-    };
-    MIGRATED
-        .get_or_init(|| async {
-            let mut db = tradoor_store::Db::connect(&url).await.expect("the test database");
-            db.migrate().await.expect("the migrations");
-        })
-        .await;
-    Some(crate::pool(&url, 8, None).expect("a pool"))
-}
+use crate::test_database as database;
 
 /// A small fixed-seed generator: the same day every run, so a failure can be run again.
 struct Dice(u64);

@@ -1,4 +1,4 @@
-//! Sessions: how a browser signed in (with Telegram or Discord) shows it is the account's.
+//! Sessions: how a signed-in browser shows it belongs to an account.
 //!
 //! A browser that has not signed in is known by the id it made, sent in
 //! `x-tradoor-owner`, and knowing that id is what makes its things its own. An
@@ -111,7 +111,7 @@ pub fn hash(token: &str) -> String {
     Sha256::digest(token.as_bytes()).iter().map(|b| format!("{b:02x}")).collect()
 }
 
-fn fresh_token() -> String {
+pub(crate) fn fresh_token() -> String {
     let mut bytes = [0u8; 32];
     getrandom::fill(&mut bytes).expect("the system's randomness");
     bytes.iter().map(|b| format!("{b:02x}")).collect()
@@ -166,21 +166,31 @@ impl Sessions {
     /// A new session of the account, for the browser that signed in with the
     /// key `provider`: its token, which is handed over this once and kept nowhere.
     pub async fn open(&self, owner: &str, provider: &str, telegram_user: Option<i64>, agent: Option<&str>) -> anyhow::Result<String> {
+        let client = self.pool.get().await?;
+        let token = Self::write_open(&client, owner, provider, telegram_user, agent).await?;
+        self.remember_open(owner, &token);
+        Ok(token)
+    }
+
+    /// Also used inside a transaction when opening the session and its account key together.
+    pub(crate) async fn write_open(client: &impl deadpool_postgres::GenericClient, owner: &str, provider: &str, telegram_user: Option<i64>, agent: Option<&str>) -> anyhow::Result<String> {
         let token = fresh_token();
         let key = hash(&token);
         let agent = agent.map(|a| a.chars().take(200).collect::<String>());
-        let client = self.pool.get().await?;
         client
             .execute(
                 "INSERT INTO account_session (token_hash, owner, telegram_user, created_at, agent, provider) VALUES ($1, $2, $3, $4, $5, $6)",
                 &[&key, &owner, &telegram_user, &now_ms(), &agent, &provider],
             )
             .await?;
+        Ok(token)
+    }
+
+    pub(crate) fn remember_open(&self, owner: &str, token: &str) {
         self.add_account(owner);
         if let Ok(mut live) = self.live.write() {
-            live.insert(key, owner.to_string());
+            live.insert(hash(token), owner.to_string());
         }
-        Ok(token)
     }
 
     /// Ends one session: signing out of a browser.

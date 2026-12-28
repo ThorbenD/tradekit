@@ -154,7 +154,7 @@ export function LayoutsMenu(props: { onClose?(): void; inSettings?: boolean }) {
         when={signedIn()}
         fallback={
           <button class="lo-row" onClick={() => (done(), setOverlay({ kind: 'settings' }))}>
-            <span class="lo-note">{tl('Sign in with Telegram in Settings to save layouts of your own, on every device.')}</span>
+            <span class="lo-note">{tl('Sign in under Settings → Account to keep your layouts on every device.')}</span>
           </button>
         }
       >
