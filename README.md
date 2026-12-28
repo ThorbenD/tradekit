@@ -9,7 +9,7 @@
 
 <p align="center">
   <b>A high-performance, open-source trading terminal in the browser.</b><br>
-  Charts, market profile, footprints, an order book heatmap, a DOM, a screener, alerts, your own indicators, backtests and an order ticket, drawn by a Rust engine in WebAssembly, live from twenty-six exchanges.
+  Charts, market profile, footprints, an order book and its heatmap, a DOM, a screener, alerts, your own indicators, backtests and an order ticket, drawn by a Rust engine in WebAssembly, live from twenty-six exchanges.
 </p>
 
 <p align="center">
@@ -58,7 +58,7 @@ https://github.com/user-attachments/assets/b2c01779-4422-43ef-a779-b952d131a8eb
 
 **⚡ Light and fast.** The chart engine is Rust in a Web Worker, drawing with WebGL2 on an OffscreenCanvas, so the page thread never touches a candle. A minute chart with months behind it costs what one opened today does.
 
-**📊 Order flow and market profile.** A DOM and a tape on every exchange, an order book heatmap under the candles, TPO profiles by session, footprints with bid and ask at every price, liquidations and net taker flow.
+**📊 Order flow and market profile.** A DOM and a tape on every exchange, an order book that adds several exchanges together, its heatmap under the candles, TPO profiles by session, footprints with bid and ask at every price, liquidations and net taker flow.
 
 **🔥 Live from the source.** Twenty-six exchanges streamed straight to the browser: trades fold into the forming bar and order books fill the DOM, from one-second bars to a year.
 
@@ -234,6 +234,22 @@ One pane for the whole market instead of one exchange:
 - Long and short positions with targets and stops, each one a journal trade
 - An object tree to hide, clone, group and delete them; styles saved by name, and a favourites bar
 - Drawn in indicator panes too, on their own values; a drawing belongs to its market and shows on every chart and timeframe of it
+
+### Order Book
+
+<p align="center">
+  <img src="docs/screenshots/order-book-basic.webp" alt="The Basic view for BTCUSDT on Binance: sellers in red over buyers in green, the price large in the middle beside a small chart of what was just bought and sold and three gauges" width="194">
+  <img src="docs/screenshots/order-book-standard.webp" alt="The Standard view: a price ladder with wide bars for what waits at each price on the left, and what traded there in the last minute on the right" width="202">
+  <img src="docs/screenshots/order-book-advanced.webp" alt="The Advanced view: six books added together with size, value and total at each price, lines at $50M, $100M and $150M, and a column each for Binance, OKX, Bybit and Hyperliquid" width="414">
+</p>
+
+Who is waiting to buy and to sell, in three views from simple to detailed, drawn in Rust on a thread of its own:
+
+- **Basic**: sellers over buyers with the price in the middle, what was just bought and sold, and which side is heavier
+- **Standard**: a price ladder, what waits at each price on one side and what traded there on the other
+- **Advanced**: up to twelve books added together with a column for each, lines showing how far the price goes for round sums such as $50M, and a map of the book out to ±5%
+- **?** explains every part of the view on screen in plain words, and pointing at a row shows how far it is, how much it takes to get there and the average price
+- Columns and their order, price group, bars, colours, gauges and exchanges are all settings, kept for each view
 
 ### DOM and tape
 
@@ -504,6 +520,7 @@ crates/store         the data directory and PostgreSQL metadata
 crates/ingest        archive and REST sync
 crates/render        the chart as a pure model
 crates/wasm          the browser engine
+crates/book-wasm     the Order Book panel's books and drawing
 crates/frost-script  Frost Script
 bins/server          API, /data and the web app
 bins/backfill        download history
