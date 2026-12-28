@@ -141,3 +141,9 @@ export function veloView(studies: string): string {
   return out.join(',');
 }
 
+/** Whether Velo's view had no room for one of its panes on a chart of `studies`. */
+export const veloLeftOut = (studies: string): boolean => {
+  const kinds = new Set(veloView(studies).split(',').map((t) => t.split(':')[0]));
+  return VELO_VIEW.some((t) => !kinds.has(t.split(':')[0]));
+};
+

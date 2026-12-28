@@ -3,7 +3,7 @@ import { assert, assertEquals } from 'jsr:@std/assert@1';
 import { addDesktop, freshLayout } from './desktop-edits.ts';
 import { unpack } from './desktops.ts';
 import { defaultWorkspace, MAX_DESKTOPS, validate, type ChartPanelState, type LayoutNode, type WorkspaceDoc } from './model.ts';
-import { BOARD_LINK, BOARDS, MOST_STUDIES, openBoard, VELO8_OI, veloView } from './boards.ts';
+import { BOARD_LINK, BOARDS, MOST_STUDIES, openBoard, VELO8_OI, veloLeftOut, veloView } from './boards.ts';
 
 const board = (id: string) => BOARDS.find((b) => b.id === id)!;
 const placed = (node: LayoutNode): string[] => (node.kind === 'tabs' ? node.panels : node.children.flatMap(placed));
@@ -120,4 +120,11 @@ Deno.test('a board already open is switched to, not opened again; a second copy 
   const swing = openBoard(doc, BOARDS.find((b) => b.id === 'swing-btc')!);
   assert(swing !== 'full' && swing.desktop !== first.desktop);
   assertEquals(doc.desktops.length, count + 1);
+});
+
+Deno.test('Velo view says a chart is full only when one of its panes was left out', () => {
+  const six = Array.from({ length: 6 }, (_, i) => `ema:${i + 2}`).join(',');
+  assertEquals(veloView(six).split(',').length, MOST_STUDIES, 'six and Velo’s six: exactly twelve');
+  assertEquals(veloLeftOut(six), false, 'all of them in: nothing to say');
+  assertEquals(veloLeftOut(Array.from({ length: 10 }, (_, i) => `ema:${i + 2}`).join(',')), true);
 });

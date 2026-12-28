@@ -7,7 +7,7 @@
  * settings. A study's identity is its parameters, so another of the same takes
  * other ones.
  */
-import { MOST_STUDIES, veloView } from '../workspace/boards';
+import { MOST_STUDIES, veloLeftOut, veloView } from '../workspace/boards';
 import { createEffect, createMemo, createResource, createSignal, For, onMount, Show } from 'solid-js';
 import { setOverlay, setStudyEditing } from '../app/ui';
 import { studyCatalog } from '../engine/client';
@@ -186,11 +186,11 @@ export function IndicatorPicker(props: { panel: ChartPanelState; onClose(): void
     input.select();
   };
   const full = () => toast({ tone: 'warn', title: tlf('A chart holds {0} indicators', MOST_STUDIES), body: 'Remove one from the chart’s legend first.' });
-  /** Velo's panes at once; the chart filled to the limit, the toast one indicator past it has. */
+  /** Velo's panes at once; one left out for room, the toast one indicator past the limit has. */
   const addVeloView = () => {
-    const next = veloView(active().join(','));
-    patchPanel(props.panel.id, { studies: next });
-    if (next.split(',').length >= MOST_STUDIES) full();
+    const now = active().join(',');
+    patchPanel(props.panel.id, { studies: veloView(now) });
+    if (veloLeftOut(now)) full();
     props.onClose();
   };
   const another = (e: Entry) => void addFresh(e, true).then((id) => id && settings(id));
