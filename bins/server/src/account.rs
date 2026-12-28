@@ -392,8 +392,10 @@ pub async fn merge_offer(State(state): State<AppState>, headers: HeaderMap, Path
 pub async fn merge(State(state): State<AppState>, headers: HeaderMap, Path(token): Path<String>, Json(body): Json<Value>) -> ApiResult<Response> {
     let mut client = state.pool.get().await?;
     let (this, other, via) = offered(&client, &headers, &token).await?;
-    if via == "telegram" && !telegram::account_login(state.telegram.as_deref()) {
-        return Err(ApiError::forbidden("Telegram sign-in is disabled"));
+    match via.as_str() {
+        "telegram" if !telegram::account_login(state.telegram.as_deref()) => return Err(ApiError::forbidden("Telegram sign-in is disabled")),
+        "pocket-id" if state.pocket_id.is_none() => return Err(ApiError::forbidden("Pocket ID sign-in is disabled")),
+        _ => {}
     }
     let (keep, drop) = match body["keep"].as_str() {
         Some("this") => (this.clone(), other.clone()),
@@ -489,7 +491,11 @@ pub async fn unlink(State(state): State<AppState>, headers: HeaderMap, Path(prov
     tracing::info!(owner = crate::api::short_owner(&owner), %provider, ended, "key unlinked");
     if let Some(notify) = &state.notify {
         let now = now_ms();
-        let name = if provider == "discord" { "Discord" } else { "Telegram" };
+        let name = match provider.as_str() {
+            "discord" => "Discord",
+            "pocket-id" => "Pocket ID",
+            _ => "Telegram",
+        };
         notify.send_to_owner(&owner, |offset| format!("{name} was unlinked from your Tradoor Terminal account — {}.\nNot you? Sign out everywhere in Settings → Account.", telegram::stamp(now, offset))).await;
     }
     Ok(Json(json!({ "unlinked": provider, "signedOut": ended })))

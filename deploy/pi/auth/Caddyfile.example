@@ -1,6 +1,12 @@
 # Caddy auf dem Pi mit dem Tor. Die heutige Seite wandert ohne basicauth in den
 # inneren Block auf 127.0.0.1:8089; der öffentliche Name geht an oauth2-proxy.
 
+# In den vorhandenen globalen Block übernehmen. systemd legt das Verzeichnis
+# mit Modus 0700 für den Caddy-Dienst an (siehe README).
+{
+	admin unix//run/tradoor-caddy/admin.sock
+}
+
 # Pocket ID, die Passkey-Anmeldung.
 auth.example.com {
 	reverse_proxy 127.0.0.1:1411
@@ -13,7 +19,7 @@ trading.example.com {
 		# Nur dieser öffentliche Proxy darf den Schlüssel vergeben. oauth2-proxy
 		# ergänzt das Subject nach Prüfung der Pocket-ID-Sitzung.
 		request_header -X-Tradoor-Pocket-Proxy
-		request_header @account X-Tradoor-Pocket-Proxy "{$TRADOOR_POCKET_ID_PROXY_KEY:}"
+		request_header @account X-Tradoor-Pocket-Proxy {env.TRADOOR_POCKET_ID_PROXY_KEY}
 		reverse_proxy 127.0.0.1:4180 {
 			header_up -X-Forwarded-User
 			# Tradoor liest CF-Connecting-IP vor X-Real-IP.

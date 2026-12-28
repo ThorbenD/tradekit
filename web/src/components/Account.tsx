@@ -265,6 +265,7 @@ export function AccountCard(props: { onSignedIn?: () => void }) {
     { id: 'telegram' as const, on: !!status()?.telegram, link: linkTelegram },
     { id: 'discord' as const, on: !!status()?.discord, link: () => viaDiscord('link') },
   ];
+  const visibleProviders = () => providers().filter((p) => p.on || linked(p.id));
   const canUnlink = (id: string) => !!status()?.local || providers().some((p) => p.id !== id && p.on && linked(p.id));
 
   return (
@@ -362,16 +363,17 @@ export function AccountCard(props: { onSignedIn?: () => void }) {
                 </div>
                 <div class="set-keys">
                   {/* A server in local mode with no bot: nothing to link, no heading over nothing. */}
-                  <Show when={providers().some((p) => p.on)}>
+                  <Show when={visibleProviders().length}>
                     <b>{tl('Ways to sign in')}</b>
                   </Show>
-                  <For each={providers().filter((p) => p.on)}>
+                  <For each={visibleProviders()}>
                     {(p) => (
                       <div class="notify-row key-row">
                         {p.id === 'pocket-id' ? <Icon name="user" size={18} /> : <Brand kind={p.id} />}
                         <span class="who">
                           {providerName(p.id)}
                           <Show when={linked(p.id)}>{(k) => <span class="dim"> · {k().name ?? tl('linked')}</span>}</Show>
+                          <Show when={!p.on}><span class="dim"> · {tl('Sign-in disabled')}</span></Show>
                         </span>
                         <Show
                           when={linked(p.id)}

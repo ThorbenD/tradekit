@@ -12,10 +12,25 @@ Das Tor kann Tradoor zusätzlich eine Account-Anmeldung anbieten. Updater und He
 ## Tradoor-Konto mit Pocket ID aktivieren
 
 1. Tradoor mit Pocket-ID-Unterstützung bereitstellen. Einen neuen Schlüssel mit `openssl rand -hex 32` erzeugen und als `TRADOOR_POCKET_ID_PROXY_KEY` in einer root-only `EnvironmentFile` der beiden systemd-Dienste `caddy.service` und `tradoor-server.service` hinterlegen. Beide brauchen denselben Wert. In `/var/www/tradoor/.env` zusätzlich `TRADOOR_POCKET_ID_ISSUER=https://auth.dreier.world` setzen. Den bestehenden OIDC-Client und seine Secrets weiterverwenden.
-2. Die äußere und innere `trading.dreier.world`-Konfiguration gemäß `Caddyfile.example` ergänzen. Der äußere Caddy entfernt vom Browser gesendete Identitätsheader und setzt den Proxy-Schlüssel nur für `/api/account` und `/api/account/pocket-id`. Die internen Listener bleiben auf Loopback. Für die zwei Pfade bleiben Authentifizierung und Header-Bereinigung in oauth2-proxy aktiv. Den Schlüssel und die Identitätsheader aus zusätzlichen Request-Logs heraushalten.
-3. In `oauth2-proxy.cfg` `pass_user_headers = true`, `prefer_email_to_user = false` und `skip_auth_strip_headers = true` setzen. Die Konfigurationsdateien mit `caddy validate` (mit der neuen Umgebung) und `oauth2-proxy --config-test` (mit den systemd-Credentials) prüfen. Anschließend die betroffenen Dienste neu starten. Caddy lädt die neue Umgebungsvariable beim Start des Dienstes. Das bestehende Cookie des Tors kann weiter verwendet werden.
-4. In Tradoor aus der bestehenden Sitzung **Settings → Account → Pocket ID → Link** wählen. In einem zweiten Browser zunächst das Tor per Passkey öffnen und unter **Account** mit Pocket ID anmelden. Das vorhandene Konto erscheint auf beiden Geräten. Wer noch kein Tradoor-Konto hat, kann unter **Account** eines anlegen. Gastdaten bleiben unter der bisherigen Browser-ID gespeichert. Zum Wiederfinden lässt sich die ID vorher unter **Settings → Advanced** kopieren.
-5. Nach der Verknüpfungsphase `TRADOOR_TELEGRAM_LOGIN=false` setzen und Tradoor neu starten. `TRADOOR_TELEGRAM_TOKEN` bleibt für Benachrichtigungen gesetzt. Prüfen, dass ein zugesandter älterer Login-Link keine neue Anmeldung mehr öffnet und eine Telegram-Testbenachrichtigung ankommt. Bestehende Tradoor-Sitzungen behalten ihre Gültigkeit. Ein reiner Pocket-ID-Login erhält reguläre Konto-Rechte. Die bisherige Einschränkung der Entwicklerfunktionen auf ihren Telegram-Login und den lokalen Modus gilt weiter.
+2. Die äußere und innere `trading.dreier.world`-Konfiguration gemäß `Caddyfile.example` ergänzen. Den `admin`-Eintrag in Caddys globalen Block übernehmen. Der äußere Caddy entfernt vom Browser gesendete Identitätsheader und setzt den Proxy-Schlüssel nur für `/api/account` und `/api/account/pocket-id`. `{env.TRADOOR_POCKET_ID_PROXY_KEY}` löst ihn erst bei der Anfrage auf und hält ihn aus dem adaptierten und gespeicherten Caddy-JSON heraus. Die internen Listener bleiben auf Loopback. Die beiden Account-Pfade bleiben bei oauth2-proxy authentifizierungspflichtig. Schlüssel und Identitätsheader aus zusätzlichen Request-Logs heraushalten.
+
+   Über `sudo systemctl edit caddy` das private Verzeichnis für den Admin-Socket einrichten und Caddys `--environ` entfernen, damit der Start die Schlüsselvariable nicht ins Journal schreibt. Den Pfad zur root-only `EnvironmentFile` bei Bedarf anpassen.
+
+   ```ini
+   [Service]
+   RuntimeDirectory=tradoor-caddy
+   RuntimeDirectoryMode=0700
+   EnvironmentFile=/etc/tradoor-pocket-id.env
+   ExecStart=
+   ExecStart=/usr/bin/caddy run --config /etc/caddy/Caddyfile
+   ```
+
+   Der vorhandene `ExecReload` übernimmt den Unix-Socket aus dem Caddyfile. Das Verzeichnis und der Socket bleiben dem Caddy-Dienst und root vorbehalten. [Caddy-Admin-Schnittstelle](https://caddyserver.com/docs/caddyfile/options#admin)
+
+3. In `oauth2-proxy.cfg` `pass_user_headers = true`, `prefer_email_to_user = false` und `skip_auth_strip_headers = true` setzen. Die Konfigurationsdateien mit `caddy validate` und `oauth2-proxy --config-test` (mit den systemd-Credentials) prüfen. Nach `sudo systemctl daemon-reload` die betroffenen Dienste neu starten. Lokal prüfen, dass Caddy nicht mehr auf TCP 2019 lauscht und `sudo systemctl reload caddy` über den Unix-Socket funktioniert. Das bestehende Cookie des Tors kann weiter verwendet werden.
+4. Vor der ersten Kontoverknüpfung am installierten oauth2-proxy prüfen, dass `X-Forwarded-User` für ein autorisiertes Testkonto dessen exaktes OIDC-`sub` enthält. Dazu den Header am internen Upstream mit dem `sub` desselben Pocket-ID-Logins vergleichen. Keine vollständigen Tokens oder den Proxy-Schlüssel aufzeichnen. [OIDC-Subject in oauth2-proxy 7.15.6](https://github.com/oauth2-proxy/oauth2-proxy/blob/v7.15.6/providers/provider_data.go)
+5. In Tradoor aus der bestehenden Sitzung **Settings → Account → Pocket ID → Link** wählen. In einem zweiten Browser zunächst das Tor per Passkey öffnen und unter **Account** mit Pocket ID anmelden. Das vorhandene Konto erscheint auf beiden Geräten. Wer noch kein Tradoor-Konto hat, kann unter **Account** eines anlegen. Gastdaten bleiben unter der bisherigen Browser-ID gespeichert. Zum Wiederfinden lässt sich die ID vorher unter **Settings → Advanced** kopieren.
+6. Nach der Verknüpfungsphase `TRADOOR_TELEGRAM_LOGIN=false` setzen und Tradoor neu starten. `TRADOOR_TELEGRAM_TOKEN` bleibt für Benachrichtigungen gesetzt. Prüfen, dass ein zugesandter älterer Login-Link keine neue Anmeldung mehr öffnet und eine Telegram-Testbenachrichtigung ankommt. Bestehende Tradoor-Sitzungen behalten ihre Gültigkeit. Ein reiner Pocket-ID-Login erhält reguläre Konto-Rechte. Die bisherige Einschränkung der Entwicklerfunktionen auf ihren Telegram-Login und den lokalen Modus gilt weiter.
 
 **Die beiden Sitzungen abmelden.** In den Tradoor-Einstellungen endet die App-Sitzung. Auf einem fremden Gerät danach zusätzlich `/oauth2/sign_out` öffnen, um auch das Tor abzumelden. Bei Geräteverlust zusätzlich wie unten beschrieben die Freigabe für `tradoor-gate` in Pocket ID entziehen.
 
@@ -77,7 +92,7 @@ Basic Auth bleibt dabei aktiv, bis die Umstellung geprüft ist.
 4. Von einem Rechner außerhalb: `deploy/pi/auth/smoke.sh https://trading.dreier.world`. Jede Zeile muss `ok` sein.
 5. Geräte anmelden: iPhone-Safari, die Home-Bildschirm-App, der Mac.
 
-**Zurück zur Basic Auth:** `sudo cp /etc/caddy/Caddyfile.basic-auth.bak /etc/caddy/Caddyfile && sudo systemctl reload caddy`.
+**Zurück zur Basic Auth:** `sudo cp /etc/caddy/Caddyfile.basic-auth.bak /etc/caddy/Caddyfile && sudo systemctl restart caddy`.
 
 ## Alltag
 
