@@ -103,8 +103,8 @@ export default function TradePanel(props: { panel: TradePanelState }) {
             <div class="om-start">
               <p>{session() || import.meta.env.DEV ? tl('No trading account in this browser yet.') : tl('Sign in with Telegram to add a trading account.')}</p>
               <div class="om-start-acts">
-                <button class="dbtn primary" onClick={() => manageAccounts(!(session() || import.meta.env.DEV), true)}>
-                  {session() || import.meta.env.DEV ? tl('Add an account') : tl('Sign in')}
+                <button class="dbtn primary" onClick={() => manageAccounts(true)}>
+                  <span>{session() || import.meta.env.DEV ? tl('Add an account') : tl('Sign in')}</span>
                 </button>
                 <TryTraining />
               </div>

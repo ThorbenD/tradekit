@@ -8,7 +8,6 @@ import { setOverlay, setSettingsSection } from '../app/ui';
 import { useDismiss } from '../lib/dismiss';
 import { tl } from '../lib/i18n';
 import { Icon } from '../lib/icons';
-import { session } from '../lib/owner';
 import { askAddAccount, isRead, trade, whyUnread } from './client';
 import { fromRight } from './dialog-fit';
 import { usd } from './format';
@@ -18,10 +17,10 @@ import { VenueLogo } from './venue-logo';
 /** The menu's width at most, as trade.css has it. */
 const MENU = 300;
 
-/** Settings, open on the trading accounts — or on the account, to sign in first. */
-export const manageAccounts = (signIn = false, add = false) => {
-  if (add && !signIn) askAddAccount(true);
-  setSettingsSection(signIn ? 'account' : 'trading');
+/** Settings, open on the trading accounts; `add`: on its exchanges, where a guest is asked to sign in first. */
+export const manageAccounts = (add = false) => {
+  if (add) askAddAccount(true);
+  setSettingsSection('trading');
   setOverlay({ kind: 'settings' });
 };
 
@@ -88,7 +87,7 @@ export function AccountSwitcher(props: { value: AccountRef | undefined; onPick(i
               </For>
               <Show when={!props.among}>
                 <hr />
-                <button onClick={() => (setOpen(null), manageAccounts(!(session() || import.meta.env.DEV), true))}>+ {tl('Add account')}</button>
+                <button onClick={() => (setOpen(null), manageAccounts(true))}>+ {tl('Add account')}</button>
                 <button onClick={() => (setOpen(null), manageAccounts())}>{tl('Manage accounts…')}</button>
               </Show>
             </div>
