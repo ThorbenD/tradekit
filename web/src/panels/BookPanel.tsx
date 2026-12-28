@@ -28,7 +28,7 @@ import { doc, marketOf, patchPanel } from '../workspace/store';
 import { Segmented } from '../components/controls';
 import { bookWord, marketTitle } from './book-words';
 import { MarketButton } from './common';
-import { palette } from './flow-canvas';
+import { themed } from './flow-canvas';
 import './book.css';
 
 const BookSettingsMenu = lazy(() => import('../components/BookSettings'));
@@ -137,10 +137,8 @@ export function BookPanel(props: { panel: BookPanelState }) {
 
   const text = () => bookText(settings());
   const look = createMemo(() => {
-    void Object.values(doc.theme);
     const s = settings();
-    // The theme is set on the page itself, before any panel stands in it.
-    const c = palette(document.documentElement);
+    const c = themed(doc.theme);
     const colors = [c.surface, c.text, c.border, s.bid || c.bull, s.ask || c.bear, s.bought || s.bid || c.bull, s.sold || s.ask || c.bear, s.mark || c.warn].map(word);
     for (const [r, g, b, a] of colormap(s.colormap)) colors.push((r | (g << 8) | (b << 16) | (a << 24)) >>> 0);
     return { family: c.font, colors: Float64Array.from(colors) };

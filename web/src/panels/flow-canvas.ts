@@ -10,6 +10,7 @@
 import { onCleanup } from 'solid-js';
 import { watchPixels } from '../lib/pixel-size';
 import { banded, decimalsOf, type Band } from '../lib/format';
+import { UI_THEME } from '../lib/theme';
 import type { SizeUnit } from '../workspace/model';
 
 export interface Canvas {
@@ -81,6 +82,15 @@ export function palette(el: Element): Palette {
     font: v('--font', 'monospace'),
   };
 }
+
+/** The page's own colours as `theme` has them, by the name each has in a `Palette`. */
+export const pageColors = (theme: Record<string, string | undefined>): Partial<Palette> => Object.fromEntries(UI_THEME.map((t) => [t.name.slice(3), theme[t.name] || t.value]));
+
+/**
+ * The palette of a theme just picked. The page's CSS takes a new theme only after everything worked out from it has run
+ * again: read off the page there, the colours are still those of the theme before.
+ */
+export const themed = (theme: Record<string, string | undefined>): Palette => ({ ...palette(document.documentElement), ...pageColors(theme) });
 
 const SIZES: readonly Band[] = [[1e9, 1e9, 2, 'B'], [1e7, 1e6, 1, 'M'], [1e6, 1e6, 2, 'M'], [1e4, 1e3, 0, 'K'], [1e3, 1e3, 1, 'K'], [100, 1, 0, ''], [10, 1, 1, ''], [0, 1, 2, '']];
 

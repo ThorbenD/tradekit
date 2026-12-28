@@ -6,7 +6,7 @@
  * dialog over it, so the book is seen changing with each. The view it started
  * from, then every part of it; what was changed can be put back all at once.
  */
-import { createSignal, For, onCleanup, onMount, Show, type JSX } from 'solid-js';
+import { createMemo, createSignal, For, onCleanup, onMount, Show, type JSX } from 'solid-js';
 import { Portal } from 'solid-js/web';
 import type { Product } from '../lib/api';
 import { bookChoices, bookKind, bookMarkets, BOOKS_MOST, type BookChoice } from '../lib/book-markets';
@@ -19,7 +19,8 @@ import { tl, tlf } from '../lib/i18n';
 import { Icon } from '../lib/icons';
 import { parseMarket } from '../lib/markets';
 import { bookWord, marketTitle } from '../panels/book-words';
-import { compact, palette } from '../panels/flow-canvas';
+import { compact, themed } from '../panels/flow-canvas';
+import { doc } from '../workspace/store';
 import { ColorField } from './ColorField';
 import { Segmented, SettingRow, Switch, Tabs } from './controls';
 
@@ -286,7 +287,7 @@ export default function BookSettingsMenu(props: {
     </>
   );
 
-  const theme = palette(document.documentElement);
+  const theme = createMemo(() => themed(doc.theme));
   const Colour = (p: { of: 'bid' | 'ask' | 'bought' | 'sold' | 'mark'; label: string; from: string; tip?: string }) => (
     <SettingRow label={p.label} tip={p.tip}>
       <Show when={s()[p.of]}>
@@ -300,12 +301,12 @@ export default function BookSettingsMenu(props: {
   const Colours = () => (
     <>
       <Head>{tl('Book')}</Head>
-      <Colour of="bid" label="Bids" from={theme.bull} />
-      <Colour of="ask" label="Asks" from={theme.bear} />
-      <Colour of="mark" label="Middle price" from={theme.warn} tip="The line in the middle, and the price on the depth strip" />
+      <Colour of="bid" label="Bids" from={theme().bull} />
+      <Colour of="ask" label="Asks" from={theme().bear} />
+      <Colour of="mark" label="Middle price" from={theme().warn} tip="The line in the middle, and the price on the depth strip" />
       <Head>{tl('Trades')}</Head>
-      <Colour of="bought" label="Bought" from={s().bid || theme.bull} />
-      <Colour of="sold" label="Sold" from={s().ask || theme.bear} />
+      <Colour of="bought" label="Bought" from={s().bid || theme().bull} />
+      <Colour of="sold" label="Sold" from={s().ask || theme().bear} />
       <Head>{bookWord('Bars')}</Head>
       <Flip of="heat" label="Colour by size" tip="Bars take the colour map, the largest brightest, in place of their side’s colour" />
       <Show when={s().heat}>

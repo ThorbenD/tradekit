@@ -4,7 +4,8 @@
 /// <reference lib="deno.ns" />
 /// <reference lib="dom" />
 import { assertEquals } from 'jsr:@std/assert@1';
-import { compact } from './flow-canvas.ts';
+import { THEMES } from '../lib/themes.ts';
+import { compact, pageColors } from './flow-canvas.ts';
 
 Deno.test('a size rounding up to the next band is written in it', () => {
   assertEquals(compact(999_960), '1.00M');
@@ -24,4 +25,17 @@ Deno.test('sizes inside a band are written as before', () => {
   assertEquals(compact(1_250_000), '1.25M');
   assertEquals(compact(23_400_000), '23.4M');
   assertEquals(compact(0), '0');
+});
+
+Deno.test('a theme’s page colours are its own, whatever the page still shows', () => {
+  for (const { id, colors } of THEMES) {
+    const own = pageColors(colors) as Record<string, string>;
+    for (const name of ['bg', 'surface', 'border', 'text', 'primary', 'bull', 'bear']) if (colors[`ui.${name}`]) assertEquals(own[name], colors[`ui.${name}`], `${id} ${name}`);
+  }
+});
+
+Deno.test('with no theme picked they are the stylesheet’s', async () => {
+  const css = await Deno.readTextFile(new URL('../styles.css', import.meta.url));
+  const root = css.slice(css.indexOf(':root {'));
+  for (const [name, color] of Object.entries(pageColors({}))) assertEquals(color, new RegExp(`--${name}: (#[0-9a-f]+);`).exec(root)?.[1], name);
 });

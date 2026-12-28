@@ -21,7 +21,7 @@ import { keepTouch } from '../lib/glass';
 import { symbolOf } from '../lib/markets';
 import { formatAlertTime, formatDateTime, formatFileTime, timeZone, zoneLabel } from '../lib/timezone';
 import { LIQMAP_SPANS, LIQMAP_WINDOWS, type LiqMapPanelState } from '../workspace/model';
-import { behindMaximized, marketOf, patchPanel } from '../workspace/store';
+import { behindMaximized, doc, marketOf, patchPanel } from '../workspace/store';
 import { Segmented } from '../components/controls';
 import { HEAT_FOCUS, HEAT_TOP, type LiqHeat as Heat } from '../lib/liq-heat';
 import { MarketButton } from './common';
@@ -149,6 +149,7 @@ export function LiqMapPanel(props: { panel: LiqMapPanelState }) {
     stacks();
     hover();
     decimals();
+    void Object.values(doc.theme);
     draw();
   });
 
