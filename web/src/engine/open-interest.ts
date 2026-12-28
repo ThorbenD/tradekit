@@ -65,9 +65,16 @@ export function stepFor(barMs: number): number {
 
 /**
  * What each feed holds, by `coin|step|venues`: a script reading the same open interest
- * (`oi@venues`) takes it from here and asks nothing of its own.
+ * (`oi@venues`) takes it from here and asks nothing of its own. Two feeds on one key: the
+ * newer stands, the older under it (`under`) takes its place when it stops.
  */
-export const oiHeld = /* @__PURE__ */ new Map<string, { got: Response | null; seen: Set<() => void> }>();
+export interface OiHeld {
+  got: Response | null;
+  seen: Set<() => void>;
+  live: boolean;
+  under?: OiHeld;
+}
+export const oiHeld = /* @__PURE__ */ new Map<string, OiHeld>();
 
 export class OpenInterestFeed {
   private key = '';
@@ -75,6 +82,7 @@ export class OpenInterestFeed {
   private timer: ReturnType<typeof setInterval> | undefined;
   private request = 0;
   private shared = '';
+  private held: OiHeld | undefined;
 
   constructor(private readonly apply: (steps: OiSteps) => void) {}
 
@@ -93,15 +101,17 @@ export class OpenInterestFeed {
     if (key === this.key) return;
     this.stop();
     this.key = key;
-    const held = { got: null as Response | null, seen: new Set<() => void>() };
-    oiHeld.set((this.shared = `${coin}|${step}|${list}`), held);
+    const held: OiHeld = { got: null, seen: new Set(), live: true, under: oiHeld.get((this.shared = `${coin}|${step}|${list}`)) };
+    oiHeld.set(this.shared, (this.held = held));
     const query = (since: number) => `/api/open-interest?coin=${encodeURIComponent(coin)}&step=${step}&from=${since}&venues=${list}`;
     const load = async (since: number, tail: boolean) => {
       const req = ++this.request;
       try {
         const res = await fetch(query(since));
-        if (!res.ok || req !== this.request || key !== this.key) return;
+        if (!res.ok) return;
         const got = (await res.json()) as Response;
+        // Checked once the body is in: an answer for a feed folded and opened again since is dropped.
+        if (req !== this.request || key !== this.key) return;
         this.steps = held.got = tail ? merge(this.steps, got) : got;
         for (const f of held.seen) f();
         this.apply({
@@ -125,10 +135,19 @@ export class OpenInterestFeed {
 
   stop(): void {
     clearInterval(this.timer);
-    // Its readers told it is gone: a script then asks for its own, or follows the next one.
-    const held = oiHeld.get(this.shared);
-    oiHeld.delete(this.shared);
-    for (const f of held?.seen ?? []) f();
+    // Its readers told it is gone: a script then follows another feed on the key, or asks for its own.
+    const held = this.held;
+    if (held) {
+      held.live = false;
+      if (oiHeld.get(this.shared) === held) {
+        let under = held.under;
+        while (under && !under.live) under = under.under;
+        if (under) oiHeld.set(this.shared, under);
+        else oiHeld.delete(this.shared);
+      }
+      for (const f of held.seen) f();
+    }
+    this.held = undefined;
     this.timer = undefined;
     this.key = '';
     this.request += 1;

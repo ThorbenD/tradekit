@@ -259,8 +259,11 @@ export class Served {
       const req = ++this.request;
       try {
         const res = await fetch(`/api/${path}?coin=${this.coin}&step=${step}&from=${since}${markets}`);
-        if (!res.ok || req !== this.request) return;
-        const got = stepsOf(this.kind, await res.json());
+        if (!res.ok) return;
+        const body = await res.json();
+        // Checked once the body is in, so an older answer never overwrites a newer one.
+        if (req !== this.request) return;
+        const got = stepsOf(this.kind, body);
         this.steps = tail ? merge(this.steps, got) : got;
         this.due();
       } catch {
