@@ -15,7 +15,7 @@ self.addEventListener('push', (event) => {
   event.waitUntil(
     self.registration.showNotification(data.title || 'Tradoor Terminal', {
       body: data.body || '',
-      icon: '/icon-192.png?v=3',
+      icon: '/icon-192.png?v=4',
       data: { url: data.url || '/' },
       // Each alert is its own: a newer one never replaces an unread one.
       timestamp: Date.now(),
