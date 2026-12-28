@@ -129,3 +129,12 @@ Deno.test('DVOL exposes OHLC and leaves missing bars empty', () => {
   const got = { time: [M, 2 * M], open: [50, 51], high: [53, 55], low: [48, 49], close: [51, 52] };
   assertEquals(fold('dvol', got, [M, 3 * M]).slice(0, 4), [[50, NaN_], [55, NaN_], [48, NaN_], [52, NaN_]]);
 });
+
+Deno.test('basis selects one tenor and preserves missing closes and venue counts', () => {
+  assertEquals(readServed('basis:BTC~front'), { kind: 'basis', coin: 'BTC', agg: 'front' });
+  assertEquals(readServed('basis~next'), { kind: 'basis', coin: null, agg: 'next' });
+  assertEquals([readServed('basis@okx-usd~front'), readServed('basis~avg'), readServed('funding@okx-usd~next')], [null, null, null]);
+  const got = { time: [M, 2 * M], close: [5, -2], venues: [1, 3] };
+  const [open, , , close] = fold('basis', got, [M, 3 * M]);
+  assertEquals([open, close], [[1, NaN_], [-2, NaN_]]);
+});

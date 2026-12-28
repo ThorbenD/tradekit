@@ -43,6 +43,8 @@ pub const OPEN_INTEREST: Kind = Kind { name: "open-interest", step: HOUR, scales
 pub const VOLUME: Kind = Kind { name: "volume", step: MINUTE, scales: &crate::volume::SCALES, fold: Fold::Sum };
 /// Deribit's implied-volatility index, as candles.
 pub const DVOL: Kind = Kind { name: "dvol", step: MINUTE, scales: &[2; 4], fold: Fold::Ohlc };
+/// Quarterly futures' OI-weighted annualised basis, venue count and historical source.
+pub const BASIS: Kind = Kind { name: "basis", step: MINUTE, scales: &[4, 0, 0], fold: Fold::Last };
 /// Longs' and shorts' coins and dollars on each of Velo's eight perpetuals (`liquidations::VENUE_IDS`), summed.
 pub const LIQUIDATIONS_VENUE: Kind = Kind { name: "liquidations-venue", step: MINUTE, scales: &crate::liquidations::VENUE_SCALES, fold: Fold::Sum };
 /// Each of Velo's eight perpetuals' premium (percent) and funding (percent an hour), the minute's average.
@@ -61,7 +63,7 @@ pub fn step_name(step: i64) -> String {
 }
 
 /// Days from 1970-01-01 to a civil date, and back (Howard Hinnant's algorithm).
-fn civil(days: i64) -> (i64, i64, i64) {
+pub(crate) fn civil(days: i64) -> (i64, i64, i64) {
     let z = days + 719_468;
     let era = z.div_euclid(146_097);
     let doe = z - era * 146_097;
@@ -73,7 +75,7 @@ fn civil(days: i64) -> (i64, i64, i64) {
     (yoe + era * 400 + i64::from(m <= 2), m, d)
 }
 
-fn days_from_civil(y: i64, m: i64, d: i64) -> i64 {
+pub(crate) fn days_from_civil(y: i64, m: i64, d: i64) -> i64 {
     let y = if m <= 2 { y - 1 } else { y };
     let era = y.div_euclid(400);
     let yoe = y - era * 400;
@@ -454,6 +456,7 @@ pub const SOURCES: &[Source] = &[
     },
     Source { kind: &VOLUME, day: crate::volume::DAY_QUERY, venues: false, drop: Some("volume_minute") },
     Source { kind: &DVOL, day: crate::vol_index::DAY_QUERY, venues: false, drop: Some("dvol_minute") },
+    Source { kind: &BASIS, day: crate::basis::DAY_QUERY, venues: false, drop: Some("basis_minute") },
     Source { kind: &LIQUIDATIONS_VENUE, day: crate::liquidations::VENUE_DAY_QUERY, venues: false, drop: Some("liquidation_venue_minute") },
     // Both kinds come from one table: perp_metrics.rs drops its rows once both have the day.
     Source { kind: &PERP_AVG, day: crate::perp_metrics::DAY_QUERY_AVG, venues: false, drop: None },
@@ -466,6 +469,7 @@ pub const SOURCES: &[Source] = &[
 pub async fn create_fork_tables(pool: &deadpool_postgres::Pool) -> anyhow::Result<()> {
     let client = pool.get().await?;
     client.batch_execute(crate::vol_index::TABLE).await?;
+    client.batch_execute(crate::basis::TABLE).await?;
     for table in [crate::volume::TABLE, crate::perp_metrics::TABLE, crate::liquidations::VENUE_TABLE, crate::cvd::TABLE] {
         client.batch_execute(table).await?;
     }

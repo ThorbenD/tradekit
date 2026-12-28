@@ -41,9 +41,10 @@
  */
 import { coinOf, oiHeld } from './open-interest';
 
-export type ServedKind = 'oi' | 'funding' | 'liquidations' | 'liquidations-usd' | 'longshort' | 'longshort-binance' | 'longshort-bybit' | 'longshort-okx' | 'volume' | 'volume-usd' | 'premium' | 'premium-usd' | 'cvd' | 'dvol';
+export type ServedKind = 'oi' | 'funding' | 'liquidations' | 'liquidations-usd' | 'longshort' | 'longshort-binance' | 'longshort-bybit' | 'longshort-okx' | 'volume' | 'volume-usd' | 'premium' | 'premium-usd' | 'cvd' | 'dvol' | 'basis';
+type Aggregation = 'avg' | 'oi' | 'front' | 'next';
 
-const NAME = /^(oi|funding|liquidations|liquidations-usd|longshort(?:-binance|-bybit|-okx)?|volume|volume-usd|premium|premium-usd|cvd|dvol)(?::([A-Z0-9]+))?(?:@([a-z,-]+))?(?:~(avg|oi))?$/;
+const NAME = /^(oi|funding|liquidations(?:-usd)?|longshort(?:-binance|-bybit|-okx)?|volume(?:-usd)?|premium(?:-usd)?|cvd|dvol|basis)(?::([A-Z0-9]+))?(?:@([a-z,-]+))?(?:~(avg|oi|front|next))?$/;
 const MARKET_ID = /^[a-z]+-[a-z]+$/;
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
@@ -56,25 +57,27 @@ const MAX_STEPS = 19_000;
 const CARRY_MS = 2 * HOUR;
 
 /** A script's name for something the server records, and the coin named after it, if any. */
-export function readServed(name: string): { kind: ServedKind; coin: string | null; venues?: string[]; agg?: 'avg' | 'oi' } | null {
+export function readServed(name: string): { kind: ServedKind; coin: string | null; venues?: string[]; agg?: Aggregation } | null {
   const m = NAME.exec(name);
   if (!m) return null;
   const kind = m[1] as ServedKind;
   // A script builds the list from its boxes, so an empty entry is left out.
   const venues = m[3]?.split(',').filter(Boolean) ?? [];
-  const agg = m[4] as 'avg' | 'oi' | undefined;
+  const agg = m[4] as Aggregation | undefined;
+  const read = { kind, coin: m[2] ?? null };
+  const tenor = agg === 'front' || agg === 'next';
+  if (kind === 'basis') return !m[3] && tenor ? { ...read, agg } : null;
   // Volume and premium are put together over the venues named.
   const must = isVolume(kind) || isPremium(kind);
   const named = m[3] !== undefined;
   // Funding and liquidations may name them; only premium and funding are put together otherwise than summed.
   if (must !== named && !(named && (kind === 'funding' || kind === 'oi' || kind.startsWith('liq')))) return null;
-  if ((named && venues.length === 0) || !venues.every((v) => MARKET_ID.test(v)) || (agg && (!named || !(isPremium(kind) || kind === 'funding')))) return null;
-  const read = { kind, coin: m[2] ?? null };
+  if (tenor || (named && venues.length === 0) || !venues.every((v) => MARKET_ID.test(v)) || (agg && (!named || !(isPremium(kind) || kind === 'funding')))) return null;
   return named ? (agg ? { ...read, venues, agg } : { ...read, venues }) : read;
 }
 
 /** Whether a script's name is one the server keeps, rather than an exchange's market. */
-export const isServed = (name: string): boolean => /^(oi|funding|liq|longshort|volume|premium|cvd|dvol)/.test(name);
+export const isServed = (name: string): boolean => /^(oi|funding|liq|longshort|volume|premium|cvd|dvol|basis)/.test(name);
 
 /** Volume's steps, and CVD's: the same, summed. */
 const isVolume = (kind: ServedKind) => /^(vo|cv)/.test(kind);
@@ -111,9 +114,9 @@ export function stepsOf(kind: ServedKind, got: Record<string, (number | null)[] 
     const [long, short] = kind === 'liquidations' ? [col('long'), col('short')] : [col('longUsd'), col('shortUsd')];
     return { time, cols: [none, none, none, none, long.map((l, i) => l + short[i]!), short], since: (got.since as number | null) ?? Infinity };
   }
-  if ('avg' in got) {
+  if ('avg' in got || kind === 'basis') {
     const [count, close, avg] = [col('venues'), col('close').map((v) => v ?? Number.NaN), col('avg').map((v) => v ?? Number.NaN)];
-    return { time, cols: [count, close, close, close, avg, none], since: (got.since as number | null) ?? Infinity, perVenue: true, counted: true };
+    return { time, cols: [count, close, close, close, avg, none], since: (got.since as number | null) ?? (kind === 'basis' ? -Infinity : Infinity), perVenue: true, counted: true };
   }
   if (isVolume(kind)) {
     const v = col(kind === 'cvd' ? 'delta' : kind === 'volume' ? 'base' : 'quote');
@@ -220,7 +223,7 @@ export class Served {
     private readonly coin: string,
     private readonly due: () => void,
     private readonly venues: string[] = [],
-    private readonly agg?: 'avg' | 'oi',
+    private readonly agg?: Aggregation,
   ) {}
 
   /** Its bars at `time`, into `out` at `at`: loaded first, when they are not what it follows already. */
@@ -253,8 +256,8 @@ export class Served {
       return take();
     }
     const perVenue = this.venues.length > 0;
-    const path = isPremium(this.kind) ? 'premium' : this.kind === 'funding' ? (perVenue ? 'funding-venues' : 'funding') : this.kind === 'oi' ? 'open-interest' : this.kind.startsWith('longshort') ? 'long-short' : isVolume(this.kind) ? this.kind.slice(0, 6) /* volume, or cvd */ : this.kind === 'dvol' ? 'dvol' : 'liquidation-history';
-    const markets = (perVenue ? `&venues=${this.venues.join(',')}` : '') + (this.agg ? `&agg=${this.agg}` : '') + (this.kind === 'premium-usd' ? '&measure=usd' : '');
+    const path = isPremium(this.kind) ? 'premium' : this.kind === 'funding' ? (perVenue ? 'funding-venues' : 'funding') : this.kind === 'oi' ? 'open-interest' : this.kind.startsWith('longshort') ? 'long-short' : isVolume(this.kind) ? this.kind.slice(0, 6) /* volume, or cvd */ : this.kind.startsWith('liq') ? 'liquidation-history' : this.kind;
+    const markets = (perVenue ? `&venues=${this.venues.join(',')}` : '') + (this.agg ? `&${this.kind === 'basis' ? 'tenor' : 'agg'}=${this.agg}` : '') + (this.kind === 'premium-usd' ? '&measure=usd' : '');
     const load = async (since: number, tail: boolean) => {
       const req = ++this.request;
       try {
