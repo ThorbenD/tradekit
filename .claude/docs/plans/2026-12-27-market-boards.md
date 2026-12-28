@@ -284,6 +284,11 @@ studies into another pane. The boards build no scale or pane-merging logic of th
 Each is a change to the board definitions in `boards.ts` (pane weights and phone folds with it), tested as in
 Phase 1.
 
+## Follow-up — Swing Supertrend on 4h
+
+Thorben decided (2026-12-28): for this version the Swing board's Market State reads its Supertrend from the
+1D chart's own bars (a 1D chart cannot read a shorter timeframe). A 4h Supertrend on Swing stays a later option.
+
 ## Follow-up — velo* scripts folded into the standard indicators
 
 Decided by Thorben: once the multi-scale overlay and the market boards are merged, the `velo*.frost` scripts
