@@ -271,6 +271,23 @@ export function Help(props: { onClose(): void }) {
               </a>
               , CC BY 4.0.
             </p>
+            {/* The legal notice LICENSING.md asks every version to keep: in English everywhere, as the license is. */}
+            <h3>{tl('License')}</h3>
+            <p lang="en">
+              Tradoor Terminal © 2026 rsalianto,{' '}
+              <a href="https://github.com/tradoor-terminal/tradoor" target="_blank" rel="noopener">
+                github.com/tradoor-terminal/tradoor
+              </a>
+              . Free software under the{' '}
+              <a href="https://github.com/tradoor-terminal/tradoor/blob/main/LICENSE" target="_blank" rel="noopener">
+                AGPL-3.0
+              </a>
+              , with no warranty: you may share and change it{' '}
+              <a href="https://github.com/tradoor-terminal/tradoor/blob/main/LICENSING.md" target="_blank" rel="noopener">
+                under its terms
+              </a>
+              .
+            </p>
           </section>
         </Show>
       </div>

@@ -48,6 +48,7 @@
   <a href="#keeping-your-keys-safe">Key safety</a> ·
   <a href="#security">Security</a> ·
   <a href="#disclaimer">Disclaimer</a> ·
+  <a href="#license">License</a> ·
   <a href="docs/architecture.md">Architecture</a> ·
   <a href="https://github.com/tradoor-terminal/tradoor/discussions">Discussions</a> ·
   <a href="https://discord.gg/zCaWsFpXq4">Discord</a> ·
@@ -722,6 +723,17 @@ If you do not agree with this, do not use Tradoor Terminal to trade.
 
 ## License
 
-[GNU Affero General Public License, version 3](LICENSE). If you run a modified version for others over a network, you must offer them its source.
+Tradoor Terminal is under the [GNU Affero General Public License, version 3](LICENSE) (AGPL-3.0), with one added term: keep the credit. Open source does not mean free of conditions: the code is copyrighted, and whoever breaks these terms loses the right to use it.
+
+- **You may make your own version**, on one condition: everyone who gets it, buys it or uses it over a network can have its complete source under the AGPL-3.0.
+- **Credit Tradoor Terminal.** Every version you share or host keeps this line, in its README and in its interface: "Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor".
+- **Closed or private versions need permission.** To sell, hand out or host a changed version without its source, ask the owner first. The [Business License](LICENSING.md#business-license) is there for that, through [GitHub Sponsors](https://github.com/sponsors/rsalianto).
+
+Two things the license does not require, and the owner asks of you:
+
+- **Leave the exchange referral links and partner codes as they are.** They cost your users nothing extra, and they are part of what pays for tradoor's servers and development. Swapping them for your own takes that income from the project you are building on.
+- **Talk to the owner before you sell a version**, also when its source is open.
+
+What is allowed and what is not, case by case: [LICENSING.md](LICENSING.md). For AI agents and coding assistants: [AGENTS.md](AGENTS.md).
 
 Copyright © 2026 rsalianto.
