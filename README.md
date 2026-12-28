@@ -323,6 +323,11 @@ To run it manually, open **Actions → GitHub Release → Run workflow**, select
 - **First run.** Each coin's history (400 days of hours, 16 days of minutes) is backfilled once, one coin at a time, about 40 minutes a coin (≈ 6 h for 9 coins), within a backfill's share of each exchange. The panes fill in as it goes; the live readings start at once. After a restart only the open stretch is caught up.
 - **Logs to watch.** An hourly funding check (at :30) logs `funding check` with counts; a warning names any venue whose stored funding is apart from the venue's own, a rate the venue has but nothing stored, or a stored rate the check could not read again.
 
+**What to know for `v0.15.0.3`** (funding history as it ran, several scales per pane; nothing in `deploy/pi/` and no migration changed, so the release installs like any other):
+- **Funding history rebuilt at start.** For Binance, Bybit and OKX, the minute-level funding the server fills in (the stretch it was away for and the open period) is now put together from each venue's premium index instead of holding the settled rate for a whole period. After the deploy the catch-up of each coin takes a few more requests; the funding pane then shows the rate moving minute by minute over the restart gap, and the open period is no longer empty. A period whose rebuild misses its settlement keeps the settled rate (gold, for example, settles at 0). A failed read logs `premium history failed` and falls back to the settled rate.
+- **Days already filed keep their steps.** The 16-day minute backfill is marked done on a running install and does not run again, so days recorded before this release keep their 8-hour steps where the server was away. The hour level (400 days) stays on settled rates.
+- **Layouts.** A chart panel may now carry `studyPanes` (studies moved to another pane or onto the candles) and a sixth field in each study style for its scale. Both are optional: layouts saved before this release load unchanged.
+
 For a manual-only release cycle, set the repository Actions variable `RELEASE_ON_PUSH` to `false` before updating a release branch.
 
 Keys: `a–z` symbol · `← →` timeframe · `/` or `Ctrl K` commands · `?` help · `Esc` cancel · `Delete` remove a drawing.
