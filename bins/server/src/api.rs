@@ -45,7 +45,7 @@ pub struct AppState {
     pub volume: Option<Arc<crate::volume::Recorder>>,
     /// Velo's premium and funding per venue; with open interest only.
     pub perp_metrics: Option<Arc<crate::perp_metrics::Recorder>>,
-    /// Spot and perpetual taker delta per minute, from the flow minutes; with open interest only.
+    /// Spot and perpetual taker delta per minute, from the flow minutes.
     pub cvd: Option<Arc<crate::cvd::Recorder>>,
     /// Recorded metrics kept for good in files.
     pub archive: Arc<crate::archive::Archive>,

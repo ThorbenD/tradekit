@@ -1,253 +1,313 @@
-//! Cumulative volume delta, spot and perpetual apart: what the takers bought
-//! less what they sold, a minute at a time, on Velo's five linear perpetuals
-//! and its four spot markets.
-//!
-//! The trades are already counted: flow.rs keeps each market's minute of taker
-//! buys and sells in `flow_minute`, for two days. Here, just after each minute
-//! closes, the last few minutes are read back from there and kept as one row
-//! per coin and minute, every market's buys and sells in `MARKETS` order, NaN
-//! where a market had no minute (not streamed, or not one trade). The rows are
-//! the flow minutes as they are, so the pane and the Flow panel never disagree.
-//! At a start the two days flow.rs still has are read in, so a restart leaves no
-//! hole it could have filled. Closed days go to the metric files (archive.rs);
-//! the table holds the open ones. Before the first minute kept there is no
-//! history to be had: trades are not to be asked for again.
-//!
-//! The table is the fork's own and is made here, not in `migrations/`.
+//! USD taker buys and sells from Flow's closed minutes, with one column per
+//! market and side. Missing markets remain NaN. The recorder imports every
+//! market in the CVD set that Flow actually recorded, including BTC and ETH.
+//! A committed watermark gates archiving and lets an interrupted import resume
+//! even after the rolling overlap has passed.
 
+use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
+use axum::body::Bytes;
 use axum::extract::{Query, State};
-use axum::Json;
-use serde::Deserialize;
-use serde_json::{json, Value};
+use axum::http::{StatusCode, header};
+use axum::response::{IntoResponse, Response};
+use futures_util::{TryStreamExt, pin_mut};
+use serde::{Deserialize, Serialize};
+use tokio::sync::Semaphore;
 
 use crate::api::{ApiError, ApiResult, AppState};
-use crate::archive::{self, DAY, MINUTE};
+use crate::archive::{self, HOUR, MINUTE};
 use crate::liquidations::now_ms;
 use crate::open_interest::{self as oi, Coin};
 
-/// One market: its id (as open interest names the perpetuals), and where flow.rs
-/// records it, `venue:` before the coin and the quote after.
-pub struct Market {
-    pub id: &'static str,
+struct Market {
+    id: &'static str,
     venue: &'static str,
     quote: &'static str,
 }
 
-/// In the order of the stored columns: never reordered, only added to at the end.
-pub const MARKETS: [Market; 9] = [
-    Market { id: "binance-usdt", venue: "binance-perp", quote: "USDT" },
-    Market { id: "bybit-usdt", venue: "bybit-perp", quote: "USDT" },
-    Market { id: "okx-usdt", venue: "okx-perp", quote: "USDT" },
-    Market { id: "deribit-usd", venue: "deribit-perp", quote: "USD" },
-    Market { id: "hyperliquid-usd", venue: "hyperliquid-perp", quote: "USD" },
-    Market { id: "binance-spot", venue: "binance-spot", quote: "USDT" },
-    Market { id: "coinbase-spot", venue: "coinbase-spot", quote: "USD" },
-    Market { id: "bybit-spot", venue: "bybit-spot", quote: "USDT" },
-    Market { id: "okx-spot", venue: "okx-spot", quote: "USDT" },
+// Stored column order. Additions go at the end.
+const MARKETS: [Market; 9] = [
+    Market {
+        id: "binance-usdt",
+        venue: "binance-perp",
+        quote: "USDT",
+    },
+    Market {
+        id: "bybit-usdt",
+        venue: "bybit-perp",
+        quote: "USDT",
+    },
+    Market {
+        id: "okx-usdt",
+        venue: "okx-perp",
+        quote: "USDT",
+    },
+    Market {
+        id: "deribit-usd",
+        venue: "deribit-perp",
+        quote: "USD",
+    },
+    Market {
+        id: "hyperliquid-usd",
+        venue: "hyperliquid-perp",
+        quote: "USD",
+    },
+    Market {
+        id: "binance-spot",
+        venue: "binance-spot",
+        quote: "USDT",
+    },
+    Market {
+        id: "coinbase-spot",
+        venue: "coinbase-spot",
+        quote: "USD",
+    },
+    Market {
+        id: "bybit-spot",
+        venue: "bybit-spot",
+        quote: "USDT",
+    },
+    Market {
+        id: "okx-spot",
+        venue: "okx-spot",
+        quote: "USDT",
+    },
 ];
 
 const N: usize = MARKETS.len();
-/// Columns kept per minute: each market's dollars bought, then each one's dollars sold.
-pub const WIDTH: usize = 2 * N;
-/// Whole dollars.
-pub const SCALES: [u8; WIDTH] = [0; WIDTH];
+pub(crate) const WIDTH: usize = 2 * N;
+pub(crate) const SCALES: [u8; WIDTH] = [tradoor_codec::series::LOSSLESS; WIDTH];
+pub(crate) type Row = [f64; WIDTH];
 
-/// A minute's buys then sells per market, NaN where the market had no minute.
-pub type Row = [f64; WIDTH];
+fn valid_coin(coin: &str) -> bool {
+    !coin.is_empty()
+        && coin.len() <= 20
+        && coin
+            .bytes()
+            .all(|b| b.is_ascii_uppercase() || b.is_ascii_digit())
+}
 
-/// The column of a flow market for `coin`: `binance-perp:BTCUSDT` is the first,
-/// as is a venue's thousand of a small coin (`1000PEPEUSDT`), which is the same dollars.
-pub fn column(market: &str, coin: &str) -> Option<usize> {
+fn flow_market(market: &str) -> Option<(usize, &str)> {
     let (venue, symbol) = market.split_once(':')?;
-    let bare = symbol.strip_prefix("1000").filter(|s| s.starts_with(coin) && !coin.starts_with("1000")).unwrap_or(symbol);
-    let quote = bare.strip_prefix(coin)?;
-    MARKETS.iter().position(|m| m.venue == venue && m.quote == quote)
+    let (col, market) = MARKETS
+        .iter()
+        .enumerate()
+        .find(|(_, market)| market.venue == venue)?;
+    let coin = symbol
+        .strip_suffix(market.quote)
+        .filter(|coin| valid_coin(coin))?;
+    Some((col, coin))
 }
 
-/// The flow markets a coin's row is read from, each venue's both spellings.
-pub fn flow_markets(coin: &str) -> Vec<String> {
-    MARKETS.iter().flat_map(|m| [format!("{}:{coin}{}", m.venue, m.quote), format!("{}:1000{coin}{}", m.venue, m.quote)]).collect()
+fn flow_coins(coin: &str) -> impl Iterator<Item = &str> {
+    // Flow accepts an explicit ticker such as 1000PEPE, and may also follow
+    // that market for PEPE if the usual spelling is unavailable there.
+    let bare = coin
+        .strip_prefix("1000")
+        .filter(|bare| valid_coin(bare) && !bare.starts_with("1000"));
+    std::iter::once(coin).chain(bare)
 }
 
-/// One minute's flow, `(market, buy, sell)` as flow.rs keeps it, as a row of
-/// `coin`; markets not among `MARKETS` are left out. None when none of them is.
-pub fn minute_row(flow: &[(String, f64, f64)], coin: &str) -> Option<Row> {
-    let mut row = [f64::NAN; WIDTH];
-    let mut any = false;
-    for (market, buy, sell) in flow {
-        let Some(c) = column(market, coin) else { continue };
-        // A venue's two spellings are one market: the second adds to the first.
-        let add = |v: f64, old: f64| if old.is_nan() { v } else { old + v };
-        row[c] = add(*buy, row[c]);
-        row[c + N] = add(*sell, row[c + N]);
-        any = true;
-    }
-    any.then_some(row)
+fn add_market(row: &mut Row, col: usize, buy: f64, sell: f64) {
+    let add = |old: f64, value| if old.is_nan() { value } else { old + value };
+    row[col] = add(row[col], buy);
+    row[col + N] = add(row[col + N], sell);
 }
 
-/// Markets from an id list, each once, in column order; an unknown id is refused.
-pub fn markets(venues: &str) -> Result<Vec<usize>, String> {
-    let mut out = Vec::new();
+fn markets(venues: &str) -> ApiResult<Vec<usize>> {
+    let mut cols = Vec::new();
     for id in venues.split(',').filter(|s| !s.is_empty()) {
-        out.push(MARKETS.iter().position(|m| m.id == id).ok_or_else(|| format!("unknown market: {id}"))?);
+        cols.push(
+            MARKETS
+                .iter()
+                .position(|m| m.id == id)
+                .ok_or_else(|| ApiError::bad_request(format!("unknown market: {id}")))?,
+        );
     }
-    out.sort_unstable();
-    out.dedup();
-    if out.is_empty() {
-        return Err("venues names at least one market".into());
+    cols.sort_unstable();
+    cols.dedup();
+    if cols.is_empty() {
+        return Err(ApiError::bad_request("venues names at least one market"));
     }
-    Ok(out)
+    Ok(cols)
 }
 
-/// Each step's buys less sells summed over `markets` (column indices), and the
-/// fewest of them present in any minute of it. A minute none of them traded in
-/// adds nothing, and a step without any is left out: the chart shows no bar there
-/// rather than a delta of nothing.
-pub fn sums(rows: &[(i64, Vec<f64>)], step: i64, markets: &[usize]) -> Vec<(i64, f64, u32)> {
-    let mut out: Vec<(i64, f64, u32)> = Vec::new();
-    for (t, row) in rows {
-        let (mut delta, mut n) = (0.0, 0);
-        for &c in markets {
-            let (b, s) = (row.get(c).copied().unwrap_or(f64::NAN), row.get(c + N).copied().unwrap_or(f64::NAN));
-            if b.is_finite() && s.is_finite() {
-                delta += b - s;
-                n += 1;
-            }
-        }
-        if n == 0 {
-            continue;
-        }
-        let at = t - t.rem_euclid(step);
-        match out.last_mut() {
-            Some(last) if last.0 == at => {
-                last.1 += delta;
-                last.2 = last.2.min(n);
-            }
-            _ => out.push((at, delta, n)),
-        }
+pub(crate) fn stored_row(buy: Vec<f64>, sell: Vec<f64>) -> Option<Row> {
+    if buy.len() != N || sell.len() != N {
+        return None;
     }
-    out
+    let mut row = [f64::NAN; WIDTH];
+    row[..N].copy_from_slice(&buy);
+    row[N..].copy_from_slice(&sell);
+    Some(row)
 }
 
+// The fork's tables are created by archive::create_fork_tables before serving.
 pub(crate) const TABLE: &str = "CREATE TABLE IF NOT EXISTS cvd_minute (
-    coin     TEXT               NOT NULL CHECK (coin ~ '^[A-Z0-9]{1,20}$'),
-    time     BIGINT             NOT NULL,
-    buy_usd  DOUBLE PRECISION[] NOT NULL,
+    coin TEXT NOT NULL CHECK (coin ~ '^[A-Z0-9]{1,20}$'),
+    time BIGINT NOT NULL,
+    buy_usd DOUBLE PRECISION[] NOT NULL,
     sell_usd DOUBLE PRECISION[] NOT NULL,
     PRIMARY KEY (coin, time)
 );
-CREATE INDEX IF NOT EXISTS cvd_minute_time_idx ON cvd_minute (time);";
+CREATE INDEX IF NOT EXISTS cvd_minute_time_idx ON cvd_minute (time);
+CREATE TABLE IF NOT EXISTS cvd_import (
+    singleton BOOLEAN PRIMARY KEY CHECK (singleton),
+    imported_until BIGINT NOT NULL
+);";
 
-/// The flow minutes are the record: a row read again replaces the one kept.
 const UPSERT: &str = "INSERT INTO cvd_minute (coin, time, buy_usd, sell_usd)
      SELECT $1, t.time, ($3::float8[])[((t.i - 1) * $5 + 1):(t.i * $5)], ($4::float8[])[((t.i - 1) * $5 + 1):(t.i * $5)]
      FROM UNNEST($2::bigint[]) WITH ORDINALITY AS t(time, i)
-     ON CONFLICT (coin, time) DO UPDATE SET buy_usd = EXCLUDED.buy_usd, sell_usd = EXCLUDED.sell_usd";
+     ON CONFLICT (coin, time) DO UPDATE SET buy_usd = EXCLUDED.buy_usd, sell_usd = EXCLUDED.sell_usd
+     WHERE (cvd_minute.buy_usd, cvd_minute.sell_usd) IS DISTINCT FROM (EXCLUDED.buy_usd, EXCLUDED.sell_usd)";
 
-/// The day of rows archive.rs closes into the files: each market's buys, then its sells.
-pub const DAY_QUERY: &str = "SELECT coin, time, buy_usd[1], buy_usd[2], buy_usd[3], buy_usd[4], buy_usd[5], buy_usd[6], buy_usd[7], buy_usd[8], buy_usd[9], sell_usd[1], sell_usd[2], sell_usd[3], sell_usd[4], sell_usd[5], sell_usd[6], sell_usd[7], sell_usd[8], sell_usd[9] FROM cvd_minute WHERE time >= $1 AND time < $2 ORDER BY coin, time";
+pub(crate) const DAY_QUERY: &str = "SELECT coin, time, buy_usd, sell_usd
+    FROM cvd_minute WHERE time >= $1 AND time < $2 ORDER BY coin, time";
 
-/// How many closed minutes are read again each minute: flow.rs writes every ten
-/// seconds, so the one just closed may lack its last trades the first time.
-const AGAIN: i64 = 3;
-/// Past each minute's end before it is read: flow.rs's next write is in by then.
+/// Flow flushes every ten seconds. Re-read the last few closed minutes to
+/// include late trades, and give the last minute time to flush once.
+pub(crate) const REPLAY_MS: i64 = 3 * MINUTE;
 const SETTLE: Duration = Duration::from_secs(15);
-/// What flow.rs keeps, read in at a start.
-const FLOW_KEPT_MS: i64 = 48 * 3_600_000;
+const HISTORY_READS: usize = 2;
+const HISTORY_ADMITTED: usize = HISTORY_READS + 4;
+const HISTORY_WAIT: Duration = Duration::from_secs(5);
 
 pub struct Recorder {
     pool: deadpool_postgres::Pool,
-    /// The coins kept: the server's configured list, those flow.rs follows among them.
-    coins: Vec<String>,
     archive: Arc<archive::Archive>,
+    reads: Arc<Semaphore>,
+    admitted: Semaphore,
+    cache: Mutex<Cache>,
 }
 
 impl Recorder {
-    /// Before the archive starts: it holds the kind's days open until the start's read is in.
-    pub async fn start(pool: deadpool_postgres::Pool, coins: Vec<String>, archive: Arc<archive::Archive>) -> anyhow::Result<Arc<Self>> {
-        pool.get().await?.batch_execute(TABLE).await?;
-        let holding = archive.hold_while(&[&archive::CVD]);
-        let recorder = Arc::new(Self { pool, coins, archive });
-        tokio::spawn(recorder.clone().run(holding));
-        Ok(recorder)
+    fn new(pool: deadpool_postgres::Pool, archive: Arc<archive::Archive>) -> Self {
+        Self {
+            pool,
+            archive,
+            reads: Arc::new(Semaphore::new(HISTORY_READS)),
+            admitted: Semaphore::new(HISTORY_ADMITTED),
+            cache: Mutex::default(),
+        }
     }
 
-    pub fn coins(&self) -> Vec<String> {
-        self.coins.clone()
+    pub fn start(pool: deadpool_postgres::Pool, archive: Arc<archive::Archive>) -> Arc<Self> {
+        let holding = archive.hold_while(&[&archive::CVD]);
+        let recorder = Arc::new(Self::new(pool, archive));
+        tokio::spawn(recorder.clone().run(holding));
+        recorder
     }
 
     async fn run(self: Arc<Self>, holding: archive::Holding) {
-        let now = now_ms();
-        let minute = now - now.rem_euclid(MINUTE);
-        // The open days flow.rs still has, so a restart leaves no hole.
-        let from = (minute - FLOW_KEPT_MS).max(self.open_day());
-        if let Err(e) = self.read_in(from, minute).await {
-            tracing::warn!(error = %e, "reading the kept flow into cvd");
-        }
-        drop(holding);
+        let mut holding = Some(holding);
         loop {
-            let now = now_ms();
-            tokio::time::sleep(Duration::from_millis((MINUTE - now.rem_euclid(MINUTE)) as u64) + SETTLE).await;
-            let minute = now_ms() - now_ms().rem_euclid(MINUTE);
-            if let Err(e) = self.read_in(minute - AGAIN * MINUTE, minute).await {
-                tracing::warn!(error = %e, "writing cvd minutes");
+            let time = now_ms() - SETTLE.as_millis() as i64;
+            let until = time - time.rem_euclid(MINUTE);
+            match self.catch_up(until).await {
+                Ok(()) => drop(holding.take()),
+                Err(error) => tracing::warn!(%error, "importing closed Flow minutes into CVD"),
             }
+            let time = now_ms() - SETTLE.as_millis() as i64;
+            tokio::time::sleep(Duration::from_millis(
+                (MINUTE - time.rem_euclid(MINUTE)) as u64,
+            ))
+            .await;
         }
     }
 
-    /// The flow minutes from `from` until `until` (the minute in hand), as rows.
-    async fn read_in(&self, from: i64, until: i64) -> anyhow::Result<()> {
-        let client = self.pool.get().await?;
-        for coin in &self.coins {
-            let wanted = flow_markets(coin);
-            let got = client
-                .query("SELECT minute, market, buy_usd, sell_usd FROM flow_minute WHERE minute >= $1 AND minute < $2 AND market = ANY($3) ORDER BY minute", &[&from, &until, &wanted])
+    async fn catch_up(&self, until: i64) -> anyhow::Result<()> {
+        let mut client = self.pool.get().await?;
+        let imported = imported_until(&client).await?;
+        if imported.is_some_and(|last| last >= until) {
+            return Ok(());
+        }
+        let oldest: Option<i64> = client
+            .query_one("SELECT MIN(minute) FROM flow_minute", &[])
+            .await?
+            .get(0);
+        let closed = self.archive.cvd_closed().await?.unwrap_or(0);
+        let oldest = oldest.unwrap_or(until).max(closed);
+        let mut from = imported
+            .map_or(oldest, |last| (last - REPLAY_MS).max(oldest))
+            .min(until);
+        loop {
+            // Commit the rows and the watermark together. A long catch-up
+            // can fail between hours without starting the entire import over.
+            let end = (from + HOUR).min(until);
+            let tx = client.transaction().await?;
+            let venues: Vec<_> = MARKETS.iter().map(|m| m.venue).collect();
+            let flow = tx
+                .query(
+                    "SELECT minute, market, buy_usd, sell_usd FROM flow_minute
+                 WHERE minute >= $1 AND minute < $2 AND split_part(market, ':', 1) = ANY($3)
+                 ORDER BY minute, market",
+                    &[&from, &end, &venues],
+                )
                 .await?;
-            let mut rows: Vec<(i64, Row)> = Vec::new();
-            let mut flow: Vec<(String, f64, f64)> = Vec::new();
-            let mut at: Option<i64> = None;
-            let mut close = |at: Option<i64>, flow: &mut Vec<(String, f64, f64)>| {
-                if let Some(row) = at.and_then(|t| minute_row(flow, coin).map(|r| (t, r))) {
-                    rows.push(row);
+            let mut by_coin: HashMap<String, Vec<(i64, Row)>> = HashMap::new();
+            for trade in &flow {
+                let Some((col, coin)) = flow_market(trade.get(1)) else {
+                    continue;
+                };
+                let (time, buy, sell) = (trade.get(0), trade.get(2), trade.get(3));
+                for coin in flow_coins(coin) {
+                    let rows = by_coin.entry(coin.to_owned()).or_default();
+                    if rows.last().is_none_or(|(t, _)| *t != time) {
+                        rows.push((time, [f64::NAN; WIDTH]));
+                    }
+                    add_market(
+                        &mut rows.last_mut().expect("minute just inserted").1,
+                        col,
+                        buy,
+                        sell,
+                    );
                 }
-                flow.clear();
-            };
-            for r in &got {
-                let t: i64 = r.get(0);
-                if at != Some(t) {
-                    close(at, &mut flow);
-                    at = Some(t);
-                }
-                flow.push((r.get(1), r.get(2), r.get(3)));
             }
-            close(at, &mut flow);
-            write_rows(&self.pool, coin, &rows).await?;
+            for (coin, rows) in by_coin {
+                write_rows(&*tx, &coin, &rows).await?;
+            }
+            tx.execute(
+                "INSERT INTO cvd_import (singleton, imported_until) VALUES (true, $1)
+                 ON CONFLICT (singleton) DO UPDATE SET imported_until = GREATEST(cvd_import.imported_until, EXCLUDED.imported_until)",
+                &[&end],
+            ).await?;
+            tx.commit().await?;
+            if end == until {
+                return Ok(());
+            }
+            from = end;
         }
-        Ok(())
-    }
-
-    /// The day not yet closed into the files starts here.
-    fn open_day(&self) -> i64 {
-        self.archive.closed(&archive::CVD).unwrap_or_else(|| {
-            let now = now_ms();
-            now - now.rem_euclid(DAY)
-        })
     }
 }
 
-async fn write_rows(pool: &deadpool_postgres::Pool, coin: &str, rows: &[(i64, Row)]) -> anyhow::Result<()> {
-    if rows.is_empty() {
-        return Ok(());
-    }
-    let client = pool.get().await?;
+pub(crate) async fn imported_until(client: &tokio_postgres::Client) -> anyhow::Result<Option<i64>> {
+    Ok(client
+        .query_opt("SELECT imported_until FROM cvd_import WHERE singleton", &[])
+        .await?
+        .map(|row| row.get(0)))
+}
+
+async fn write_rows(
+    client: &impl tokio_postgres::GenericClient,
+    coin: &str,
+    rows: &[(i64, Row)],
+) -> anyhow::Result<()> {
     for chunk in rows.chunks(1_000) {
         let times: Vec<i64> = chunk.iter().map(|r| r.0).collect();
-        let buys: Vec<f64> = chunk.iter().flat_map(|r| r.1[..N].iter().copied()).collect();
-        let sells: Vec<f64> = chunk.iter().flat_map(|r| r.1[N..].iter().copied()).collect();
-        client.execute(UPSERT, &[&coin, &times, &buys, &sells, &(N as i64)]).await?;
+        let buys: Vec<f64> = chunk
+            .iter()
+            .flat_map(|r| r.1[..N].iter().copied())
+            .collect();
+        let sells: Vec<f64> = chunk
+            .iter()
+            .flat_map(|r| r.1[N..].iter().copied())
+            .collect();
+        client
+            .execute(UPSERT, &[&coin, &times, &buys, &sells, &(N as i64)])
+            .await?;
     }
     Ok(())
 }
@@ -258,167 +318,297 @@ pub struct Params {
     step: i64,
     from: i64,
     to: Option<i64>,
-    /// Market ids, comma separated.
     venues: String,
 }
 
-/// `GET /api/cvd?coin=BTC&step=900000&from=…&venues=binance-spot,coinbase-spot`: the
-/// takers' buys less sells on those markets in dollars, summed in steps, oldest
-/// first, with how many of them were counted in each. `since` is the first minute kept.
-pub async fn candles(State(state): State<AppState>, Query(p): Query<Params>) -> ApiResult<Json<Value>> {
-    let recorder = state.cvd.as_ref().ok_or_else(|| ApiError::not_found("cvd is not being kept on this server"))?;
-    let coin = Coin::parse(&p.coin).ok_or_else(|| ApiError::bad_request("a coin is capital letters and digits, like BTC or 1000PEPE"))?;
-    if !recorder.coins().contains(&coin.name) {
-        return Err(ApiError::not_found(format!("cvd is kept for {} only", recorder.coins().join(", "))));
+struct Window {
+    from: i64,
+    to: i64,
+    step: i64,
+}
+
+impl Window {
+    fn new(from: i64, to: i64, step: i64) -> ApiResult<Self> {
+        if !oi::STEPS.contains(&step) {
+            return Err(ApiError::bad_request(
+                "step is one of 60000, 300000, 900000, 1800000, 3600000 or 86400000 ms",
+            ));
+        }
+        let range_error =
+            || ApiError::bad_request(format!("from..to must span 1 to {} steps", oi::MAX_BUCKETS));
+        let from = from
+            .checked_sub(from.rem_euclid(step))
+            .ok_or_else(range_error)?;
+        let span = to
+            .checked_sub(from)
+            .filter(|&len| len > 0)
+            .ok_or_else(range_error)?;
+        // A nonempty partial bucket also counts toward the limit.
+        if (span - 1) / step >= oi::MAX_BUCKETS {
+            return Err(range_error());
+        }
+        Ok(Self { from, to, step })
     }
-    if !oi::STEPS.contains(&p.step) {
-        return Err(ApiError::bad_request("step is one of 60000, 300000, 900000, 1800000, 3600000 or 86400000 ms"));
+}
+
+/// Each bar reports the least coverage among minutes with any selected
+/// market. A minute with none of the selected markets contributes no bar.
+#[derive(Debug, Default, Serialize)]
+struct Buckets {
+    time: Vec<i64>,
+    buy: Vec<f64>,
+    sell: Vec<f64>,
+    venues: Vec<u8>,
+}
+
+impl Buckets {
+    fn minute(&mut self, time: i64, step: i64, cols: &[usize], value: impl Fn(usize) -> f64) {
+        let (mut buy, mut sell, mut venues) = (0.0, 0.0, 0);
+        for &col in cols {
+            let (b, s) = (value(col), value(col + N));
+            if b.is_finite() && s.is_finite() {
+                buy += b;
+                sell += s;
+                venues += 1;
+            }
+        }
+        if venues == 0 {
+            return;
+        }
+        let at = time - time.rem_euclid(step);
+        if self.time.last() == Some(&at) {
+            *self.buy.last_mut().unwrap() += buy;
+            *self.sell.last_mut().unwrap() += sell;
+            let coverage = self.venues.last_mut().unwrap();
+            *coverage = (*coverage).min(venues);
+        } else {
+            self.time.push(at);
+            self.buy.push(buy);
+            self.sell.push(sell);
+            self.venues.push(venues);
+        }
     }
-    let columns = markets(&p.venues).map_err(ApiError::bad_request)?;
-    let to = p.to.unwrap_or_else(now_ms);
-    let from = p.from - p.from.rem_euclid(p.step);
-    if to <= from || (to - from) / p.step > oi::MAX_BUCKETS {
-        return Err(ApiError::bad_request(format!("from..to must span 1 to {} steps", oi::MAX_BUCKETS)));
+
+    fn append(&mut self, mut other: Self) {
+        self.time.append(&mut other.time);
+        self.buy.append(&mut other.buy);
+        self.sell.append(&mut other.sell);
+        self.venues.append(&mut other.venues);
     }
-    let ids: Vec<&str> = columns.iter().map(|&c| MARKETS[c].id).collect();
-    let key = format!("{}|{}|{from}|{}", coin.name, p.step, ids.join(","));
-    if let Some(answer) = p.to.is_none().then(|| recent(&key)).flatten() {
-        return Ok(Json(answer));
+}
+
+#[derive(Serialize)]
+struct Answer {
+    coin: String,
+    step: i64,
+    since: Option<i64>,
+    delta: Vec<f64>,
+    #[serde(flatten)]
+    buckets: Buckets,
+}
+
+/// `GET /api/cvd?coin=BTC&step=900000&from=…&venues=binance-spot,coinbase-spot`.
+/// The start is rounded down to a bucket. The end is an exclusive minute
+/// timestamp cutoff, including any earlier minutes in its final bucket.
+pub async fn candles(
+    State(state): State<AppState>,
+    Query(p): Query<Params>,
+) -> ApiResult<Response> {
+    let recorder = state
+        .cvd
+        .as_ref()
+        .ok_or_else(|| ApiError::not_found("cvd is not being kept on this server"))?;
+    answer(recorder, &state.pool, p).await
+}
+
+async fn answer(
+    recorder: &Recorder,
+    pool: &deadpool_postgres::Pool,
+    p: Params,
+) -> ApiResult<Response> {
+    let coin = Coin::parse(&p.coin)
+        .ok_or_else(|| {
+            ApiError::bad_request("a coin is capital letters and digits, like BTC or 1000PEPE")
+        })?
+        .name;
+    let window = Window::new(p.from, p.to.unwrap_or_else(now_ms), p.step)?;
+    let cols = markets(&p.venues)?;
+    let key = p.to.is_none().then(|| CacheKey {
+        coin: coin.clone(),
+        step: p.step,
+        from: window.from,
+        venues: cols.iter().fold(0, |mask, &i| mask | (1 << i)),
+    });
+    let json_response =
+        |bytes: Bytes| ([(header::CONTENT_TYPE, "application/json")], bytes).into_response();
+    let cached = || {
+        key.as_ref()
+            .and_then(|key| recorder.cache.lock().ok()?.get(key))
+    };
+    if let Some(bytes) = cached() {
+        return Ok(json_response(bytes));
     }
-    let open = recorder.open_day();
-    let mut out: Vec<(i64, Vec<f64>)> = Vec::new();
-    if from < open {
-        let kept = state.archive.read(&archive::CVD, &coin.name, from, to.min(open), p.step);
-        out = crate::volume::rows_for(&kept, p.step);
+
+    // Let a small burst of pane requests wait for a read slot. Cache hits
+    // bypass the queue, including other requests for a just-completed read.
+    let busy = || {
+        ApiError(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "CVD history is busy".into(),
+        )
+    };
+    let _admitted = recorder.admitted.try_acquire().map_err(|_| busy())?;
+    let permit = tokio::time::timeout(HISTORY_WAIT, recorder.reads.clone().acquire_owned())
+        .await
+        .map_err(|_| busy())?
+        .map_err(|_| busy())?;
+    if let Some(bytes) = cached() {
+        return Ok(json_response(bytes));
     }
-    let client = state.pool.get().await?;
-    if to > open {
-        let rows = client.query("SELECT time, buy_usd, sell_usd FROM cvd_minute WHERE coin = $1 AND time >= $2 AND time < $3 ORDER BY time", &[&coin.name, &from.max(open), &to]).await?;
-        for r in &rows {
-            let (buy, sell): (Vec<f64>, Vec<f64>) = (r.get(1), r.get(2));
-            let row: Vec<f64> = buy.into_iter().chain(sell).collect();
-            if row.len() == WIDTH {
-                out.push((r.get(0), row));
+
+    // One permit covers the DB stream, blocking file work and encoding. The
+    // blocking task owns it even if its HTTP client disconnects.
+    let (closed, first, live) =
+        read_open_minutes(&recorder.archive, pool, &coin, &window, &cols).await?;
+    let archive = recorder.archive.clone();
+    let (bytes, _permit) = tokio::task::spawn_blocking(move || {
+        let mut buckets = Buckets::default();
+        let archived_first = closed
+            .map(|closed| {
+                archive.visit_cvd_minutes(&coin, window.from, window.to, closed, |series, range| {
+                    for row in range {
+                        buckets.minute(series.time[row], window.step, &cols, |col| {
+                            series.cols[col][row]
+                        });
+                    }
+                })
+            })
+            .transpose()
+            .map_err(ApiError::from)?
+            .flatten();
+        let since = first.into_iter().chain(archived_first).min();
+        if since.is_none() && coin != "BTC" && coin != "ETH" {
+            return Err(ApiError::not_found(format!(
+                "no CVD has been recorded for {coin}"
+            )));
+        }
+        // The archive cutoff is UTC midnight, a boundary for every supported step.
+        buckets.append(live);
+        let delta = buckets
+            .buy
+            .iter()
+            .zip(&buckets.sell)
+            .map(|(buy, sell)| buy - sell)
+            .collect();
+        let bytes = serde_json::to_vec(&Answer {
+            coin,
+            step: window.step,
+            since,
+            delta,
+            buckets,
+        })
+        .map_err(anyhow::Error::from)?;
+        Ok::<_, ApiError>((Bytes::from(bytes), permit))
+    })
+    .await
+    .map_err(anyhow::Error::from)??;
+    if let Some(key) = key
+        && let Ok(mut cache) = recorder.cache.lock()
+    {
+        cache.keep(key, bytes.clone());
+    }
+    Ok(json_response(bytes))
+}
+
+async fn read_open_minutes(
+    archive: &archive::Archive,
+    pool: &deadpool_postgres::Pool,
+    coin: &str,
+    window: &Window,
+    cols: &[usize],
+) -> ApiResult<(Option<i64>, Option<i64>, Buckets)> {
+    let mut client = pool.get().await?;
+    let tx = client
+        .build_transaction()
+        .isolation_level(tokio_postgres::IsolationLevel::RepeatableRead)
+        .read_only(true)
+        .start()
+        .await?;
+    let publication = archive.cvd_publication.read().await;
+    let closed = archive.cvd_closed().await?;
+    let from = window.from.max(closed.unwrap_or(0));
+    let first = tx
+        .query_one(
+            "SELECT MIN(time) FROM cvd_minute WHERE coin = $1 AND time >= $2",
+            &[&coin, &closed.unwrap_or(0)],
+        )
+        .await?
+        .get(0);
+    // The first SELECT fixed the transaction's view. Publication, and then
+    // deletion, can proceed while this reader streams from the old snapshot.
+    drop(publication);
+    let mut buckets = Buckets::default();
+    if from < window.to {
+        let args: [&(dyn tokio_postgres::types::ToSql + Sync); 3] = [&coin, &from, &window.to];
+        let rows = tx.query_raw(
+            "SELECT time, buy_usd, sell_usd FROM cvd_minute WHERE coin = $1 AND time >= $2 AND time < $3 ORDER BY time",
+            args,
+        ).await?;
+        pin_mut!(rows);
+        while let Some(row) = rows.try_next().await? {
+            if let Some(values) = stored_row(row.get(1), row.get(2)) {
+                buckets.minute(row.get(0), window.step, cols, |col| values[col]);
             }
         }
     }
-    let summed = sums(&out, p.step, &columns);
-    let first: Option<i64> = client.query_one("SELECT MIN(time) FROM cvd_minute WHERE coin = $1", &[&coin.name]).await?.get(0);
-    let since = [state.archive.since(&archive::CVD, &coin.name), first].into_iter().flatten().min();
-    let answer = json!({
-        "coin": coin.name,
-        "step": p.step,
-        "since": since,
-        "time": summed.iter().map(|s| s.0).collect::<Vec<_>>(),
-        "delta": summed.iter().map(|s| s.1).collect::<Vec<_>>(),
-        "venues": summed.iter().map(|s| s.2).collect::<Vec<_>>(),
-    });
-    if p.to.is_none() {
-        keep(key, answer.clone());
-    }
-    Ok(Json(answer))
+    tx.commit().await?;
+    Ok((closed, first, buckets))
 }
 
-/// How long an answer to "from … until now" is handed out again, to every chart that asks.
 const ANSWER_FOR: Duration = Duration::from_secs(15);
-static ANSWERS: Mutex<Option<std::collections::HashMap<String, (std::time::Instant, Value)>>> = Mutex::new(None);
+const CACHE_BYTES: usize = 4 * 1024 * 1024;
+const CACHE_ENTRIES: usize = 32;
 
-fn recent(key: &str) -> Option<Value> {
-    let answers = ANSWERS.lock().ok()?;
-    let (at, v) = answers.as_ref()?.get(key)?;
-    (at.elapsed() < ANSWER_FOR).then(|| v.clone())
+#[derive(PartialEq, Eq)]
+struct CacheKey {
+    coin: String,
+    step: i64,
+    from: i64,
+    venues: u16,
 }
 
-fn keep(key: String, answer: Value) {
-    if let Ok(mut answers) = ANSWERS.lock() {
-        let map = answers.get_or_insert_with(Default::default);
-        map.retain(|_, (at, _)| at.elapsed() < ANSWER_FOR);
-        map.insert(key, (std::time::Instant::now(), answer));
+#[derive(Default)]
+struct Cache(VecDeque<(CacheKey, Instant, Bytes)>);
+
+impl Cache {
+    fn get(&self, key: &CacheKey) -> Option<Bytes> {
+        let (_, _, bytes) = self
+            .0
+            .iter()
+            .find(|(k, at, _)| k == key && at.elapsed() < ANSWER_FOR)?;
+        Some(bytes.clone())
+    }
+
+    fn keep(&mut self, key: CacheKey, bytes: Bytes) {
+        if bytes.len() > CACHE_BYTES {
+            return;
+        }
+        self.0
+            .retain(|(k, at, _)| *k != key && at.elapsed() < ANSWER_FOR);
+        let mut size = self
+            .0
+            .iter()
+            .map(|(_, _, bytes)| bytes.len())
+            .sum::<usize>()
+            + bytes.len();
+        while size > CACHE_BYTES || self.0.len() >= CACHE_ENTRIES {
+            if let Some((_, _, dropped)) = self.0.pop_front() {
+                size -= dropped.len();
+            }
+        }
+        self.0.push_back((key, Instant::now(), bytes));
     }
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn f(m: &str, b: f64, s: f64) -> (String, f64, f64) {
-        (m.to_string(), b, s)
-    }
-
-    #[test]
-    fn minute_row_maps_flow_markets_to_cvd_order() {
-        let row = minute_row(&[f("binance-perp:BTCUSDT", 10.0, 4.0), f("coinbase-spot:BTCUSD", 3.0, 5.0), f("kraken-spot:BTCUSD", 99.0, 1.0), f("binance-perp:ETHUSDT", 7.0, 7.0)], "BTC").unwrap();
-        assert_eq!((row[0], row[N]), (10.0, 4.0));
-        assert_eq!((row[6], row[6 + N]), (3.0, 5.0));
-        assert_eq!(row.iter().filter(|v| v.is_finite()).count(), 4, "Kraken and ETH left out");
-        assert!(minute_row(&[f("kraken-spot:BTCUSD", 1.0, 1.0)], "BTC").is_none());
-        assert_eq!(column("bybit-perp:1000PEPEUSDT", "PEPE"), Some(1), "a venue's thousand is the same dollars");
-        assert_eq!(column("binance-perp:BTCDOMUSDT", "BTC"), None, "another coin starting the same");
-    }
-
-    #[test]
-    fn missing_market_is_nan_not_zero() {
-        let row = minute_row(&[f("okx-spot:BTCUSDT", 1.0, 2.0)], "BTC").unwrap();
-        assert!(row[0].is_nan() && row[N].is_nan());
-        let summed = sums(&[(60_000, row.to_vec())], 60_000, &[0, 1]);
-        assert!(summed.is_empty(), "a minute none of the markets had is no bar, not a delta of 0");
-    }
-
-    #[test]
-    fn delta_counts_only_present_venues() {
-        let mut row = [f64::NAN; WIDTH];
-        for (c, (b, s)) in [(0, (10.0, 4.0)), (2, (1.0, 3.0)), (4, (5.0, 5.0))] {
-            row[c] = b;
-            row[c + N] = s;
-        }
-        let perps = markets("binance-usdt,bybit-usdt,okx-usdt,deribit-usd,hyperliquid-usd").unwrap();
-        assert_eq!(sums(&[(0, row.to_vec())], MINUTE, &perps), vec![(0, 4.0, 3)], "3 of 5 perps present");
-        // Two minutes into one quarter: summed, and the fewer present counted.
-        let mut thin = [f64::NAN; WIDTH];
-        (thin[0], thin[N]) = (2.0, 1.0);
-        assert_eq!(sums(&[(0, row.to_vec()), (MINUTE, thin.to_vec())], 15 * MINUTE, &perps), vec![(0, 5.0, 1)]);
-    }
-
-    #[test]
-    fn an_unknown_market_is_refused_and_a_list_is_put_in_order() {
-        assert!(markets("binance-spot,kraken-spot").unwrap_err().contains("kraken-spot"));
-        assert!(markets("").is_err());
-        assert_eq!(markets("okx-spot,binance-usdt,okx-spot").unwrap(), vec![0, 8]);
-    }
-
-    #[test]
-    fn an_answer_is_handed_out_again_for_fifteen_seconds() {
-        let key = "ZZCVD|60000|0|binance-spot".to_string();
-        assert!(recent(&key).is_none());
-        keep(key.clone(), json!({ "time": [1] }));
-        assert_eq!(recent(&key), Some(json!({ "time": [1] })), "the second request within 15 s comes from the cache");
-    }
-
-    #[test]
-    fn the_day_query_reads_every_column() {
-        assert_eq!(DAY_QUERY.matches("buy_usd[").count() + DAY_QUERY.matches("sell_usd[").count(), WIDTH);
-        assert_eq!(SCALES.len(), WIDTH);
-    }
-
-    #[tokio::test]
-    #[ignore = "needs a Postgres at DATABASE_URL"]
-    async fn a_minute_read_again_replaces_the_one_kept() {
-        let url = std::env::var("DATABASE_URL").expect("DATABASE_URL");
-        let pool = deadpool_postgres::Config { url: Some(url), ..Default::default() }.create_pool(Some(deadpool_postgres::Runtime::Tokio1), tokio_postgres::NoTls).unwrap();
-        let client = pool.get().await.unwrap();
-        client.batch_execute(TABLE).await.unwrap();
-        const C: &str = "ZZCVDW";
-        client.execute("DELETE FROM cvd_minute WHERE coin = $1", &[&C]).await.unwrap();
-        let row = |b: f64| {
-            let mut r = [f64::NAN; WIDTH];
-            (r[0], r[N]) = (b, 1.0);
-            r
-        };
-        write_rows(&pool, C, &[(60_000, row(1.0)), (120_000, row(2.0))]).await.unwrap();
-        write_rows(&pool, C, &[(120_000, row(5.0))]).await.unwrap();
-        let got: Vec<(i64, Vec<f64>)> = client.query("SELECT time, buy_usd FROM cvd_minute WHERE coin = $1 ORDER BY time", &[&C]).await.unwrap().iter().map(|r| (r.get(0), r.get(1))).collect();
-        client.execute("DELETE FROM cvd_minute WHERE coin = $1", &[&C]).await.unwrap();
-        assert_eq!(got.len(), 2);
-        assert_eq!((got[0].1[0], got[1].1[0], got[1].1.len()), (1.0, 5.0, N));
-    }
-}
+mod regression;
