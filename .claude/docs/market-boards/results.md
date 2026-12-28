@@ -80,3 +80,36 @@ the Flow panel reads, summed over the same markets:
 Equal to the dollar in every minute (largest difference 4·10⁻⁹ USD, floating point). The panel's own
 `/api/flow/minutes` answers only a signed-in reader, so the comparison reads its table. The Pi budget
 run waits for the server fixes of the re-review (archive and restart, B1/B2/I4–I6).
+
+## Phase 3 · Pi budget
+
+Two separate readings, 2026-12-28; neither is the branch on the Pi.
+
+**The Pi as deployed (v0.15.0.3, without CVD), read-only over SSH.** Raspberry Pi 4 Model B, 4 cores,
+7.8 GB RAM, Debian 13. Server up since 09:47 CET (2.5 h at the reading).
+
+| Reading | Value |
+|---|---|
+| Load average (1/5/15 min) | 0.23 / 0.39 / 0.42 |
+| tradoor-server CPU, 60 s sample | 11 % of one core (13 % averaged since start) |
+| tradoor-server memory | RSS 955 MB, peak 969 MB, 6 threads |
+| PostgreSQL | nine backends, about 150 MB RSS each (mostly shared buffers) |
+| RAM available | 6.3 GB of 7.8 GB; swap unused |
+| Disk | 11 GB of 917 GB |
+| SoC temperature | 57.9 °C |
+| Requests | not logged by the server; no open browser connection to :8080 at the reading |
+
+The database was not read: its role needs the service's credentials, which stayed unread.
+
+**The branch locally (`--release`, Mac, BTC and ETH recorded, at 5e3d3ea).** Five minutes, not the
+planned hour. The whole server used 2.7 % of one core at 362 MB RSS. Its CPU cannot be compared with
+the Pi's, but the CVD part can:
+
+- `cvd_minute` gained 10 rows in 5 minutes, one per coin a minute, with 0 updates. After the server
+  fixes, a minute is written once, not three times.
+- `cvd_minute` holds 1,328 rows in 584 kB, about 0.6 MB a day for two coins.
+- The recorder reads the last closed minutes of `flow_minute` (95,000 rows, 19 MB here) once a
+  minute. It sends no request to an exchange.
+
+What is left for the Pi is a reading after the branch is deployed: the same table, plus `/api/cvd`
+answer times with two CVD panes open.
