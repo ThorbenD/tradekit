@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 //! The exchanges, for browsers that cannot reach them.
 //!
 //! The browser talks to the exchanges itself; this server is not on that

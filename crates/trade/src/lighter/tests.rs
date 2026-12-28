@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 //! Checked against Lighter's own Go library: `vectors.json` was written by it
 //! (lighter-go and poseidon_crypto, with a fixed nonce in place of a random one
 //! and a fixed time), and every hash, key, signature and transaction here must

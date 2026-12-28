@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /// <reference lib="deno.ns" />
 /// <reference lib="dom" />
 // A held line called off: the right button or Escape, nothing after it the drag's; a finger's menu is no cancel.

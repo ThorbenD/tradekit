@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 //! Gate's price-triggered orders: a position's TP / SL, whole or in part, and
 //! stops. Each is kept as Gate has it, for it is moved by being placed again.
 

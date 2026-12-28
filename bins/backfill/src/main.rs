@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 //! `tradoor-backfill binance-perp:BTCUSDT --from 2021-09-01 --track`
 //!
 //! Downloads every closed minute since `--from`, rolls it up into hours and

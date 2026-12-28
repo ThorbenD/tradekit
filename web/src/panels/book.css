@@ -1,3 +1,6 @@
+/* SPDX-License-Identifier: AGPL-3.0-only
+   Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md) */
+
 /* The Order Book: its header and settings window; the rows are a worker's (engine/book-worker). */
 .book .book-head { position: relative; flex: none; height: 20px; border-bottom: 1px solid var(--border); background: var(--surface); overflow: hidden; }
 .book-title { position: absolute; top: 0; bottom: 0; display: inline-flex; align-items: center; gap: 4px; padding: 0 6px; color: var(--muted); font-size: .625rem; white-space: nowrap; overflow: hidden; }

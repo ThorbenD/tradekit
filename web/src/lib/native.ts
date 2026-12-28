@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * An exchange's own name for a market. Binance, Bybit and Bitget spell markets
  * as this app does; the others do not — `BTC-USDT-SWAP`, `BTC/USD`, `kPEPE`,

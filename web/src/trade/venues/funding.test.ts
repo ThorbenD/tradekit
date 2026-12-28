@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /// <reference lib="deno.ns" />
 /** Funding paid and taken, as each exchange lists it: tradoor's own sign (paid is below zero), the coin's own name, and nothing that is no funding. */
 import './alone.ts';

@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * A drag called off: the right button pressed while the left one holds it, or Escape. Both are the drag's alone:
  * no menu opens, now or as that button lifts (Windows asks for it then), and Escape closes nothing else. A finger's

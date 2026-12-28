@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 //! A market's grid: the sizes and prices an exchange takes, and an order's own
 //! put on it. A size is always rounded down, never to more than was asked.
 

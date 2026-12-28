@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * What a chart's strategy tester keeps in the workspace: which strategy it
  * tests — rules picked from lists, a script written in it, or one of the

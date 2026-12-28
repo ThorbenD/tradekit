@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * A strategy traded live: when the strategy tester's run of a chart closes a
  * bar with an order, the same order goes to an account — a long or a short at

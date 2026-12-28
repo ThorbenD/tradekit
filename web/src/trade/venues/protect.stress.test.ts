@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * Liquidation protection on a pretend exchange, a price that goes for the
  * liquidation and back, and a line that fails: a position has its guard, one

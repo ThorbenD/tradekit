@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 //! Alerts on Discord, for readers whose network blocks Telegram.
 //!
 //! A bot can only write to someone it shares a server with, so connecting does

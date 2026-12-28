@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 //! When the moon is new and full, after Meeus, Astronomical Algorithms, ch. 49:
 //! the mean lunation and the seven largest of its corrections, which keeps every
 //! phase within a few minutes. A chart marks the bar a phase falls in, so that

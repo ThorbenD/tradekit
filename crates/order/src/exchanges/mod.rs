@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 //! Every exchange the core trades on: one folder each, that says only how it
 //! words things. Adding one is a folder beside the others and a line here, and
 //! for the browser, where each is a module of its own, one in crates/order-wasm.

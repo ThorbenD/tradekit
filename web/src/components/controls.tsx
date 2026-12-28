@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /** The page's small controls, one look each, in one file so they share a chunk:
  * NumField, Tabs, Segmented, Switch. */
 import { createEffect, For, mergeProps, type JSX } from 'solid-js';

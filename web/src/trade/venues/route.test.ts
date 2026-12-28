@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * Off tradoor's relay and back to the exchange: one failure does not keep the
  * page on the slow way, each line moves once the exchange answers, no request

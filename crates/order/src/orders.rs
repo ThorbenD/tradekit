@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 //! Orders on an account: placed, moved, cancelled, its TP / SL and leverage,
 //! and an algo's own. Each is held to the limits here, before the exchange's
 //! own words come into it.

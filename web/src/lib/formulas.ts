@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * Frost Script: the reader's own indicators, written in tradoor's small language
  * (crates/frost-script). Only an account writes them — signed in with Telegram — and

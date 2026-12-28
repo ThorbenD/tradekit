@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 //! A take profit and a stop are one order on Bitunix, with two legs. Here each
 //! is an order of its own, as on every other exchange: `p{id}:tp`, `p{id}:sl`.
 

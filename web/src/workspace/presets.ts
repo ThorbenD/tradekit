@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * Layouts to start from, in the Layouts menu: Classic, the first visit's;
  * Multi-timeframe, one ticker at four timeframes; Order flow, the footprint

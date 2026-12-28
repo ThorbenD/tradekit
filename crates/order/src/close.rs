@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 //! The way out: one coin's position closed, or everything (the kill switch).
 //! What was refused, or closed only in part, keeps its TP / SL, and what is still there after is said.
 

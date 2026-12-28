@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 //! Training's engine against a real Postgres: orders rested, prices printed, the
 //! engine's own triggers acted on, as the server does with Binance's trades, and
 //! every account audited after each step, as the stress rounds of December 2026

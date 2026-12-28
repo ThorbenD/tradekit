@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 //! Every colour the chart draws with. The defaults are rsalianto's trading-chart
 //! palette; a workspace can override any of them by name.
 

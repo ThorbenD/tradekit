@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * The drawing tools down a chart's left edge: one button for each group of
  * tools, showing the one last used, with the whole group a click on its corner

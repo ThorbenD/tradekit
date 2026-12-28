@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * A press followed until it lets go: `move` with each move of the pointer,
  * then `end` once, when it is released or the browser takes it away (a phone

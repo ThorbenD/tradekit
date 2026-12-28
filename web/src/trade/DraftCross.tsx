@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * A finger's ✕ beside the tag of each ladder a preview draws (the Scale tab's), on the line it starts from: it
  * takes that drawing off the chart, as a mouse's right-click does. Loaded with the first one drawn.

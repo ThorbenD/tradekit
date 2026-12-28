@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * The tree before a chart's first bar: an egg in a nest on its branch, where the market's history
  * starts. Painted once for a screen's density and a theme's ink, then stamped as one small picture

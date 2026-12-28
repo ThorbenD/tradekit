@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 //! What the chart draws besides the reader's own studies: the EMA 12/25 ribbon
 //! and its crosses, the prior-session market profile, and TPO sessions.
 

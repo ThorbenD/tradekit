@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * The ticket's saved orders: up to ten boxes under the size slider, each an order value, or a risk as a share
  * of the account, with a stop so far from the entry. Kept in the workspace document (`orderBoxes`), so they go

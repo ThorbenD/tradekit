@@ -1,3 +1,6 @@
+/* SPDX-License-Identifier: AGPL-3.0-only
+   Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md) */
+
 .menu.snap-menu { min-width: min(232px, calc(100% - 8px)); max-width: calc(100% - 8px); padding: 4px 0; overflow-y: auto; }
 .menu.snap-menu .menu-head { padding: 6px 10px 4px; }
 .menu.snap-menu button { justify-content: flex-start; gap: 10px; height: 30px; padding: 0 10px; font-size: .75rem; }

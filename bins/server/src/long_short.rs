@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 //! The long/short account ratio: the share of accounts long on Binance, Bybit
 //! and OKX, every five minutes, for the coins open interest is recorded for.
 //! The exchanges keep about a month of it, so a coin's month is backfilled when

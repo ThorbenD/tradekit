@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 //! What the site's owner tells every reader: one announcement at a time, set on
 //! the status page with the admin key and shown as a banner atop the app. Held
 //! in memory and answered from there, so a page asking costs no database work;

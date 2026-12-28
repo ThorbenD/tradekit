@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: AGPL-3.0-only
+# Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
 # Puts the license notice at the top of every source file that has none.
 # With --check it changes nothing, lists the files without one and fails.
 # Left out: migrations (their text is checksummed once applied), Frost Script
@@ -11,7 +13,6 @@ credit='Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/
 missing=0
 
 while IFS= read -r f; do
-  head -n 6 "$f" | grep -q 'SPDX-License-Identifier:' && continue
   missing=$((missing + 1))
   if [ "${1:-}" = --check ]; then echo "$f"; continue; fi
   case "$f" in
@@ -28,7 +29,7 @@ while IFS= read -r f; do
   esac
   cat "$f.notice" > "$f"   # keeps the file's mode
   rm "$f.notice"
-done < <(git ls-files --cached --others --exclude-standard -- '*.rs' '*.ts' '*.tsx' '*.css' '*.js' '*.html' '*.sh')
+done < <(git ls-files -z --cached --others --exclude-standard -- '*.rs' '*.ts' '*.tsx' '*.css' '*.js' '*.html' '*.sh' | xargs -0 grep -L 'SPDX-License-Identifier:' || true)
 
 if [ "${1:-}" = --check ] && [ "$missing" -gt 0 ]; then
   echo "$missing source files have no license notice: run ./scripts/notices.sh" >&2

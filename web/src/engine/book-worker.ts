@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * The Order Book panels' worker. The exchanges' sockets are read here, the
  * books and trades kept, merged and laid out in Rust (crates/book-wasm), and

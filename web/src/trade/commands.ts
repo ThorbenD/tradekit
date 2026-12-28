@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * Trading by typing, in the Commands palette (and from hotkeys): a line is
  * read into what it will do, shown in words before Enter sends it.

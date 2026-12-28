@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 //! Who has tradoor on screen, and how the server is doing, for its owner alone.
 //!
 //! A tab says it is here once a minute while it is shown (`POST /api/presence`):

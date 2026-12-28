@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * Footprint filled by hand: a bar the reader right-clicked, asked of Binance
  * and kept in this browser; and, for a market the server records, those bars

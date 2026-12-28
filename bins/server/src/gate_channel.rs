@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 //! Gate's own count of the trades sent under tradoor's channel id, for the
 //! status page: what they came to, their fees, and what Gate pays back of them.
 //! Gate lists them trade by trade, a hundred a page and thirty days at most a

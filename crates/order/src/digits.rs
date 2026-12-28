@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 //! A number read from its digits, and the fewest digits that read back as it,
 //! both exact to the last bit. The standard library's own bring tables along
 //! that weigh some fifteen kB in every module; these have none.

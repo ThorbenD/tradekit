@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 // With a code of tradoor's set for an exchange, every order that goes out there carries it: futures and spot each their own.
 import { assert, assertEquals } from 'jsr:@std/assert';
 import { PARTNER } from '../partner.ts';

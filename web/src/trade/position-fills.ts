@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * The fills a chart marks (`markedFills`), and of those the ones that built a position still open, however long
  * ago: its opening arrow stays while it is held, past the number the others are kept to. Walked back from the newest: the fills since the position was last

@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * What a backtest's chart writes by each arrow: the side taken, its price, and
  * what the trade it closed made. A bar that closes one trade and opens the

@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 //! An account's perpetuals on Bitunix. Orders go over REST alone; what comes
 //! of them is on the account's stream. Its lists come from another place than
 //! that and may be a moment behind: what was just heard outweighs them, and

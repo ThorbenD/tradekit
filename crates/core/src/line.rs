@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 //! The lowest and the highest of every run of 8, 16, 32 bars and on, of a line's values: a chart zoomed out
 //! until bars share a pixel reads a run or two a column, however many bars it holds. Read bar by bar, eight
 //! indicators over 75,000 bars took 13 ms of every frame.

@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 //! An order, or another algo, held until its conditions are met, all at once or any of them; then it goes, and this is
 //! done. A candle's are read from the exchange just after it closes; a volume over a level can be met while its candle
 //! forms, under one only once it has closed.

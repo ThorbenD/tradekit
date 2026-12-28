@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 //! The order system's way to an exchange's private REST API, where the
 //! exchange refuses browsers (Bitget, Gate and Bitunix give their signed routes
 //! no CORS, Gate's testnet none at all, and BingX turns away any request a page

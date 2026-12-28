@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * While the page is on screen it tells the tradoor server so, once a minute:
  * the server's owner reads how many are online on a status page of their own

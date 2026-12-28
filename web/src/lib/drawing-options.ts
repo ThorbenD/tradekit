@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /** What the drawing dialog and toolbar need beyond a drawing's style: names,
  *  the level tables (the same defaults the engine draws with), templates and
  *  visibility. Loaded with them, not with the chart. */

@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 //! A day of a footprint's bars as the server sends them (bins/server/src/footprint.rs
 //! adds the minutes up) and the browser's footprint worker reads them
 //! (crates/footprint-wasm): coins bought and sold at each price level.

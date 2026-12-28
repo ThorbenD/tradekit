@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * The minimap: the history of the chart in use along the foot of the
  * workspace, with the stretch the chart shows lit on it. A press beside that

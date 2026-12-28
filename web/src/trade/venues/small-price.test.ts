@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * Coins priced far below a cent's millionth (BABYDOGE near 0.000000000228 on spot, SATS near 0.00000000615):
  * the price that goes to the exchange is the one asked for, in full, on the market's own step. Cut at twelve

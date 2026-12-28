@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * How a chart's studies and layers draw, where the reader changed it. By
  * `owner/plot` — a study's id or a layer's, and one of its plots — either

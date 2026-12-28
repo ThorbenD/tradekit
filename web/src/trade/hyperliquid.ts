@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * Hyperliquid's order API: where it is, how an action the order core wrote is
  * signed by the trading key, and the message the owner's wallet signs once to

@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * The time zone every written time is in. Local by default — each device its
  * own — or UTC, or any named zone, chosen in Settings and kept with the

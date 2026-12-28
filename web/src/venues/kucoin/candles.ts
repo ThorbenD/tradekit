@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * KuCoin: spot (`BTC-USDT`) and USDT perpetuals (`XBTUSDTM`, sized in
  * contracts). Its REST answers no page, so candles come through the server's

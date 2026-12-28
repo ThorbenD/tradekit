@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /// <reference lib="deno.ns" />
 /** Moving panels: onto a group, beside it, and among a strip's tabs. */
 import { assertEquals } from 'jsr:@std/assert@1';

@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 import { assert, assertAlmostEquals, assertEquals } from 'jsr:@std/assert';
 import { beyond, DAY, dateMarks, detailFor, dragged, firstFrom, followed, gripAt, HEIGHT, heightOf, heights, HOUR, leastFor, MIN_WINDOW, opensAt, readAll, readFor, spanWord, timeAt, timeframeFor, viewAt, windowBox, withDetail, xOf, zoomed } from './minimap.ts';
 

@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 // Where Bybit's consent page comes back to (Connect with Bybit): its code,
 // or its refusal, handed to the tradoor page that opened the consent, by this
 // origin's storage and a broadcast channel (src/trade/bybit-oauth.ts). The

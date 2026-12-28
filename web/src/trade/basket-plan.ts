@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /** A basket's sums, apart from the page so they are tested: sizes, how a leg closes, what it has made. */
 
 /** A leg sent: its account, coin, side, size in coins, and the price it was sent at (the side of the book it took). */

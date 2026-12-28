@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 //! Aggregated funding: one coin's funding rate across its perpetuals, each
 //! weighted by its open interest, in percent per eight hours.
 //!

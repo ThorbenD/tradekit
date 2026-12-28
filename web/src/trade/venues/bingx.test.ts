@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * What is BingX's own way of doing it: its signature, orders moved by one put
  * in another's place, stops read from its lists, a stream that leaves things

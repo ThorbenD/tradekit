@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 //! Where an alert goes: every place the reader connected and left turned on —
 //! Telegram chats, Discord direct messages, the browser's own notifications.
 //! The watchers, the screener and the flow hand a message here and never ask

@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * A long table's rows, drawn as they are scrolled to: the first screenful or two at once, the rest
  * a stretch at a time before the reader gets there. Five hundred rows drawn on a click held the

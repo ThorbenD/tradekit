@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /** Money, sizes and prices as the trading panels write them. With amounts hidden (the 👁 in the
  *  Trade and Positions panels), money, sizes and percentages read ★★★; prices stay. */
 import { chartPrefs } from './client';

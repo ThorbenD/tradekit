@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 //! The shape layer: every triangle and long line of a frame, drawn in order —
 //! on the GPU where the browser gives a worker WebGL2, and with a 2D canvas
 //! where it does not (iOS before 17, WebKit without a GPU). The 2D path is

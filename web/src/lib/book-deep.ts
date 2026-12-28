@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /** Books told of at two depths: the near one whole, the far one of coarser prices, made into one. Pure. */
 export type Levels = [number, number][];
 

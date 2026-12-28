@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * The perpetuals priced in USDC beside those in USDT: a market of their own (`BTC-USDC`), counted as money, shown,
  * traded and closed. Bitget's are in `bitget.conn.test.ts`.

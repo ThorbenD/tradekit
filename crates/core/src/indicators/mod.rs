@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 //! Technical indicators with Pine Script semantics.
 //!
 //! Hand-written rather than taken from a TA library because the numbers MUST be

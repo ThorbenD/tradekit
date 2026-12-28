@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /// <reference lib="deno.ns" />
 // Training's venue and the algorithms on it, against a pretend tradoor server that answers as the real one does
 // (bins/server/src/training.rs): a limit through the book fills at once, a post only that would cross is refused,

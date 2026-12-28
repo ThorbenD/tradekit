@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * A position turned round: closed at the market with its TP / SL, and once it is gone as much opened the other way.
  * Two orders, never one of double the size: where an account holds a long and a short apart that one opens a second

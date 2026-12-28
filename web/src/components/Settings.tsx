@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 import { mobile, setSettingsSection, settingsSection, setSmoothZoom, smoothZoom } from '../app/ui';
 import { createSignal, For, type JSX, lazy, onCleanup, Show } from 'solid-js';
 import { api, type DiscordStatus, errorText, json, type PushStatus, type TelegramStatus } from '../lib/api';

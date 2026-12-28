@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * A picture kept on the reader's device. A download does it anywhere but on an iPhone or iPad,
  * where it ends in a file viewer, or in Files: only the share sheet, by its Save Image, puts one

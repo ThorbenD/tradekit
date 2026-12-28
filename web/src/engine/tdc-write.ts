@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * Candles as a TDC1 partition (docs/format.md), as crates/codec writes it: the
  * history fill stores its months in the server's own format, so a chart reads

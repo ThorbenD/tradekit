@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * Keyboard and mouse: every shortcut, by section, with a search. Keys show as
  * keycaps (`Ctrl` `S`), alternatives with "or", and what is done with the mouse

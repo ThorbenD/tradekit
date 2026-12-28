@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * A position's margin ratio, the same way up on every exchange (Gate's): what stands behind it over what the
  * exchange must find there, its maintenance margin. The lower, the nearer to liquidation, which comes at 1.

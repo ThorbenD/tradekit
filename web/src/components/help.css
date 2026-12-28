@@ -1,3 +1,6 @@
+/* SPDX-License-Identifier: AGPL-3.0-only
+   Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md) */
+
 /* Keyboard & mouse: sections flowing into columns, a row each shortcut, keys that never wrap. */
 .dialog.hk { max-width: 960px; height: min(80vh, 760px); }
 .dialog.hk > header .q { font-size: .75rem; }

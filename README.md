@@ -725,7 +725,7 @@ If you do not agree with this, do not use Tradoor Terminal to trade.
 
 Tradoor Terminal is under the [GNU Affero General Public License, version 3](LICENSE) (AGPL-3.0), with two added terms: keep the credit, and use your own name and logo. Open source does not mean free of conditions: the code is copyrighted, and whoever breaks these terms loses the right to use it.
 
-- **You may make your own version**, on one condition: everyone who gets it, buys it or uses it over a network can have its complete source under the AGPL-3.0.
+- **You may make your own version**, as long as everyone who gets it, buys it or uses it over a network can have its complete source under the AGPL-3.0.
 - **Credit Tradoor Terminal.** Every version you share or host keeps this line, in its README and in its interface: "Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor".
 - **Give your version its own name and logo.** "Tradoor Terminal", "tradoor" and the owl are not part of the license, and a changed version may not pass for the original. The only official site is [tradoorterminal.com](https://tradoorterminal.com/).
 - **Closed or private versions need permission.** To sell, hand out or host a changed version without its source, ask the owner first. The [Business License](LICENSING.md#business-license) is there for that, through [GitHub Sponsors](https://github.com/sponsors/rsalianto).

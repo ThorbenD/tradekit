@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * A perpetual's funding as it stands, for the Trade panel: the rate the next
  * settlement pays (positive where longs pay shorts), as the exchange has it,

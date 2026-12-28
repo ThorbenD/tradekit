@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 //! Training: paper trading on Binance's BTC, ETH and SOL perpetuals at their
 //! live prices, for an account (a browser signed in with Telegram).
 //!

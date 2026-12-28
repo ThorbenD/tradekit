@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * The books an Order Book panel adds together: its own market's, and the same
  * coin's on the exchanges asked for, each named by its venue and quote —

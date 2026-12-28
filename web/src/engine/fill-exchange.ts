@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * The history fill's other half (fill-worker): the months of a market the server
  * keeps no files of, straight from its exchange to this browser, never through

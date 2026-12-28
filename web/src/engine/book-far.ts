@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * How the book looks farther out than an exchange's stream tells: OKX streams
  * 400 levels, some fifty dollars of BTC, and Hyperliquid twenty. Both give a

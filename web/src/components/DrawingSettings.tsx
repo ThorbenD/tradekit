@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * One drawing's settings, in tabs: style, coordinates, visibility. Every change
  * shows on the chart at once; Ok saves it, Cancel puts the drawing back.

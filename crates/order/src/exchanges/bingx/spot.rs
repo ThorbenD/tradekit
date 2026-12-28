@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 //! An account's spot wallet on BingX: apart from its perpetuals there, with the
 //! same key, a stream of its own, and market and limit orders. The demo has
 //! none, and a key may be for the perpetuals alone.

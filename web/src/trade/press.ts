@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * A small button over the chart, pressed. A finger's press counts as the finger lifts, on the button or a
  * finger's width about it: a phone may give no click at all where what lay under the finger was drawn again

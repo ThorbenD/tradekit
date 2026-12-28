@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 //! The sponsors' cards: a few at once, set on the status page with the admin
 //! key, and shown to readers one at a time in a corner of the app, in turn.
 //! Held in memory, pictures and all, and answered from there, so a page asking

@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 //! Aster spot and perpetuals: Binance's API down to the shapes, on its own hosts
 //! and with spot under `/api/v1`. `binance::parse_products` reads its lists.
 

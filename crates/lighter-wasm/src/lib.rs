@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 //! Lighter's signer in the browser, behind the plain interface the order
 //! signer has: the trade worker writes a request (JSON) and 80 random bytes
 //! into this module's memory, calls `lt_call`, and reads the reply (JSON) from

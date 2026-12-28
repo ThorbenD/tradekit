@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 //! An order and what is done to one, as Hyperliquid takes it. An action is
 //! hashed as it stands, its fields in this order and its numbers with no
 //! nought more than they need: written otherwise, it is signed by nobody.

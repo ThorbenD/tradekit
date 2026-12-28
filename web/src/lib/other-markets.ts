@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * The markets a Frost Script reads besides the chart's own — `cvd("bybit-perp")`,
  * `close("okx-spot:ETH")` — as the script names them, found in the catalogue.

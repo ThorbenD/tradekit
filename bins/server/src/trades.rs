@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 //! The exchanges' public trades, for the two readers that listen — the alert
 //! watcher for the price, the flow collector for which side was the aggressor.
 //! What each exchange's stream looks like lives with that exchange, in

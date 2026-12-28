@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * The kill switch asked in a popup: what it does and to which accounts, each with what it holds. In the toolbar
  * itself the question ran past the panel's edge, its No out of reach.

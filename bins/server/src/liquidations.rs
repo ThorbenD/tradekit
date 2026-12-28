@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 //! Liquidations for a few tickers, collected on every perpetual exchange and
 //! kept for a day, so the panel's 1H to 24H totals are whole the moment it opens.
 //!

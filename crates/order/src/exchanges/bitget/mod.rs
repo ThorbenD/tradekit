@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 //! Bitget, over its v3 API: a unified account's perpetuals, priced in USDT and
 //! in USDC, and its spot. This is its public side; an account's is in `desk.rs`.
 

@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * The workspace: a tree of splits and tab groups, the panels in it, the link
  * groups that make panels follow one market, and theme overrides. Stored whole

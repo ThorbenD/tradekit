@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * The US economic calendar: CPI, PPI, the FOMC and the other releases that move
  * markets, by the reader's clock. The next one stands pinned above with its

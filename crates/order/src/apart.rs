@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 //! A spot wallet that an exchange keeps apart from its perpetuals, and lists
 //! the fills of a pair at a time: which pairs' are to be read, and one read of
 //! it all at once.

@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 //! BingX spot and perpetuals. Both name a market `BTC-USDT`; here it is
 //! `BTCUSDT`. Its REST answers no request a browser makes (a page's `Origin`
 //! is refused), so a page reads it through the relay; its sockets take one.

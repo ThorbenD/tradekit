@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * Stream protocols of the exchanges beyond Binance and Bybit, loaded with the
  * first market on one of them so the rest of the app does not carry them.

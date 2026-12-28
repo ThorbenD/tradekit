@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * The order book heatmap's worker: a canvas of its own under each chart that
  * shows one. Everything is worked out in Rust (crates/heatmap-wasm): the

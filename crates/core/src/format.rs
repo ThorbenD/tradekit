@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto and contributors, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 //! Price precision and formatting for axis labels and readouts.
 //!
 //! Crypto prices span 0.00000285 to 63,749 in one list, so precision is read off

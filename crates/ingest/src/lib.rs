@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 //! tradoor-ingest — keeping candle history on disk.
 //!
 //! Minutes are the source of truth. They come from Binance's published archives

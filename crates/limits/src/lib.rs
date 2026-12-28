@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 //! tradoor-limits — one request budget per exchange, so this address is never banned.
 //!
 //! The server, the recorder and a backfill all ask the exchanges from the same

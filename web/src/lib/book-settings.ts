@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * What an Order Book panel shows: three views to start from — Basic, Standard,
  * Advanced — and every part of them a setting of its own. Stored on the panel

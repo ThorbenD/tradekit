@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 //! An account on Gate. Its perpetuals and its spot are apart, each with a
 //! socket of its own: orders go over it, or over REST when it is not there
 //! within a moment, never both, and it tells what became of them. TP / SL and

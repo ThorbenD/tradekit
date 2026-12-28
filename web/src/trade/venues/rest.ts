@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * What the API-key venues share: the signatures they ask for (WebCrypto,
  * no wasm) and tradoor's relay to their private REST APIs, where they refuse

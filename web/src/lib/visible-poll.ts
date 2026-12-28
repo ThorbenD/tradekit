@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * `run` every `ms` while the page is on screen, and once as soon as it comes
  * back: a tab left in the background asks the server nothing. Returns the stop.

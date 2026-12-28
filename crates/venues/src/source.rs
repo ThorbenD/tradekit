@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 //! One way to read every exchange's past bars (docs/history-plan.md): what a
 //! request for a window of them looks like, and how its answer reads. Ingest
 //! knows nothing about any exchange; it asks here.

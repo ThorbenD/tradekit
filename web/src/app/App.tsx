@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * The shell: a command bar, the workspace, a status line, and the dialogs.
  * Keyboard shortcuts go to the focused panel.

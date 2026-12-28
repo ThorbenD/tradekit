@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /// <reference lib="deno.ns" />
 // Lighter's account side without a network: what a live account's lists carry that a testnet one's did not, and what is said of an order.
 import './alone.ts';

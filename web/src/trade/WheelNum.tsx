@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * A number field set with the mouse wheel: a notch up or down is one step,
  * Shift ten steps, Ctrl or Alt a tenth of one; the arrow keys the same; and

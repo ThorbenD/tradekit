@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * The order system on the charts. On a chart of an account's own exchange and
  * coin (an order on Lighter's BTC shows on Lighter's BTC chart, not another

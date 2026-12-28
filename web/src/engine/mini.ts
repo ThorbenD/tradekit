@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * The engine's side of the minimaps: each told what its chart shows after
  * each frame, and the chart taken where its minimap is moved to, older bars

@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto and contributors, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * Training, over the workspace: paper trading on Binance's USDT perpetuals,
  * perpetuals at their live prices, through the order system itself — its

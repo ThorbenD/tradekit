@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 //! The Community showcase's cards, drawn here once for everyone: each public
 //! script, and each of tradoor's own, run over the bars of the chart it was shared
 //! from and held as a finished chart (`tradoor_render::Chart`, the one the browser

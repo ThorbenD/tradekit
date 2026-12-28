@@ -1,3 +1,6 @@
+/* SPDX-License-Identifier: AGPL-3.0-only
+   Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md) */
+
 /* The privacy policy and the terms: plain reading pages, dark or light as the device is. */
 :root { --bg: #070907; --text: #dfe6e0; --muted: #868c87; --border: #232823; --link: #aafd35; --font: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; --mono: ui-monospace, 'JetBrains Mono', SFMono-Regular, Menlo, Consolas, monospace; }
 @media (prefers-color-scheme: light) { :root { --bg: #fbfcfb; --text: #161a17; --muted: #5d635e; --border: #dde2de; --link: #2f7a00; } }

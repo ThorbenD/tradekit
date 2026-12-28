@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * The Order Book: sellers over buyers with the price between them (Basic), a ladder with what
  * rests on one wing and what traded on the other (Standard), or every

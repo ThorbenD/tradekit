@@ -1,3 +1,7 @@
+// SPDX-License-Identifier: AGPL-3.0-only AND Apache-2.0
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+// Ported in part from elliottech/lighter-go and elliottech/poseidon_crypto, Apache-2.0: LICENSE-APACHE beside this file.
+
 //! Poseidon2 over Goldilocks, width 12, rate 8, as Lighter hashes with it: the
 //! constants of its Go library (poseidon_crypto, from Plonky3), copied by a script.
 

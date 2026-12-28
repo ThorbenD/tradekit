@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * The strategy tester's Optimize and Markets tabs. The optimizer runs the
  * strategy once for each value, or each pair of values, of its settings on a

@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * The page's own shortcuts, and the keys the reader gave them instead
  * (Settings, Shortcuts). A key is written `alt+KeyD`: ctrl, alt, shift, meta,

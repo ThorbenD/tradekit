@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 //! Where the core's memory comes from: blocks of a power of two, each size's freed ones kept in a list for the next of
 //! that size. In place of the standard library's way, which weighs 8 kB in each of nine modules and looks for a fit each
 //! time; here a block is taken or given back in a step or two. It costs room: up to half of a block may go unused.

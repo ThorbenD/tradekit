@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /** A phone's workspace: one chart, or two one over the other, and the menu the rest waits behind. Loaded on a phone alone. */
 import { createEffect, createSignal, For, on, onCleanup, Show } from 'solid-js';
 import { setJournalOpen, setMobileMenu, setOverlay, setTrainingOpen, mobileMenu } from '../app/ui';

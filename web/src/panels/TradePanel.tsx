@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * The order ticket for the panel's market, on the account chosen in its
  * toolbar — any of this browser's accounts, on Hyperliquid or Lighter, testnet

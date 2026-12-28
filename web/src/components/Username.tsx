@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * Choosing or changing the account's username: a field and a button. Settings
  * shows it, and the Frost Script editor when a script is first shared. A name

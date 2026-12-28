@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 // tradoor moved from tradoor.rsalianto.com to tradoorterminal.com: the old
 // address, and www, send a visitor on to the same page here. Nothing of the
 // browser's goes along, and nothing is taken from the address: an id read from a

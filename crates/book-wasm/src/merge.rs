@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 //! Several books read as one: levels gathered into rows of a step, from the middle outwards, each market's part kept
 //! apart. And what is counted by row over a stretch of time: trades, and how the resting size changed.
 

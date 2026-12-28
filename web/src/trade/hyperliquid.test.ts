@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /// <reference lib="deno.ns" />
 // hyperliquid-python-sdk's own signing tests (tests/signing_test.py), run through
 // tradoor's MessagePack, wire format and the signer module as the browser loads it.

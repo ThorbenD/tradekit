@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 //! A map by name that keeps the order things came in, as JavaScript's does:
 //! what is shown first and what is forgotten first both go by it. Small, where
 //! the standard library's own maps weigh several kB of wasm for each kind.

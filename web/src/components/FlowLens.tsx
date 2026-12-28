@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * The card over a flow mark, in the footprint's and heatmap's lens style: the
  * market it was counted on (exchange, perp or spot), the minute and price, a

@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 //! What Hyperliquid says of an order, read: how each of a batch went, why one
 //! was refused, and why one that was taken ended.
 

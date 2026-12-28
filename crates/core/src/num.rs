@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 //! `clamp` for floats, without its panic: the message it would print formats two
 //! floats, which alone keeps all of the standard float printer in the wasm.
 

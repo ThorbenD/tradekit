@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 //! A post-only order at the best price, moved as the price moves: joined, a tick inside the spread, so many ticks back, or
 //! a distance away that it keeps or only closes. It stops at a limit away from where it began, or after a time, and is
 //! then cancelled, left resting, or finished at the market.

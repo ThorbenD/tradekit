@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /** A colour swatch that opens a palette, a custom colour and an opacity slider.
  *  Kept apart from the drawing dialog so the chart's toolbar can use it without
  *  loading the dialog. */

@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * The catalogue as the server sends it (`/api/catalog`): each venue's markets
  * as rows of a few columns, a row stopping at its last value — a quarter of

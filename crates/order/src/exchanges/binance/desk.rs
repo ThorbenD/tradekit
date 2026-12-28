@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 //! An account's perpetuals on Binance. TP / SL and stops are its algo orders,
 //! apart from the others; what happens to the account comes on a stream of its
 //! own, opened with a key for it alone, which the host asks for and keeps.

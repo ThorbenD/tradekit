@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 //! Binance: its USDⓈ-M perpetuals, and its spot, an exchange apart there with
 //! the same key. This is its public side; an account's perpetuals are in
 //! `desk.rs`, its spot wallet in `spot.rs`, how both ask in `api.rs`.

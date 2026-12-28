@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 //! Bybit, over its v5 API: a unified account's perpetuals and its spot, one
 //! wallet under both. This is its public side; an account's is in `desk.rs`.
 

@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * Liquidations for one ticker, gathered from every exchange that lists it: the
  * 1H, 4H, 12H and 24H totals the server keeps, each exchange's connection, and

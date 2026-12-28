@@ -1,3 +1,6 @@
+/* SPDX-License-Identifier: AGPL-3.0-only
+   Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md) */
+
 /* The strategy tester under a chart: loaded with it, never with the page. */
 .bt { position: relative; display: flex; flex-direction: column; flex: none; min-height: 140px; max-height: 85vh; border-top: 1px solid var(--border); background: var(--surface); font-size: .6875rem; container-type: inline-size; }
 .bt-grip { position: absolute; z-index: 2; top: -3px; left: 0; right: 0; height: 6px; cursor: ns-resize; touch-action: none; }

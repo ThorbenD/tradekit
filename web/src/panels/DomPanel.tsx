@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * The DOM: the order book by price, and what traded at each level. From the
  * left: the volume traded since the last clear, the bids, the market sells

@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * Liquidation protection's decisions, with nothing of the page in them: where
  * a guard stop goes and when it moves, when to warn, and when to act. The page

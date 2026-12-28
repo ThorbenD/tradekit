@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /** A pasted Bybit key in the trade worker: one made for Tradoor Terminal is good from tradoor's server alone, and is kept as bound to it. */
 import { assertEquals } from 'jsr:@std/assert';
 import { connect } from './connect.ts';

@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * The browser tab's title: the chart in use, its last price and which way that
  * last moved — `BTCUSDT.P 76,551.8 ▲`, `.P`

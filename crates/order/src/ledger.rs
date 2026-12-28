@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 //! What an account holds, kept as the exchange tells of it: its money, its
 //! positions, orders and fills. Nothing here waits or asks. What follows from
 //! something told (the page to be told, a read to be made) is left in `wants`.

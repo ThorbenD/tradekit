@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /** An account on Bitget for the tests, logged in on a line and with REST that a test answers. */
 import { AccountConn, coreVenue } from '../core/checks.ts';
 import type { AccountRef, AccountState } from '../protocol.ts';

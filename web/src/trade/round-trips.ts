@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * Fills made into trades: a trade runs from a coin's position leaving zero to its coming back (or turning
  * round), one row however many fills it took. Pure, so it is tested apart from the panel.

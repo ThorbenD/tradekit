@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * Signing in to a server in local mode (bins/server local): it keeps one
  * account, its owner's, and gives a browser a session of it — at once on the

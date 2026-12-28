@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * A picture of a chart: copied, saved, opened in a tab of its own, or passed on
  * by a link the server keeps it under (components/SnapshotMenu, Alt+K).

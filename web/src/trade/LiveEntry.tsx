@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * An order system line under the pointer. On a position's entry line, just
  * right of its box at the left: TP and SL to drag out (the take profit on the

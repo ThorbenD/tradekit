@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /** A timeframe's name in the page's language: `5 minutes`, `Daily`. Apart from timeframes.ts, which the engine reads too. */
 import { tl, tlf } from './i18n';
 import { tfName } from './timeframes';

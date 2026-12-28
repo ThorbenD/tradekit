@@ -1,3 +1,6 @@
+/* SPDX-License-Identifier: AGPL-3.0-only
+   Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md) */
+
 /* The dock's rail: thin, the whole of its edge, flush with it. A panel kept open beside it takes `--dock-room` of the layout. */
 .workspace:has(> .dock.right:not(.empty)) { padding-right: calc(40px + var(--dock-room, 0px)); }
 .workspace:has(> .dock.left:not(.empty)) { padding-left: calc(40px + var(--dock-room, 0px)); }

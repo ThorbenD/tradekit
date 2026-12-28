@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * The pages copied as they are (public/*.html) load scripts that keep their
  * names (`/doc.js`), and those may be kept by a browser for hours, while the

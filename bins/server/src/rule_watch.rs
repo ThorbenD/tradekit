@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 //! Rule alerts (`tradoor_core::rules`) weighed here at each bar's close, so one
 //! fires with no browser open. The page weighs them too while it is open; the
 //! trigger is recorded once a bar however many tell it (`alerts::record_rule_trigger`).

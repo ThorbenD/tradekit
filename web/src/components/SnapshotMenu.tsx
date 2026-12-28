@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /** The camera's menu: what to do with a picture of the chart, or of a panel, each with its key. Loaded the first time it opens. */
 import { For, type JSX, onMount } from 'solid-js';
 import type { SnapAct } from '../lib/capture';

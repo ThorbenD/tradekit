@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /// <reference lib="deno.ns" />
 /** The order book kept from snapshots and changes, and trades read for the DOM and tape. */
 import { assert, assertAlmostEquals, assertEquals } from 'jsr:@std/assert@1';

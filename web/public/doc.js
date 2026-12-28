@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 // The docs page's one script: its search, the section being read lit in the contents, and the
 // instructions for an AI chat. Which chapter shows is the page's CSS alone, by its address.
 (() => {

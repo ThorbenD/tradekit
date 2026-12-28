@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /** Each exchange's funding, read from the answers it gives: the rate as it writes it, and its own next settlement. */
 import { assertEquals } from 'jsr:@std/assert';
 import { countdown, fundingNow, nextFunding } from './funding-now.ts';

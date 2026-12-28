@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 //! An account's perpetuals on BingX. Orders go over REST alone; what comes of
 //! them is on the account's stream, which leaves things out: what makes a stop
 //! one, whether an order only closes, at times which way a position is. Those

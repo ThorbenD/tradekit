@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * The reader's formulas, run in this worker by the formula module
  * (crates/frost-script-wasm): loaded only when a chart first has one, given bytes

@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * The alert form's rows and the rule text they write (crates/core/src/rules.rs
  * reads it): `rsi:14/rsi crossing_down 30 & volume greater 2x20`. The rules

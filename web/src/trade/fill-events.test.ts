@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 import { assertEquals } from 'jsr:@std/assert';
 import { fillEvents, fillText, firedBy, kindOf, merge, newSeen, NOTIFY_DEFAULTS, readNotifyPrefs, type FillEvent } from './fill-events.ts';
 import type { AccountState, Fill, OpenOrder, Position } from './protocol.ts';

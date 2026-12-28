@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 //! IHSG, the IDX Composite: daily bars since 1990 from Yahoo Finance's chart
 //! answer for `^JKSE`. It is not the exchange's own feed.
 //!

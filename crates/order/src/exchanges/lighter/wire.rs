@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 //! What is asked of Lighter, as the host's signer takes it: one thing done
 //! each (`op`), a price and a size in whole steps of its market. The signer
 //! makes the transaction of it; the number it goes under is put to it as it

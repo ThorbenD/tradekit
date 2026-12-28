@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * The indicators as a reader meets them: what each is called, where the picker
  * files it, and how its settings ask for its inputs and styles. Loaded with the

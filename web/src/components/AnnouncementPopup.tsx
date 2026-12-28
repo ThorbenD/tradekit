@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * The owner's popup: a small card at the bottom centre, with tradoor's owl and
  * Bitget's mark linked by signals (lime out, cyan back). It waits a minute from

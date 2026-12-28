@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 //! The Order Book panel (web/src/panels/BookPanel.tsx), all but its toolbar: the books of several exchanges held and
 //! merged into rows, what traded in them, and each frame as quads for the graphics chip. In a worker of its own
 //! (web/src/engine/book-worker.ts), so neither the page nor the charts wait for it.

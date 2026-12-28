@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 import { createSignal, For, onCleanup, Show } from 'solid-js';
 import { api, errorText, json, type AccountStatus, type Holdings, type Linked } from '../lib/api';
 import { Icon } from '../lib/icons';

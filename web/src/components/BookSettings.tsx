@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * An Order Book's settings: a window of its own beside the panel rather than a
  * dialog over it, so the book is seen changing with each. The view it started

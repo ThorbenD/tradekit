@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * The strategy tester, under a chart: a strategy backtested over the chart's
  * bars in a worker of its own (lib/backtest-live), again as each bar closes, and

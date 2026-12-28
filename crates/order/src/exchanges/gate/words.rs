@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 //! Gate's refusals, in words for the person. It names each by a label; the
 //! perpetuals and spot share some, and mean them for their own keys.
 

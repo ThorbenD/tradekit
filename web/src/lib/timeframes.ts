@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /** Chart timeframes, in the usual spelling (1m, 4h, 1D, 1W, 1M). The engine validates every one
  *  it is handed; this table exists so the toolbar can render without waiting
  *  for the worker to start. */

@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 //! Keeps every tracked market's history current: once a day is closed its
 //! minutes are stored, months and years roll up as they close, and the manifest
 //! is rebuilt. A pass with nothing to do only stats files, so running it often

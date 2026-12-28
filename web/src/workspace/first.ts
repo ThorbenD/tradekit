@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * What a first visit opens, kept apart from the Layouts menu's presets so the
  * page starts without them: two desktops, "Trading" laid out as Trading

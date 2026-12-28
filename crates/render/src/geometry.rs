@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 //! Drawing anchors and the EMA ribbon, in data space.
 //!
 //! Drawings are stored in TIME and placed through the logical (bar index) axis

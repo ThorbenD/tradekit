@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 //! TPO profiles drawn in place of candles, laid out and named the usual way.
 //!
 //! The chart's own candles are the brackets, and a session — a UTC day, week or

@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /** The exchanges the order core runs, as `venues/index.ts` loads them: each has a module of its own, fetched and compiled once. */
 import binance from '../../wasm/order/order-binance.wasm?url';
 import bingx from '../../wasm/order/order-bingx.wasm?url';

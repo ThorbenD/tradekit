@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * An exchange whose accounts the order core runs: the hub and the connection
  * the trade worker knows (`venues/common.ts`), each a thin shell. The core

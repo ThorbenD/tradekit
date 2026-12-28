@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 //! The limits every order is held to before it is signed: the exchange's
 //! smallest order, and the person's own — the most one may be worth, how far
 //! from the market a price may be, how far past it a market order may fill.

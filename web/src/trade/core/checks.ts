@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * The order core in the tests' hands: a hub and an account as
  * `../venues/cex.harness.ts` drives them, on the build with the tests' ways

@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * The live workspace. Kept in localStorage so the page opens instantly and
  * offline, and on the server so it follows the reader to another browser.

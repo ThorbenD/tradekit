@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 //! The tree into a program the machine runs, and every rule checked on the
 //! way: names known, each value a number, a text or a list and used as one,
 //! calls given what they take, a length a fixed number, the functions that

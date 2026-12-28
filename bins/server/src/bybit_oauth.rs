@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 //! Connect with Bybit: Bybit's broker OAuth, for an account added without
 //! pasting a key. The page sends its owner to Bybit's own consent page; Bybit
 //! comes back to `/bybit-oauth.html` with a code, which the page hands here.

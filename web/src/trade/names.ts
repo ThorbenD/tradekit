@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * Which market is which: the coin a chart stands for on an account's exchange, and the chart a coin of an account is
  * shown on. An exchange may price a coin in USDT and in USDC, two markets apart (`BTC` and `BTC-USDC`): neither is

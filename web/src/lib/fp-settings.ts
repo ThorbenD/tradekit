@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * The browser footprint recorder's settings, and which markets it can record:
  * the few lines a chart needs to know whether to load the recorder at all

@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 //! An exchange that counts each kind of request by itself: so many of a kind a
 //! second, first come first served, and none while the exchange has that kind
 //! shut. A cancel then never waits behind a list, nor finds its door shut by

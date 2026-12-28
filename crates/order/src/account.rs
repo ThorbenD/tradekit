@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 //! An account on an exchange: its line kept up, its state read and read again,
 //! and everything asked of it held to the same limits and sent the same way.
 //! What it holds is its `Ledger`; how an exchange words things is its `Desk`.

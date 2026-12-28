@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 //! A footprint's history: hours of volume by price, kept for good.
 //!
 //! Minutes are trimmed after a month (footprint.rs). Before they go, each hour

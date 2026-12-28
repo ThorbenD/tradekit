@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * A chart as the server drew it (bins/server showcase): its shapes and its words,
  * in the screen's own pixels. Filled in here as the engine fills its own on a 2D

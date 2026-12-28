@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 //! Which stored markets have stopped. A chart joins the stored bars to the
 //! exchange's newest, so a market whose files end weeks ago has a hole in it;
 //! this finds them from the files and the recorder's list, asking no exchange.

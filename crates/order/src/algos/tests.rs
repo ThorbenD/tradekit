@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 //! What an algo is read from, and its arithmetic. How each one trades is tested on pretend exchanges, against the
 //! page's own, which training runs: `web/src/trade/venues/cex.algos.test.ts`.
 

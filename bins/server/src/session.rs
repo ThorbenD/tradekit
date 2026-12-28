@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 //! Sessions: how a browser signed in (with Telegram or Discord) shows it is the account's.
 //!
 //! A browser that has not signed in is known by the id it made, sent in

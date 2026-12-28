@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * Which drawing is painted over which. A drawing's style may carry an `order`;
  * it is painted after those with a lower one, and among equals in the order

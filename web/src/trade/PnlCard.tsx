@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * A position, or a trade closed, as a picture to share: the coin, which way and how levered, its
  * return in large figures, the money (or not), its entry and mark (or exit), the exchange with its

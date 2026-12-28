@@ -1,3 +1,6 @@
+/* SPDX-License-Identifier: AGPL-3.0-only
+   Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md) */
+
 .menu.fpm { width: max-content; min-width: 224px; max-width: calc(100% - 8px); max-height: calc(100% - 29px); overflow-y: auto; }
 .menu.fpm button > span, .fpm-row > span { text-box: trim-both cap alphabetic; }
 .menu.fpm button { height: 24px; }

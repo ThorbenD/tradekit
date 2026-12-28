@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * The history fill: a market's candles fetched back to its listing, a closed
  * month at a time, and kept in this browser (candle-store) for the charts to

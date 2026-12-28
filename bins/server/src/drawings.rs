@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 //! Hand-drawn markup, stored per browser and market. The timeframe it was drawn
 //! on is kept, but every timeframe of the market shows it: anchors are epoch ms
 //! and price, which mean the same thing on any bar length.

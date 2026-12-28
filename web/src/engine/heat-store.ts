@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * The order book heatmap's recording, kept in this browser's own database
  * (IndexedDB) for as many days as Settings, General says footprints are kept,

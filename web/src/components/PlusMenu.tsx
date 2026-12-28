@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /** What the plus button by the price scale opens: things to put on the chart at the crosshair's price. */
 import { onMount } from 'solid-js';
 import { tlf, tl } from '../lib/i18n';

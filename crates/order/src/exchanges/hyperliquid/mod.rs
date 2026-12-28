@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 //! Hyperliquid: perpetuals priced in USDC. One line carries all of it: prices,
 //! each account's news, which anyone may read, and what is asked. This is its
 //! public side; an account's is in `desk.rs`, how an order is written in

@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto and contributors, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * What the DOM and tape panels share: a canvas that fills its box at the
  * screen's density and is drawn on animation frames, only when something

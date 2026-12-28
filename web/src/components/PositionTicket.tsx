@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * A long or short position's Inputs, laid out as rsalianto's trade form: the
  * strategy it was taken on, its prices and size, what those come to, the legs

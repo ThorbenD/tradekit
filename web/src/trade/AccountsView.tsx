@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * Every trading account in this browser, and how to add one: on Hyperliquid or
  * Lighter, by the owner's wallet approving a key made here, by pasting a key

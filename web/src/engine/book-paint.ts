@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * The Order Book's frames on the graphics chip: quads as the Rust lays them out
  * (crates/book-wasm/src/paint.rs), drawn in one call. One WebGL context for all

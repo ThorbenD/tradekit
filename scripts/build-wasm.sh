@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: AGPL-3.0-only
+# Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
 # Build the browser engine and generate its JS glue into web/src/wasm/pkg.
 set -euo pipefail
 cd "$(dirname "$0")/.."

@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /** What the order system's panels show while the accounts are not known yet: being opened, or tradoor's server not answering. */
 import { tl } from '../lib/i18n';
 import { trade } from './client';

@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 //! tradoor-codec — how candle history is stored.
 //!
 //! One file per market, per base interval (1m, 1h, 1d), per closed calendar

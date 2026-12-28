@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * MEXC: USDT perpetuals (`BTC_USDT`, sized in contracts). Its REST answers no
  * page, so candles come through the server's relay; its socket streams no

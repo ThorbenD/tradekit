@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /** Gate on the order core: where it is, its sockets, its signature, and what may be signed. How it words things is in `crates/order/src/exchanges/gate`. */
 import { asked, follows, GATE as HOSTS, login, secs, signedHeaders } from '../venues/gate-api';
 import { num } from '../venues/common';

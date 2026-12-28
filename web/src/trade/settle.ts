@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 // An account's state as it comes from the trade worker, settled against the one before: what did
 // not change keeps the object it had, so a table drawn from it touches only the rows that changed,
 // and a state with nothing new is not taken at all.

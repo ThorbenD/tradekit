@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 //! Compressed sockets (permessage-deflate, RFC 7692) for the exchange that
 //! will not open one without them (Nado). The socket library knows no
 //! extensions, so this sits between TLS and it: the HTTP answer passes as it

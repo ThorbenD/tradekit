@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * Layouts of many charts at once, picked from a list: two side by side, a big one over three, four by four. A template lays
  * out the charts; the panels that are not charts keep their groups, in a column

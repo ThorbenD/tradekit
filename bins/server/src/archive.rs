@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 //! The recorded metrics kept for good, in compressed files rather than the
 //! database: `{data}/metrics/{kind}/{COIN}/{step}/{period}.tds.gz` (TDS1, see
 //! docs/format.md). The finest step goes in day files, hours in month files,

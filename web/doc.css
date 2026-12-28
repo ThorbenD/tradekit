@@ -1,3 +1,6 @@
+/* SPDX-License-Identifier: AGPL-3.0-only
+   Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md) */
+
 /* The docs page (doc.html): four chapters in one file, one shown at a time by its address alone (:target), no script. */
 :root {
   --bg: #070907;

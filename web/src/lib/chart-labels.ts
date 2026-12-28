@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * What every chart writes and draws around its bars, each on or off: the price
  * scale's Labels and Lines menus and Settings, Scales and lines, show the same

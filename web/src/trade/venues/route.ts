@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * Whether an exchange's addresses answer this browser, or everything to it goes
  * through tradoor's relay. A network that blocks an exchange (a phone on an

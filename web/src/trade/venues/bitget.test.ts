@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 import { assertEquals } from 'jsr:@std/assert';
 import { PARTNER } from '../partner.ts';
 import { DEFAULT_GUARDS, VENUE_INFO, VENUE_LIST } from '../protocol.ts';

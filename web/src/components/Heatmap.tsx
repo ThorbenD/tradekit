@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * The order book heatmap on a chart: its canvas under the engine's, the book
  * sampled while any chart shows it, a strip of settings over the chart, and a

@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 //! Name lookups that get past ISP blocklists.
 //!
 //! Some networks answer the exchanges' names with a block page — Indonesia's

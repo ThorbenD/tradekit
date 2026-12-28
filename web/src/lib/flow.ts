@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /** Sizes as a trader writes them: `5M`, `750K`, `2.5b`, `750000`. */
 
 /** `5M`, `500K` — what a threshold is shown as. */

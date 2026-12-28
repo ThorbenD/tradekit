@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 //! Order book depth: the dollars bid and asked within 1%, 2.5% and 5% of the
 //! price on each exchange, once a minute, for BTC, ETH and SOL. The OB Depth
 //! indicator adds up the exchanges a reader ticks (web/src/engine/served.ts).

@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /** Which market a chart stands for, and which chart a coin is shown on: USDT and USDC never mixed. */
 import { assertEquals } from 'jsr:@std/assert';
 import { chartFor, coinOfMarket, coinsOf, elsewhere, inUsdc, productFor, spotOfMarket, standIns, tickerOf } from './names.ts';

@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /** The strip over the chart while a drawing is selected: its colour and width
  *  at hand, its saved styles, its lock, its settings, and delete. A locked one
  *  keeps only the lock and delete: it is not moved or edited until unlocked. */

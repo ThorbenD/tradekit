@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 //! The span of time a reader asks for, checked before anything is worked out from it.
 //!
 //! Bounds come off the wire as any 64-bit number, and a subtraction of two far

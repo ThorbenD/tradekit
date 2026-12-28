@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 //! The order core (crates/order) in the browser: a module for each exchange
 //! (`modules/`), so only the ones traded on are downloaded, and a copy of it
 //! for each network, so a fault in one leaves the others trading. It imports

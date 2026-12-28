@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * How each exchange speaks, for the pretend one of the stress runs
  * (`cex.world.ts`): its requests read, its answers, lists and pushes written

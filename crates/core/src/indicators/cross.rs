@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 //! `ta.crossover` / `ta.crossunder`. The previous bar must hold the strictly
 //! opposite relationship, so two series that touch and separate produce nothing.
 //! Two values a rounding apart are taken as touching: three equal bars of %K

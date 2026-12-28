@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * Undo and redo for one chart's drawings, and for the indicators taken off it. A step names its drawing through a
  * shared ref rather than an id: a drawing brought back by undo is saved again

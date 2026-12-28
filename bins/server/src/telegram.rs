@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 //! Alerts on Telegram: linking a chat to a browser id, and the bot that carries
 //! the messages — and signing in with Telegram (`account`), which the bot
 //! confirms with the reader in their chat.

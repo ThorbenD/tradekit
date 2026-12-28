@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 //! The screener: the 1500 busiest perpetuals on Binance, Bybit, OKX, Bitget
 //! and Hyperliquid, with their change over five minutes, an hour and a day,
 //! turnover, open interest and its change over the hour, funding, and a day's

@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 //! An account on OKX. Orders go over the account's own socket, or over REST
 //! when it is not there within a moment, never both. TP / SL and stops are
 //! orders of another kind there, over REST alone (`algos.rs`), and what happens

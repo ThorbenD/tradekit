@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /** Settings, Shortcuts: every action a key can be given, each changed by clicking its key and pressing another. */
 import { createSignal, For, onCleanup, Show } from 'solid-js';
 import { tl, tlf } from '../lib/i18n';

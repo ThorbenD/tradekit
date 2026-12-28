@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * The account's username: what it goes by where others see it — the chat and
  * the Frost Scripts it shares — in place of its Telegram name, which it need

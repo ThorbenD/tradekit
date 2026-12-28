@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * For an exchange whose socket streams trades and a book but no candles, as
  * the newest ones here do: the exchange module describes its socket once (a

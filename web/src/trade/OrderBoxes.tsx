@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * The saved orders under the ticket's size slider: a box each, its size on one line and its stop on the next,
  * and a + for another until there are ten. One picked fills the ticket and sends nothing; picked again, it is

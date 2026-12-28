@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * The chart's order system lines, acted on (ChartPanel): a TP or an SL dragged
  * out of the entry line, and a line let go somewhere. Loaded the first time

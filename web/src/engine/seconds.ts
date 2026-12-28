@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * A chart's seconds, built from the market's trades as they stream. No exchange
  * keeps one-second bars for long — Binance spot alone serves them back, and its

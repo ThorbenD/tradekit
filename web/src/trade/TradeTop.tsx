@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * The order system's buttons in the top bar, there while a Trade panel is open
  * (loaded then, not at start): amounts hidden or shown, and the circuit

@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 //! TP / SL and stops on OKX: its algo orders, over REST. A take profit and a
 //! stop set together are one order there and two here, each by an id of its
 //! own: `a{id}:tp`, `a{id}:sl`; a stop that may open is `a{id}:t`.

@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /** Connect with Bitget in the trade worker: the wait at tradoor's server, and a key bound to it that never goes straight to Bitget. */
 import { assertEquals } from 'jsr:@std/assert';
 import { BITGET } from './core/bitget.ts';

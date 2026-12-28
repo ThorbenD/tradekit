@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 //! The one way in: everything the page, an algo or a bot asks of an exchange
 //! and its accounts, as text. What it is asked to do waits its turn and is
 //! answered with a `done`; what it is asked to tell is answered at once.

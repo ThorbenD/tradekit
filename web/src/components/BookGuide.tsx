@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * How to read an Order Book, for someone who never has: a line for each part
  * the panel shows as it is set up now, beside a small drawing of it, and none

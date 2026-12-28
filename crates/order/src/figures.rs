@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 //! Numbers rounded and written as JavaScript does it. An order's size and price
 //! go to an exchange as text, and a digit off is another order: Rust's own
 //! formatting takes an exact half to the even digit where JavaScript's

@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /// <reference lib="deno.ns" />
 // The algorithms against a pretend exchange: a book moved by hand, post-only orders that rest
 // and fill when the other side reaches them, IOC slices that fill at once.

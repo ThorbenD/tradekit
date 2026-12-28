@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * The app's own tooltips, in place of the browser's `title`: any element with
  * `data-tip` shows it after a short rest, placed below it — or above, near the

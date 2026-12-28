@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * The sheet under a phone's chart, with the order ticket and the positions: dragged by its head (or pulled down by
  * its content at its top) to any size, the chart above it following the finger frame by frame; let go, it stays

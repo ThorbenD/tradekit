@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 //! One side of a book: size by price, in two flat arrays kept sorted, the best level last. A level coming
 //! or going near the best, where nearly all do, moves the few after it.
 

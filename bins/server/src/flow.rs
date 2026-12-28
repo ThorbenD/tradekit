@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 //! Net taker flow: what the buyers took minus what the sellers took, minute by
 //! minute, and a word when it runs hard one way.
 //!

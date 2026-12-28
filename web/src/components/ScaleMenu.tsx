@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /** The price scale's own menu, on a right-click over it: reset, auto, upside down, which side, how it is fitted, what it reads as, and what is written and drawn beside the bars. */
 import { createSignal, For, onMount, Show, type JSX } from 'solid-js';
 import { setOverlay, setSettingsSection } from '../app/ui';

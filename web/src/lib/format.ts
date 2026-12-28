@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto and contributors, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /** Number and time formatting. Prices span 0.00000285 to 100,000 in one list,
  *  so precision comes from the value or the instrument, never a constant. */
 import { inBillions } from './markets';

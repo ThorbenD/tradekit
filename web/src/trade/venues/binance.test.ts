@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * What is Binance's own way of doing it: its signature, its algo orders for
  * TP / SL and stops, a new order in a moved stop's place, its spot wallet

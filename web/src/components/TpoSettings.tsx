@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * A chart's TPO settings, in tabs: the tabs down the
  * side, each one's fields beside them. Every change applies at once; a value

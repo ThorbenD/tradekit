@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * Every trade with the side that took it, and the order book, for the DOM and
  * tape panels and footprints recorded in the browser: sockets of their own, so

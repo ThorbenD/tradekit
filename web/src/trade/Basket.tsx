@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * Baskets: several coins at once, long and short, each with its share of one
  * size in dollars and each on any account. Each leg is checked before anything

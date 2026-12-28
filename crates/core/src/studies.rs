@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto and contributors, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 //! Indicators a reader adds to the chart.
 //!
 //! Studies sharing a `group` share a pane: a pane has one price scale, and mixing

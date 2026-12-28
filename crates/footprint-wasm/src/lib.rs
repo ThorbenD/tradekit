@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 //! A footprint chart's days of minutes, folded into its bars in the browser's
 //! footprint worker (web/src/lib/fp-fold-worker.ts), the way
 //! web/src/lib/fp-fold.ts folds them: the same bars, rows and delta swings.

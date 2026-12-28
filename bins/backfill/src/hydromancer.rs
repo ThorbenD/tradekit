@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 //! Hyperliquid minutes from Hydromancer's Reservoir, the free copy on Hugging
 //! Face (CC BY 4.0, credited on the page): one Parquet file of every market's
 //! minute bars a UTC day, from 2025-11-18. Hyperliquid itself serves only its

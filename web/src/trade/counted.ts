@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * The order system's use, as counted for the status page: which fills come
  * from orders tradoor placed (each exchange's own id carries tradoor's mark),

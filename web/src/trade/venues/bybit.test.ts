@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * What is Bybit's own way of doing it: its signature, its batches of ten a
  * second, TP / SL set on the position, and one margin mode for the account.

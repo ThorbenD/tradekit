@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * What an exchange is asked for when a tab opens (past orders, funding), kept for the page's life:
  * a tab opened again shows at once what was read last, and is read again behind it when that is no

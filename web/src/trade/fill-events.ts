@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 // What a fill means to the person trading, and what they asked to hear and be told about it.
 // Pure: no page, no network. trade/fill-notify holds the signals and does the sending.
 import { formatPrice } from '../lib/format';

@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 //! An order moved where an exchange changes none: the old one is cancelled and
 //! another placed, in one request or in two, and here it stays the same order.
 

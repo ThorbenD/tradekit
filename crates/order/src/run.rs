@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 //! What the core runs on: its tasks, its time and what it asks of the world.
 //!
 //! The core does nothing itself. It leaves an `Act` for the host (the trade

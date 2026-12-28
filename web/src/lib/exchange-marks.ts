@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * The live exchanges' marks as plain path data, so both the DOM logos and the
  * chart engine draw the same artwork. The engine's text layer fills these with

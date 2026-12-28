@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 // Fills of the order system, heard and told: a sound in this page, and a message to the person's own
 // Telegram and Discord, each as they chose per kind (Settings, Trading accounts, Notifications). The
 // pure part is fill-events.

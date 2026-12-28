@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 //! Gate, over its v4 API: the perpetuals priced in USDT, and spot. The two are
 //! apart there, each with its own sockets, routes and money. This is its public
 //! side; an account's is in `desk.rs`, its TP / SL and stops in `waits.rs`.

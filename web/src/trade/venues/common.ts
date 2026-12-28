@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * What every venue in the trade worker shares: a hub per venue and network
  * (one socket, the markets, the best bids and asks, however many accounts

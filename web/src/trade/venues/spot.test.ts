@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * Spot on Bitget and Gate, driven end to end as the perpetuals' connections are: what each pushes and lists
  * must read into the account's coins, orders and fills under the pair (`BTC/USDT`), never into the perpetual

@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * Hints in the built page for what its first screen needs beyond the entry's
  * own imports, so the browser fetches them alongside it rather than once it

@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 //! How Binance is asked: signed REST for what is read of the perpetuals; for
 //! their orders a socket, or REST when that is not there within a moment,
 //! never both; and for all of spot a socket of its own.

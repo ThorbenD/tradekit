@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * Every account's positions, coins owned on spot, open orders, order history,
  * trades and what tradoor did, a tab each — all accounts together, with a column saying

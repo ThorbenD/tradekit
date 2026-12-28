@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /** A ratio's day: the first market's candle over the second's, redrawn as either leg moves. */
 import { ratioDay } from './day';
 import { dayOf, lastOf, record, watchDay, type Day } from './day-feed';

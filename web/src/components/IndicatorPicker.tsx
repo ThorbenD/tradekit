@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * The indicators, in three tabs: tradoor's built-ins (starred ones first, then by
  * what they are for), the Community's public Frost Scripts under their authors'

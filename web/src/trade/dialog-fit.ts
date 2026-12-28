@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * The sums behind a position's dialogs (PositionDialogs): where a panel stands so all of it is on the screen,
  * and which share of the position its size is.

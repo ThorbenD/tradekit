@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 //! Ticks and ranges cut from the server's tape of trades (bins/server/src/tape.rs) in the
 //! browser's seconds worker (web/src/engine/seconds-worker.ts), by the rules of
 //! web/src/lib/tape-cut.ts: the same bars, to the last digit.

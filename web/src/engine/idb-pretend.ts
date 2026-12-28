@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * As much of a browser's database as candle-store uses, in memory, for the
  * tests: answers come a moment later, as the real one's do, and a transaction

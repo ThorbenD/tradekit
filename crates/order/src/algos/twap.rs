@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 //! Slices spread over a time, their times and sizes made uneven on request, each at the market or chased first; and what
 //! the price leaving its bounds does to it: a pause, an end, all the rest at once, or the position closed.
 

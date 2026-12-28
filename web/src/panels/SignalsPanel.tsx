@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * What the server's screener found: three drives on four-hour bars, either
  * way, among the two hundred busiest perpetuals on Binance and Bybit — those

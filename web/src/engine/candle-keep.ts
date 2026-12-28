@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * Writing to the candles kept in this browser (candle-store): whether a month
  * is whole, one encoded and counted, room made under the cap, and the settings

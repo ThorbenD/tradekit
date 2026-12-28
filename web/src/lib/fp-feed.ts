@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * A chart's footprint fed to its worker: the server's minutes folded into the
  * chart's bars, the bar under way from the exchange's own trades, this

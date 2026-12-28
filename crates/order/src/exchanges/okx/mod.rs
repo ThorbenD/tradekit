@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 //! OKX, over its v5 API: an account's USDT perpetual swaps and its spot, one
 //! wallet under both. Swaps are counted in contracts there: a size is coins
 //! everywhere in tradoor, and contracts only on its way out and in. This is

@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /** An account on a pretend exchange (`cex.world.ts`), read once and followed: what the random tests set out from. */
 import type { AccountRef } from '../protocol.ts';
 import { unanswered } from './common.ts';

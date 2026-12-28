@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * What is Bitunix's own way of doing it: its signature, a close by the
  * position's id, a TP and a SL that are one order there, fills its list tells

@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * Markets worth a glance: last price, the day's change and volume, streamed.
  * Clicking a row drives the linked group, or the last chart used. The list never

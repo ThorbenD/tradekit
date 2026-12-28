@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * Connect with Bitget, in the page: Bitget's consent page in a window of its
  * own, as Connect with Bybit has. Bitget hands no code back: it posts the key

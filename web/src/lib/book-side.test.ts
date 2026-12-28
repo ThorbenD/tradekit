@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /// <reference lib="deno.ns" />
 /** One side of a book in sorted arrays: the same answers a Map gave, the best and a price range found without a walk. */
 import { assertEquals } from 'jsr:@std/assert@1';

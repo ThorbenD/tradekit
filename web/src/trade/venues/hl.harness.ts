@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /** An account on Hyperliquid for the tests, with nothing behind it but what a test answers. */
 import { AccountConn, coreVenue } from '../core/checks.ts';
 import type { AccountRef, AccountState } from '../protocol.ts';

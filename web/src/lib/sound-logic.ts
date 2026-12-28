@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * The arithmetic of the page's sounds, apart from Web Audio so it can be
  * tested: what a stored setting reads as, how a size turns into loudness,

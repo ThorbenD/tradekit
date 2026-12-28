@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 //! The indicators an account starred in the picker. Only an account has them
 //! here: a browser that has not signed in keeps its stars to itself, and brings
 //! them along when it does.

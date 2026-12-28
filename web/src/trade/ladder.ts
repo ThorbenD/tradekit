@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * A scaled ladder of limit orders: N orders evenly spaced from the end
  * nearest the price to the far end, each worth `mult` times the one before,

@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 //! The core asked one thing at a time, for the tests that work each sum out
 //! again in JavaScript: a list of questions in, a list of answers out.
 //! `[["px", 100.15, …grid], …]` → `["100.2", …]`. Nothing of the app asks here.

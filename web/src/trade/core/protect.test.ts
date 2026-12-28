@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * Liquidation protection on the order core, step by step, where the random
  * days (`../venues/protect.stress.test.ts`) do not go: what it keeps, and a

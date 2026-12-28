@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * A Frost Script run's alerts read from its text and numbers (crates/frost-script-wasm):
  * the bars each alert's mark hit, and what its alerts said on the newest bar.

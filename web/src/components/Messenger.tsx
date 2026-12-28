@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * tradoor messenger: one room for everyone with tradoor open, beside the GitHub
  * mark. Anyone may write; a signed-in account with a username writes as

@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 //! Placed in one go, then done: a scale, orders across a range bunched towards one end on request, their sizes likewise;
 //! and a swarm, one size as so many slices at the market, over once each is answered for.
 

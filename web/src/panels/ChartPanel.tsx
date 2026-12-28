@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * One chart. The canvases belong to the engine worker; this component owns
  * the DOM around them — toolbar, drawing rail, legend, menus — and forwards

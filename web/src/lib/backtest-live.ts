@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * A chart's strategy, backtested as the chart's closed bars change — so a bar
  * closing live tests it forward. The chart's worker hands the bars over

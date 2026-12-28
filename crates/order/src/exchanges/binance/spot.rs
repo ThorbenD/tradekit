@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 //! An account's spot wallet on Binance: an exchange apart there, with the same
 //! key, on a line of its own. Everything goes over that one line, orders, what
 //! is read and what happens to the account, since Binance lets no page sign

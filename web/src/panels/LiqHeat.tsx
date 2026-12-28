@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * The liquidation map over time: price up the side, time along the bottom, and
  * in each cell what the levels there held as that candle closed, coloured from

@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /** Where Binance is, perpetuals and spot, and how it knows a request for an account's: for `../core/binance.ts`. */
 import type { Network } from '../protocol';
 import { ed25519b64, hmac256hex, type Creds } from './rest';

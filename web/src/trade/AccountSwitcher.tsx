@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * The account menu: each account under its exchange, with the exchange's own mark. The Trade and Positions panels
  * pick theirs from it, and a basket's leg the one it trades on.

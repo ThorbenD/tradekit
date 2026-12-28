@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 //! Bitunix: its perpetuals priced in USDT and in USDC. This is its public
 //! side; an account is in `desk.rs`, its TP / SL in `exits.rs`, how it is
 //! asked in `api.rs`.

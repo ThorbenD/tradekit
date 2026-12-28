@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * One closed month of a market, whole: every bar its exchange has of it. An
  * answer may come back empty, short, or without the bar where two pages meet,

@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * Asking tradoor's server whose trading keys this browser may open: the
  * account's name for them (`holder`) and its key, the layer they are sealed

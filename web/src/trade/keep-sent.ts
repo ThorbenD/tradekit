@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * Something kept sent as it changes: `settle` ms after the last change, one send at a time, each of what is so by
  * then; one that did not get there again after `retry` ms. Pure but for its timers, for the journal sync.

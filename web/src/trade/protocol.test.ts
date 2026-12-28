@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 // Which exchanges an account may be added on, by who asks, and which of them trade spot beside the perpetuals.
 import { assert, assertEquals } from 'jsr:@std/assert@1';
 import { type AccountState, ADDABLE, addable, futuresMoney, OPEN_VENUES, spotOn, TRIED_VENUES, type Venue, VENUE_INFO } from './protocol.ts';

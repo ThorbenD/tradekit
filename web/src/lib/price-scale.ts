@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /** What a chart's price scale reads as and how it is fitted: the panel's fields, and the flags the engine takes them as (`set_scale`). */
 import type { ChartPanelState } from '../workspace/model';
 

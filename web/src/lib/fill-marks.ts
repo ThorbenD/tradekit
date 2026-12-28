@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * The order system's fills on one chart: each its own mark, stacked up its bar
  * (the chart's right-click menu, "Stack every fill"), or one mark a bar and a

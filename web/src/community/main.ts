@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * The Community's showcase: every public Frost Script with its description and
  * its author, each drawn on the chart it was shared from by tradoor's own

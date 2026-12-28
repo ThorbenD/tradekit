@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * What Binance, Bybit, OKX, BingX and Bitunix must all do alike, each driven whole on its own
  * messages: the same order goes out held to the same guards, the same push

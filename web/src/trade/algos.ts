@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * tradoor's own execution algorithms, run in the trade worker on any account,
  * on any venue: they place, change and cancel their orders through the

@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * The engine thread: WASM, history, exchange streams and every chart's
  * canvases. The page sends input and settings; this sends back only what the

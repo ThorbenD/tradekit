@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * Alert rules weighed in the page, by a module of Rust of their own
  * (crates/rules-wasm): the rules and the studies they read, loaded only for a

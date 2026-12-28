@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * The partners to sign up with through tradoor's referral links: a
  * dialog anyone can open from the top bar or the phone's menu, and the card

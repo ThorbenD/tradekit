@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * The dock: a thin rail down the workspace's edge with an icon for each panel
  * dragged or collapsed into it. Pointing at one slides its group out over the

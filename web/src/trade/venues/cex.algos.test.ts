@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * The algorithms on every exchange, under a price that moves and a line that
  * fails: whatever is lost on the way, one never fills more than it was asked

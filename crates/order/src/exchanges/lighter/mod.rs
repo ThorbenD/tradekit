@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 //! Lighter: perpetuals priced in USDC. One line carries all of it: prices, an
 //! account's positions and trades, which anyone may read, its orders for who
 //! has its key, and what is asked. This is its public side; an account's is in

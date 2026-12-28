@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * tradoor's Lighter signer (crates/trade, `lighter`), a module of its own with
  * nothing imported: a request of JSON in, the reply of JSON out, as

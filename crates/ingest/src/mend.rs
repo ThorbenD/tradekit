@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 //! Minutes missing from inside what is stored, asked for again.
 //!
 //! A sync asks only for files it does not have, so a bar left out of one it

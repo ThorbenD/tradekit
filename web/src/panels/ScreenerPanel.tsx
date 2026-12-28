@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * The screener: the 1500 busiest perpetuals on five exchanges, sorted and
  * filtered by the server (bins/server/src/screener.rs), which sends a page of

@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * Deribit: perpetuals. BTC and ETH sizes are dollars, the USDC ones coins; its
  * days start at 08:00 UTC, so a chart's day is folded from hours.

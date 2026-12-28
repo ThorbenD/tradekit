@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * A hedge: a position covered by the other side of another coin, as a share
  * of its value. Pure, so the Hedge row's order is tested apart from it.

@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 //! JSON read as an exchange sends it, and written back.
 //!
 //! A number stays the text it came as until it is asked for: an order's id has

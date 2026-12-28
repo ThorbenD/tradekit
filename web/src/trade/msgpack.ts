@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * MessagePack as Python's `msgpack.packb` writes it, for what Hyperliquid
  * hashes and signs: texts, whole numbers, true and false, null, lists, and maps

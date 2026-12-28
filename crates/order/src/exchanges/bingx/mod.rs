@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 //! BingX: its perpetuals priced in USDT and in USDC, on the real exchange and
 //! on its demo; and its spot, a wallet apart, with the same key. This is its
 //! public side; an account's perpetuals are in `desk.rs`, its spot wallet in

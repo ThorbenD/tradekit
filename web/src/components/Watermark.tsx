@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * A faint mark behind a chart: its exchange's logo and symbol, the timeframe
  * and exchange, and a line of the reader's own (Settings → General). Its own

@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 //! Connect with Bitget: its Fast API for brokers, an account added without
 //! pasting a key. Bitget calls it OAuth, but no code is traded: the page
 //! sends its owner to Bitget's own consent page with a link signed here

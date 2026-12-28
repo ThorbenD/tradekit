@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 // The page of a picture shared by link (bins/server snapshots): copying its
 // address, and the picture as large as it was made, where it was pressed.
 // Without this script the page still shows the picture and opens the terminal.

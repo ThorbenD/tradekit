@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 //! The cells of the standard library, but for one thing: what is borrowed twice
 //! stops the module at one place for all of them. The library's own notes the
 //! file and line of every borrow in the module, two kB and more of each, for a

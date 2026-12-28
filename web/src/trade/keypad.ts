@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * A phone's number pad has one key for the decimal point, and where the region writes 44.500,5 it types a
  * comma, which no field here reads as a number. A comma typed into a decimal field on a touch screen is made

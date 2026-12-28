@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 // The owner's status page: reads /api/admin/status with the admin key every
 // fifteen seconds while shown. The key stays in this tab (sessionStorage) and
 // goes only in the Authorization header. Everything is written as text.

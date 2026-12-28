@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * Ticks and ranges cut from trades: the rules the seconds worker cuts the live
  * trades by. The server's day of them (lib/tape.ts) is cut by the same rules in

@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 //! Price alerts, stored per browser id as drawings are. Two watchers report a
 //! trigger here: the page, which holds the exchanges' streams already and so
 //! fires the moment a chart sees it, and the server's own watcher in

@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /// <reference lib="deno.ns" />
 /** A whole position's TP or SL moved on Gate, which keeps one of each a side: it is on the page all the while, and once. */
 import { assertEquals } from 'jsr:@std/assert';

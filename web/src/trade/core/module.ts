@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * The order core (crates/order-wasm) as the trade worker holds it: one copy of
  * the module for an exchange on a network, text in and text out. It imports

@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 import { assert, assertEquals } from 'jsr:@std/assert@1';
 import { BOOK_COLS, BOOK_VIEWS, bookNumbers, bookSettings, bookStep, bookText, bookView, movedCol, stepDecimals, toggledCol, VIEWS, withBook, type BookSettings } from './book-settings.ts';
 import { COLORMAPS } from './heatmap.ts';

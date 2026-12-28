@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 //! One-second bars of the markets the footprint recorder follows (BTC and ETH),
 //! built from the same prints: no exchange keeps seconds for long, and a chart
 //! of them in the browser otherwise starts empty at every load.

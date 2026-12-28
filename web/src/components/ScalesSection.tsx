@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /** Settings, Scales and lines: what every chart writes on its scales and draws around its bars. The price scale's right-click menu has the same switches; a phone has them here. */
 import { For } from 'solid-js';
 import { CROSS_BUTTONS, crossButton, flipSwitch, isShown, LABEL_GROUPS, LINES, setCrossButton, type LabelSwitch } from '../lib/chart-labels';

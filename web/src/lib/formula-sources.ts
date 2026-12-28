@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * The built-in indicators written as formulas (crates/frost-script/sources, which
  * the formula crate's tests hold to the indicators' own numbers), and the new

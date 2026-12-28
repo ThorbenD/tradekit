@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 //! Frost Scripts: the indicators accounts write, kept on the server so they follow
 //! their author to every device. Only an account writes one — a browser that has
 //! not signed in with Telegram reads the examples and nothing more.

@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 //! An algo's own orders: placed, watched until it is known how each ended, and what they filled counted.
 
 use std::rc::Rc;

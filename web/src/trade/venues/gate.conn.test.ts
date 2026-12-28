@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * Gate's account connection, driven end to end: a socket that keeps what tradoor sends and answers as Gate's
  * WebSocket API does (an ack, then the result), and the server relay standing in for REST. What Gate pushes

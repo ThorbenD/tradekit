@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 //! An account on Bitget. Orders go over its own socket, or over REST when the
 //! socket is not there within a moment, never both; the same socket tells what
 //! became of them. A position's TP / SL is an order of its own kind, which REST

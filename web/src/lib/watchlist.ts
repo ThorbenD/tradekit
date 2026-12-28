@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * A watchlist is one ordered list of items: markets, and section headers
  * written `#Name`. A section holds the markets after it, up to the next one;

@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * What is OKX's own way of doing it: its signature, sizes in contracts, one
  * order that holds a take profit and a stop both, and an account that may be

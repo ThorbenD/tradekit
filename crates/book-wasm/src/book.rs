@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 //! One market's book and the trades that print on it: kept from the exchange's snapshot and its changes, as
 //! web/src/lib/orderflow.ts keeps the DOM's, by the same rules.
 

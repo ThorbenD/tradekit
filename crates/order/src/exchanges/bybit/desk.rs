@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 //! An account on Bybit. Orders go over its trade socket, or over REST when the
 //! socket is not there within a moment, never both. Either way Bybit only says
 //! it took the request: what became of the order comes on the account's own

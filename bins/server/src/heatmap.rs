@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 //! The order book heatmap's history: what rested in Binance's BTC, ETH and SOL
 //! perpetuals' books at each price, sampled every three seconds, so a chart can show the
 //! book from before it was opened (web/src/components/Heatmap.tsx draws it).

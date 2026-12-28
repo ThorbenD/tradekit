@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /** Liquidation protection's arithmetic (trade/protect), kept apart so it is tested without a page. */
 import type { AccountState, OpenOrder, Position } from './protocol';
 

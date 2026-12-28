@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * A footprint chart's days, read and folded away from the page: reading the
  * minutes as JSON, megabytes of it, and adding them up held the page still for

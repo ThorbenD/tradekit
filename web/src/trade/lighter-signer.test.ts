@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * The Lighter signer as the trade worker loads it: its answers byte for byte
  * are checked in Rust (crates/trade, against Lighter's own library); here, that

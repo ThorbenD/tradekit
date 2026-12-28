@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 //! Alert rules on the built-in indicators: `rsi:14/rsi crossing_down 30`.
 //!
 //! A rule is one to four rows joined by `&` (all of them) or `|` (any of them).

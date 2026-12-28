@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * A chart picture's title, one line over the chart rather than on it: the
  * market, its timeframe and exchange, the bar's prices, who made the picture

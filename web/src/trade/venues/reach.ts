@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * The way to an exchange that takes signed requests straight from a page
  * (Binance, Bybit, OKX): its market data, an account's requests and its

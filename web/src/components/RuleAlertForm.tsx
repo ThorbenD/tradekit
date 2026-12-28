@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * The alert form's Indicator mode: a rule over the built-in indicators, one to
  * four rows, each a line of the chart's studies, of the usual indicators the

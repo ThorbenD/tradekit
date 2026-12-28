@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * A position's two dialogs, opened from its row (PositionsPanel): its take profit and stop, for the whole
  * of it or a part, by price or by ROI; and closing it, at the market or a limit, all or a share. Each says

@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * The minimap's arithmetic, apart from its drawing (workspace/Minimap): which
  * stretch of a market's history the strip shows, where the chart's window

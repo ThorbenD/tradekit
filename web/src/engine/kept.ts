@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * The chart's reader of the candles this browser keeps (candle-store), and of a
  * stretch far back, put together of them and of what must still be fetched: a

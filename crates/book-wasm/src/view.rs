@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 //! One Order Book panel: which rows of its books are on screen, what each column says of them, and the quads that draw
 //! it. Settings and the columns' places come from the page (web/src/lib/book-settings.ts, book-layout.ts), in the
 //! order read here.
