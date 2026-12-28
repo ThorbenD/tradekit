@@ -2831,6 +2831,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "tradoor-book-wasm"
+version = "0.17.0"
+dependencies = [
+ "tradoor-core",
+]
+
+[[package]]
 name = "tradoor-codec"
 version = "0.17.0"
 dependencies = [

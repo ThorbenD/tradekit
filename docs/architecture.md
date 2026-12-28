@@ -900,6 +900,47 @@ bars on one pixel column are drawn as one mark from their lowest to their highes
 (`Marks` and `Frame::thinned` in `paint.rs`), so the cost goes by the pixels, not the
 bars; and ten pixels of bars always stay in view.
 
+### The Order Book panel
+
+One panel (`web/src/panels/BookPanel.tsx`) with three views to start from —
+Basic, Standard, Advanced — which are nothing but three sets of the same
+settings (`web/src/lib/book-settings.ts`). A panel stores its view and, for each
+view, only what was changed from it, so a view improved later improves for
+everyone who kept it.
+
+```text
+page                                    order-book worker                    network
+──────────────────────────────────────  ───────────────────────────────────  ──────────────
+toolbar, header, guide            ──►   Flow per market (as the DOM's)     ◄─ books, trades
+settings and places as numbers    ──►     → crates/book-wasm: books, merge,
+wheel, pointer                    ──►       rows, bars, text → quads
+which exchanges send, spread      ◄──   WebGL2 (or 2D) → ImageBitmap → canvas
+```
+
+- **Where things stand** is worked out once, in `book-layout.ts`: the page
+  writes the header from it and the Rust draws the rows by it, so the two line
+  up. The Rust reads settings and places as plain numbers in a fixed order; a
+  test reads that order out of `view.rs` itself.
+- **Arrangements**: `list` (asks over bids), `wings` (a ladder, what waits on
+  the wider wing and what traded, its numbers over its bars, on the other), `facing` (bids beside asks). Too
+  narrow for `facing`, a panel falls back to `list`.
+- **Exchanges added together** are matched by coin and last price
+  (`book-markets.ts`): some list a coin by the thousand and do not say so, and
+  two coins can share a name. At most twelve at once.
+- **Farther out** than the live book goes, OKX and Hyperliquid are asked for a
+  coarser picture now and then (`engine/book-far.ts`), and it counts only past
+  where the live one ends. A sum some exchange does not reach says `≥`.
+- **Beside the price** (`spark`, `gauges`): bought and sold of late, and which
+  side is heavier three ways — IMB, what waits; UPD, what was added less taken
+  these last five seconds; WGT, what waits, the nearest counting most. All count
+  as many rows of one side as of the other.
+- **Cost**: books are read at most every 100 ms, a frame is drawn only while
+  something changed or is still easing, and a panel out of sight lets go of its
+  sockets.
+  With 100 ms between books and bars that glide (`ease`), that is every frame:
+  about 20 % of the graphics process, against 4 % with the glide off (the DOM: 6 %). The worker, its wasm, the settings and the guide load with the first
+  such panel.
+
 ## Why these choices
 
 - **WebGL2 written by hand, not wgpu.** Measured on this renderer: 11 KB gzip

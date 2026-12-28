@@ -90,6 +90,14 @@ if command -v wasm-opt >/dev/null 2>&1; then
   wasm-opt -O3 --converge --strip-target-features --strip-producers --strip-debug --enable-bulk-memory --enable-nontrapping-float-to-int --enable-sign-ext --enable-mutable-globals \
     -o web/src/wasm/tape/tape.wasm web/src/wasm/tape/tape.wasm
 fi
+# The Order Book panel's books and frames, in its worker: no glue, nothing imported.
+cargo build -p tradoor-book-wasm --target wasm32-unknown-unknown --profile wasm
+mkdir -p web/src/wasm/book
+cp target/wasm32-unknown-unknown/wasm/tradoor_book_wasm.wasm web/src/wasm/book/book.wasm
+if command -v wasm-opt >/dev/null 2>&1; then
+  wasm-opt -O3 --converge --strip-target-features --strip-producers --strip-debug --enable-bulk-memory --enable-nontrapping-float-to-int --enable-sign-ext --enable-mutable-globals \
+    -o web/src/wasm/book/book.wasm web/src/wasm/book/book.wasm
+fi
 # Alert rules, a module of their own loaded only for a rule alert: no glue, nothing imported.
 cargo build -p tradoor-rules-wasm --target wasm32-unknown-unknown --profile wasm
 mkdir -p web/src/wasm/rules
@@ -134,6 +142,6 @@ for f in crates/order-wasm/modules/*.rs; do
       -o "web/src/wasm/order/order-$name.wasm" "web/src/wasm/order/order-$name.wasm"
   fi
 done
-for f in web/src/wasm/pkg/tradoor_wasm_bg.wasm web/src/wasm/pkg/tradoor_wasm.js web/src/wasm/frost-script/frost-script.wasm web/src/wasm/footprint/footprint.wasm web/src/wasm/heatmap/heatmap.wasm web/src/wasm/tape/tape.wasm web/src/wasm/rules/rules.wasm web/src/wasm/trade/trade.wasm web/src/wasm/lighter/lighter.wasm web/src/wasm/order/order-*.wasm; do
+for f in web/src/wasm/pkg/tradoor_wasm_bg.wasm web/src/wasm/pkg/tradoor_wasm.js web/src/wasm/frost-script/frost-script.wasm web/src/wasm/footprint/footprint.wasm web/src/wasm/heatmap/heatmap.wasm web/src/wasm/tape/tape.wasm web/src/wasm/book/book.wasm web/src/wasm/rules/rules.wasm web/src/wasm/trade/trade.wasm web/src/wasm/lighter/lighter.wasm web/src/wasm/order/order-*.wasm; do
   printf '%-45s %8d bytes  %7d gzip\n' "$f" "$(wc -c <"$f")" "$(gzip -9c "$f" | wc -c)"
 done

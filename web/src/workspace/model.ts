@@ -15,7 +15,7 @@ const isSectionItem = (v: unknown): v is string => typeof v === 'string' && isSe
 import { allTimeframes, FAVORITE_TIMEFRAMES, isChartTimeframe, TIMEFRAMES, tfLonger, tfMs } from '../lib/timeframes';
 
 /** What a new panel can be. `tpo` is a preset: a chart drawn as TPO profiles. */
-export type PanelType = 'chart' | 'watchlist' | 'screener' | 'tpo' | 'values' | 'liquidations' | 'liqmap' | 'flow' | 'signals' | 'alerts' | 'dom' | 'tape' | 'econ' | 'trade' | 'positions';
+export type PanelType = 'chart' | 'watchlist' | 'screener' | 'tpo' | 'values' | 'liquidations' | 'liqmap' | 'flow' | 'signals' | 'alerts' | 'book' | 'dom' | 'tape' | 'econ' | 'trade' | 'positions';
 
 /** How a footprint level reads, named as every footprint chart names them. */
 export const FOOTPRINT_MODES: readonly { value: string; label: string }[] = [
@@ -120,8 +120,8 @@ export function tpoFits(period: string, timeframe: string): boolean {
 export type LinkColor = 'green' | 'blue' | 'red' | 'yellow';
 
 export const LINK_COLORS: readonly LinkColor[] = ['green', 'blue', 'red', 'yellow'];
-export const PANEL_TYPES: readonly PanelType[] = ['chart', 'watchlist', 'screener', 'tpo', 'values', 'dom', 'tape', 'trade', 'positions', 'liquidations', 'liqmap', 'flow', 'signals', 'alerts', 'econ'];
-export const PANEL_TITLE: Record<PanelType, string> = { chart: 'Chart', watchlist: 'Watchlist', screener: 'Screener', tpo: 'TPO', values: 'Values', liquidations: 'Liquidations', liqmap: 'Liquidation Map', flow: 'Flow', signals: 'Signal', alerts: 'Alerts', dom: 'DOM', tape: 'Tape', econ: 'US Economic Calendar', trade: 'Trade', positions: 'Positions' };
+export const PANEL_TYPES: readonly PanelType[] = ['chart', 'watchlist', 'screener', 'tpo', 'values', 'book', 'dom', 'tape', 'trade', 'positions', 'liquidations', 'liqmap', 'flow', 'signals', 'alerts', 'econ'];
+export const PANEL_TITLE: Record<PanelType, string> = { chart: 'Chart', watchlist: 'Watchlist', screener: 'Screener', tpo: 'TPO', values: 'Values', liquidations: 'Liquidations', liqmap: 'Liquidation Map', flow: 'Flow', signals: 'Signal', alerts: 'Alerts', book: 'Order Book', dom: 'DOM', tape: 'Tape', econ: 'US Economic Calendar', trade: 'Trade', positions: 'Positions' };
 
 interface PanelBase {
   id: string;
@@ -293,6 +293,14 @@ export interface DomPanelState extends PanelBase {
   resetProfile: number;
 }
 
+/** The order book, from a plain list of prices to every exchange's side by side; see panels/BookPanel. */
+export interface BookPanelState extends PanelBase {
+  type: 'book';
+  view: 'basic' | 'standard' | 'advanced';
+  /** What was changed from each view; checked where it is used (lib/book-settings): this is start-up code. */
+  sets: object;
+}
+
 /** Every trade as it prints; see panels/TapePanel. */
 export interface TapePanelState extends PanelBase {
   type: 'tape';
@@ -352,7 +360,7 @@ export interface PositionsPanelState extends PanelBase {
   type: 'positions';
 }
 
-export type Panel = ChartPanelState | WatchlistPanelState | ScreenerPanelState | ValuesPanelState | LiquidationsPanelState | LiqMapPanelState | FlowPanelState | SignalsPanelState | AlertsPanelState | DomPanelState | TapePanelState | EconPanelState | TradePanelState | PositionsPanelState;
+export type Panel = ChartPanelState | WatchlistPanelState | ScreenerPanelState | ValuesPanelState | LiquidationsPanelState | LiqMapPanelState | FlowPanelState | SignalsPanelState | AlertsPanelState | BookPanelState | DomPanelState | TapePanelState | EconPanelState | TradePanelState | PositionsPanelState;
 
 export interface SplitNode {
   kind: 'split';
@@ -491,6 +499,8 @@ export function newPanel(type: PanelType, from?: Partial<Pick<PanelBase, 'link' 
       return { ...base, type, side: 'all', view: 'list' };
     case 'alerts':
       return { ...base, type, tab: 'alerts', sort: 'newest' };
+    case 'book':
+      return { ...base, type, view: 'basic', sets: {} };
     case 'dom':
       return { ...base, type, ticks: 0, minUsd: 0, unit: 'usd', hidden: '', resetTrades: 0, resetProfile: 0 };
     case 'tape':
@@ -691,6 +701,9 @@ function readPanel(id: string, raw: unknown): Panel | null {
   } else if (p.type === 'signals') {
     if (raw.side === 'bear' || raw.side === 'bull') p.side = raw.side;
     if (raw.view === 'record') p.view = 'record';
+  } else if (p.type === 'book') {
+    const { view, sets } = raw as Partial<BookPanelState>;
+    Object.assign(p, { view, sets });
   } else if (p.type === 'values' && raw.basis === 'tpo') {
     p.basis = 'tpo';
   }

@@ -28,6 +28,8 @@ const PRINTS_FIRST = 4_096;
 const LINGER_MS = 5 * 60_000;
 /** Book levels kept a side: where the exchange sends only the best so many, and Binance's, whose far levels no DOM scrolls to. */
 const KEEP: Partial<Record<Venue, number>> = { 'binance-spot': 10_000, 'binance-perp': 10_000, 'bybit-spot': 1000, 'bybit-perp': 1000, 'okx-spot': 400, 'okx-perp': 400, 'kraken-spot': 1000, 'bitget-spot': 500, 'bitget-perp': 500, 'aster-spot': 1000, 'aster-perp': 1000, 'bitfinex-spot': 100, 'bitfinex-perp': 100, 'deribit-perp': 1000, 'coinbase-spot': 2000 };
+/** The levels a side worth keeping of a venue's book: all of them where it has no limit here. */
+export const keepOf = (venue: Venue | null): number | undefined => (venue ? KEEP[venue] : undefined);
 /** Pulls and stacks are kept within this share of the price: no DOM scrolls further, and Binance changes levels everywhere. */
 const PULL_REACH = 0.03;
 /** A trade explains a level's shrinking this long after it, or before. */
@@ -351,7 +353,7 @@ export class BookSync {
 }
 
 /** An answer from an exchange, through the tradoor server where this network blocks it. */
-async function rest(url: string): Promise<unknown> {
+export async function rest(url: string): Promise<unknown> {
   const host = new URL(url).host;
   if (!isBlocked(host)) {
     try {
@@ -404,7 +406,8 @@ const CONTRACT: Partial<Record<Venue, ContractSize>> = {
 export const coinsPerContract = (venue: Venue, body: unknown, native = ''): number => CONTRACT[venue]?.read(body, native) || 1;
 
 const contracts = new Map<string, Promise<number>>();
-function contractSize(venue: Venue, native: string): Promise<number> {
+/** The coins in one of a market's contracts, asked for once: 1 where sizes are in coins. */
+export function contractSize(venue: Venue, native: string): Promise<number> {
   const contract = CONTRACT[venue];
   if (!contract) return Promise.resolve(1);
   const key = `${venue}:${native}`;
@@ -422,7 +425,7 @@ function contractSize(venue: Venue, native: string): Promise<number> {
 }
 
 export class Flow {
-  readonly prints = new Prints();
+  readonly prints: Prints;
   readonly book: Book;
   readonly venue: Venue | null;
   state: Record<FlowKind, FlowState> = { prints: 'connecting', book: 'connecting' };
@@ -447,14 +450,17 @@ export class Flow {
   /**
    * `feed`: a book from elsewhere (a testnet's, from the trade worker) instead of the venue's sockets; it gives back how to stop.
    * `trades`: whether they are read from the start, or once `withTrades` asks.
+   * `keep`: where the book and the trades are kept, in place of here (the Order Book panel's, in Rust: engine/book-worker).
    */
   constructor(
     readonly market: string,
     feed?: (flow: Flow) => () => void,
     private trades = true,
+    keep?: { book: Book; prints: Prints },
   ) {
     this.venue = parseMarket(market)?.venue ?? null;
-    this.book = new Book(this.venue ? KEEP[this.venue] : undefined);
+    this.prints = keep?.prints ?? new Prints();
+    this.book = keep?.book ?? new Book(keepOf(this.venue));
     this.sync = new BookSync(this.book, !!this.venue && wholeBook(this.venue));
     if (feed) {
       this.state = { prints: 'none', book: 'connecting' };

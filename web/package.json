@@ -8,7 +8,7 @@
     "build": "vite build",
     "preview": "vite preview",
     "check": "tsc --noEmit",
-    "test": "deno test --quiet --allow-read=src/wasm,public/moved.js",
+    "test": "deno test --quiet --allow-read=src/wasm,public/moved.js,../crates/book-wasm/src/view.rs",
     "size": "size-limit"
   },
   "size-limit": [
@@ -41,6 +41,17 @@
       "name": "heatmap wasm",
       "path": "dist/assets/heatmap-*.wasm",
       "limit": "27 kB",
+      "gzip": true
+    },
+    {
+      "name": "order book worker js",
+      "path": "dist/assets/book-worker-*.js",
+      "limit": "20 kB"
+    },
+    {
+      "name": "order book wasm",
+      "path": "dist/assets/book-*.wasm",
+      "limit": "39 kB",
       "gzip": true
     },
     {

@@ -20,7 +20,7 @@ import { panelTitle, TabsView } from './Layout';
 import { activate, findNode, newPanel, PANEL_TITLE, PANEL_TYPES, removePanel, tabsOf, type Panel, type PanelType, type TabsNode } from './model';
 import { doc, dockOpen, focusPanel, marketOf, minimapOn, onShow, setDockOpen, switchMinimap, targetChart, timeframeOf, update } from './store';
 
-const ICONS: Record<PanelType, IconName> = { chart: 'candles', tpo: 'tpo', watchlist: 'star', screener: 'filter', values: 'indicators', liquidations: 'droplet', liqmap: 'flame', flow: 'sort', signals: 'flag', alerts: 'alarm', dom: 'vprofile', tape: 'menu', econ: 'calendar', trade: 'send', positions: 'layers' };
+const ICONS: Record<PanelType, IconName> = { chart: 'candles', tpo: 'tpo', watchlist: 'star', screener: 'filter', values: 'indicators', liquidations: 'droplet', liqmap: 'flame', flow: 'sort', signals: 'flag', alerts: 'alarm', book: 'layout', dom: 'vprofile', tape: 'menu', econ: 'calendar', trade: 'send', positions: 'layers' };
 /** What a panel's icon can be changed to. */
 const PICKS: readonly IconName[] = ['candles', 'linechart', 'tpo', 'footprint', 'vprofile', 'indicators', 'star', 'flag', 'pin', 'alarm', 'calendar', 'filter', 'search', 'sort', 'layers', 'menu', 'droplet', 'flame', 'send', 'chat', 'user', 'eye', 'camera', 'gift', 'folder', 'flask', 'magnet', 'replay', 'info', 'smile'];
 const plainIcon = (p: Panel): IconName => ICONS[p.type === 'chart' && p.tpo ? 'tpo' : p.type];

@@ -39,3 +39,7 @@ opt-level = 3
 # A tick chart opens on a day of trades read one by one, millions of them: speed too.
 [profile.wasm.package.tradoor-tape-wasm]
 opt-level = 3
+
+# The Order Book panel's books are read and drawn many times a second: speed too.
+[profile.wasm.package.tradoor-book-wasm]
+opt-level = 2
