@@ -402,6 +402,7 @@ struct Answer {
     coin: String,
     step: i64,
     since: Option<i64>,
+    backfill: i64,
     delta: Vec<f64>,
     #[serde(flatten)]
     buckets: Buckets,
@@ -468,6 +469,7 @@ async fn answer(
 
     // One permit covers the DB stream, blocking file work and encoding. The
     // blocking task owns it even if its HTTP client disconnects.
+    let backfill = recorder.archive.history_revision(&archive::CVD);
     let (closed, first, live) =
         read_open_minutes(&recorder.archive, pool, &coin, &window, &cols).await?;
     let archive = recorder.archive.clone();
@@ -504,6 +506,7 @@ async fn answer(
             coin,
             step: window.step,
             since,
+            backfill,
             delta,
             buckets,
         })

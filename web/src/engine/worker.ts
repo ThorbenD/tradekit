@@ -605,7 +605,7 @@ class Slot {
     const live = b !== null && (n === 0 || b.time > closed.time[n - 1]!);
     const bars = live ? withBar(closed, b) : closed;
     const start = performance.now();
-    const others = this.others?.held.size ? this.others.columns(bars.time, this.reachBack()) : null;
+    const others = this.others?.held.size ? this.others.columns(bars.time, this.reachBack(), this.replayAt ?? Infinity) : null;
     const frames = { chart: this.timeframe, now: this.replayAt ?? Date.now(), forming: true, series: this.frames?.series(bars, this.replayAt) ?? [] };
     const minutes = this.inside?.series();
     if (minutes) frames.series.push(minutes);

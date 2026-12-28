@@ -149,11 +149,17 @@ pub struct Archive {
     root: PathBuf,
     /// Kinds whose recorder has not yet caught up the days it was away for:
     /// none of their days is closed until it has (a restart past midnight).
-    held: std::sync::Mutex<std::collections::HashSet<&'static str>>,
+    history: std::sync::Mutex<std::collections::HashMap<&'static str, HistoryState>>,
     released: tokio::sync::Notify,
     /// Readers choose the cutoff and take a DB snapshot under a read guard.
     /// CVD publishes its new cutoff under a write guard before deleting rows.
     pub(crate) cvd_publication: tokio::sync::RwLock<()>,
+}
+
+#[derive(Default)]
+struct HistoryState {
+    holds: usize,
+    revision: i64,
 }
 
 /// Kinds held by a recorder still catching up, released when this is dropped.
@@ -181,11 +187,45 @@ pub static HISTORY_LANE: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(
 /// (which weighs funding) has had its head start, as funding.rs waits.
 pub const HISTORY_WAIT: std::time::Duration = std::time::Duration::from_secs(120);
 
+pub(crate) async fn fill_history<F>(
+    kind: &Kind,
+    wait: std::time::Duration,
+    mut fill: impl FnMut() -> F,
+) where
+    F: Future<Output = anyhow::Result<()>>,
+{
+    loop {
+        tokio::time::sleep(wait).await;
+        let result = {
+            let _lane = HISTORY_LANE.lock().await;
+            fill().await
+        };
+        match result {
+            Ok(()) => return,
+            Err(error) => tracing::warn!(kind = kind.name, %error, "retrying metric history"),
+        }
+    }
+}
+
+#[cfg(test)]
+#[tokio::test]
+async fn history_recovers_from_a_failed_pass_in_the_same_process() {
+    let attempts = std::cell::Cell::new(0);
+    let attempts = &attempts;
+    fill_history(&DVOL, std::time::Duration::ZERO, || async move {
+        attempts.set(attempts.get() + 1);
+        anyhow::ensure!(attempts.get() > 1, "upstream temporarily unavailable");
+        Ok(())
+    })
+    .await;
+    assert_eq!(attempts.get(), 2);
+}
+
 impl Archive {
     pub fn new(data_dir: &Path) -> Self {
         Self {
             root: data_dir.join("metrics"),
-            held: Default::default(),
+            history: Default::default(),
             released: tokio::sync::Notify::new(),
             cvd_publication: Default::default(),
         }
@@ -193,17 +233,27 @@ impl Archive {
 
     /// No day of `kind` is closed until [`Archive::release`]: its recorder is still catching up.
     pub fn hold(&self, kind: &Kind) {
-        self.held.lock().unwrap_or_else(|e| e.into_inner()).insert(kind.name);
+        self.history.lock().unwrap_or_else(|e| e.into_inner()).entry(kind.name).or_default().holds += 1;
     }
 
     /// Caught up: `kind`'s days may close, at once rather than at the next hour.
     pub fn release(&self, kind: &Kind) {
-        self.held.lock().unwrap_or_else(|e| e.into_inner()).remove(kind.name);
-        self.released.notify_one();
+        let mut history = self.history.lock().unwrap_or_else(|e| e.into_inner());
+        let state = history.entry(kind.name).or_default();
+        state.holds = state.holds.saturating_sub(1);
+        if state.holds == 0 {
+            state.revision = crate::liquidations::now_ms().max(state.revision + 1);
+            self.released.notify_one();
+        }
     }
 
     pub fn is_held(&self, kind: &Kind) -> bool {
-        self.held.lock().unwrap_or_else(|e| e.into_inner()).contains(kind.name)
+        self.history.lock().unwrap_or_else(|e| e.into_inner()).get(kind.name).is_some_and(|s| s.holds > 0)
+    }
+
+    /// Sample before reading rows so a response never announces data it did not read yet.
+    pub fn history_revision(&self, kind: &Kind) -> i64 {
+        self.history.lock().unwrap_or_else(|e| e.into_inner()).get(kind.name).map_or(0, |s| s.revision)
     }
 
     /// [`Archive::hold`] for as long as the guard lives: released when it is dropped,
@@ -340,8 +390,20 @@ impl Archive {
             return Ok(());
         }
         self.put(kind, coin, step, rows, false)?;
+        // A recovered minute can change any of a kept candle's OHLC values.
+        // Fold the complete days from their merged source rows in that case.
+        let rebuild = kind.fold == Fold::Ohlc && step == MINUTE;
+        let merged;
+        let rows = if rebuild {
+            let (_, from, _) = period(step, rows.time[0]);
+            let (_, _, to) = period(step, *rows.time.last().expect("nonempty series"));
+            merged = self.read_level(kind, coin, step, from, to);
+            &merged
+        } else {
+            rows
+        };
         for level in Self::levels(kind).into_iter().filter(|&l| l > step) {
-            self.put(kind, coin, level, &fold(rows, level, kind.fold), false)?;
+            self.put(kind, coin, level, &fold(rows, level, kind.fold), rebuild)?;
         }
         Ok(())
     }

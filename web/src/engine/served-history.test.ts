@@ -1,7 +1,7 @@
 /// <reference lib="deno.ns" />
 import { assertEquals } from 'jsr:@std/assert@1';
 import { FakeTime } from 'jsr:@std/testing@1/time';
-import { foldSteps, OpenInterestFeed, serve, Served } from './served.ts';
+import { foldSteps, OpenInterestFeed, serve, Served, stepsOf } from './served.ts';
 
 const Q = 900_000;
 const H = 4 * Q;
@@ -14,6 +14,56 @@ const prices = (time: number[], value = 1) => {
   const c = time.map(() => value);
   return { time, open: c, high: c, low: c, close: c, mean: c };
 };
+
+Deno.test('replay keeps only served steps that are closed at the cursor', () => {
+  const time = Float64Array.of(day, day + DAY);
+  const stamps = [day, day + DAY, day + DAY + H, day + 2 * DAY];
+  const close = [5, 10, 100, 1_000];
+  for (const kind of ['cvd', 'dvol', 'basis'] as const) {
+    const body = { ...prices(stamps), close, delta: close, venues: [4, 4, 4, 5], since: day };
+    const out = new Float64Array(6 * time.length).fill(NaN);
+    const cursor = day + DAY + H + Q; // Halfway through a served hour.
+    foldSteps(kind, stepsOf(kind, body), time, out, 0, cursor - H);
+    assertEquals([...out.slice(6, 8)], [5, 10], kind);
+  }
+});
+
+Deno.test('CVD keeps the first bucket when its recording starts inside the bar', () => {
+  const time = Float64Array.of(day - DAY, day, day + DAY);
+  const out = new Float64Array(6 * time.length).fill(NaN);
+  const steps = stepsOf('cvd', { time: [day, day + DAY], since: day + Q, delta: [250, 90], venues: [4, 4] });
+  foldSteps('cvd', steps, time, out, 0);
+  assertEquals([...out.slice(12, 15)], [NaN, 250, 90]);
+});
+
+for (const kind of ['cvd', 'dvol', 'basis'] as const) {
+  Deno.test(`${kind} updates older history in an open chart after backfill completes`, async () => {
+    using time = new FakeTime(now);
+    using requests = holdRequests();
+    const { asked } = requests;
+    const series = new Served(kind, 'BTC', () => {}, kind === 'cvd' ? ['binance-spot'] : [], kind === 'basis' ? 'front' : undefined);
+    const answer = (stamps: number[], backfill: number) =>
+      Response.json({ ...prices(stamps), venues: stamps.map(() => 1), delta: stamps.map(() => 1), since: day, backfill });
+    try {
+      series.follow(DAY, day);
+      asked[0]!.reply(answer([day + DAY], 0));
+      await time.tickAsync(30_000);
+      assertEquals(asked[1]!.url.searchParams.get('from'), String(day + DAY));
+      asked[1]!.reply(answer([day + DAY], now));
+      await time.tickAsync(0);
+      asked[2]?.reply(answer([day, day + DAY], now));
+      await time.tickAsync(0);
+      assertEquals(series.steps.time, [day, day + DAY]);
+      assertEquals(asked[2]!.url.searchParams.get('from'), String(day));
+      await time.tickAsync(30_000);
+      assertEquals(asked[3]!.url.searchParams.get('from'), String(day + DAY));
+      asked[3]!.reply(answer([day + DAY], now));
+      await time.tickAsync(0);
+    } finally {
+      series.stop();
+    }
+  });
+}
 
 /** Leave HTTP headers and bodies under the test's control. */
 function holdRequests() {

@@ -239,6 +239,12 @@ Deno.test('basis selects one tenor and preserves missing closes and venue counts
   assertEquals([open, close], [[1, NaN_], [-2, NaN_]]);
 });
 
+Deno.test('basis provenance describes the latest sample of each chart bar', () => {
+  const got = { time: [M, 2 * M, 3 * M, 4 * M], close: [5, -2, 1, 2], venues: [1, 3, 1, 1], source: [1, 0, 1, 2] };
+  const [, , source, close] = fold('basis', got, [M, 3 * M, 5 * M]);
+  assertEquals([source, close], [[0, 2, NaN_], [-2, 2, NaN_]]);
+});
+
 Deno.test('daily DVOL and basis each fetch their retained history once while the chart fills', async () => {
   const day = 24 * H;
   const now = Math.floor(Date.now() / day) * day;

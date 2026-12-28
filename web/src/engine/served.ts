@@ -37,7 +37,8 @@
  *   traded, is NaN.
  * - `dvol`: Deribit volatility index OHLC; a missing candle stays empty.
  * - `basis~front|next`: quarterly futures basis in percent per year. Close
- *   is the last sample, weighted by the venues' USD open interest.
+ *   is the last sample. Low identifies its source: 0 live USD-OI blend,
+ *   1 Binance futures-close proxy, 2 OKX mark/index close.
  *
  * Bars a day or longer are read in days, which reach back as far as the
  * server keeps.
@@ -47,7 +48,7 @@ import { coinOf, OI_VENUES } from './open-interest';
 export type ServedKind = 'oi' | 'funding' | 'liquidations' | 'liquidations-usd' | 'longshort' | 'longshort-binance' | 'longshort-bybit' | 'longshort-okx' | 'volume' | 'volume-usd' | 'premium' | 'premium-usd' | 'cvd' | 'dvol' | 'basis';
 type Aggregation = 'avg' | 'oi' | 'front' | 'next';
 
-const NAME = /^(oi|funding|liquidations(?:-usd)?|longshort(?:-binance|-bybit|-okx)?|volume(?:-usd)?|premium(?:-usd)?|cvd|dvol|basis)(?::([A-Z0-9]+))?(?:@([a-z,-]+))?(?:~(avg|oi|front|next))?$/;
+const NAME = /^(oi|funding|(?:liquidations|volume|premium)(?:-usd)?|longshort(?:-(?:binance|bybit|okx))?|cvd|dvol|basis)(?::([A-Z0-9]+))?(?:@([a-z,-]+))?(?:~(avg|oi|front|next))?$/;
 const MARKET_ID = /^[a-z]+-[a-z]+$/;
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
@@ -109,15 +110,15 @@ interface Steps {
 /** One answer as columns. */
 export function stepsOf(kind: ServedKind, got: Record<string, (number | null)[] | number | null>): Steps {
   const time = got.time as number[];
-  const none = time.map(() => Number.NaN);
+  const none = time.map(() => NaN);
   const col = (k: string) => (got[k] as number[] | undefined) ?? none;
   if (kind === 'liquidations' || kind === 'liquidations-usd') {
     const [long, short] = kind === 'liquidations' ? [col('long'), col('short')] : [col('longUsd'), col('shortUsd')];
     return { time, cols: [none, none, none, none, long.map((l, i) => l + short[i]!), short], since: (got.since as number | null) ?? Infinity };
   }
   if ('avg' in got || kind === 'basis') {
-    const close = col('close').map((v) => v ?? Number.NaN);
-    return { time, cols: [col('venues'), none, none, close, col('avg').map((v) => v ?? Number.NaN), none], since: (got.since as number | null) ?? (kind === 'basis' ? -Infinity : Infinity), counted: true };
+    const close = col('close').map((v) => v ?? NaN);
+    return { time, cols: [col('venues'), none, col('source'), close, col('avg').map((v) => v ?? NaN), none], since: (got.since as number | null) ?? Infinity, counted: true };
   }
   if (isVolume(kind)) {
     const v = col(kind === 'cvd' ? 'delta' : kind === 'volume' ? 'base' : 'quote');
@@ -133,15 +134,14 @@ export function stepsOf(kind: ServedKind, got: Record<string, (number | null)[] 
     const ratio = long.map((l) => (l < 100 ? l / (100 - l) : NaN));
     return { time, cols: [ratio, ratio, ratio, ratio, long, none], since: -Infinity };
   }
-  return { time, cols: [col('open'), col('high'), col('low'), col('close'), kind === 'funding' ? col('mean') : none, none], since: -Infinity };
+  return { time, cols: [col('open'), col('high'), col('low'), col('close'), col('mean'), none], since: -Infinity };
 }
 
 /** `newer` in place of `older` from its first step on, read as `newer` is (per venue, counted). */
 function merge(older: Steps, newer: Steps): Steps {
   const since = Math.min(older.since, newer.since);
   if (!newer.time.length) return { ...older, since };
-  const cut = older.time.findIndex((t) => t >= newer.time[0]!);
-  const keep = cut < 0 ? older.time.length : cut;
+  const keep = older.time.findLastIndex((t) => t < newer.time[0]!) + 1;
   return { ...newer, time: older.time.slice(0, keep).concat(newer.time), cols: newer.cols.map((c, f) => older.cols[f]!.slice(0, keep).concat(c)), since };
 }
 
@@ -149,48 +149,51 @@ function merge(older: Steps, newer: Steps): Steps {
  * The steps folded into bars opening at `time` (each running to the next),
  * written into `out` at `at`, a column of `n` after another.
  */
-export function foldSteps(kind: ServedKind, steps: Steps, time: Float64Array, out: Float64Array, at: number): void {
+export function foldSteps(kind: ServedKind, steps: Steps, time: Float64Array, out: Float64Array, at: number, lastOpen = Infinity): void {
   const n = time.length;
   const sums = kind.startsWith('liq');
   const mean = averaged(kind);
   const totals = isVolume(kind);
-  const cols = steps.cols;
+  const { time: stamps, cols, counted, since } = steps;
+  // An aggregate that crosses the replay cursor already includes later observations.
+  const rows = stamps.findLastIndex((t) => t <= lastOpen) + 1;
   // The venues that list the coin: the most counted in any step held.
-  const listed = steps.counted ? cols[0]!.reduce((m, x) => (x > m ? x : m), 0) : 0;
+  const listed = counted ? cols[0]!.reduce((m, x, i) => (i < rows && x > m ? x : m), 0) : 0;
   let j = 0;
   let last = NaN;
   let lastAt = -Infinity;
   for (let i = 0; i < n; i += 1) {
     const start = time[i]!;
-    const end = i + 1 < n ? time[i + 1]! : Infinity;
-    while (j < steps.time.length && steps.time[j]! < start) j += 1;
+    const end = time[i + 1] ?? Infinity;
+    while (j < rows && stamps[j]! < start) j += 1;
     const first = j;
     const o = cols[0]![j]!;
     let [h, l, c, v, b, fewest] = [-Infinity, Infinity, NaN, 0, 0, Infinity];
-    for (; j < steps.time.length && steps.time[j]! < end; j += 1) {
+    for (; j < rows && stamps[j]! < end; j += 1) {
       h = Math.max(h, cols[1]![j]!);
       l = Math.min(l, cols[2]![j]!);
       c = cols[3]![j]!;
       v += cols[4]![j]!;
       b += cols[5]![j]!;
-      if (steps.counted) fewest = Math.min(fewest, cols[0]![j]!);
+      if (counted) fewest = Math.min(fewest, cols[0]![j]!);
     }
     const count = j - first;
     const put = (f: number, value: number) => (out[at + f * n + i] = value);
-    if (steps.counted) {
-      if (count === 0 || start < steps.since) continue;
+    if (counted) {
+      // The server emits a row only when it has observations, including in its first partial bucket.
+      if (count === 0) continue;
       // The fewest venues counted, those listing the coin; then the last close and the
       // average of the averages, or the volume summed.
       put(0, fewest);
       put(1, listed);
       const close = totals ? v : c;
-      put(2, close);
+      put(2, kind === 'basis' ? cols[2]![j - 1] ?? NaN : close);
       put(3, close);
       put(4, totals ? v : v / count);
       continue;
     }
     if (sums) {
-      if (count > 0 || end > steps.since) {
+      if (count > 0 || Math.min(end, lastOpen + 1) > since) {
         for (let f = 0; f < 5; f += 1) put(f, count > 0 ? v : 0);
         put(5, count > 0 ? b : 0);
       }
@@ -219,6 +222,7 @@ function openFeed(kind: ServedKind, step: number, url: string, key: string, boun
   let first = Infinity;
   let wanted = Infinity;
   let loading = false;
+  let backfill = 0;
   let timer: ReturnType<typeof setInterval> | undefined;
 
   async function load(): Promise<void> {
@@ -239,6 +243,11 @@ function openFeed(kind: ServedKind, step: number, url: string, key: string, boun
       const got = stepsOf(kind, body);
       steps = replace ? got : to ? merge(got, steps) : merge(steps, got);
       if (deeper) first = from;
+      // When the server finishes filling behind the live cursor, refresh that range once.
+      if (body.backfill > backfill) {
+        if (to || from > wanted) first = Infinity;
+        backfill = body.backfill;
+      }
       for (const reader of readers) reader.due(steps);
     } catch {
       // Keep coverage where it was and retry the missing range on the next poll.
@@ -297,7 +306,7 @@ export class Served {
    * Its bars at `time`, into `out` at `at`: loaded first, back to `reach` (the oldest bar the chart's history
    * is loading to) where that is further, when they are not what it holds already.
    */
-  columns(time: Float64Array, out: Float64Array, at: number, reach = Infinity): void {
+  columns(time: Float64Array, out: Float64Array, at: number, reach = Infinity, until = Infinity): void {
     const n = time.length;
     if (n > 1) {
       const step = stepFor(time[n - 1]! - time[n - 2]!, this.kind);
@@ -305,7 +314,7 @@ export class Served {
       const whole = step === DAY && (this.kind === 'dvol' || this.kind === 'basis');
       this.follow(step, whole ? 0 : Math.min(time[0]!, reach));
     }
-    foldSteps(this.kind, this.steps, time, out, at);
+    foldSteps(this.kind, this.steps, time, out, at, until - (this.feed?.step ?? 0));
   }
 
   /** Steps of `step` held from `first` on: asked for the first time, or for those before the ones held. */
@@ -313,19 +322,20 @@ export class Served {
     if (step !== this.feed?.step) {
       this.stop();
       const { kind, coin, venues, agg } = this;
-      const key = kind === 'oi' ? `${coin}|${step}|${venues}` : '';
-      let feed = key ? oiHeld.get(key) : undefined;
+      const path = kind === 'funding' && venues ? 'funding-venues'
+        : kind === 'oi' ? 'open-interest'
+        : kind.startsWith('longshort') ? 'long-short'
+        : kind.startsWith('liq') ? 'liquidation-history'
+        : kind.split('-')[0];
+      const markets = (venues ? `&venues=${venues}` : '') + (agg ? `&${kind === 'basis' ? 'tenor' : 'agg'}=${agg}` : '') + (kind === 'premium-usd' ? '&measure=usd' : '');
+      const url = `/api/${path}?coin=${encodeURIComponent(coin)}&step=${step}${markets}`;
+      const key = kind === 'oi' ? url : '';
+      let feed = oiHeld.get(key);
       if (!feed) {
-        const path = kind === 'funding' && venues ? 'funding-venues'
-          : kind === 'oi' ? 'open-interest'
-          : kind.startsWith('longshort') ? 'long-short'
-          : kind.startsWith('liq') ? 'liquidation-history'
-          : kind.split('-')[0];
-        const markets = (venues ? `&venues=${venues}` : '') + (agg ? `&${kind === 'basis' ? 'tenor' : 'agg'}=${agg}` : '') + (kind === 'premium-usd' ? '&measure=usd' : '');
         // The archive uses a coarse row only if all of it fits. Include the
         // rest of that UTC day and deduplicate any overlap with held steps.
         const boundary = path === 'premium' || path === 'funding-venues' ? step : DAY;
-        feed = openFeed(kind, step, `/api/${path}?coin=${encodeURIComponent(coin)}&step=${step}${markets}`, key, boundary);
+        feed = openFeed(kind, step, url, key, boundary);
         if (key) oiHeld.set(key, feed);
       }
       this.feed = feed;

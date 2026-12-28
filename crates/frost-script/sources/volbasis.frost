@@ -1,7 +1,10 @@
 // Deribit DVOL and the front quarterly futures basis, on their own scales.
 pane own
+title("DVOL · Basis · Blass: Historisch · Einzelbörse")
 
 dvol = close("dvol")
 basis = close("basis~front")
+source = low("basis~front")
 plot(dvol, "DVOL", #82a8ff, scale = left)
-histogram(basis, "Basis % p.a.", basis >= 0 ? #26a69a99 : #ef535099)
+ink = basis >= 0 ? #26a69a99 : #ef535099
+histogram(basis, "Basis % p.a.", source > 0 ? alpha(ink, 0.27) : ink)
