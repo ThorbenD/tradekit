@@ -328,6 +328,13 @@ To run it manually, open **Actions → GitHub Release → Run workflow**, select
 - **Days already filed keep their steps.** The 16-day minute backfill is marked done on a running install and does not run again, so days recorded before this release keep their 8-hour steps where the server was away. The hour level (400 days) stays on settled rates.
 - **Layouts.** A chart panel may now carry `studyPanes` (studies moved to another pane or onto the candles) and a sixth field in each study style for its scale. Both are optional: layouts saved before this release load unchanged.
 
+**What to know for `v0.15.0.4`**
+
+- **Market boards.** The Day and Swing boards include Market State, separate spot and perpetual CVD, and higher-timeframe levels. The Swing board also shows BTC quarterly futures basis and DVOL. Server-backed panes load older data as the chart reaches it.
+- **History catch-up.** Failed metric history fills retry with backoff and release the archive between attempts. Live recording can continue during those waits.
+- **Pocket ID.** Follow the [Pi account migration instructions](deploy/pi/auth/README.md#tradoor-konto-mit-pocket-id-aktivieren). Link and verify the existing account before disabling new Telegram logins. Existing sessions and Telegram notifications remain available.
+- **Rollback.** Account migration V72 changes the PostgreSQL schema. A return to `v0.15.0.3` requires the updater's pre-deploy database snapshot. The updater preserves the newer database separately, but only HD heatmap blocks are merged into the restored snapshot automatically.
+
 For a manual-only release cycle, set the repository Actions variable `RELEASE_ON_PUSH` to `false` before updating a release branch.
 
 Keys: `a–z` symbol · `← →` timeframe · `/` or `Ctrl K` commands · `?` help · `Esc` cancel · `Delete` remove a drawing.
