@@ -1384,6 +1384,19 @@ fn timing_dash_when_the_dot_is_stale() {
     assert_eq!(state_words(&shaped(&rising), &SWING, &[]).0[2], "—");
 }
 
+#[test]
+fn timing_counts_closed_bars_only() {
+    // A wave: dots come and go; the forming bar's dot is never one, so no length ends on "0 bars".
+    let wave: Vec<f64> = (0..520).map(|i| 100.0 + 10.0 * (i as f64 / 9.0).sin()).collect();
+    let mut seen = 0;
+    for n in 300..520 {
+        let word = state_words(&shaped(&wave[..n]), &SWING, &[]).0[2].clone();
+        assert!(!word.ends_with(" 0 bars"), "{n}: {word}");
+        seen += usize::from(word != "—");
+    }
+    assert!(seen > 0, "the wave makes dots");
+}
+
 const VENUES: &str = ",binance-usdt,bybit-usdt,okx-usdt,deribit-usd,hyperliquid-usd,binance-usd,bybit-usd,okx-usd";
 
 #[test]

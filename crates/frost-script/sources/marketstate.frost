@@ -93,8 +93,10 @@ d = ema(abs(hlc3 - esa), 9)
 wt = ema(d > 0 ? (hlc3 - esa) / (0.015 * d) : 0, 12)
 sig = sma(wt, 3)
 dot = crossover(wt, sig) and sig <= -53 ? 1 : crossunder(wt, sig) and sig >= 53 ? -1 : 0
-dotAge = barssince(dot != 0)
-dotSide = valuewhen(dot != 0, dot)
+// Counted from the last closed bar: a dot on the forming one may still go.
+closedDot = dot[1]
+dotAge = barssince(closedDot != 0) + 1
+dotSide = valuewhen(closedDot != 0, closedDot)
 
 // ---- Driver: open interest, funding and premium, under the names the board's panes read them by.
 venues = ",binance-usdt,bybit-usdt,okx-usdt,deribit-usd,hyperliquid-usd,binance-usd,bybit-usd,okx-usd"
