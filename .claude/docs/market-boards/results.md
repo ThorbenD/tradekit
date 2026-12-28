@@ -62,3 +62,21 @@ Against §5.7 (Classic stands in for the bare chart on the phone; the phone's de
 - The earlier Phase 2 runs (before this one) reloaded into whichever desktop the server had last, once a stale
   "Day BTC" holding the Main desktop's layout; not reproduced since (reload right after opening, a second device
   open, a phone context), noted as open.
+
+## Phase 3 · CVD Split against the Flow panel
+
+Local server (`--release`, BTC and ETH recorded) on 2026-12-28, the five closed minutes 10:23–10:27 UTC.
+`/api/cvd?step=60000` for the pane's two names, set against the same minutes in `flow_minute`, the table
+the Flow panel reads, summed over the same markets:
+
+| Minute | Perp CVD Δ (USD) | Flow, perps | Spot CVD Δ (USD) | Flow, spot |
+|---|---|---|---|---|
+| 10:23 | −1,050,917 | −1,050,917 | −410,733 | −410,733 |
+| 10:24 | 468,162 | 468,162 | 2,699 | 2,699 |
+| 10:25 | −3,124,297 | −3,124,297 | −376,342 | −376,342 |
+| 10:26 | −10,207,168 | −10,207,168 | −714,129 | −714,129 |
+| 10:27 | 2,407,928 | 2,407,928 | 830,334 | 830,334 |
+
+Equal to the dollar in every minute (largest difference 4·10⁻⁹ USD, floating point). The panel's own
+`/api/flow/minutes` answers only a signed-in reader, so the comparison reads its table. The Pi budget
+run waits for the server fixes of the re-review (archive and restart, B1/B2/I4–I6).
