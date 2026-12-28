@@ -131,3 +131,18 @@ Deno.test('a series the exchange first answered with no bars is asked again, not
     globalThis.fetch = real;
   }
 });
+
+Deno.test('a series says how far back it is loading before the bars are in', async () => {
+  const restore = fakeBinance(() => Date.now());
+  try {
+    const series = new Series('binance-perp:BTCUSDT|1m', parseMarket('binance-perp:BTCUSDT')!, '1m', 'exchange', []);
+    assertEquals(series.aim, 0);
+    const first = series.ensure(2_000);
+    assertEquals(series.aim, 2_000, 'known from the moment it is asked');
+    await first;
+    await series.ensure(50);
+    assertEquals(series.aim, 2_000, 'a shorter ask takes nothing back');
+  } finally {
+    restore();
+  }
+});
