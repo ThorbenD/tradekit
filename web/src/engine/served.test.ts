@@ -1,6 +1,6 @@
 /// <reference lib="deno.ns" />
 import { assertEquals } from 'jsr:@std/assert@1';
-import { foldSteps, isServed, readServed, servedCoin, stepFor, stepsOf } from './served.ts';
+import { foldSteps, isServed, readServed, Served, servedCoin, stepFor, stepsOf } from './served.ts';
 
 const M = 60_000;
 const H = 60 * M;
@@ -137,4 +137,28 @@ Deno.test('basis selects one tenor and preserves missing closes and venue counts
   const got = { time: [M, 2 * M], close: [5, -2], venues: [1, 3] };
   const [open, , , close] = fold('basis', got, [M, 3 * M]);
   assertEquals([open, close], [[1, NaN_], [-2, NaN_]]);
+});
+
+Deno.test('daily DVOL and basis each fetch their retained history once while the chart fills', async () => {
+  const day = 24 * H;
+  const now = Math.floor(Date.now() / day) * day;
+  const requested: string[] = [];
+  const fetchBefore = globalThis.fetch;
+  const series = [new Served('dvol', 'BTC', () => {}), new Served('basis', 'BTC', () => {}, [], 'front')];
+  globalThis.fetch = (input) => {
+    requested.push(String(input));
+    return Promise.resolve(Response.json({ time: [] }));
+  };
+  try {
+    const render = (time: number[]) => {
+      for (const feed of series) feed.columns(Float64Array.from(time), new Float64Array(6 * time.length), 0);
+    };
+    render([now - day, now]);
+    render([now - 2 * day, now - day, now]);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    assertEquals(requested.length, 2);
+  } finally {
+    for (const feed of series) feed.stop();
+    globalThis.fetch = fetchBefore;
+  }
 });

@@ -24,6 +24,7 @@ input windowBars = 16 min 1 max 1000 "Driver: window, bars" hint "4 hours of 15m
 input fundBars = 2880 min 10 max 5000 "Crowded: funding over bars" hint "30 days: 2880 bars of 15m, 30 of 1D."
 input wtFresh = 10 min 1 max 100 "Timing: dot at most bars old"
 input showZone = true "Zone: draw its value area" hint "The prior day's (Day) or week's (Swing) VWAP one deviation either side, the lines the Zone word is measured against."
+input volRise = 10 min 1 max 100 step 0.1 "Swing: DVOL rise over 5 days, %"
 
 title("Market State · " + mode)
 dayBoard = mode == "Day"
@@ -64,6 +65,13 @@ range = atr(bbLen)
 width = 2 * bbMult * dev
 inside = mid + bbMult * dev < mid + kcMult * range and mid - bbMult * dev > mid - kcMult * range
 squeeze = inside or percentrank(width, squeezeBars) <= squeezePct
+// The same series and timeframe as the DVOL pane. Require five elapsed days at both observations.
+dvol = close(dayBoard ? "" : "dvol")
+days5 = 432000000
+backBars = round(days5 / interval)
+dvolBefore = dvol[backBars]
+// DVOL is served in hundredths and the setting steps in tenths of a percent.
+volUp = time - time[backBars] == days5 and dvolBefore > 0 and round(dvol * 100) * 1000 > round(dvolBefore * 100) * (1000 + round(volRise * 10))
 
 // ---- Zone: the last day's (Day) or week's (Swing) VWAP value area, one deviation either side.
 newPeriod = dayBoard ? changed(dayofmonth) : changed(week)
@@ -126,7 +134,7 @@ leverageLed = oiRose and (not cvdKept or abs(dPerp) > abs(dSpot))
 driver = isna(oiMove) and not cvdKept ? na : spotLed ? 1 : leverageLed ? 2 : 0
 
 // ---- The words, once a bar.
-regimeWord = isna(regime) ? "—" : (regime > 0 ? "Trend ↑" : regime < 0 ? "Trend ↓" : "Range") + (squeeze ? " · Squeeze" : "")
+regimeWord = (isna(regime) ? "—" : (regime > 0 ? "Trend ↑" : regime < 0 ? "Trend ↓" : "Range") + (squeeze ? " · Squeeze" : "")) + (volUp ? " · Vol ↑" : "")
 regimeInk = isna(regime) ? quiet : regime > 0 ? ok : regime < 0 ? bad : quiet
 zoneWord = isna(zone) ? "—" : zone > 0 ? "Above value" : zone < 0 ? "Below value" : "In value"
 zoneInk = isna(zone) ? quiet : zone > 0 ? ok : zone < 0 ? bad : quiet

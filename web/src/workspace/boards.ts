@@ -9,8 +9,6 @@
  * switches belong to the whole workspace, so a board only takes its link to
  * BTC while nothing else follows it, and never changes the sync.
  *
- * Indicators that do not exist yet (DVOL and basis) are left out, not shown empty; see
- * .claude/docs/specs/2026-12-27-market-boards-design.md.
  */
 import { DEFAULT_MARKET } from '../lib/markets';
 import { addDesktop } from './desktop-edits';
@@ -57,7 +55,7 @@ const EMA200 = 'ema:200';
 const VWAP_LEVELS = 'vwaplevels:6';
 
 /** Folded on a phone (pane groups: scripts are fx0, fx1… in the order they stand, those on price counted too, so these come last). Open: CVD (fx0) and open interest; the rest folded. */
-const SWING_PHONE = 'fx1,fx2';
+const SWING_PHONE = 'fx1,fx2,fx3';
 const DAY_PHONE = 'fx1,fx2,fx3,fx4';
 
 const split = (dir: 'row' | 'column', sizes: number[], children: LayoutNode[]): LayoutNode => ({ kind: 'split', id: uid('split'), dir, sizes, children });
@@ -75,11 +73,11 @@ export const BOARDS: readonly Board[] = [
     name: 'Swing BTC',
     note: 'The day over open interest, funding and WaveTrend, with its levels and liquidation zones; four hours beside it with premium, liquidations and RSI',
     build: () => {
-      const daily = chart('1d', [EMA200, VWAP_LEVELS, 'vpvr:800:70:24', 'liqmap:5', OI, CVD_SWING, FUNDING_8H_AVG, WAVETREND, HTF_SWING, STATE_SWING], { legendShut: false, phoneFold: SWING_PHONE, paneWeights: 'price:4,oi:1,fx0:1.1,fx1:0.8,fx2:1' });
+      const daily = chart('1d', [EMA200, VWAP_LEVELS, 'vpvr:800:70:24', 'liqmap:5', OI, CVD_SWING, FUNDING_8H_AVG, 'fx-tradoor.volbasis', WAVETREND, HTF_SWING, STATE_SWING], { legendShut: false, phoneFold: SWING_PHONE, paneWeights: 'price:4,oi:1,fx0:1.1,fx1:0.8,fx2:0.8,fx3:1' });
       const four = chart('4h', [EMA200, SUPERTREND, PREMIUM, LIQUIDATIONS, WAVETREND, 'rsi:14', MACD], { hidden: `ribbon,liquidations,${MACD}`, paneWeights: 'price:3,fx0:0.8,fx1:0.8,fx2:1,pct:0.7,macd:0.7' });
       return { root: split('row', [0.62, 0.38], [cell(daily), cell(four)]), panels: byId(daily, four) };
     },
-    // Open: CVD and open interest; funding and WaveTrend folded.
+    // Open: CVD and open interest; funding, DVOL and basis, and WaveTrend folded.
     phone: { fold: SWING_PHONE },
   },
   {

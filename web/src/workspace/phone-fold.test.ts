@@ -24,7 +24,7 @@ Deno.test('without a phone fold the phone follows the layout', () => {
 Deno.test('a board folds on the phone all but CVD and open interest', () => {
   const day = BOARDS.find((b) => b.id === 'day-btc')!;
   const swing = BOARDS.find((b) => b.id === 'swing-btc')!;
-  assertEquals([day.phone.fold, swing.phone.fold], ['fx1,fx2,fx3,fx4', 'fx1,fx2']);
+  assertEquals([day.phone.fold, swing.phone.fold], ['fx1,fx2,fx3,fx4', 'fx1,fx2,fx3']);
 });
 
 Deno.test('the phone fold travels with the board: opened on one device, a phone without a pref of its own folds', () => {
