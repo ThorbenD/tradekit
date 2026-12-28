@@ -334,6 +334,8 @@ fn called(w: &str) -> bool {
     MATH.iter().any(|(n, ..)| *n == w) || KEEPS.iter().any(|(n, ..)| *n == w) || DRAWS.contains(&w) || SHAPES.contains(&w) || OTHERS.contains(&w) || ORDERS.iter().any(|(n, _)| *n == w)
 }
 
+/// A line's scale: the pane's own side, the other side, or a range of its own without an axis.
+const PLOT_SCALES: [(&str, f64); 3] = [("right", 0.0), ("left", 1.0), ("none", 2.0)];
 const PLOT_STYLES: [(&str, f64); 7] = [("line", 0.0), ("solid", 0.0), ("dashed", 1.0), ("dotted", 2.0), ("steps", 3.0), ("dots", 4.0), ("circles", 4.0)];
 const LINE_STYLES: [(&str, f64); 3] = [("solid", 0.0), ("dashed", 1.0), ("dotted", 2.0)];
 const EXTENDS: [(&str, f64); 4] = [("none", 0.0), ("left", 1.0), ("right", 2.0), ("both", 3.0)];
@@ -596,6 +598,8 @@ pub struct Program {
     pub quiet: Vec<usize>,
     /// Plots drawn on the candles, by their place.
     pub priced: Vec<usize>,
+    /// Plots on a scale other than the pane's own side, by their place: 1 the other side, 2 none.
+    pub scales: Vec<(usize, u8)>,
     /// `history(…)`: the newest chart bars it is worked out over, and the newest of each timeframe.
     pub history: Option<usize>,
     pub frame_history: Option<usize>,
@@ -1572,9 +1576,9 @@ impl<'a> Compiler<'a> {
         match name {
             "plot" | "histogram" | "hline" => {
                 let spec: &[&str] = match name {
-                    "plot" => &["value", "title", "color", "width", "style", "offset", "legend", "on_price"],
+                    "plot" => &["value", "title", "color", "width", "style", "offset", "legend", "on_price", "scale"],
                     "histogram" => &["value", "title", "color", "offset"],
-                    _ => &["value", "title", "color", "width", "style", "legend", "on_price"],
+                    _ => &["value", "title", "color", "width", "style", "legend", "on_price", "scale"],
                 };
                 let a = self.bind(node.at, name, spec, args, named)?;
                 let Some(value_node) = a[0] else { return Err(Error::at(node.at, shape(name, spec))) };
@@ -1631,6 +1635,20 @@ impl<'a> Compiler<'a> {
                     let e = self.num(n, false)?;
                     if truth(constant(&e).ok_or_else(|| Error::at(n.at, "on_price = true or false, the same on every bar"))?) {
                         self.program.priced.push(self.program.plots.len());
+                    }
+                }
+                // `scale = left` or `none`: a range of its own in the pane, on the other side's axis or on none.
+                let scale_at = match name {
+                    "plot" => Some(8),
+                    "hline" => Some(7),
+                    _ => None,
+                };
+                if let Some(n) = scale_at.and_then(|i| a[i]) {
+                    let wrong = || Error::at(n.at, "a scale is right, left or none, the same on every bar");
+                    let e = self.word(Some(n), &PLOT_SCALES, f64::NAN).map_err(|_| wrong())?;
+                    let code = constant(&e).filter(|c| [0.0, 1.0, 2.0].contains(c)).ok_or_else(wrong)?;
+                    if code > 0.0 {
+                        self.program.scales.push((self.program.plots.len(), code as u8));
                     }
                 }
                 let offset = self.fixed_num(offset_at.and_then(|i| a[i]), 0.0, -500.0..=500.0, "an offset")?.round() as i32;

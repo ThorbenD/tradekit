@@ -881,6 +881,13 @@ fn velo_volume_draws_perp_and_spot_as_two_series() {
 }
 
 #[test]
+fn velo_volume_overlays_its_two_lines_on_two_scales() {
+    // As on Velo: perpetuals in yellow on the pane's own right scale, spot in grey on the left.
+    let out = check(source("velovolume")).unwrap();
+    assert_eq!(out.scales, [(1, 1)], "Spot Volume on the left, Volume on the right");
+}
+
+#[test]
 fn aggregated_liquidations_put_shorts_above_and_longs_below() {
     let (time, [open, high, low, close, volume], _) = two_markets();
     let bare = Bars { time: &time, open: &open, high: &high, low: &low, close: &close, volume: &volume, buy: &[], others: &[] };
@@ -1099,6 +1106,18 @@ fn an_alert_may_stay_unmarked() {
     let out = check("mark(close > open, \"U\")\nalert(close > open, \"A\", mark = false)\nalert(close < open, \"B\")").unwrap_or_else(|e| panic!("{e}"));
     assert_eq!(out.unmarked, [out.alerts[0].mark]);
     assert!(out.marks[out.alerts[0].mark].hits.iter().any(|h| *h), "it still holds where it held");
+}
+
+#[test]
+fn a_line_names_its_scale() {
+    let src = "pane own\nplot(close, \"A\", scale = left)\nplot(volume, \"B\")\nplot(open, \"C\", scale = none)\nhline(1, \"H\", scale = left)\nplot(high, \"D\", scale = right)";
+    let out = check(src).unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(out.scales, [(0, 1), (2, 2), (3, 1)], "the other side 1, none 2; the own side is not listed");
+    let choice = check("pane own\ninput side = \"left\" from \"right\", \"left\", \"none\" \"Side\"\nplot(close, \"A\", scale = side)").unwrap();
+    assert_eq!(choice.scales, [(0, 1)], "a choice setting holding the word");
+    assert!(check("pane own\nplot(close, \"A\")").unwrap().scales.is_empty());
+    fails("plot(close, \"A\", scale = sideways)", 1, "a scale is right, left or none");
+    fails("plot(close, \"A\", scale = close)", 1, "a scale is right, left or none");
 }
 
 #[test]

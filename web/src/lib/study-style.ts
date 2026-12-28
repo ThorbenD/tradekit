@@ -17,6 +17,8 @@ export interface PlotStyle {
   pattern: string;
   /** Its value left out of the legend, the line drawn all the same. The engine does not read it. */
   unlisted?: boolean;
+  /** The scale it is on: `0` the pane's own side, `1` the other side, `2` none; empty is the study's own. */
+  scale?: string;
 }
 
 export const splitList = (s: string): string[] =>
@@ -29,15 +31,17 @@ const at = (owner: string, plot: string): string => `${owner}/${plot}`;
 const ownerOf = (key: string): string => key.slice(0, key.indexOf('/'));
 
 export function plotStyle(styles: StudyStyles | undefined, owner: string, plot: string): PlotStyle {
-  const [color = '', width = '', off = '', pattern = '', unlisted = ''] = (styles?.[at(owner, plot)] ?? '').split(',');
-  return { color, width, off: off === '1', pattern, ...(unlisted === '1' && { unlisted: true }) };
+  const [color = '', width = '', off = '', pattern = '', unlisted = '', scale = ''] = (styles?.[at(owner, plot)] ?? '').split(',');
+  return { color, width, off: off === '1', pattern, ...(unlisted === '1' && { unlisted: true }), ...(scale && { scale }) };
 }
 
 export function withPlot(styles: StudyStyles | undefined, owner: string, plot: string, patch: Partial<PlotStyle>): StudyStyles {
   const p = { ...plotStyle(styles, owner, plot), ...patch };
   const next = { ...styles };
-  const tail = p.unlisted ? `,${p.pattern},1` : p.pattern ? `,${p.pattern}` : '';
-  if (p.color || p.width || p.off || tail) next[at(owner, plot)] = `${p.color},${p.width},${p.off ? '1' : ''}${tail}`;
+  // Three fields at least, as the engine tells a style from a number; the rest only up to the last one set.
+  const fields = [p.color, p.width, p.off ? '1' : '', p.pattern, p.unlisted ? '1' : '', p.scale ?? ''];
+  while (fields.length > 3 && !fields[fields.length - 1]) fields.pop();
+  if (fields.some(Boolean)) next[at(owner, plot)] = fields.join(',');
   else delete next[at(owner, plot)];
   return next;
 }
@@ -81,11 +85,32 @@ export function readStyles(raw: unknown): StudyStyles {
   return Object.fromEntries(Object.entries(raw).filter(([key, value]) => KEY.test(key) && typeof value === 'string' && VALUE.test(value)).slice(0, 300)) as StudyStyles;
 }
 
-/** A study swapped for the same one with other parameters: shown or hidden as it was, and styled. */
-export function replaceStudy(panel: { studies: string; hidden: string; studyStyles?: StudyStyles }, from: string, to: string): { studies: string; hidden: string; studyStyles: StudyStyles } {
+/** A study swapped for the same one with other parameters: shown or hidden as it was, styled, and in its pane. */
+export function replaceStudy(panel: { studies: string; hidden: string; studyStyles?: StudyStyles; studyPanes?: string }, from: string, to: string): { studies: string; hidden: string; studyStyles: StudyStyles; studyPanes?: string } {
   const swap = (list: string) => list.split(',').map((s) => (s === from ? to : s)).join(',');
-  return { studies: swap(panel.studies), hidden: swap(panel.hidden), studyStyles: renameOwner(panel.studyStyles, from, to) };
+  const panes = panel.studyPanes && panesOf(panel.studyPanes).map(([a, b]) => `${a === from ? to : a}=${b === from ? to : b}`).join(';');
+  return { studies: swap(panel.studies), hidden: swap(panel.hidden), studyStyles: renameOwner(panel.studyStyles, from, to), ...(panes && { studyPanes: panes }) };
 }
+
+/**
+ * Studies moved out of their own pane, `id=price` onto the candles or `id=hostId` into the pane
+ * the host is in, by `;`: the spelling the engine reads (`Chart::set_study_panes`).
+ */
+const ID = /^[a-z0-9.:-]{1,2400}$/;
+const panesOf = (raw: string | undefined): [string, string][] => (raw ?? '').split(';').map((e) => e.split('=') as [string, string]).filter(([a, b]) => valid(a, b));
+const valid = (a: string | undefined, b: string | undefined): boolean => !!a && !!b && a !== b && ID.test(a) && ID.test(b);
+const joined = (list: [string, string][]): string | undefined => list.map(([a, b]) => `${a}=${b}`).join(';') || undefined;
+
+export const paneOf = (raw: string | undefined, id: string): string | undefined => panesOf(raw).find(([a]) => a === id)?.[1];
+
+/** `id` into the pane `to` names, or back in its own with none. */
+export const withStudyPane = (raw: string | undefined, id: string, to: string | undefined): string | undefined => joined([...panesOf(raw).filter(([a]) => a !== id), ...(to ? [[id, to] as [string, string]] : [])]);
+
+/** A study removed: neither moved nor a host any longer. */
+export const dropStudyPane = (raw: string | undefined, id: string): string | undefined => joined(panesOf(raw).filter(([a, b]) => a !== id && b !== id));
+
+/** A stored chart's moves, with what cannot be one left out. */
+export const readStudyPanes = (raw: unknown): string | undefined => (typeof raw === 'string' && raw.length <= 20_000 ? joined(panesOf(raw).slice(0, 64)) : undefined);
 
 const listed = (list: string, item: string): string => [...splitList(list).filter((x) => x !== item), item].join(',');
 const unlisted = (list: string, item: string): string => splitList(list).filter((x) => x !== item).join(',');

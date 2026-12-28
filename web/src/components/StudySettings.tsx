@@ -13,7 +13,7 @@ import { studyCatalog } from '../engine/client';
 import type { StudyMeta, StudyParam } from '../engine/protocol';
 import { currentDefault, entries, LAYER_DEFS, NOTES, otherOwners, paramOrder, paramUi, savedDefault, startingStyles, startingValues, studyId, studyNumbers, studyPlots, toHex, withScaleRow, withDefault, type NumberInput, type ParamUi, type StudyDefault, type StylePlot } from '../lib/study-schema';
 import { toast } from '../lib/toasts';
-import { dropOwner, numberOf, plotStyle, replaceStudy, splitList, withNumber, withPlot } from '../lib/study-style';
+import { dropOwner, numberOf, paneOf, plotStyle, replaceStudy, splitList, withNumber, withPlot, withStudyPane } from '../lib/study-style';
 import { CHART_THEME } from '../lib/theme';
 import type { ChartPanelState } from '../workspace/model';
 import { doc, patchPanel, update } from '../workspace/store';
@@ -36,8 +36,9 @@ const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v
 const UNSET: Record<string, string> = { lastUp: 'bull', lastDown: 'bear' };
 const theme = (name: string): string => doc.theme[name] || (UNSET[name] ? theme(UNSET[name]!) : CHART_THEME.find((t) => t.name === name)?.value ?? '#000000');
 
-export function StudySettings(props: { panel: ChartPanelState; target: string; meta(id: string): StudyMeta | undefined; anchor: HTMLElement; onClose(): void }) {
+export function StudySettings(props: { panel: ChartPanelState; target: string; meta(id: string): StudyMeta | undefined; all?(): StudyMeta[]; order?(): string; anchor: HTMLElement; onClose(): void }) {
   const originalStyles = untrack(() => props.panel.studyStyles ?? {});
+  const originalPane = untrack(() => paneOf(props.panel.studyPanes, props.target));
   const kind = props.target.split(':')[0]!;
   const layer = LAYER_DEFS.find((l) => l.id === kind);
   const formula = isFormulaKind(kind);
@@ -125,7 +126,7 @@ export function StudySettings(props: { panel: ChartPanelState; target: string; m
     const mine = (key: string) => [props.target, ...otherOwners(kind)].some((owner) => key.startsWith(`${owner}/`));
     let styles = dropOwner(swapped.studyStyles, props.target);
     for (const other of otherOwners(kind)) styles = dropOwner(styles, other);
-    patch({ ...swapped, studyStyles: { ...styles, ...Object.fromEntries(Object.entries(originalStyles).filter(([key]) => mine(key))) } });
+    patch({ ...swapped, studyStyles: { ...styles, ...Object.fromEntries(Object.entries(originalStyles).filter(([key]) => mine(key))) }, studyPanes: withStudyPane(swapped.studyPanes ?? props.panel.studyPanes, props.target, originalPane) });
     props.onClose();
   };
 
@@ -321,6 +322,28 @@ export function StudySettings(props: { panel: ChartPanelState; target: string; m
     );
   };
 
+  /** Whether the plot is one of the study's lines, which may stand on a scale of their own. */
+  const isLine = (key: string) => props.meta(current())?.lines.some((l) => l.id === `${current()}:${key}`) ?? false;
+  /** The scales by the side they are drawn on: the pane's own is the price axis's side. */
+  const scales = (): [string, string][] => [
+    ['', 'Scale: auto'],
+    ['0', props.panel.axisLeft ? 'Left scale' : 'Right scale'],
+    ['1', props.panel.axisLeft ? 'Right scale' : 'Left scale'],
+    ['2', 'No scale'],
+  ];
+  /** Where it can go: its own pane, the candles, or another pane, named by the first study at home there. */
+  const panes = (): [string, string][] => {
+    const here = props.meta(current())?.group;
+    const others: [string, string][] = [];
+    for (const s of props.all?.() ?? []) {
+      if (s.id === current() || s.group === 'price' || s.id.startsWith('bt') || paneOf(props.panel.studyPanes, s.id) || others.some(([, g]) => g === s.group)) continue;
+      others.push([s.id, s.group]);
+    }
+    const label = (id: string) => props.all?.().find((s) => s.id === id)?.label ?? id;
+    return [['', 'Own pane'], ...(here === 'price' && !paneOf(props.panel.studyPanes, current()) ? [] : [['price', 'On the candles'] as [string, string]]), ...others.map(([id]) => [id, tlf('With {0}', tl(label(id)))] as [string, string])];
+  };
+  const movable = () => !layer && !current().startsWith('bt') && (props.all?.().length ?? 0) > 0;
+
   /** Whether the legend writes a figure for this plot, so there is one to leave out. VWAP levels write none. */
   const valued = (key: string) => !current().startsWith('vwaplevels') && (props.meta(current())?.lines.some((l) => !l.quiet && l.id === `${current()}:${key}`) ?? false);
 
@@ -376,6 +399,17 @@ export function StudySettings(props: { panel: ChartPanelState; target: string; m
                   </For>
                 </select>
               </Show>
+            </Show>
+            <Show when={isLine(r().key)}>
+              <select class="dinput dscale" aria-label={tlf('{0} scale', r().label)} onChange={(e) => set({ scale: e.currentTarget.value })}>
+                <For each={scales()}>
+                  {([value, name]) => (
+                    <option value={value} selected={(own().scale ?? '') === value}>
+                      {tl(name)}
+                    </option>
+                  )}
+                </For>
+              </select>
             </Show>
           </div>
         )}
@@ -434,6 +468,19 @@ export function StudySettings(props: { panel: ChartPanelState; target: string; m
             when={showing() === 'inputs'}
             fallback={
               <>
+                <Show when={movable()}>
+                  <SettingRow label="Pane" tip="Its own pane, the candles, or the pane of another indicator, each line on a scale of its own there">
+                    <select class="dinput" aria-label={tl('Pane')} onChange={(e) => patch({ studyPanes: withStudyPane(props.panel.studyPanes, current(), e.currentTarget.value || undefined), paneWeights: props.order?.() ?? props.panel.paneWeights })}>
+                      <For each={panes()}>
+                        {([value, name]) => (
+                          <option value={value} selected={(paneOf(props.panel.studyPanes, current()) ?? '') === value}>
+                            {tl(name)}
+                          </option>
+                        )}
+                      </For>
+                    </select>
+                  </SettingRow>
+                </Show>
                 <For each={plotKeys()} fallback={<p class="dnote">{tl('Nothing to style while it draws nothing.')}</p>}>
                   {(key) => <Plot plotKey={key} />}
                 </For>

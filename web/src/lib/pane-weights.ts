@@ -17,3 +17,14 @@ export function weightsSent(saved: string, stacking: readonly string[], maxed: s
     })
     .join(',');
 }
+
+/**
+ * The saved heights with every pane shown now written in, after them in the order shown: kept when a study leaves
+ * its pane for another's, so that pane, back again, comes where it was and not at the foot. A height nobody set
+ * stays marked `~`.
+ */
+export function keptOrder(saved: string | undefined, stacking: readonly string[]): string {
+  const set = (saved ?? '').split(',').filter(Boolean);
+  const named = set.map((p) => p.split(':')[0]);
+  return [...set, ...stacking.filter((g) => !named.includes(g)).map((g) => `${g}:~${g === 'price' ? 3 : 1}`)].join(',');
+}

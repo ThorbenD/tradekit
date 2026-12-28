@@ -522,6 +522,8 @@ class Chart {
     const lead = this.shown[0];
     if (!lead) return;
     ctx.save();
+    // Laid out from the plot's left edge, past an axis on its left.
+    ctx.translate(v[9] ?? 0, 0);
     ctx.beginPath();
     ctx.rect(0, 0, v[7]!, foot);
     ctx.clip();
@@ -541,6 +543,8 @@ class Chart {
   }
 
   hover(px: number, py: number, size: number): HeatHover[] {
+    // The pointer on the page, the layers in the plot's own x (as drawn, past `v[9]`).
+    px -= this.view?.[9] ?? 0;
     return this.shown.flatMap((layer) => layer.hover(px, py, size) ?? []);
   }
 

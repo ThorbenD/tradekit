@@ -1540,10 +1540,11 @@ class Slot {
   }
 
   /** Within half a screen of the oldest footprint bar held: the page is asked for older ones, once for each edge. */
-  private askOlderFootprint(): void {
+  private askOlderFootprint(plotX: number): void {
     const oldest = this.fp[0];
     if (oldest === undefined || oldest === this.fpAsked) return;
-    const left = this.engine.bar_time_at(0);
+    // The plot's left edge, as bar_time_at reads a page x.
+    const left = this.engine.bar_time_at(plotX);
     const right = this.engine.bar_time_at(1e9);
     if (left === undefined || right === undefined || left - (right - left) / 2 >= oldest) return;
     this.fpAsked = oldest;
@@ -1617,8 +1618,11 @@ class Slot {
         post({ t: 'legend', id: this.id, value: legend });
       }
       const e = this.engine;
-      this.heat?.postMessage([e.visible_from(), e.right_room(), e.bar_time_at(0) ?? NaN, e.bar_time_at(1e9) ?? NaN, e.price_at(0), e.price_at(500), e.price_at(1000), legend.axisX, legend.panes[legend.panes.findIndex((p: { group: string }) => p.group === 'price') + 1]?.top]);
-      this.askOlderFootprint();
+      // The plot's left edge is at plotX on the page (past a gutter or an axis on the left), not at 0.
+      const left = e.bar_time_at(legend.plotX ?? 0) ?? NaN;
+      const right = e.bar_time_at(1e9) ?? NaN;
+      this.heat?.postMessage([e.visible_from(), e.right_room(), left, right, e.price_at(0), e.price_at(500), e.price_at(1000), legend.axisX, legend.panes[legend.panes.findIndex((p: { group: string }) => p.group === 'price') + 1]?.top, legend.plotX]);
+      this.askOlderFootprint(legend.plotX ?? 0);
       this.flushEvents();
     }
     if (this.metaDirty) {
@@ -1975,6 +1979,10 @@ function handle(msg: ToWorker): void {
       break;
     case 'studyStyles':
       slot.engine.set_styles(msg.value);
+      slot.markMeta();
+      break;
+    case 'studyPanes':
+      slot.engine.set_study_panes(msg.value);
       slot.markMeta();
       break;
     case 'log':

@@ -44,8 +44,8 @@ import { VenueTag } from '../lib/exchanges';
 import { WatchlistToggle } from '../components/WatchlistToggle';
 import { liquidationVenues } from '../lib/liquidation-venues';
 import { formatAlertTime, formatClock, formatDateTime, formatFileTime, timeZone, zoneLabel } from '../lib/timezone';
-import { dropOwner, numberOf, plotStyle, serializeStyles, splitList, withoutLayer } from '../lib/study-style';
-import { weightsSent } from '../lib/pane-weights';
+import { dropOwner, dropStudyPane, numberOf, plotStyle, serializeStyles, splitList, withoutLayer } from '../lib/study-style';
+import { keptOrder, weightsSent } from '../lib/pane-weights';
 import { NAKED_TIP, serializeTpo, TPO_PRESET_TIPS, TPO_PRESETS, tpoPreset, tpoValue, withTpoPreset, withTpoValue } from '../lib/tpo-settings';
 import { isRatio, symbolOf, venueLabel } from '../lib/markets';
 import { publishStudies } from '../lib/chart-studies';
@@ -691,7 +691,7 @@ function ChartPanelMount(props: ChartPanelProps & { lost: () => void }) {
   const [overAlert, setOverAlert] = createSignal<{ id: number; y: number } | null>(null);
   const axisX = () => legend()?.axisX ?? 0;
   /** The plot's edges on the page: the price scale on its right, or on its left. */
-  const plotLeft = () => (props.panel.axisLeft && axisX() > 0 ? (box?.clientWidth ?? 0) - axisX() : 0);
+  const plotLeft = () => legend()?.plotX ?? 0;
   const plotRight = () => plotLeft() + axisX();
   // Not over an alert's line: its own label is there, with its own delete.
   // A ratio is no market an alert can watch: no clock on its axis.
@@ -1178,6 +1178,7 @@ function ChartPanelMount(props: ChartPanelProps & { lost: () => void }) {
   createEffect(() => send({ t: 'hidden', id: sid, value: [props.panel.hidden, 'ema200', ...(chartView().hideIndicators ? [props.panel.studies, ...LAYERS.map((l) => l.id), 'bt', 'bt-trades'] : [])].filter(Boolean).join(',') }));
   // The line chart rides with the styles: the engine draws the closes as a line where `price/line` has a width, in the theme's colour.
   // The crosshair keeps its level line with an order preview on the chart: it shows the price under the pointer.
+  createEffect(() => send({ t: 'studyPanes', id: sid, value: props.panel.studyPanes ?? '' }));
   createEffect(() => send({ t: 'studyStyles', id: sid, value: [serializeStyles(props.panel.studyStyles), lineOn() ? `price/line=${doc.theme.line ?? '#2962ff'},2` : '', candleStyles(doc.theme)].filter(Boolean).join(';') }));
   // 1: logarithmic, 2: upside down, 4: on the left.
   createEffect(() => send({ t: 'log', id: sid, value: +props.panel.log | (props.panel.invert ? 2 : 0) | (props.panel.axisLeft ? 4 : 0) }));
@@ -1814,6 +1815,7 @@ function ChartPanelMount(props: ChartPanelProps & { lost: () => void }) {
         .filter((h) => h !== study)
         .join(','),
       studyStyles: dropOwner(props.panel.studyStyles, study),
+      studyPanes: dropStudyPane(props.panel.studyPanes, study),
     });
     if (studyEditing()?.id === study) setStudyEditing(null);
   };
@@ -2653,7 +2655,7 @@ function ChartPanelMount(props: ChartPanelProps & { lost: () => void }) {
             {(c) => (
               <button
                 class="alert-add"
-                style={{ left: `${props.panel.axisLeft ? plotLeft() + 4 : axisX() - 22}px`, top: `${c().y - 9}px` }}
+                style={{ left: `${props.panel.axisLeft ? plotLeft() + 4 : plotRight() - 22}px`, top: `${c().y - 9}px` }}
                 data-tip={tlf('Add alert at {0}', formatPrice(c().price, digitsFor(market(), c().price)))}
                 onPointerEnter={() => setOverClock(c())}
                 onPointerLeave={() => setOverClock(null)}
@@ -2769,7 +2771,7 @@ function ChartPanelMount(props: ChartPanelProps & { lost: () => void }) {
           <Show when={doc.theme[WATERMARK.on] === '1' && axisX() > 0 && paneShown('price')}>
             <Watermark market={market()} timeframe={timeframe()} left={plotLeft()} width={axisX()} top={priceTop()} height={priceBottom() - priceTop()} />
           </Show>
-          <div class="legend" style={{ left: plotLeft() ? `${plotLeft() + 6}px` : undefined, top: priceTop() ? `${priceTop() + 4}px` : undefined, display: paneShown('price') ? undefined : 'none' }}>
+          <div class="legend" style={{ left: plotLeft() ? `${plotLeft() + 6}px` : undefined, 'max-width': axisX() > 0 ? `${Math.max(0, axisX() - 24)}px` : undefined, top: priceTop() ? `${priceTop() + 4}px` : undefined, display: paneShown('price') ? undefined : 'none' }}>
             <div class="line">
               <span class="title" classList={{ inuse: props.paired && !props.barless }}>{symbolOf(market())}</span>
               <span class="dim where">
@@ -2835,7 +2837,7 @@ function ChartPanelMount(props: ChartPanelProps & { lost: () => void }) {
             {(group) => (
               <>
                 <Show when={!props.panel.legendShut}>
-                  <div class="legend pane-legend" style={{ top: `${(paneTops().get(group) ?? 0) + 3}px`, left: plotLeft() ? `${plotLeft() + 6}px` : undefined }}>
+                  <div class="legend pane-legend" style={{ top: `${(paneTops().get(group) ?? 0) + 3}px`, left: plotLeft() ? `${plotLeft() + 6}px` : undefined, 'max-width': axisX() > 0 ? `${Math.max(0, axisX() - 24)}px` : undefined }}>
                     <For each={listedIn(group)}>{(s) => studyRow(s)}</For>
                   </div>
                 <div class="pane-tools" classList={{ open: toolsOpen() === group }} style={{ top: `${(paneTops().get(group) ?? 0) + 3}px`, left: `${plotRight() - 4}px` }} onPointerDown={(e) => e.stopPropagation()}>
@@ -3160,7 +3162,7 @@ function ChartPanelMount(props: ChartPanelProps & { lost: () => void }) {
       </div>
 
       <Show when={studyEditing()?.panelId === id && studyEditing()!.id} keyed>
-        {(target) => <StudySettings panel={props.panel} target={target} meta={(study) => studies().find((s) => s.id === study)} anchor={box} onClose={() => setStudyEditing(null)} />}
+        {(target) => <StudySettings panel={props.panel} target={target} meta={(study) => studies().find((s) => s.id === study)} all={studies} order={() => keptOrder(props.panel.paneWeights, stacking())} anchor={box} onClose={() => setStudyEditing(null)} />}
       </Show>
       {/* Keyed on the id, not the alert: the list is reloaded now and then, and
           a fresh copy of the same alert must not start the dialog over. */}

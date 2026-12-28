@@ -211,6 +211,11 @@ impl ChartEngine {
         self.chart.set_styles(raw);
     }
 
+    /// Studies moved out of their own pane: `id=price;id=hostId`.
+    pub fn set_study_panes(&mut self, raw: &str) {
+        self.chart.set_study_panes(raw);
+    }
+
     pub fn set_hidden(&mut self, raw: &str) {
         self.chart.set_hidden(raw);
     }
@@ -574,6 +579,7 @@ impl ChartEngine {
             None => set(&o, "cursor", JsValue::NULL),
         }
         set(&o, "axisX", f64::from(l.axis_x));
+        set(&o, "plotX", f64::from(l.plot_x));
         let panes = Array::new();
         for (group, top, over) in l.panes {
             let p = obj();

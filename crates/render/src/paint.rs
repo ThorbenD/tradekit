@@ -130,14 +130,17 @@ impl Frame {
         }
     }
 
-    /// The price scale to the left: what was drawn left of `split` (the plot)
-    /// moves right by the scale's width, what was right of it (the scale) to the
-    /// left edge. A run clipped to one side moves with its clip; an unclipped
-    /// triangle by its middle, and one across the whole width stays.
-    pub fn swap_sides(&mut self, split: f32) {
+    /// Laid out as the plot (`plot` wide), the price axis (`axis` wide) and the other side's axis
+    /// after them, the frame goes on the page as the other axis, the plot and the price axis; or,
+    /// `axis_first`, as the price axis, the plot and the other axis. A run the whole width stays.
+    pub fn arrange_sides(&mut self, plot: f32, axis: f32, axis_first: bool) {
         let width = self.width;
-        let shift = move |lo: f32, hi: f32| if lo < 1.0 && hi > width - 1.0 { 0.0 } else if lo + hi < split * 2.0 { width - split } else { -split };
-        // A clip on one side: the shift for all it holds, the clip moved with it.
+        let other = width - plot - axis;
+        let (dp, da, d_o) = if axis_first { (axis, -plot, 0.0) } else { (other, other, -(plot + axis)) };
+        let shift = move |lo: f32, hi: f32| {
+            let mid = (lo + hi) / 2.0;
+            if lo < 1.0 && hi > width - 1.0 { 0.0 } else if mid < plot { dp } else if mid < plot + axis { da } else { d_o }
+        };
         let side = |clip: &mut Option<Rect>| {
             let r = clip.as_mut().filter(|r| r.x >= 1.0 || r.right() <= width - 1.0)?;
             let d = shift(r.x, r.right());
@@ -157,9 +160,9 @@ impl Frame {
         for t in &mut self.texts {
             t.x += side(&mut t.clip).unwrap_or_else(|| {
                 let d = shift(t.x, t.x);
-                // The canvas's edge cut a label half off the plot; now the scale would show the rest.
-                if d > 0.0 && t.clip.is_none() {
-                    t.clip = Some(Rect { x: width - split, y: 0.0, w: split, h: self.height });
+                // A label the plot's edge cut must not run on into an axis beside it now.
+                if t.x < plot && t.clip.is_none() {
+                    t.clip = Some(Rect { x: dp, y: 0.0, w: plot, h: self.height });
                 }
                 d
             });
@@ -506,7 +509,7 @@ mod tests {
         f.rect(70.0, 10.0, 20.0, 5.0, Color::rgba(0xffffffff));
         f.clip(None);
         f.rect(82.0, 20.0, 16.0, 5.0, Color::rgba(0xffffffff));
-        f.swap_sides(80.0);
+        f.arrange_sides(80.0, 20.0, true);
         let xs = |v: usize| f.positions[v * 2];
         assert_eq!((xs(0), xs(1)), (0.0, 100.0), "the full-width line stays");
         assert_eq!(xs(6), 90.0, "the plot's run moves by the scale's width");

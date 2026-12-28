@@ -415,7 +415,8 @@ button:has(> svg) > span, .venue-name, .sig-score .div { text-box: trim-both cap
   .dialog.picker input.q { flex: 1 1 auto; order: 0; }
 }
 @media (pointer: coarse) { .ind { min-height: 36px; } .ind .star { padding: 7px; } .ind .iadd { width: 32px; height: 28px; } .ind .inst { height: 24px; } }
-@media (max-width: 520px) { .ind .ishort, .ind .where { display: none; } .dialog > footer.ind-about { flex-basis: 62px; } }
+/* A phone: also a line's scale on a row of its own in the settings, past its name, value, colour and width. */
+@media (max-width: 520px) { .ind .ishort, .ind .where { display: none; } .dialog > footer.ind-about { flex-basis: 62px; } .dplot { flex-wrap: wrap; } .dplot > .dscale { margin-left: auto; } }
 .field { display: flex; align-items: center; gap: 4px; font-size: .625rem; color: var(--dim); }
 input.box { width: 56px; border: 1px solid var(--border); background: var(--surface-2); padding: 1px 4px; font-size: .6875rem; color: var(--text); }
 input.box.wide { width: 100%; }
@@ -722,7 +723,7 @@ input.box:focus { border-color: var(--primary); outline: 0; }
 .legend { position: absolute; top: 4px; left: 6px; z-index: 5; display: flex; flex-direction: column; align-items: flex-start; gap: 1px; max-width: calc(100% - 90px); pointer-events: none; font-size: .6875rem; }
 .legend .line { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 10px; padding: 0 3px; }
 .legend .title { font-weight: 700; color: var(--text); }
-.legend .ohlc { display: inline-flex; gap: 9px; }
+.legend .ohlc { display: inline-flex; flex-wrap: wrap; gap: 0 9px; min-width: 0; }
 .legend .ohlc i { margin-right: 3px; color: var(--dim); font-style: normal; }
 .layer { display: flex; align-items: center; gap: 6px; padding: 0 3px; pointer-events: auto; background: color-mix(in oklab, var(--surface) 72%, transparent); }
 /* A chart lighter or darker than the page (App sets these): its legends and pane buttons in the chart's colours, the shades mixed
@@ -1311,6 +1312,7 @@ table.venues tr.off td { color: var(--dim); }
 .dplot-name.indent { padding-left: 21px; }
 .dinput.dwidth { width: 74px; }
 .dinput.dpattern { width: 82px; }
+.dinput.dscale { width: 96px; }
 .dplot-name { white-space: nowrap; }
 .dnote.warn { color: var(--warn); }
 .dsubtabs { flex-shrink: 0; }

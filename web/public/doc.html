@@ -406,6 +406,7 @@ if islast {
     <div class="note">A colour as solid as can be is shaded lightly in <code>fill</code> and <code>background</code>, so the candles show through; give one an opacity of its own with <code>alpha()</code>. <code>plot(x, "X", color = na)</code> keeps a line's values, for a fill, without drawing it. Up to 64 lines, 16 fills, 16 marks and 4 backgrounds.</div>
 
     <p><code>plot(…, legend = false)</code> and <code>hline(…, legend = false)</code> keep a value out of the pane's legend and off the price scale. <code>table(place, size = small)</code> sets the table's text: <code>small normal large</code>.</p>
+    <p><code>plot(…, scale = left)</code> and <code>hline(…, scale = left)</code> give a line a range of its own on the pane's other axis, so two lines of very different size lie over one another; <code>scale = none</code> gives it a range of its own with no axis, <code>scale = right</code> (the default) the pane's own. The reader can change it in the settings.</p>
 
     <h2 id="shapes">Lines, labels and boxes</h2>
 <pre><code>state last = na
