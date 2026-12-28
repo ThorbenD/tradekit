@@ -467,8 +467,8 @@ const [messengerOpen, setMessengerOpen] = createSignal(false);
 function StatusBar() {
   return (
     <footer class="statusbar">
-      <a class="ver" href={`https://github.com/ThorbenD/tradoor/releases/tag/v${import.meta.env.VERSION}`} target="_blank" rel="noopener" data-tip="What's new in this release">
-        v{import.meta.env.VERSION}
+      <a class="ver" href={`https://github.com/ThorbenD/tradoor/releases/tag/${import.meta.env.VERSION}`} target="_blank" rel="noopener" data-tip="What's new in this release">
+        {import.meta.env.VERSION_SHOWN}
       </a>
       <span class="caps">{focusedPanel() ? panelTitle(focusedPanel()!) : tl('no panel focused')}</span>
       <For

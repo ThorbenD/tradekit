@@ -47,7 +47,7 @@ RUN cargo chef cook --release --locked --recipe-path recipe.json -p tradoor-serv
  && cargo chef cook --profile wasm --locked --target wasm32-unknown-unknown --recipe-path recipe.json -p tradoor-wasm
 COPY web/package.json web/deno.json web/deno.lock web/
 RUN cd web && deno install
-COPY Cargo.toml Cargo.lock ./
+COPY Cargo.toml Cargo.lock FORK_REVISION ./
 COPY crates crates
 COPY bins bins
 COPY migrations migrations

@@ -1,4 +1,4 @@
-/** The few Node calls web/compress.ts and web/script-versions.ts make at build, typed here rather than with the whole of @types/node. */
+/** The few Node calls web/compress.ts, web/script-versions.ts and web/release-version.ts make at build, typed here rather than with the whole of @types/node. */
 declare module 'node:zlib' {
   export const constants: { BROTLI_PARAM_QUALITY: number; BROTLI_PARAM_SIZE_HINT: number; BROTLI_MAX_QUALITY: number };
   export function brotliCompressSync(data: Uint8Array, options?: { params?: Record<number, number> }): Uint8Array;
@@ -11,4 +11,8 @@ declare module 'node:fs' {
   export function existsSync(path: string): boolean;
   export function readdirSync(path: string): string[];
   export function statSync(path: string): { isDirectory(): boolean };
+}
+
+declare module 'node:child_process' {
+  export function execFileSync(file: string, args: string[], options: { cwd: URL; encoding: 'utf8'; stdio: 'pipe' }): string;
 }
