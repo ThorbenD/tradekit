@@ -1,0 +1,65 @@
+// CVD Split: spot and perpetual cumulative volume delta
+// What the takers bought less what they sold, in dollars, added up bar by bar:
+// on Velo's five linear perpetuals and on its four spot markets, two lines in one
+// pane. Spot leading with price says the move is paid for; perpetuals leading
+// says it is leverage. Kept by the tradoor server a minute at a time from the
+// trades it already counts for the Flow panel, so the chart loads two answers,
+// not nine markets. There is no history before the server began keeping it: the
+// bars before are empty, not 0, and the start is named.
+pane own
+input binance = true "Binance USDT Perp"
+input bybit = true "Bybit USDT Perp"
+input okx = true "OKX USDT Swap"
+input deribit = true "Deribit USD Perp"
+input hyperliquid = true "Hyperliquid USD Perp"
+input sbinance = true "Binance USDT"
+input scoinbase = true "Coinbase USD"
+input sbybit = true "Bybit USDT"
+input sokx = true "OKX USDT"
+input reset = "Week" from "None", "Session", "Week" "Starts again" hint "Session: each UTC day. Week: each Monday, UTC."
+
+title("CVD Split · " + reset)
+
+// The markets ticked, as the server names them; a leading comma is read past.
+perps = "cvd@" + (binance ? ",binance-usdt" : "") + (bybit ? ",bybit-usdt" : "") + (okx ? ",okx-usdt" : "") + (deribit ? ",deribit-usd" : "") + (hyperliquid ? ",hyperliquid-usd" : "")
+spots = "cvd@" + (sbinance ? ",binance-spot" : "") + (scoinbase ? ",coinbase-spot" : "") + (sbybit ? ",bybit-spot" : "") + (sokx ? ",okx-spot" : "")
+perpDelta = volume(perps)
+spotDelta = volume(spots)
+
+fresh = reset == "Session" ? changed(dayofmonth) : reset == "Week" ? changed(week) : false
+// Each sum begins with the first bar the server kept, and again at each reset; a bar
+// without a figure (none of the markets traded) adds nothing.
+state perp = na
+state spot = na
+if fresh and not isna(perp) {
+  perp = 0
+}
+if fresh and not isna(spot) {
+  spot = 0
+}
+if not isna(perpDelta) {
+  perp = (isna(perp) ? 0 : perp) + perpDelta
+}
+if not isna(spotDelta) {
+  spot = (isna(spot) ? 0 : spot) + spotDelta
+}
+
+// A bar where one of the markets that list the coin had no figure is drawn faint.
+plot(perp, "Perp CVD", open(perps) < high(perps) ? alpha(#f0b90b, 0.35) : #f0b90b)
+plot(spot, "Spot CVD", open(spots) < high(spots) ? alpha(#26a69a, 0.35) : #26a69a, scale = left)
+
+// The record's start, named where it is: only where the chart reaches back before it.
+fn two(n) {
+  return n < 10 ? "0" + str(n) : str(n)
+}
+state began = na
+state beganAt = na
+state beganLabel = ""
+if isna(began) and (not isna(perp) or not isna(spot)) {
+  began = bar
+  beganAt = isna(perp) ? spot : perp
+  beganLabel = "since " + str(year) + "-" + two(monthofyear) + "-" + two(dayofmonth)
+}
+if islast and not isna(began) and began > 0 {
+  label(began, beganAt, beganLabel, color = na, textcolor = #9598a1, place = left, size = 1, box = false)
+}

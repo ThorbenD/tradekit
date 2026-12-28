@@ -9,8 +9,7 @@
  * switches belong to the whole workspace, so a board only takes its link to
  * BTC while nothing else follows it, and never changes the sync.
  *
- * Indicators that do not exist yet (CVD split, DVOL and basis, HTF levels,
- * the state strip) are left out, not shown empty; see
+ * Indicators that do not exist yet (DVOL and basis) are left out, not shown empty; see
  * .claude/docs/specs/2026-12-27-market-boards-design.md.
  */
 import { DEFAULT_MARKET } from '../lib/markets';
@@ -38,6 +37,9 @@ const FUNDING_8H_AVG = 'fx-tradoor.velofunding:1:1:1:1:1:1:1:1:1:1';
 const FUNDING = 'fx-tradoor.velofunding';
 const PREMIUM = 'fx-tradoor.velopremium';
 const LIQUIDATIONS = 'fx-tradoor.veloliquidations';
+/** Spot and perpetual CVD: the Swing board's from each Monday, the Day board's from each UTC day (its tenth setting, Session). */
+const CVD_SWING = 'fx-tradoor.cvdsplit';
+const CVD_DAY = 'fx-tradoor.cvdsplit:1:1:1:1:1:1:1:1:1:1';
 const WAVETREND = 'fx-tradoor.wavetrendmtf';
 const SUPERTREND = 'supertrend:10:3';
 const MACD = 'macd:12:26:9';
@@ -54,9 +56,9 @@ const EMA200 = 'ema:200';
 /** Week and month (bits 2 and 4) with last of each: the day, quarter and year crowd a daily chart's scale. */
 const VWAP_LEVELS = 'vwaplevels:6';
 
-/** Folded on a phone (pane groups: scripts are fx0, fx1… in the order they stand, those on price counted too, so these come last). Swing: WaveTrend; Day: premium, liquidations, WaveTrend. */
-const SWING_PHONE = 'fx1';
-const DAY_PHONE = 'fx1,fx2,fx3';
+/** Folded on a phone (pane groups: scripts are fx0, fx1… in the order they stand, those on price counted too, so these come last). Open: CVD (fx0) and open interest; the rest folded. */
+const SWING_PHONE = 'fx1,fx2';
+const DAY_PHONE = 'fx1,fx2,fx3,fx4';
 
 const split = (dir: 'row' | 'column', sizes: number[], children: LayoutNode[]): LayoutNode => ({ kind: 'split', id: uid('split'), dir, sizes, children });
 const cell = (p: Panel): LayoutNode => ({ kind: 'tabs', id: uid('tabs'), panels: [p.id], active: p.id });
@@ -73,11 +75,11 @@ export const BOARDS: readonly Board[] = [
     name: 'Swing BTC',
     note: 'The day over open interest, funding and WaveTrend, with its levels and liquidation zones; four hours beside it with premium, liquidations and RSI',
     build: () => {
-      const daily = chart('1d', [EMA200, VWAP_LEVELS, 'vpvr:800:70:24', 'liqmap:5', OI, FUNDING_8H_AVG, WAVETREND, HTF_SWING, STATE_SWING], { legendShut: false, phoneFold: SWING_PHONE, paneWeights: 'price:4,oi:1,fx0:0.8,fx1:1' });
+      const daily = chart('1d', [EMA200, VWAP_LEVELS, 'vpvr:800:70:24', 'liqmap:5', OI, CVD_SWING, FUNDING_8H_AVG, WAVETREND, HTF_SWING, STATE_SWING], { legendShut: false, phoneFold: SWING_PHONE, paneWeights: 'price:4,oi:1,fx0:1.1,fx1:0.8,fx2:1' });
       const four = chart('4h', [EMA200, SUPERTREND, PREMIUM, LIQUIDATIONS, WAVETREND, 'rsi:14', MACD], { hidden: `ribbon,liquidations,${MACD}`, paneWeights: 'price:3,fx0:0.8,fx1:0.8,fx2:1,pct:0.7,macd:0.7' });
       return { root: split('row', [0.62, 0.38], [cell(daily), cell(four)]), panels: byId(daily, four) };
     },
-    // Open: open interest and funding (CVD joins them once it exists); WaveTrend folded.
+    // Open: CVD and open interest; funding and WaveTrend folded.
     phone: { fold: SWING_PHONE },
   },
   {
@@ -85,12 +87,12 @@ export const BOARDS: readonly Board[] = [
     name: 'Day BTC',
     note: 'Fifteen minutes on the order book heatmap, sessions and their profiles, over open interest, funding, premium, liquidations and WaveTrend; a five-minute footprint and the hour beside it',
     build: () => {
-      const main = chart('15m', [SVP_DAY, 'vwap:0:0', 'liqmap:1', OI, FUNDING, PREMIUM, LIQUIDATIONS, WAVETREND, HTF_DAY, STATE_DAY], { phoneFold: DAY_PHONE, paneWeights: 'price:5,oi:1,fx0:0.7,fx1:0.7,fx2:0.8,fx3:1' });
+      const main = chart('15m', [SVP_DAY, 'vwap:0:0', 'liqmap:1', OI, CVD_DAY, FUNDING, PREMIUM, LIQUIDATIONS, WAVETREND, HTF_DAY, STATE_DAY], { phoneFold: DAY_PHONE, paneWeights: 'price:5,oi:1,fx0:1.1,fx1:0.7,fx2:0.7,fx3:0.8,fx4:1' });
       const footprint = chart('5m', [], { footprint: true, footprintProfile: true, footprintValueArea: true });
       const hour = chart('1h', [EMA200, SUPERTREND, WAVETREND], { paneWeights: 'price:3,fx0:1' });
       return { root: split('row', [0.58, 0.42], [cell(main), split('column', [0.6, 0.4], [cell(footprint), cell(hour)])]), panels: byId(main, footprint, hour) };
     },
-    // Open: open interest and funding; premium, liquidations and WaveTrend folded.
+    // Open: CVD and open interest; funding, premium, liquidations and WaveTrend folded.
     phone: { fold: DAY_PHONE },
   },
 ];

@@ -111,3 +111,14 @@ Deno.test('premium per venue: close is the last step, volume the average, open t
   assertEquals(high, [NaN_, 8, 8], 'high: the venues that list the coin, the most counted in a step');
   assertEquals(fold('funding', { ...got, time: [M], avg: [1], close: [2], venues: [3] }, [M, 2 * M])[3], [2, NaN_], 'no carrying over: a quiet bar is empty');
 });
+
+Deno.test('cvd names the markets whose taker delta it adds up, and is NaN before it is kept', () => {
+  assertEquals(readServed('cvd:BTC@binance-usdt,okx-spot'), { kind: 'cvd', coin: 'BTC', venues: ['binance-usdt', 'okx-spot'] });
+  assertEquals([readServed('cvd'), readServed('cvd@'), readServed('cvd@binance-spot~avg')], [null, null, null]);
+  assertEquals([isServed('cvd@,binance-spot'), isServed('lighter-perp'), isServed('coinbase-spot:BTC@USD')], [true, false, false]);
+  const got = { since: M, time: [M, 2 * M, 3 * M], delta: [5, -2, 4], venues: [4, 4, 3] };
+  const cols = fold('cvd', got, [0, M, 3 * M]);
+  assertEquals(cols[4], [NaN_, 3, 4], 'a bar before the recording start is not zero; the bar’s delta summed');
+  assertEquals(cols[3], [NaN_, 3, 4]);
+  assertEquals(cols[0], [NaN_, 4, 3], 'open is the fewest markets counted');
+});

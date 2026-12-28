@@ -128,3 +128,19 @@ Deno.test('Velo view says a chart is full only when one of its panes was left ou
   assertEquals(veloLeftOut(six), false, 'all of them in: nothing to say');
   assertEquals(veloLeftOut(Array.from({ length: 10 }, (_, i) => `ema:${i + 2}`).join(',')), true);
 });
+
+Deno.test('on a phone a board’s main chart leaves CVD and open interest open and folds every other pane', () => {
+  for (const b of BOARDS) {
+    const main = chartsOf(b.id)[0]!;
+    // Pane groups as the chart names them: fx0, fx1… by the scripts' place, those on price counted too.
+    const scripts = studies(main).filter((s) => s.startsWith('fx-'));
+    const group = new Map(scripts.map((s, i) => [s.split(':')[0]!, `fx${i}`]));
+    const folded = new Set(main.phoneFold!.split(','));
+    assert(!folded.has(group.get('fx-tradoor.cvdsplit')!) && !folded.has('oi'), `${b.id}: CVD and OI open`);
+    const panes = scripts.filter((s) => !['fx-tradoor.htflevels', 'fx-tradoor.marketstate', 'fx-tradoor.cvdsplit'].includes(s.split(':')[0]!));
+    for (const s of panes) assert(folded.has(group.get(s.split(':')[0]!)!), `${b.id}: ${s} folded`);
+  }
+  const day = chartsOf('day-btc')[0]!;
+  assert(studies(day).includes('fx-tradoor.cvdsplit:1:1:1:1:1:1:1:1:1:1'), 'the Day board’s CVD from each UTC day');
+  assert(studies(chartsOf('swing-btc')[0]!).includes('fx-tradoor.cvdsplit'), 'the Swing board’s from each week');
+});

@@ -68,6 +68,7 @@ fn source(name: &str) -> &'static str {
         "keylevels" => include_str!("../sources/keylevels.frost"),
         "htflevels" => include_str!("../sources/htflevels.frost"),
         "marketstate" => include_str!("../sources/marketstate.frost"),
+        "cvdsplit" => include_str!("../sources/cvdsplit.frost"),
         "ribbon" => include_str!("../sources/ribbon.frost"),
         "ema200" => include_str!("../sources/ema200.frost"),
         "volume" => include_str!("../sources/volume.frost"),
@@ -882,6 +883,47 @@ fn velo_volume_draws_perp_and_spot_as_two_series() {
     assert_eq!(coins.title.as_deref(), Some("Velo · Aggregated Volume · Coin"));
 }
 
+const CVD_PERPS: &str = "cvd@,binance-usdt,bybit-usdt,okx-usdt,deribit-usd,hyperliquid-usd";
+const CVD_SPOTS: &str = "cvd@,binance-spot,coinbase-spot,bybit-spot,okx-spot";
+
+#[test]
+fn cvdsplit_wants_two_served_names() {
+    let k = columns(&shaped(&[100.0; 48]));
+    let bare = Bars { time: &k.time, open: &k.open, high: &k.high, low: &k.low, close: &k.close, volume: &k.volume, buy: &[], others: &[] };
+    let out = run(source("cvdsplit"), &[], &bare, 2).unwrap();
+    assert_eq!(out.wanted, [CVD_PERPS, CVD_SPOTS]);
+    assert_eq!(check(source("cvdsplit")).unwrap().scales, [(1, 1)], "spot on the left, perpetuals on the right");
+}
+
+#[test]
+fn bars_before_recording_are_na_not_zero() {
+    // 48 hourly bars from a UTC midnight: the server's record begins at bar 10, a delta of 1 a bar on the perps, -2 on spot.
+    let c = shaped(&[100.0; 48]);
+    let k = columns(&c);
+    let bare = Bars { time: &k.time, open: &k.open, high: &k.high, low: &k.low, close: &k.close, volume: &k.volume, buy: &[], others: &[] };
+    let given = |m: &str| {
+        let v: Vec<f64> = (0..48).map(|i| if i < 10 { f64::NAN } else if m.contains("spot") { -2.0 } else { 1.0 }).collect();
+        [v.clone(), v.clone(), v.clone(), v.clone(), v, vec![f64::NAN; 48]]
+    };
+    // Reset None: one sum from the record's start.
+    let mut none = vec![1.0; 9];
+    none.push(0.0);
+    let out = run_given("cvdsplit", &none, &bare, given);
+    let perp = line(&out, "Perp CVD");
+    assert!(perp[..10].iter().all(|v| v.is_nan()), "before the record: no figure, not 0");
+    assert_eq!((perp[10], perp[11], perp[47]), (1.0, 2.0, 38.0));
+    assert_eq!(line(&out, "Spot CVD")[47], -76.0);
+    // Reset per session (UTC day): the second day starts from its own first bar.
+    let mut session = vec![1.0; 9];
+    session.push(1.0);
+    let day = run_given("cvdsplit", &session, &bare, given);
+    let day0 = (c[0].open_time / 86_400_000 + 1) * 86_400_000;
+    let first = c.iter().position(|b| b.open_time >= day0).unwrap();
+    assert_eq!(line(&day, "Perp CVD")[first], 1.0, "a new day starts again");
+    let since = out.labels.iter().find(|l| l.text.starts_with("since ")).expect("the record's start named");
+    assert_eq!((since.x, since.y), (10.0, 1.0), "where the line begins, on its first figure");
+}
+
 #[test]
 fn velo_volume_overlays_its_two_lines_on_two_scales() {
     // As on Velo: perpetuals in yellow on the pane's own right scale, spot in grey on the left.
@@ -1445,6 +1487,30 @@ fn driver_unknown_without_served_data_and_leverage_led_when_oi_rises() {
     assert!(details[3].starts_with("OI +"), "{details:?}");
 }
 
+/// The strip's Driver word over a rise, with open interest and spot and perpetual CVD per bar as given.
+fn driver_with(oi_step: f64, perp: f64, spot: f64) -> String {
+    let rising: Vec<f64> = (0..400).map(|i| 100.0 + i as f64 * 0.1).collect();
+    let c = shaped(&rising);
+    let n = c.len();
+    let oi: Vec<f64> = (0..n).map(|i| 1000.0 * (1.0 + oi_step * i as f64)).collect();
+    let (p, sp, nan) = (vec![perp; n], vec![spot; n], vec![f64::NAN; n]);
+    let oi_name = format!("oi@{VENUES}");
+    let served = [
+        Other { market: &oi_name, open: &oi, high: &oi, low: &oi, close: &oi, volume: &nan, buy: &nan },
+        Other { market: CVD_PERPS, open: &nan, high: &nan, low: &p, close: &p, volume: &p, buy: &nan },
+        Other { market: CVD_SPOTS, open: &nan, high: &nan, low: &sp, close: &sp, volume: &sp, buy: &nan },
+    ];
+    state_words(&c, &SWING, &served).0[3].clone()
+}
+
+#[test]
+fn driver_spot_led_when_spot_cvd_leads_with_price() {
+    assert!(driver_with(0.0, 1_000.0, 5_000.0).starts_with("Spot-led"), "spot buying with the rise, more than the perps");
+    assert!(driver_with(0.0, 1_000.0, -5_000.0).starts_with("Mixed"), "spot selling into a rise does not lead it");
+    assert!(driver_with(0.01, 9_000.0, 1_000.0).starts_with("Leverage-led"), "open interest up and the perps ahead");
+    assert!(driver_with(0.01, 1_000.0, 9_000.0).starts_with("Spot-led"), "open interest up, but spot ahead");
+}
+
 #[test]
 fn marketstate_wants_only_what_the_boards_panes_read() {
     let k = columns(&candles());
@@ -1453,13 +1519,14 @@ fn marketstate_wants_only_what_the_boards_panes_read() {
     let mut day = wanted(source("marketstate"), &[]);
     day.sort();
     // The Day board's panes: funding 1h close OI-weighted, premium % average; open interest as the pane's own feed shares it.
-    let mut panes = [wanted(source("velofunding"), &[]), wanted(source("velopremium"), &[]), vec![format!("oi@{VENUES}")]].concat();
+    // And spot and perpetual CVD under the CVD Split pane's names.
+    let mut panes = [wanted(source("velofunding"), &[]), wanted(source("velopremium"), &[]), vec![format!("oi@{VENUES}")], wanted(source("cvdsplit"), &[])].concat();
     panes.sort();
     assert_eq!(day, panes);
     // The Swing board's daily chart has no premium pane: none read; funding under the 8 h average pane's name.
     let mut swing = wanted(source("marketstate"), &SWING);
     swing.sort();
-    let mut swing_panes = [wanted(source("velofunding"), &[1.0; 10]), vec![format!("oi@{VENUES}")]].concat();
+    let mut swing_panes = [wanted(source("velofunding"), &[1.0; 10]), vec![format!("oi@{VENUES}")], wanted(source("cvdsplit"), &[])].concat();
     swing_panes.sort();
     assert_eq!(swing, swing_panes);
 }

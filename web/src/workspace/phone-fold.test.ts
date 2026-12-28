@@ -21,10 +21,10 @@ Deno.test('without a phone fold the phone follows the layout', () => {
   assertEquals(phoneFold('desk-none', 'chart-none'), null);
 });
 
-Deno.test('a board folds on the phone all but open interest and funding', () => {
+Deno.test('a board folds on the phone all but CVD and open interest', () => {
   const day = BOARDS.find((b) => b.id === 'day-btc')!;
   const swing = BOARDS.find((b) => b.id === 'swing-btc')!;
-  assertEquals([day.phone.fold, swing.phone.fold], ['fx1,fx2,fx3', 'fx1']);
+  assertEquals([day.phone.fold, swing.phone.fold], ['fx1,fx2,fx3,fx4', 'fx1,fx2']);
 });
 
 Deno.test('the phone fold travels with the board: opened on one device, a phone without a pref of its own folds', () => {
@@ -34,8 +34,8 @@ Deno.test('the phone fold travels with the board: opened on one device, a phone 
   // As another device reads the synced document: no pref of its own there.
   const synced = validate(JSON.parse(JSON.stringify(doc)))!;
   const main = synced.desktops.find((d) => d.id === got.desktop)!.panels![got.main] as ChartPanelState;
-  assertEquals(main.phoneFold, 'fx1,fx2,fx3', 'the board default is part of the layout');
-  assertEquals(foldedOnPhone(null, main), 'fx1,fx2,fx3', 'no pref: the board default, so the heatmap is off too');
+  assertEquals(main.phoneFold, 'fx1,fx2,fx3,fx4', 'the board default is part of the layout');
+  assertEquals(foldedOnPhone(null, main), 'fx1,fx2,fx3,fx4', 'no pref: the board default, so the heatmap is off too');
   assertEquals(foldedOnPhone('fx2', main), 'fx2', 'the phone’s own taps win');
   assertEquals(foldedOnPhone(null, { phoneFold: undefined }), null, 'a chart that is no board’s follows the layout');
 });

@@ -30,14 +30,20 @@
  *   missing) and not one where a venue never had the coin. A bar without a
  *   figure is NaN: nothing is carried over.
  *
+ * - `cvd`, with the markets after an `@` (ids as bins/server/src/cvd.rs names them):
+ *   the takers' buys less sells in dollars on them, summed: the volume, low and
+ *   close, the bar's delta (a script adds them up). Open and high count markets as
+ *   volume's do; a bar before the server began keeping it, or where none of them
+ *   traded, is NaN.
+ *
  * Bars a day or longer are read in days, which reach back as far as the
  * server keeps.
  */
 import { coinOf, oiHeld } from './open-interest';
 
-export type ServedKind = 'oi' | 'funding' | 'liquidations' | 'liquidations-usd' | 'longshort' | 'longshort-binance' | 'longshort-bybit' | 'longshort-okx' | 'volume' | 'volume-usd' | 'premium' | 'premium-usd';
+export type ServedKind = 'oi' | 'funding' | 'liquidations' | 'liquidations-usd' | 'longshort' | 'longshort-binance' | 'longshort-bybit' | 'longshort-okx' | 'volume' | 'volume-usd' | 'premium' | 'premium-usd' | 'cvd';
 
-const NAME = /^(oi|funding|liquidations|liquidations-usd|longshort(?:-binance|-bybit|-okx)?|volume|volume-usd|premium|premium-usd)(?::([A-Z0-9]+))?(?:@([a-z,-]+))?(?:~(avg|oi))?$/;
+const NAME = /^(oi|funding|liquidations|liquidations-usd|longshort(?:-binance|-bybit|-okx)?|volume|volume-usd|premium|premium-usd|cvd)(?::([A-Z0-9]+))?(?:@([a-z,-]+))?(?:~(avg|oi))?$/;
 const MARKET_ID = /^[a-z]+-[a-z]+$/;
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
@@ -68,9 +74,10 @@ export function readServed(name: string): { kind: ServedKind; coin: string | nul
 }
 
 /** Whether a script's name is one the server keeps, rather than an exchange's market. */
-export const isServed = (name: string): boolean => /^(oi|funding|liq|longshort|volume|premium)/.test(name);
+export const isServed = (name: string): boolean => /^(oi|funding|liq|longshort|volume|premium|cvd)/.test(name);
 
-const isVolume = (kind: ServedKind) => kind.startsWith('volume');
+/** Volume's steps, and CVD's: the same, summed. */
+const isVolume = (kind: ServedKind) => /^(vo|cv)/.test(kind);
 const isPremium = (kind: ServedKind) => kind.startsWith('premium');
 
 /** Steps as long as a bar up to an hour, days for bars of a day or more; the long/short ratio is kept in fives. */
@@ -109,7 +116,7 @@ export function stepsOf(kind: ServedKind, got: Record<string, (number | null)[] 
     return { time, cols: [count, close, close, close, avg, none], since: (got.since as number | null) ?? Infinity, perVenue: true, counted: true };
   }
   if (isVolume(kind)) {
-    const v = col(kind === 'volume' ? 'base' : 'quote');
+    const v = col(kind === 'cvd' ? 'delta' : kind === 'volume' ? 'base' : 'quote');
     return { time, cols: [col('venues'), v, v, v, v, none], since: (got.since as number | null) ?? Infinity, counted: true };
   }
   if (kind.startsWith('longshort')) {
@@ -246,7 +253,7 @@ export class Served {
       return take();
     }
     const perVenue = this.venues.length > 0;
-    const path = isPremium(this.kind) ? 'premium' : this.kind === 'funding' ? (perVenue ? 'funding-venues' : 'funding') : this.kind === 'oi' ? 'open-interest' : this.kind.startsWith('longshort') ? 'long-short' : isVolume(this.kind) ? 'volume' : 'liquidation-history';
+    const path = isPremium(this.kind) ? 'premium' : this.kind === 'funding' ? (perVenue ? 'funding-venues' : 'funding') : this.kind === 'oi' ? 'open-interest' : this.kind.startsWith('longshort') ? 'long-short' : isVolume(this.kind) ? this.kind.slice(0, 6) /* volume, or cvd */ : 'liquidation-history';
     const markets = (perVenue ? `&venues=${this.venues.join(',')}` : '') + (this.agg ? `&agg=${this.agg}` : '') + (this.kind === 'premium-usd' ? '&measure=usd' : '');
     const load = async (since: number, tail: boolean) => {
       const req = ++this.request;

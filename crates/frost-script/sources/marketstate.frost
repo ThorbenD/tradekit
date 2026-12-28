@@ -111,7 +111,19 @@ oiMove = (oi / oi[windowBars] - 1) * 100
 fundRank = percentrank(funding, fundBars)
 crowdLong = fundRank >= 100 - fundPct or premium > premLimit
 crowdShort = fundRank <= fundPct or premium < -premLimit
-driver = isna(oiMove) ? na : oiMove >= oiRise ? 2 : 0
+// Spot and perpetual taker delta over the window, read as the board's CVD Split pane reads them. Without
+// a CVD figure in the window (a coin or a time the server did not keep), the Driver goes by open interest alone.
+perpDelta = volume("cvd@,binance-usdt,bybit-usdt,okx-usdt,deribit-usd,hyperliquid-usd")
+spotDelta = volume("cvd@,binance-spot,coinbase-spot,bybit-spot,okx-spot")
+cvdKept = sum(isna(perpDelta) or isna(spotDelta) ? 0 : 1, windowBars) > 0
+dPerp = sum(nz(perpDelta), windowBars)
+dSpot = sum(nz(spotDelta), windowBars)
+dPrice = close - close[windowBars]
+withPrice = dPrice != 0 and dSpot * dPrice > 0
+oiRose = not isna(oiMove) and oiMove >= oiRise
+spotLed = cvdKept and withPrice and abs(dSpot) >= abs(dPerp)
+leverageLed = oiRose and (not cvdKept or abs(dPerp) > abs(dSpot))
+driver = isna(oiMove) and not cvdKept ? na : spotLed ? 1 : leverageLed ? 2 : 0
 
 // ---- The words, once a bar.
 regimeWord = isna(regime) ? "—" : (regime > 0 ? "Trend ↑" : regime < 0 ? "Trend ↓" : "Range") + (squeeze ? " · Squeeze" : "")
@@ -121,7 +133,7 @@ zoneInk = isna(zone) ? quiet : zone > 0 ? ok : zone < 0 ? bad : quiet
 fresh = not isna(dotAge) and dotAge <= wtFresh
 timingWord = fresh ? (dotSide > 0 ? "WT long " : "WT short ") + str(dotAge) + (dotAge == 1 ? " bar" : " bars") : "—"
 timingInk = fresh ? (dotSide > 0 ? ok : bad) : quiet
-driverWord = isna(driver) ? "—" : (driver == 2 ? "Leverage-led" : "Mixed") + (crowdLong ? " · Crowded long" : crowdShort ? " · Crowded short" : "")
+driverWord = isna(driver) ? "—" : (driver == 1 ? "Spot-led" : driver == 2 ? "Leverage-led" : "Mixed") + (crowdLong ? " · Crowded long" : crowdShort ? " · Crowded short" : "")
 driverInk = isna(driver) ? quiet : crowdLong ? bad : crowdShort ? ok : quiet
 
 atrPct = atr(14) / close * 100
