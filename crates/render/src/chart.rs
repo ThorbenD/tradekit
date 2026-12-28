@@ -3100,8 +3100,10 @@ impl Chart {
             let (row_h, margin) = (size * 1.6, 8.0);
             let (tw, th) = (widths.iter().sum::<f32>(), rows as f32 * row_h);
             let plot = pane.plot;
+            // Bottom left of the price pane is the mark's: the table stands to its right.
+            let mark = mark_at(plot, self.table_top().unwrap_or(plot.bottom())).filter(|_| down == 2 && plot == self.panes[0].plot).map_or(0.0, |_| 12.0 + MARK - margin + 6.0);
             let left = match across {
-                0 => plot.x + margin,
+                0 => plot.x + margin + mark,
                 1 => plot.x + (plot.w - tw) / 2.0,
                 _ => plot.right() - tw - margin,
             };
@@ -7388,6 +7390,18 @@ mod tests {
         let said: Vec<f32> = frame.texts.iter().filter(|t| t.text == "Hi").map(|t| t.y).collect();
         let own = c.panes.iter().find(|p| p.group == Group::Formula(0)).expect("its own pane");
         assert!(said.len() == 1 && said[0] < own.plot.y, "once, over the candles: {said:?}");
+    }
+
+    #[test]
+    fn a_price_table_bottom_left_stands_clear_of_the_mark() {
+        let mut c = chart();
+        c.set_formula("fx-t", "T", "pane\t0\nprice-table\t2\t0\ncell\t0\t0\t0\t0\tHi\n", &[], false);
+        let x = |c: &mut Chart| c.render(1_800_000_000_000).texts.iter().find(|t| t.text == "Hi").map(|t| t.x).expect("drawn");
+        let price = c.panes[0].plot;
+        assert!(x(&mut c) > price.x + 12.0 + MARK, "right of the mark");
+        // Elsewhere the mark is not in the way: the corner as it was.
+        c.set_formula("fx-t", "T", "pane\t0\nprice-table\t0\t0\ncell\t0\t0\t0\t0\tHi\n", &[], false);
+        assert!(x(&mut c) < price.x + 20.0, "top left keeps its place");
     }
 
     #[test]
