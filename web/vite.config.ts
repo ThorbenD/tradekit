@@ -1,9 +1,9 @@
-import { readFileSync } from 'node:fs';
 import { defineConfig } from 'vite';
 import solid from 'vite-plugin-solid';
 import { compress } from './compress.ts';
 import { hoverOnly } from './hover-only.ts';
 import { preload } from './preload.ts';
+import { releaseVersionDefines } from './release-version.ts';
 import { scriptVersions } from './script-versions.ts';
 import { LEARN, site } from './site.ts';
 
@@ -13,12 +13,8 @@ declare const process: { env: Record<string, string | undefined> };
  *  /data on its own origin, exactly as it will behind nginx in production. */
 const server = process.env.TRADOOR_API ?? 'http://127.0.0.1:8080';
 
-/** The release, from the workspace's Cargo.toml: shown in the status bar. */
-const version = /^version = "(.+)"$/m.exec(new TextDecoder().decode(readFileSync('../Cargo.toml')))?.[1] ?? '';
-
 export default defineConfig({
-  define: { 'import.meta.env.VERSION': JSON.stringify(version) },
-  plugins: [solid(), site(), preload(), compress(), scriptVersions()],
+  plugins: [solid(), site(), preload(), compress(), scriptVersions(), releaseVersionDefines()],
   // Typed by hand in hover-only.ts (postcss is Vite's, not ours): the same plugin shape PostCSS takes.
   css: { postcss: { plugins: [hoverOnly() as never] } },
   server: {
