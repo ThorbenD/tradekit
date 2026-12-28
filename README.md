@@ -723,10 +723,11 @@ If you do not agree with this, do not use Tradoor Terminal to trade.
 
 ## License
 
-Tradoor Terminal is under the [GNU Affero General Public License, version 3](LICENSE) (AGPL-3.0), with one added term: keep the credit. Open source does not mean free of conditions: the code is copyrighted, and whoever breaks these terms loses the right to use it.
+Tradoor Terminal is under the [GNU Affero General Public License, version 3](LICENSE) (AGPL-3.0), with two added terms: keep the credit, and use your own name and logo. Open source does not mean free of conditions: the code is copyrighted, and whoever breaks these terms loses the right to use it.
 
 - **You may make your own version**, on one condition: everyone who gets it, buys it or uses it over a network can have its complete source under the AGPL-3.0.
 - **Credit Tradoor Terminal.** Every version you share or host keeps this line, in its README and in its interface: "Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor".
+- **Give your version its own name and logo.** "Tradoor Terminal", "tradoor" and the owl are not part of the license, and a changed version may not pass for the original. The only official site is [tradoorterminal.com](https://tradoorterminal.com/).
 - **Closed or private versions need permission.** To sell, hand out or host a changed version without its source, ask the owner first. The [Business License](LICENSING.md#business-license) is there for that, through [GitHub Sponsors](https://github.com/sponsors/rsalianto).
 
 Two things the license does not require, and the owner asks of you:
@@ -734,6 +735,6 @@ Two things the license does not require, and the owner asks of you:
 - **Leave the exchange referral links and partner codes as they are.** They cost your users nothing extra, and they are part of what pays for tradoor's servers and development. Swapping them for your own takes that income from the project you are building on.
 - **Talk to the owner before you sell a version**, also when its source is open.
 
-What is allowed and what is not, case by case: [LICENSING.md](LICENSING.md). For AI agents and coding assistants: [AGENTS.md](AGENTS.md).
+What is allowed and what is not, case by case: [LICENSING.md](LICENSING.md). Sending a change: [CONTRIBUTING.md](CONTRIBUTING.md). For AI agents and coding assistants: [AGENTS.md](AGENTS.md).
 
 Copyright © 2026 rsalianto.
