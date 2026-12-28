@@ -20,6 +20,8 @@ type Own = Pick<WorkspaceDoc, 'root' | 'panels' | 'theme'>;
 const own = (d: Own): Own => ({ root: d.root, panels: d.panels, theme: d.theme });
 const holds = (d: Desktop): d is Desktop & Own => !!(d.root && d.panels && d.theme);
 const bare = (d: Desktop): Desktop => ({ id: d.id, name: d.name, savedAt: d.savedAt });
+/** A merged desktop neither copy holds a layout of is left out: it would open as the first one. */
+const kept = (d: Desktop, i: number): boolean => i === 0 || holds(d);
 
 /** The page's document as stored: the desktop on screen back in its entry. */
 export function pack(doc: WorkspaceDoc, active: string): WorkspaceDoc {
@@ -27,9 +29,10 @@ export function pack(doc: WorkspaceDoc, active: string): WorkspaceDoc {
   return { ...doc, desktops, ...own(desktops[0] as Desktop & Own) };
 }
 
-/** A stored document opened on `wanted`, or on its first desktop when that is gone. */
+/** A stored document opened on `wanted`, or on its first desktop when that is gone or holds no layout. */
 export function unpack(doc: WorkspaceDoc, wanted: string | null): { doc: WorkspaceDoc; active: string } {
-  const on = doc.desktops.find((d) => d.id === wanted) ?? doc.desktops[0]!;
+  // A desktop without its layout would show the first one's under its own name.
+  const on = doc.desktops.find((d, i) => d.id === wanted && (i === 0 || holds(d))) ?? doc.desktops[0]!;
   return { doc: { ...doc, ...own(holds(on) ? on : doc), desktops: doc.desktops.map((d) => (d === on ? bare(d) : d)) }, active: on.id };
 }
 
@@ -44,7 +47,7 @@ export function merge(a: WorkspaceDoc, b: WorkspaceDoc): WorkspaceDoc {
   const desktops = list.map((d) => {
     const o = other.find((x) => x.id === d.id);
     return o && o.savedAt > d.savedAt && holds(o) ? { ...d, savedAt: o.savedAt, ...own(o) } : d;
-  });
+  }).filter(kept);
   return { ...newer, savedAt: Math.max(a.savedAt, b.savedAt), desktopsAt: Math.max(a.desktopsAt, b.desktopsAt), desktops, ...own(desktops[0] as Desktop & Own) };
 }
 
@@ -99,7 +102,7 @@ export function merge3(ours: WorkspaceDoc, theirs: WorkspaceDoc, base: Workspace
       Object.keys(from.panels).map((id) => [id, pick(od.panels[id] ?? td.panels[id]!, td.panels[id] ?? od.panels[id]!, bb?.panels[id], dNewer)]),
     );
     return { id: d.id, name: d.name, savedAt: Math.max(od.savedAt, td.savedAt), root, panels, theme: pick(od.theme, td.theme, bb?.theme, dNewer) };
-  });
+  }).filter(kept);
   return { ...(out as unknown as WorkspaceDoc), savedAt: Math.max(ours.savedAt, theirs.savedAt), desktopsAt: Math.max(ours.desktopsAt, theirs.desktopsAt), desktops, ...own(desktops[0] as Desktop & Own) };
 }
 
