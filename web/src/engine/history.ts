@@ -199,6 +199,8 @@ export interface CandleSeries {
   readonly exhausted: boolean;
   readonly interval: string;
   readonly source: SeriesSource;
+  /** The most bars `ensure` was asked for: how far back the history is loading. None where it does not say. */
+  readonly aim?: number;
   subscribe(listener: () => void): () => void;
   ensure(bars: number): Promise<void>;
   older(): Promise<boolean>;
@@ -227,6 +229,7 @@ const registry = new Map<string, Series>();
 export class Series {
   cols: Cols = emptyCols();
   exhausted = false;
+  aim = 0;
   private readonly listeners = new Set<() => void>();
   private chain: Promise<unknown> = Promise.resolve();
   private tailAt = 0;
@@ -272,6 +275,7 @@ export class Series {
    * behind it. Waiting for all of it means waiting for every page in turn.
    */
   ensure(bars: number): Promise<void> {
+    this.aim = Math.max(this.aim, bars);
     const first = Math.min(bars, FIRST_BARS);
     const ready = this.run(async () => {
       const held = this.cols.time.length > 0;
