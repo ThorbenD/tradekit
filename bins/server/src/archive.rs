@@ -10,6 +10,9 @@ use std::path::{Path, PathBuf};
 
 use tradoor_codec::Series;
 
+mod cvd;
+pub(crate) use cvd::close_cvd;
+
 pub const MINUTE: i64 = 60_000;
 pub const HOUR: i64 = 3_600_000;
 pub const DAY: i64 = 86_400_000;
@@ -46,7 +49,8 @@ pub const LIQUIDATIONS_VENUE: Kind = Kind { name: "liquidations-venue", step: MI
 pub const PERP_AVG: Kind = Kind { name: "perp-avg", step: MINUTE, scales: &crate::perp_metrics::AVG_SCALES, fold: Fold::Mean };
 /// The same as the minute ended, and each one's index price.
 pub const PERP_LAST: Kind = Kind { name: "perp-last", step: MINUTE, scales: &crate::perp_metrics::LAST_SCALES, fold: Fold::Last };
-/// Takers' dollars bought, then sold, on each of `cvd::MARKETS`, summed.
+/// Takers' dollars bought and sold on each of `cvd::MARKETS`, by minute.
+/// CVD folds the original minutes for each query's market selection.
 pub const CVD: Kind = Kind { name: "cvd", step: MINUTE, scales: &crate::cvd::SCALES, fold: Fold::Sum };
 
 pub fn step_name(step: i64) -> String {
@@ -136,6 +140,9 @@ pub struct Archive {
     /// none of their days is closed until it has (a restart past midnight).
     held: std::sync::Mutex<std::collections::HashSet<&'static str>>,
     released: tokio::sync::Notify,
+    /// Readers choose the cutoff and take a DB snapshot under a read guard.
+    /// CVD publishes its new cutoff under a write guard before deleting rows.
+    pub(crate) cvd_publication: tokio::sync::RwLock<()>,
 }
 
 /// Kinds held by a recorder still catching up, released when this is dropped.
@@ -165,7 +172,12 @@ pub const HISTORY_WAIT: std::time::Duration = std::time::Duration::from_secs(120
 
 impl Archive {
     pub fn new(data_dir: &Path) -> Self {
-        Self { root: data_dir.join("metrics"), held: Default::default(), released: tokio::sync::Notify::new() }
+        Self {
+            root: data_dir.join("metrics"),
+            held: Default::default(),
+            released: tokio::sync::Notify::new(),
+            cvd_publication: Default::default(),
+        }
     }
 
     /// No day of `kind` is closed until [`Archive::release`]: its recorder is still catching up.
@@ -396,7 +408,7 @@ pub struct Source {
     pub drop: Option<&'static str>,
 }
 
-pub const SOURCES: [Source; 9] = [
+pub const SOURCES: [Source; 8] = [
     Source {
         kind: &LIQUIDATIONS,
         day: "SELECT coin, time, long_qty, short_qty, long_usd, short_usd FROM liquidation_minute WHERE time >= $1 AND time < $2 ORDER BY coin, time",
@@ -426,7 +438,6 @@ pub const SOURCES: [Source; 9] = [
     // Both kinds come from one table: perp_metrics.rs drops its rows once both have the day.
     Source { kind: &PERP_AVG, day: crate::perp_metrics::DAY_QUERY_AVG, venues: false, drop: None },
     Source { kind: &PERP_LAST, day: crate::perp_metrics::DAY_QUERY_LAST, venues: false, drop: None },
-    Source { kind: &CVD, day: crate::cvd::DAY_QUERY, venues: false, drop: Some("cvd_minute") },
 ];
 
 /// The tables the fork's kinds are filed from, made by their modules rather than by
@@ -455,6 +466,9 @@ pub fn start(pool: deadpool_postgres::Pool, archive: std::sync::Arc<Archive>) {
                 if let Err(e) = close(&pool, &archive, source).await {
                     tracing::error!(kind = source.kind.name, error = %e, "closing days into the metric files");
                 }
+            }
+            if let Err(e) = close_cvd(&pool, &archive, crate::liquidations::now_ms()).await {
+                tracing::error!(error = %e, "closing CVD days into the metric files");
             }
             if let Err(e) = file_old_open_interest(&pool, &archive).await {
                 tracing::error!(error = %e, "filing old open interest");
