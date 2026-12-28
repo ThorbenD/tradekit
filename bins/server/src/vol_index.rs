@@ -128,31 +128,52 @@ pub fn start(
     archive: Arc<archive::Archive>,
     doh: &Arc<crate::dns::Doh>,
 ) -> anyhow::Result<()> {
-    let http = Http::new(doh)?;
-    let history = Http::history(doh)?;
-    let holding = archive.hold_while(&[&DVOL]);
+    let http = Arc::new(Http::new(doh)?);
+    let history = Arc::new(Http::history(doh)?);
     let started = floor(now_ms(), MINUTE);
-    tokio::spawn(poll(pool.clone(), http));
-    tokio::spawn(async move {
-        let _holding = holding;
-        if let Err(e) = backfill(&pool, &history, &archive, started).await {
-            tracing::warn!(error = %e, "backfilling Deribit DVOL");
-        }
-    });
+    for coin in COINS {
+        tokio::spawn(poll(pool.clone(), http.clone(), history.clone(), archive.clone(), coin, started));
+        let holding = archive.hold_while(&[&DVOL]);
+        let (pool, history, archive) = (pool.clone(), history.clone(), archive.clone());
+        tokio::spawn(async move {
+            let _holding = holding;
+            archive::fill_history(&DVOL, archive::HISTORY_WAIT, || backfill(&pool, &history, &archive, coin, started)).await;
+        });
+    }
     Ok(())
 }
 
-async fn poll(pool: deadpool_postgres::Pool, http: Http) {
+async fn poll(
+    pool: deadpool_postgres::Pool,
+    http: Arc<Http>,
+    history: Arc<Http>,
+    archive: Arc<archive::Archive>,
+    coin: &'static str,
+    mut recorded_until: i64,
+) {
+    let mut holding = None;
     loop {
         next_minute().await;
         let to = floor(now_ms(), MINUTE);
-        for coin in COINS {
-            let result = async {
-                let rows = fetch(&http, coin, MINUTE, to - 3 * MINUTE, to).await?;
+        let from = (recorded_until - 2 * MINUTE).max(to - MINUTE_HISTORY);
+        let result = async {
+            if from >= to - 3 * MINUTE {
+                let rows = fetch(&http, coin, MINUTE, from, to).await?;
                 write_minutes(&pool.get().await?, coin, &rows, true).await
+            } else {
+                let _lane = archive::HISTORY_LANE.lock().await;
+                let open_day = archive.closed(&DVOL).unwrap_or(0);
+                fill_minutes(&pool, &history, &archive, coin, from, to, open_day).await
             }
-            .await;
-            if let Err(error) = result {
+        }
+        .await;
+        match result {
+            Ok(()) => {
+                recorded_until = to;
+                drop(holding.take());
+            }
+            Err(error) => {
+                holding.get_or_insert_with(|| archive.hold_while(&[&DVOL]));
                 tracing::warn!(coin, %error, "recording Deribit DVOL");
             }
         }
@@ -172,71 +193,55 @@ async fn backfill(
     pool: &deadpool_postgres::Pool,
     http: &Http,
     archive: &archive::Archive,
+    coin: &str,
     started: i64,
 ) -> anyhow::Result<()> {
     let today = floor(started, DAY);
     let first_minute = today - MINUTE_HISTORY;
-    let (open_day, last) = {
-        let client = pool.get().await?;
-        let first: Option<i64> = client
-            .query_one("SELECT MIN(time) FROM dvol_minute", &[])
-            .await?
-            .get(0);
-        let last = client
-            .query("SELECT coin, MAX(time) FROM dvol_minute GROUP BY coin", &[])
-            .await?;
-        (
-            archive
-                .closed(&DVOL)
-                .unwrap_or_else(|| floor(first.unwrap_or(started), DAY)),
-            last,
-        )
+    let open_day = if let Some(closed) = archive.closed(&DVOL) {
+        closed
+    } else {
+        let first: Option<i64> = pool.get().await?
+            .query_one("SELECT MIN(time) FROM dvol_minute", &[]).await?.get(0);
+        floor(first.unwrap_or(started), DAY)
     };
-    tokio::time::sleep(archive::HISTORY_WAIT).await;
-    let _lane = archive::HISTORY_LANE.lock().await;
-    for coin in COINS {
-        let min_filled = archive.filled(&DVOL, coin, MINUTE);
-        let from = if min_filled {
-            let last: Option<i64> = last
-                .iter()
-                .find(|r| r.get::<_, &str>(0) == coin)
-                .map(|r| r.get(1));
-            // Cover the end of the last open day, including gaps after a restart.
-            last.map(|t| t + MINUTE)
-                .unwrap_or(open_day)
-                .max(first_minute)
+    let min_filled = archive.filled(&DVOL, coin, MINUTE);
+    // Revisit the open days even when live recording already wrote past a gap.
+    let from = if min_filled { open_day.max(first_minute) } else { first_minute };
+    fill_minutes(pool, http, archive, coin, from, started, open_day).await?;
+    if !min_filled {
+        archive.mark_filled(&DVOL, coin, MINUTE)?;
+    }
+    if !archive.filled(&DVOL, coin, HOUR) {
+        // Disjoint, day-aligned ranges keep hourly history from replacing a minute rollup.
+        for from in (today - HOURLY_HISTORY..first_minute).step_by((14 * DAY) as usize) {
+            let to = (from + 14 * DAY).min(first_minute);
+            file(archive, coin, HOUR, history_page(http, coin, HOUR, from, to).await?)?;
+        }
+        archive.mark_filled(&DVOL, coin, HOUR)?;
+    }
+    Ok(())
+}
+
+async fn fill_minutes(
+    pool: &deadpool_postgres::Pool,
+    http: &Http,
+    archive: &archive::Archive,
+    coin: &str,
+    from: i64,
+    to: i64,
+    open_day: i64,
+) -> anyhow::Result<()> {
+    for day in (floor(from, DAY)..to).step_by(DAY as usize) {
+        let end = (day + DAY).min(to);
+        let mut rows = Vec::new();
+        for start in (day.max(from)..end).step_by((12 * HOUR) as usize) {
+            rows.extend(history_page(http, coin, MINUTE, start, (start + 12 * HOUR).min(end)).await?);
+        }
+        if day < open_day {
+            file(archive, coin, MINUTE, rows)?;
         } else {
-            first_minute
-        };
-        for day in (floor(from, DAY)..started).step_by(DAY as usize) {
-            let to = (day + DAY).min(started);
-            let mut rows = Vec::new();
-            for start in (day.max(from)..to).step_by((12 * HOUR) as usize) {
-                rows.extend(
-                    history_page(http, coin, MINUTE, start, (start + 12 * HOUR).min(to)).await?,
-                );
-            }
-            if day < open_day {
-                file(archive, coin, MINUTE, rows)?;
-            } else {
-                write_minutes(&pool.get().await?, coin, &rows, false).await?;
-            }
-        }
-        if !min_filled {
-            archive.mark_filled(&DVOL, coin, MINUTE)?;
-        }
-        if !archive.filled(&DVOL, coin, HOUR) {
-            // Disjoint, day-aligned ranges keep hourly history from replacing a minute rollup.
-            for from in (today - HOURLY_HISTORY..first_minute).step_by((14 * DAY) as usize) {
-                let to = (from + 14 * DAY).min(first_minute);
-                file(
-                    archive,
-                    coin,
-                    HOUR,
-                    history_page(http, coin, HOUR, from, to).await?,
-                )?;
-            }
-            archive.mark_filled(&DVOL, coin, HOUR)?;
+            write_minutes(&pool.get().await?, coin, &rows, false).await?;
         }
     }
     Ok(())
@@ -355,6 +360,7 @@ pub async fn candles(
     if let Some(answer) = ANSWERS.get(&key) {
         return Ok(Json(answer));
     }
+    let backfill = state.archive.history_revision(&DVOL);
     let rows = state
         .pool
         .get()
@@ -395,6 +401,7 @@ pub async fn candles(
         json!({
             "time": values.time, "open": values.cols[0], "high": values.cols[1],
             "low": values.cols[2], "close": values.cols[3],
+            "backfill": backfill,
         }),
     ))
 }
@@ -431,6 +438,24 @@ mod tests {
         let partial = archive.read_buckets(&DVOL, "BTC", DAY, DAY, DAY + HOUR + 2 * MINUTE);
         assert_eq!(partial.row(0), [51.0, 58.0, 49.0, 57.0]);
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn archive_rollups_include_recovered_dvol_minutes() {
+        let dir = std::env::temp_dir().join(format!("tradoor-dvol-recovered-{}", std::process::id()));
+        let archive = archive::Archive::new(&dir);
+        let mut recorded = Series::empty(MINUTE, DVOL.scales);
+        recorded.push(DAY + MINUTE, &[51.0; 4]);
+        recorded.push(DAY + 2 * MINUTE, &[52.0; 4]);
+        archive.close_day(&DVOL, "BTC", DAY, &recorded).unwrap();
+        file(&archive, "BTC", MINUTE, vec![(DAY + 2 * MINUTE, [40.0; 4]), (DAY + 3 * MINUTE, [80.0; 4])]).unwrap();
+        let daily = archive.read_buckets(&DVOL, "BTC", DAY, DAY, 2 * DAY);
+        let hourly = archive.read_buckets(&DVOL, "BTC", HOUR, DAY, DAY + HOUR);
+        let minutes = archive.read_buckets(&DVOL, "BTC", MINUTE, DAY, DAY + HOUR);
+        std::fs::remove_dir_all(dir).unwrap();
+        assert_eq!(minutes.cols[3], [51.0, 52.0, 80.0]);
+        assert_eq!(daily.row(0), [51.0, 80.0, 51.0, 80.0]);
+        assert_eq!(hourly.row(0), daily.row(0));
     }
 
     #[test]

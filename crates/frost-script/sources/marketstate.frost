@@ -123,9 +123,10 @@ crowdShort = fundRank <= fundPct or premium < -premLimit
 // a CVD figure in the window (a coin or a time the server did not keep), the Driver goes by open interest alone.
 perpDelta = volume("cvd@,binance-usdt,bybit-usdt,okx-usdt,deribit-usd,hyperliquid-usd")
 spotDelta = volume("cvd@,binance-spot,coinbase-spot,bybit-spot,okx-spot")
-cvdKept = sum(isna(perpDelta) or isna(spotDelta) ? 0 : 1, windowBars) > 0
-dPerp = sum(nz(perpDelta), windowBars)
-dSpot = sum(nz(spotDelta), windowBars)
+paired = not isna(perpDelta) and not isna(spotDelta)
+cvdKept = sum(paired ? 1 : 0, windowBars) > 0
+dPerp = sum(paired ? perpDelta : 0, windowBars)
+dSpot = sum(paired ? spotDelta : 0, windowBars)
 dPrice = close - close[windowBars]
 withPrice = dPrice != 0 and dSpot * dPrice > 0
 oiRose = not isna(oiMove) and oiMove >= oiRise

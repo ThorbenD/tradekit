@@ -916,6 +916,25 @@ fn volbasis_wants_dvol_and_front_basis() {
 }
 
 #[test]
+fn volbasis_marks_historical_single_venue_samples_in_its_legend_and_colors() {
+    let k = columns(&shaped(&[100.0; 6]));
+    let bars = Bars { time: &k.time, open: &k.open, high: &k.high, low: &k.low, close: &k.close, volume: &k.volume, buy: &[], others: &[] };
+    let out = run_given("volbasis", &[], &bars, |_| {
+        let mut cols = std::array::from_fn(|_| vec![5.0; 6]);
+        cols[2] = vec![1.0, 2.0, 0.0, 1.0, 2.0, 0.0];
+        cols[3][3..].fill(-5.0);
+        cols
+    });
+    let basis = out.plots.iter().find(|p| p.title == "Basis % p.a.").unwrap();
+    let colors = basis.colors.as_ref().unwrap();
+    assert!(out.title.as_deref().is_some_and(|s| s.contains("Historisch · Einzelbörse")));
+    assert_eq!(colors[0], colors[1]);
+    assert_eq!(colors[3], colors[4]);
+    assert!((colors[0] & 255) < (colors[2] & 255));
+    assert!((colors[3] & 255) < (colors[5] & 255));
+}
+
+#[test]
 fn bars_before_recording_are_na_not_zero() {
     // 48 hourly bars from a UTC midnight: the server's record begins at bar 10, a delta of 1 a bar on the perps, -2 on spot.
     let c = shaped(&[100.0; 48]);
@@ -1575,6 +1594,25 @@ fn driver_spot_led_when_spot_cvd_leads_with_price() {
     assert!(driver_with(0.0, 1_000.0, -5_000.0).starts_with("Mixed"), "spot selling into a rise does not lead it");
     assert!(driver_with(0.01, 9_000.0, 1_000.0).starts_with("Leverage-led"), "open interest up and the perps ahead");
     assert!(driver_with(0.01, 1_000.0, 9_000.0).starts_with("Spot-led"), "open interest up, but spot ahead");
+}
+
+#[test]
+fn driver_only_compares_paired_cvd_bars() {
+    let c = shaped(&(0..32).map(|i| 100.0 + f64::from(i)).collect::<Vec<_>>());
+    let mut perp = [f64::NAN; 32];
+    let mut spot = perp;
+    perp[29] = 10.0;
+    spot[29] = 1.0;
+    spot[30] = 100.0;
+    let gaps = [f64::NAN; 32];
+    let oi = [1_000.0; 32];
+    let oi_name = format!("oi@{VENUES}");
+    let served = [
+        Other { market: &oi_name, open: &oi, high: &oi, low: &oi, close: &oi, volume: &gaps, buy: &gaps },
+        Other { market: CVD_PERPS, open: &gaps, high: &gaps, low: &perp, close: &perp, volume: &perp, buy: &gaps },
+        Other { market: CVD_SPOTS, open: &gaps, high: &gaps, low: &spot, close: &spot, volume: &spot, buy: &gaps },
+    ];
+    assert_eq!(state_words(&c, &SWING, &served).0[3], "Mixed");
 }
 
 #[test]

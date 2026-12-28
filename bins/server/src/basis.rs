@@ -552,8 +552,6 @@ async fn fill(
         .get(0);
     let to = first.map_or(today, |t| floor(t, DAY).min(today));
     let from = to - 180 * DAY;
-    tokio::time::sleep(archive::HISTORY_WAIT).await;
-    let _lane = archive::HISTORY_LANE.lock().await;
     let mut history = History::default();
     binance_history(http, from, to, &mut history).await?;
     // The venues do not publish matching contract OI throughout this period.
@@ -619,6 +617,7 @@ pub async fn candles(
     if let Some(answer) = ANSWERS.get(&key) {
         return Ok(Json(answer));
     }
+    let backfill = state.archive.history_revision(&BASIS);
     let rows = state
         .pool
         .get()
@@ -655,6 +654,7 @@ pub async fn candles(
     .map_err(anyhow::Error::from)?;
     Ok(ANSWERS.put(key, json!({
         "time": values.time, "close": values.cols[0], "venues": values.cols[1], "source": values.cols[2],
+        "backfill": backfill,
     })))
 }
 
@@ -691,9 +691,7 @@ pub fn start(
     }
     tokio::spawn(async move {
         let _holding = holding;
-        if let Err(error) = fill(&pool, &history, &archive, today).await {
-            tracing::warn!(%error, "backfilling quarterly futures basis");
-        }
+        archive::fill_history(&BASIS, archive::HISTORY_WAIT, || fill(&pool, &history, &archive, today)).await;
     });
     Ok(())
 }
