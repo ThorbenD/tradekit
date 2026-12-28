@@ -205,6 +205,8 @@ export class Served {
   private timer: ReturnType<typeof setInterval> | undefined;
   private request = 0;
   private drop = (): unknown => 0;
+  /** The open interest of a pane it reads from, while it does; undefined when it asks for its own. */
+  private bound: unknown;
 
   constructor(
     readonly kind: ServedKind,
@@ -227,11 +229,13 @@ export class Served {
     const edge = Math.max(Date.now() - KEPT_MS, Date.now() - step * MAX_STEPS);
     const from = Math.max(time[0]!, Math.ceil(edge / HOUR) * HOUR);
     const key = `${step}|${Math.floor(from / step)}`;
-    if (key === this.key) return;
+    // The open interest a pane of the chart follows already: read from it, and run again as it fills;
+    // the pane folded or opened again, its own fetch or the pane's anew.
+    const held = this.kind === 'oi' ? oiHeld.get(`${this.coin}|${step}|${this.venues.join(',')}`) : undefined;
+    if (key === this.key && held === this.bound) return;
     this.stop();
     this.key = key;
-    // The open interest a pane of the chart follows already: read from it, and run again as it fills.
-    const held = this.kind === 'oi' && oiHeld.get(`${this.coin}|${step}|${this.venues.join(',')}`);
+    this.bound = held;
     if (held) {
       const take = () => {
         if (held.got) this.steps = stepsOf('oi', held.got as never);

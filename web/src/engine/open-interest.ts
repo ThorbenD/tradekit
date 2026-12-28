@@ -125,7 +125,10 @@ export class OpenInterestFeed {
 
   stop(): void {
     clearInterval(this.timer);
+    // Its readers told it is gone: a script then asks for its own, or follows the next one.
+    const held = oiHeld.get(this.shared);
     oiHeld.delete(this.shared);
+    for (const f of held?.seen ?? []) f();
     this.timer = undefined;
     this.key = '';
     this.request += 1;
