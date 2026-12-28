@@ -41,9 +41,9 @@
  */
 import { coinOf, oiHeld } from './open-interest';
 
-export type ServedKind = 'oi' | 'funding' | 'liquidations' | 'liquidations-usd' | 'longshort' | 'longshort-binance' | 'longshort-bybit' | 'longshort-okx' | 'volume' | 'volume-usd' | 'premium' | 'premium-usd' | 'cvd';
+export type ServedKind = 'oi' | 'funding' | 'liquidations' | 'liquidations-usd' | 'longshort' | 'longshort-binance' | 'longshort-bybit' | 'longshort-okx' | 'volume' | 'volume-usd' | 'premium' | 'premium-usd' | 'cvd' | 'dvol';
 
-const NAME = /^(oi|funding|liquidations|liquidations-usd|longshort(?:-binance|-bybit|-okx)?|volume|volume-usd|premium|premium-usd|cvd)(?::([A-Z0-9]+))?(?:@([a-z,-]+))?(?:~(avg|oi))?$/;
+const NAME = /^(oi|funding|liquidations|liquidations-usd|longshort(?:-binance|-bybit|-okx)?|volume|volume-usd|premium|premium-usd|cvd|dvol)(?::([A-Z0-9]+))?(?:@([a-z,-]+))?(?:~(avg|oi))?$/;
 const MARKET_ID = /^[a-z]+-[a-z]+$/;
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
@@ -74,7 +74,7 @@ export function readServed(name: string): { kind: ServedKind; coin: string | nul
 }
 
 /** Whether a script's name is one the server keeps, rather than an exchange's market. */
-export const isServed = (name: string): boolean => /^(oi|funding|liq|longshort|volume|premium|cvd)/.test(name);
+export const isServed = (name: string): boolean => /^(oi|funding|liq|longshort|volume|premium|cvd|dvol)/.test(name);
 
 /** Volume's steps, and CVD's: the same, summed. */
 const isVolume = (kind: ServedKind) => /^(vo|cv)/.test(kind);
@@ -198,7 +198,7 @@ export function foldSteps(kind: ServedKind, steps: Steps, time: Float64Array, ou
       [o, h, l, c].forEach((x, f) => put(f, x));
       if (averaged(kind)) put(4, v / count);
       [last, lastAt] = [c, start];
-    } else if (Number.isFinite(last) && start - lastAt <= CARRY_MS) {
+    } else if (kind !== 'dvol' && Number.isFinite(last) && start - lastAt <= CARRY_MS) {
       for (let f = 0; f < 4; f += 1) put(f, last);
       if (averaged(kind)) put(4, last);
     }
@@ -253,7 +253,7 @@ export class Served {
       return take();
     }
     const perVenue = this.venues.length > 0;
-    const path = isPremium(this.kind) ? 'premium' : this.kind === 'funding' ? (perVenue ? 'funding-venues' : 'funding') : this.kind === 'oi' ? 'open-interest' : this.kind.startsWith('longshort') ? 'long-short' : isVolume(this.kind) ? this.kind.slice(0, 6) /* volume, or cvd */ : 'liquidation-history';
+    const path = isPremium(this.kind) ? 'premium' : this.kind === 'funding' ? (perVenue ? 'funding-venues' : 'funding') : this.kind === 'oi' ? 'open-interest' : this.kind.startsWith('longshort') ? 'long-short' : isVolume(this.kind) ? this.kind.slice(0, 6) /* volume, or cvd */ : this.kind === 'dvol' ? 'dvol' : 'liquidation-history';
     const markets = (perVenue ? `&venues=${this.venues.join(',')}` : '') + (this.agg ? `&agg=${this.agg}` : '') + (this.kind === 'premium-usd' ? '&measure=usd' : '');
     const load = async (since: number, tail: boolean) => {
       const req = ++this.request;

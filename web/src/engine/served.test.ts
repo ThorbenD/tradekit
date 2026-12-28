@@ -122,3 +122,10 @@ Deno.test('cvd names the markets whose taker delta it adds up, and is NaN before
   assertEquals(cols[3], [NaN_, 3, 4]);
   assertEquals(cols[0], [NaN_, 4, 3], 'open is the fewest markets counted');
 });
+
+Deno.test('DVOL exposes OHLC and leaves missing bars empty', () => {
+  assertEquals(readServed('dvol:BTC'), { kind: 'dvol', coin: 'BTC' });
+  assertEquals([readServed('dvol@deribit-usd'), readServed('dvol~oi')], [null, null]);
+  const got = { time: [M, 2 * M], open: [50, 51], high: [53, 55], low: [48, 49], close: [51, 52] };
+  assertEquals(fold('dvol', got, [M, 3 * M]).slice(0, 4), [[50, NaN_], [55, NaN_], [48, NaN_], [52, NaN_]]);
+});

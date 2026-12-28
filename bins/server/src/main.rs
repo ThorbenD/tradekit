@@ -52,6 +52,7 @@ mod funding;
 mod funding_check;
 mod volume;
 mod cvd;
+mod vol_index;
 mod perp_metrics;
 mod predicted;
 mod history_import;
@@ -290,6 +291,7 @@ async fn main() -> anyhow::Result<()> {
             let perp_metrics = if coins.is_empty() { None } else { Some(perp_metrics::Recorder::start(work.clone(), coins.clone(), archive.clone(), &doh).await?) };
             // Read from the flow minutes: the coins flow.rs follows among the configured ones.
             let cvd = if coins.is_empty() { None } else { Some(cvd::Recorder::start(work.clone(), coins.clone(), archive.clone()).await?) };
+            vol_index::start(work.clone(), archive.clone(), &doh)?;
             archive::start(work.clone(), archive.clone());
             let long_short = match &open_interest {
                 Some(oi) => Some(long_short::Recorder::start(work.clone(), oi.clone(), archive.clone(), &doh)?),

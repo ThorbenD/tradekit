@@ -20,6 +20,7 @@ pub enum Fold {
     Sum,
     Mean,
     Last,
+    Ohlc,
 }
 
 pub struct Kind {
@@ -40,6 +41,8 @@ pub const FUNDING: Kind = Kind { name: "funding", step: HOUR, scales: &[6], fold
 pub const OPEN_INTEREST: Kind = Kind { name: "open-interest", step: HOUR, scales: &[4; 15], fold: Fold::Last };
 /// Coins then dollars traded on each of `volume::Market::ALL`, summed.
 pub const VOLUME: Kind = Kind { name: "volume", step: MINUTE, scales: &crate::volume::SCALES, fold: Fold::Sum };
+/// Deribit's implied-volatility index, as candles.
+pub const DVOL: Kind = Kind { name: "dvol", step: MINUTE, scales: &[2; 4], fold: Fold::Ohlc };
 /// Longs' and shorts' coins and dollars on each of Velo's eight perpetuals (`liquidations::VENUE_IDS`), summed.
 pub const LIQUIDATIONS_VENUE: Kind = Kind { name: "liquidations-venue", step: MINUTE, scales: &crate::liquidations::VENUE_SCALES, fold: Fold::Sum };
 /// Each of Velo's eight perpetuals' premium (percent) and funding (percent an hour), the minute's average.
@@ -111,6 +114,12 @@ pub fn fold(rows: &Series, step: i64, how: Fold) -> Series {
                 }
                 acc[c] = match how {
                     Fold::Last => v,
+                    Fold::Ohlc => match c {
+                        0 if acc[c].is_finite() => acc[c],
+                        1 => acc[c].max(v),
+                        2 => acc[c].min(v),
+                        _ => v,
+                    },
                     _ if acc[c].is_finite() => acc[c] + v,
                     _ => v,
                 };
@@ -347,6 +356,28 @@ impl Archive {
         out
     }
 
+    /// Full buckets use the archived rollup. A partial end uses only finer
+    /// observations wholly within the range. Fold a file period at a time.
+    pub fn read_buckets(&self, kind: &Kind, coin: &str, step: i64, from: i64, to: i64) -> Series {
+        let mut out = Series::empty(step, kind.scales);
+        let mut start = from;
+        for level in Self::levels(kind).into_iter().rev().filter(|&level| level <= step) {
+            let until = to - to.rem_euclid(level);
+            while start < until {
+                let (name, _, end) = period(level, start);
+                let stop = end.min(until);
+                if let Some(rows) = Self::read_file(&self.path(kind, coin, level, &name)) {
+                    let rows = fold(&rows.slice(start, stop), step, kind.fold);
+                    for i in 0..rows.len() {
+                        out.push(rows.time[i], &rows.row(i));
+                    }
+                }
+                start = stop;
+            }
+        }
+        fold(&out, step, kind.fold)
+    }
+
     /// The kept rows from `from` to `to`, for reading in steps of `want`: the
     /// longest level not longer than it, and where that level has not begun
     /// yet, the longer ones. Each row comes with the step it covers.
@@ -396,7 +427,7 @@ pub struct Source {
     pub drop: Option<&'static str>,
 }
 
-pub const SOURCES: [Source; 9] = [
+pub const SOURCES: &[Source] = &[
     Source {
         kind: &LIQUIDATIONS,
         day: "SELECT coin, time, long_qty, short_qty, long_usd, short_usd FROM liquidation_minute WHERE time >= $1 AND time < $2 ORDER BY coin, time",
@@ -422,6 +453,7 @@ pub const SOURCES: [Source; 9] = [
         drop: None,
     },
     Source { kind: &VOLUME, day: crate::volume::DAY_QUERY, venues: false, drop: Some("volume_minute") },
+    Source { kind: &DVOL, day: crate::vol_index::DAY_QUERY, venues: false, drop: Some("dvol_minute") },
     Source { kind: &LIQUIDATIONS_VENUE, day: crate::liquidations::VENUE_DAY_QUERY, venues: false, drop: Some("liquidation_venue_minute") },
     // Both kinds come from one table: perp_metrics.rs drops its rows once both have the day.
     Source { kind: &PERP_AVG, day: crate::perp_metrics::DAY_QUERY_AVG, venues: false, drop: None },
@@ -433,6 +465,7 @@ pub const SOURCES: [Source; 9] = [
 /// migrations (spec §5.7b): all of them, so a day is never closed against a missing one.
 pub async fn create_fork_tables(pool: &deadpool_postgres::Pool) -> anyhow::Result<()> {
     let client = pool.get().await?;
+    client.batch_execute(crate::vol_index::TABLE).await?;
     for table in [crate::volume::TABLE, crate::perp_metrics::TABLE, crate::liquidations::VENUE_TABLE, crate::cvd::TABLE] {
         client.batch_execute(table).await?;
     }
@@ -451,7 +484,7 @@ pub fn start(pool: deadpool_postgres::Pool, archive: std::sync::Arc<Archive>) {
                 _ = every.tick() => {}
                 _ = archive.released.notified() => {}
             }
-            for source in &SOURCES {
+            for source in SOURCES {
                 if let Err(e) = close(&pool, &archive, source).await {
                     tracing::error!(kind = source.kind.name, error = %e, "closing days into the metric files");
                 }
