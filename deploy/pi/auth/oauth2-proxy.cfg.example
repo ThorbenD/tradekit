@@ -54,7 +54,10 @@ cookie_expire = "9600h"
 # App-Freigabe entzogen wurde („Meine Apps“).
 cookie_refresh = "1h"
 
-# Keine Benutzerdaten an die innere Seite: tradoor liest sie nicht.
-pass_user_headers = false
+# Tradoor nutzt X-Forwarded-User (OIDC-Subject) auf den beiden Account-Pfaden.
+# Die innere Caddy-Seite entfernt E-Mail, Gruppen und Anzeigenamen.
+pass_user_headers = true
+prefer_email_to_user = false
+skip_auth_strip_headers = true
 pass_basic_auth = false
 set_xauthrequest = false

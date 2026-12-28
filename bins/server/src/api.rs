@@ -54,6 +54,8 @@ pub struct AppState {
     pub flow: Option<Arc<flow::Flow>>,
     /// Absent when no Telegram bot token was given.
     pub telegram: Option<Arc<telegram::Telegram>>,
+    /// The opt-in identity supplied by the Pocket ID reverse proxy.
+    pub pocket_id: Option<Arc<crate::pocket_id::Proxy>>,
     /// Absent unless all four Discord keys were given.
     pub discord: Option<Arc<discord::Discord>>,
     /// Absent only when its key could not be read or made.
@@ -209,6 +211,7 @@ pub fn router(state: AppState, data_dir: PathBuf, web_dir: Option<PathBuf>) -> R
         .route("/account", get(account::status))
         .route("/account/signin", axum::routing::post(account::sign_in))
         .route("/account/local", axum::routing::post(crate::local::sign_in))
+        .route("/account/pocket-id", axum::routing::post(crate::pocket_id::sign_in))
         .route("/account/signin/{code}", get(account::collected))
         .route("/account/session", delete(account::sign_out).post(account::adopt))
         .route("/account/sessions", delete(account::sign_out_everywhere))

@@ -8,12 +8,18 @@ auth.example.com {
 
 # Die Seite: alles durch das Tor.
 trading.example.com {
-	reverse_proxy 127.0.0.1:4180 {
-		# Der Besucher, für tradoors Anfrage-Grenzen (bins/server/src/limits.rs).
-		# Hier gesetzt bzw. entfernt, damit ein Besucher keinen eigenen Wert
-		# mitschicken kann: tradoor liest CF-Connecting-IP noch vor X-Real-IP.
-		header_up -Cf-Connecting-Ip
-		header_up X-Real-IP {remote_host}
+	@account path /api/account /api/account/pocket-id
+	route {
+		# Nur dieser öffentliche Proxy darf den Schlüssel vergeben. oauth2-proxy
+		# ergänzt das Subject nach Prüfung der Pocket-ID-Sitzung.
+		request_header -X-Tradoor-Pocket-Proxy
+		request_header @account X-Tradoor-Pocket-Proxy "{$TRADOOR_POCKET_ID_PROXY_KEY:}"
+		reverse_proxy 127.0.0.1:4180 {
+			header_up -X-Forwarded-User
+			# Tradoor liest CF-Connecting-IP vor X-Real-IP.
+			header_up -Cf-Connecting-Ip
+			header_up X-Real-IP {remote_host}
+		}
 	}
 }
 
@@ -31,5 +37,9 @@ trading.example.com {
 	reverse_proxy 127.0.0.1:8080 {
 		# Von der öffentlichen Seite über oauth2-proxy durchgereicht.
 		header_up X-Real-IP {http.request.header.X-Real-IP}
+		# Tradoor braucht nur das OIDC-Subject in X-Forwarded-User.
+		header_up -X-Forwarded-Email
+		header_up -X-Forwarded-Groups
+		header_up -X-Forwarded-Preferred-Username
 	}
 }

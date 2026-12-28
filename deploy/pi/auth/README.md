@@ -7,7 +7,19 @@ Browser ─► Caddy trading.dreier.world ─► oauth2-proxy 127.0.0.1:4180 ─
 Browser ─► Caddy auth.dreier.world    ─► Pocket ID    127.0.0.1:1411
 ```
 
-Der tradoor-Code weiß nichts vom Tor. Updater und Healthcheck sprechen den Server direkt über `127.0.0.1:8080` an (`/etc/tradoor-update.conf`) und sind nicht betroffen.
+Das Tor kann Tradoor zusätzlich eine Account-Anmeldung anbieten. Updater und Healthcheck sprechen den Server weiterhin direkt über `127.0.0.1:8080` an (`/etc/tradoor-update.conf`).
+
+## Tradoor-Konto mit Pocket ID aktivieren
+
+1. Tradoor mit Pocket-ID-Unterstützung bereitstellen. Einen neuen Schlüssel mit `openssl rand -hex 32` erzeugen und als `TRADOOR_POCKET_ID_PROXY_KEY` in einer root-only `EnvironmentFile` der beiden systemd-Dienste `caddy.service` und `tradoor-server.service` hinterlegen. Beide brauchen denselben Wert. In `/var/www/tradoor/.env` zusätzlich `TRADOOR_POCKET_ID_ISSUER=https://auth.dreier.world` setzen. Den bestehenden OIDC-Client und seine Secrets weiterverwenden.
+2. Die äußere und innere `trading.dreier.world`-Konfiguration gemäß `Caddyfile.example` ergänzen. Der äußere Caddy entfernt vom Browser gesendete Identitätsheader und setzt den Proxy-Schlüssel nur für `/api/account` und `/api/account/pocket-id`. Die internen Listener bleiben auf Loopback. Für die zwei Pfade bleiben Authentifizierung und Header-Bereinigung in oauth2-proxy aktiv. Den Schlüssel und die Identitätsheader aus zusätzlichen Request-Logs heraushalten.
+3. In `oauth2-proxy.cfg` `pass_user_headers = true`, `prefer_email_to_user = false` und `skip_auth_strip_headers = true` setzen. Die Konfigurationsdateien mit `caddy validate` (mit der neuen Umgebung) und `oauth2-proxy --config-test` (mit den systemd-Credentials) prüfen. Anschließend die betroffenen Dienste neu starten. Caddy lädt die neue Umgebungsvariable beim Start des Dienstes. Das bestehende Cookie des Tors kann weiter verwendet werden.
+4. In Tradoor aus der bestehenden Sitzung **Settings → Account → Pocket ID → Link** wählen. In einem zweiten Browser zunächst das Tor per Passkey öffnen und unter **Account** mit Pocket ID anmelden. Das vorhandene Konto erscheint auf beiden Geräten. Wer noch kein Tradoor-Konto hat, kann unter **Account** eines anlegen. Gastdaten bleiben unter der bisherigen Browser-ID gespeichert. Zum Wiederfinden lässt sich die ID vorher unter **Settings → Advanced** kopieren.
+5. Nach der Verknüpfungsphase `TRADOOR_TELEGRAM_LOGIN=false` setzen und Tradoor neu starten. `TRADOOR_TELEGRAM_TOKEN` bleibt für Benachrichtigungen gesetzt. Prüfen, dass ein zugesandter älterer Login-Link keine neue Anmeldung mehr öffnet und eine Telegram-Testbenachrichtigung ankommt. Bestehende Tradoor-Sitzungen behalten ihre Gültigkeit. Ein reiner Pocket-ID-Login erhält reguläre Konto-Rechte. Die bisherige Einschränkung der Entwicklerfunktionen auf ihren Telegram-Login und den lokalen Modus gilt weiter.
+
+**Die beiden Sitzungen abmelden.** In den Tradoor-Einstellungen endet die App-Sitzung. Auf einem fremden Gerät danach zusätzlich `/oauth2/sign_out` öffnen, um auch das Tor abzumelden. Bei Geräteverlust zusätzlich wie unten beschrieben die Freigabe für `tradoor-gate` in Pocket ID entziehen.
+
+**Rückweg.** `TRADOOR_TELEGRAM_LOGIN=true` wieder setzen. Bei Bedarf beide `TRADOOR_POCKET_ID_*`-Variablen aus der Server-Umgebung entfernen, die vorherige Caddy- und Proxy-Konfiguration einspielen und die Dienste neu starten. Account-Zuordnungen und Sitzungen bleiben in PostgreSQL erhalten.
 
 | Datei | Ziel auf dem Pi |
 |---|---|

@@ -258,7 +258,7 @@ function AccountSection() {
       <p class="lead">
         {localServer()
           ? tl('Your drawings, journal, layout, watchlists and alerts are kept on this server, under its one account: every browser signed in to it has the same.')
-          : tl('Your drawings, journal, layout, watchlists and alerts are kept on the server. Sign in with Telegram or Discord and they follow you — after clearing this browser\'s history, or on another device, sign in again to have them back.')}
+          : tl('Your drawings, journal, layout, watchlists and alerts are kept on the server. Sign in to your account and they follow you — after clearing this browser\'s history, or on another device, sign in again to have them back.')}
       </p>
       <AccountCard />
     </>
@@ -1401,7 +1401,7 @@ function OwnerRows() {
   const [other, setOther] = createSignal('');
   const [copied, setCopied] = createSignal(false);
   if (session()) {
-    return <p class="note">{tl('This browser is signed in: it opens the account with a session of its own, which signing out ends. There is no id to copy — sign in with Telegram on the other device instead.')}</p>;
+    return <p class="note">{tl('This browser is signed in: it opens the account with a session of its own, which signing out ends. There is no id to copy — sign in to your account on the other device.')}</p>;
   }
   return (
     <>
@@ -1428,7 +1428,7 @@ function OwnerRows() {
         </div>
       </Row>
       <p class="note">
-        {tl('Everything is kept on the server under this id, and only this browser sends it. Keep it to yourself — whoever has it can change your things. An account\'s id does not open the account: sign in with Telegram for that.')}
+        {tl('Everything is kept on the server under this id, and only this browser sends it. Keep it to yourself — whoever has it can change your things. An account\'s id does not open the account: sign in to use it.')}
       </p>
     </>
   );
@@ -1437,7 +1437,7 @@ function OwnerRows() {
 const SECTIONS: { id: string; label: string; icon: IconName; short?: string }[] = [
   { id: 'account', label: 'Account', icon: 'user' },
   { id: 'telegram', label: 'Notifications', icon: 'alarm', short: 'Notify' },
-  // Signed in with Telegram only: an account to keep the trading accounts with.
+  // Trading accounts need a signed-in Tradoor account.
   { id: 'trading', label: 'Trading accounts', icon: 'layers', short: 'Trading' },
   { id: 'general', label: 'General', icon: 'settings' },
   { id: 'themes', label: 'Themes', icon: 'droplet' },

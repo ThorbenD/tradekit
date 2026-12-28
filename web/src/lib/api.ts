@@ -618,6 +618,8 @@ export interface AccountStatus {
   bot: string | null;
   /** Whether signing in with Discord is on offer here. */
   discord?: boolean;
+  /** null off the Pocket ID gate, otherwise whether its identity has an account. */
+  pocketId?: boolean | null;
   /** Local mode: the server's own account, and whether other devices sign in with its password. */
   local?: { password: boolean } | null;
   /** Whether the order system is open to this account: for now the admin's alone. */
@@ -646,7 +648,7 @@ export interface Holdings {
   trades: number;
 }
 
-/** How linking a key ended, or a sign-in on Discord's page. */
+/** How linking a key or signing in ended. */
 export type Linked = { state: 'waiting' | 'linked' | 'gone' | 'connected' } | { state: 'elsewhere'; offer: string } | { state: 'done'; session: string };
 
 /** A sign-in waiting on the reader's yes in Telegram, done with a session for this browser, or gone. */
@@ -807,7 +809,7 @@ export const api = {
   signOutEverywhere: () => json<{ signedOut: number }>('/api/account/sessions', { method: 'DELETE' }),
   favourites: () => json<{ kinds: string[] }>('/api/account/favourites'),
   announcement: () => json<{ announcement: Announcement | null }>('/api/announcement'),
-  /** This account's Frost Scripts (bins/server scripts): signed in with Telegram only. */
+  /** This account's Frost Scripts (bins/server scripts). */
   scripts: () => json<{ scripts: Script[]; username: string | null }>('/api/scripts'),
   createScript: (s: ScriptBody) => json<Script>('/api/scripts', { method: 'POST', body: s }),
   updateScript: (id: string, s: ScriptBody) => json<Script>(`/api/scripts/${encodeURIComponent(id)}`, { method: 'PUT', body: s }),

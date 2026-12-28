@@ -82,7 +82,7 @@ export function start(): Worker {
   // Its orders, positions and algorithms on the charts of their own exchange and coin.
   void import('./chart-live').then((m) => m.startChartLive());
   void import('./protect').then((m) => m.startProtect());
-  // Their trades in the journal, for a browser signed in with Telegram.
+  // Their trades in the journal, for a signed-in browser.
   void import('./journal-sync').then((m) => m.startJournalSync());
   // Its use counted for the owner's status page: accounts and tradoor's own fills.
   void import('./trade-counts').then((m) => m.startTradeCounts());

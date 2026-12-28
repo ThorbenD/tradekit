@@ -29,10 +29,8 @@ export const clock = () => {
 };
 
 /**
- * Signing in with Telegram: everything stays keyed by the browser id it was
- * made under, and signing in gives a browser a session of the account that
- * holds it — its own, ended by signing out of it or of every browser. The link is minted before it is
- * needed, so the button is a plain link — one opened after waiting on the
+ * The Telegram sign-in link is minted before it is needed, so the button is a
+ * plain link — one opened after waiting on the
  * server is a popup, and a popup is blocked — and while it is out the sign-in
  * is asked after until the reader says yes in the chat. Settings shows it, and
  * the journal, which is kept for an account, before it opens.
@@ -49,6 +47,7 @@ export function AccountCard(props: { onSignedIn?: () => void }) {
   const [note, setNote] = createSignal<string | null>(null);
 
   const mint = async () => {
+    if (!status()?.telegram) return;
     try {
       setInvite(await api.signIn(clock()));
     } catch {
@@ -154,6 +153,21 @@ export function AccountCard(props: { onSignedIn?: () => void }) {
   const discordTimer = setInterval(() => void askDiscord(), 2_000);
   onCleanup(() => clearInterval(discordTimer));
 
+  const [pocketBusy, setPocketBusy] = createSignal(false);
+  const pocketAvailable = () => typeof status()?.pocketId === 'boolean';
+  const viaPocket = async (mode: 'signin' | 'create' | 'link') => {
+    setError(null);
+    setNote(null);
+    setPocketBusy(true);
+    try {
+      landed(await json<Linked>('/api/account/pocket-id', { method: 'POST', body: { mode } }));
+    } catch (e) {
+      setError(errorText(e));
+    } finally {
+      setPocketBusy(false);
+    }
+  };
+
   // ---- Telegram's bot: linking Telegram to this account.
   const [telegramWait, setTelegramWait] = createSignal<string | null>(null);
   const linkTelegram = async () => {
@@ -214,7 +228,7 @@ export function AccountCard(props: { onSignedIn?: () => void }) {
     const what = tl(which === 'this' ? 'this account' : 'the other account');
     if (!confirm(tlf("Keep {0}? Every way of signing in to both will open it. The other one's drawings, alerts and journal are not moved: they stay stored, unopened.", what))) return;
     try {
-      const done = await json<{ session: string | null }>(`/api/account/merge/${encodeURIComponent(o.token)}`, { method: 'POST', body: { keep: which, via: o.other.keys[0]?.provider } });
+      const done = await json<{ session: string | null }>(`/api/account/merge/${encodeURIComponent(o.token)}`, { method: 'POST', body: { keep: which } });
       setOffer(null);
       if (done.session) holdSession(done.session);
       else {
@@ -228,10 +242,10 @@ export function AccountCard(props: { onSignedIn?: () => void }) {
 
   // ---- Taking a way of signing in off the account.
   const unlink = async (provider: string) => {
-    const name = provider === 'discord' ? 'Discord' : 'Telegram';
+    const name = providerName(provider);
     const here = status()?.account?.via === provider;
     if (!confirm(`${tlf('Unlink {0}? It will no longer open this account; everything stays.', name)}${here ? ` ${tlf('This browser signed in with {0}, so it will be signed out.', name)}` : ''} ${tlf('Browsers signed in with {0} are signed out.', name)}`)) return;
-    const stop = confirm(tlf('Also stop alerts to this {0}? Press Cancel to keep receiving them there.', name));
+    const stop = provider !== 'pocket-id' && confirm(tlf('Also stop alerts to this {0}? Press Cancel to keep receiving them there.', name));
     try {
       await json(`/api/account/key/${provider}${stop ? '?alerts=stop' : ''}`, { method: 'DELETE' });
       if (here) startOver(tlf('{0} was unlinked. Sign in again with another way you linked.', name));
@@ -245,10 +259,13 @@ export function AccountCard(props: { onSignedIn?: () => void }) {
   };
 
   const linked = (provider: string) => status()?.account?.keys?.find((k) => k.provider === provider);
+  const providerName = (provider: string) => provider === 'pocket-id' ? 'Pocket ID' : provider === 'discord' ? 'Discord' : provider === 'local' ? tl('This server') : 'Telegram';
   const providers = () => [
-    { id: 'telegram' as const, name: 'Telegram', on: !!status()?.telegram },
-    { id: 'discord' as const, name: 'Discord', on: !!status()?.discord },
+    { id: 'pocket-id' as const, on: pocketAvailable(), link: () => viaPocket('link') },
+    { id: 'telegram' as const, on: !!status()?.telegram, link: linkTelegram },
+    { id: 'discord' as const, on: !!status()?.discord, link: () => viaDiscord('link') },
   ];
+  const canUnlink = (id: string) => !!status()?.local || providers().some((p) => p.id !== id && p.on && linked(p.id));
 
   return (
     <>
@@ -267,12 +284,27 @@ export function AccountCard(props: { onSignedIn?: () => void }) {
                     <span class="dim">{tl('This browser keeps its things under its own id only.')}</span>
                   </div>
                 </div>
-                <Show when={s().telegram} fallback={<div class="dim">{tl('Signing in with Telegram is not set up on this server.')}</div>}>
+                <Show when={pocketAvailable()}>
+                  <div class="set-actions">
+                    <button class="btn primary big" disabled={pocketBusy()} onClick={() => void viaPocket(s().pocketId ? 'signin' : 'create')}>
+                      <Icon name="user" size={14} />
+                      {s().pocketId ? tl('Sign in with Pocket ID') : tl('Create an account with Pocket ID')}
+                    </button>
+                  </div>
+                  <Show when={!s().pocketId && (s().telegram || s().discord)}>
+                    <p class="note">{tl('Already have a Tradoor account? Sign in to it first, then link Pocket ID here.')}</p>
+                  </Show>
+                </Show>
+                <Show when={!providers().some((p) => p.on)}>
+                  <div class="dim">{tl('Sign-in is not set up on this server.')}</div>
+                </Show>
+                <Show when={s().telegram}>
                   <div class="set-actions">
                     <Show when={invite()} fallback={<span class="dim">{s().bot ? tl('Making a link…') : tl('The bot has not answered yet.')}</span>}>
                       {(link) => (
                         <a
-                          class="btn primary big"
+                          class="btn big"
+                          classList={{ primary: !pocketAvailable() }}
                           href={link().url}
                           target="_blank"
                           rel="noopener"
@@ -304,7 +336,9 @@ export function AccountCard(props: { onSignedIn?: () => void }) {
                       <span class="warn">{tl('Waiting — say yes on Discord’s page.')}</span>
                     </Show>
                   </div>
-                  <p class="note">{tl('Already have an account with Telegram? Sign in with Telegram first, then link Discord to it under Account, so you do not end up with two.')}</p>
+                  <Show when={s().telegram && !pocketAvailable()}>
+                    <p class="note">{tl('Already have an account with Telegram? Sign in with Telegram first, then link Discord to it under Account, so you do not end up with two.')}</p>
+                  </Show>
                 </Show>
               </div>
             }
@@ -316,7 +350,7 @@ export function AccountCard(props: { onSignedIn?: () => void }) {
                   <div class="who">
                     <b>{a().name ?? tl('Your account')}</b>
                     <span class="dim">
-                      {a().via === 'local' ? tl('This server’s own account · since') : a().via === 'discord' ? tl('Signed in with Discord · since') : tl('Signed in with Telegram · since')} {formatDateTime(a().since).slice(0, 10)}
+                      {a().via === 'local' ? tl('This server’s own account · since') : a().via === 'pocket-id' ? tl('Signed in with Pocket ID · since') : a().via === 'discord' ? tl('Signed in with Discord · since') : tl('Signed in with Telegram · since')} {formatDateTime(a().since).slice(0, 10)}
                     </span>
                   </div>
                   {/* On the server's own machine a browser signed out is signed straight back in. */}
@@ -328,26 +362,26 @@ export function AccountCard(props: { onSignedIn?: () => void }) {
                 </div>
                 <div class="set-keys">
                   {/* A server in local mode with no bot: nothing to link, no heading over nothing. */}
-                  <Show when={providers().some((p) => p.on || linked(p.id))}>
+                  <Show when={providers().some((p) => p.on)}>
                     <b>{tl('Ways to sign in')}</b>
                   </Show>
-                  <For each={providers().filter((p) => p.on || linked(p.id))}>
+                  <For each={providers().filter((p) => p.on)}>
                     {(p) => (
                       <div class="notify-row key-row">
-                        <Brand kind={p.id} />
+                        {p.id === 'pocket-id' ? <Icon name="user" size={18} /> : <Brand kind={p.id} />}
                         <span class="who">
-                          {p.name}
+                          {providerName(p.id)}
                           <Show when={linked(p.id)}>{(k) => <span class="dim"> · {k().name ?? tl('linked')}</span>}</Show>
                         </span>
                         <Show
                           when={linked(p.id)}
                           fallback={
-                            <button class="btn" onClick={() => void (p.id === 'discord' ? viaDiscord('link') : linkTelegram())}>
+                            <button class="btn" disabled={p.id === 'pocket-id' && pocketBusy()} onClick={() => void p.link()}>
                               {tl('Link')}
                             </button>
                           }
                         >
-                          <button class="btn" disabled={(a().keys?.length ?? 1) <= 1} data-tip={(a().keys?.length ?? 1) <= 1 ? 'The only way in: link another first' : undefined} onClick={() => void unlink(p.id)}>
+                          <button class="btn" disabled={!canUnlink(p.id)} data-tip={!canUnlink(p.id) ? 'The only way in: link another first' : undefined} onClick={() => void unlink(p.id)}>
                             {tl('Unlink')}
                           </button>
                         </Show>
@@ -366,7 +400,7 @@ export function AccountCard(props: { onSignedIn?: () => void }) {
                             {(side) => (
                               <div class="merge-side">
                                 <b>{tl(side.label)}</b>
-                                <span class="dim">{side.h.keys.map((k) => (k.provider === 'discord' ? 'Discord' : 'Telegram') + (k.name ? ` · ${k.name}` : '')).join(', ')}</span>
+                                <span class="dim">{side.h.keys.map((k) => providerName(k.provider) + (k.name ? ` · ${k.name}` : '')).join(', ')}</span>
                                 <span class="dim">{side.h.since ? `${tl('since')} ${formatDateTime(side.h.since).slice(0, 10)}` : ''}</span>
                                 <span>{tlf('{0} drawings · {1} alerts · {2} trades', side.h.drawings, side.h.alerts, side.h.trades)}</span>
                                 <button class="btn" onClick={() => void keep(side.which)}>
@@ -391,9 +425,7 @@ export function AccountCard(props: { onSignedIn?: () => void }) {
                     </Show>
                   </div>
                   <p class="note">
-                    {s().local
-                      ? tl('What you go by in the chat and on the Frost Scripts you share. Change it any time: a name you leave stays yours.')
-                      : tl('What you go by in the chat and on the Frost Scripts you share, in place of your Telegram name, so you can stay anonymous. Change it any time: a name you leave stays yours, and no one else can take it.')}
+                    {tl('What you go by in the chat and on the Frost Scripts you share. Change it any time: a name you leave stays yours.')}
                   </p>
                   <Show when={telegramNamed()}>
                     <span class="warn">▲ {tl('This is your Telegram name: others in the chat can find you by it. Choose another.')}</span>
@@ -415,7 +447,9 @@ export function AccountCard(props: { onSignedIn?: () => void }) {
                     ? s().local?.password
                       ? tl('Local mode: every browser that enters this server’s password once is signed in to this account. Lost a device? Sign out everywhere here.')
                       : tl('Local mode: every browser on the machine this server runs on signs in to this account by itself. Other devices are refused until TRADOOR_LOCAL_PASSWORD is set on the server.')
-                    : tl('Sign in on any other browser or device to have the same drawings, journal, layout, watchlists and alerts there. Lost a phone? Sign out everywhere here, or send /signout to the bot in Telegram.')}
+                    : s().telegram && linked('telegram')
+                      ? tl('Sign in on any other browser or device to have the same drawings, journal, layout, watchlists and alerts there. Lost a phone? Sign out everywhere here, or send /signout to the bot in Telegram.')
+                      : tl('Sign in on another device to open the same account there.')}
                 </p>
               </div>
             )}
