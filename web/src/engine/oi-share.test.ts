@@ -1,7 +1,8 @@
 /// <reference lib="deno.ns" />
 import { assertEquals } from 'jsr:@std/assert@1';
-import { OpenInterestFeed, OI_VENUES } from './open-interest.ts';
-import { readServed, Served } from './served.ts';
+import { FakeTime } from 'jsr:@std/testing@1/time';
+import { OI_VENUES } from './open-interest.ts';
+import { OpenInterestFeed, readServed, Served } from './served.ts';
 
 const VELO8 = OI_VENUES.slice(0, 8).join(',');
 
@@ -39,6 +40,7 @@ Deno.test('a script reading the open interest a pane of the chart follows asks n
 });
 
 Deno.test('a script follows the open interest on when the pane folds, and the pane again when it opens', async () => {
+  using clock = new FakeTime();
   const asked: string[] = [];
   const real = globalThis.fetch;
   const step = 15 * 60_000;
@@ -46,38 +48,33 @@ Deno.test('a script follows the open interest on when the pane folds, and the pa
   let close = 1;
   globalThis.fetch = ((url: string) => {
     asked.push(url);
-    const c = close;
-    return Promise.resolve(new Response(JSON.stringify({ time: [now - step, now], open: [c, c], high: [c, c], low: [c, c], close: [c, c] })));
+    const from = Number(new URL(url, 'https://test.invalid').searchParams.get('from'));
+    const time = [now - step, now].filter((t) => t >= from);
+    const c = time.map(() => close);
+    return Promise.resolve(Response.json({ time, open: c, high: c, low: c, close: c }));
   }) as typeof fetch;
-  const feed = new OpenInterestFeed(() => {});
-  let due = 0;
-  const served = new Served('oi', 'BTC', () => (due += 1), VELO8.split(','));
+  let pane: number[] = [];
+  const feed = new OpenInterestFeed((s) => (pane = [...s[4]]));
+  const served = new Served('oi', 'BTC', () => {}, VELO8.split(','));
   const time = Float64Array.from([now - step, now]);
   const out = new Float64Array(6 * 2);
-  const tick = () => new Promise((r) => setTimeout(r, 0));
   try {
     feed.follow('BTC', step, now - 10 * step, 255);
     served.columns(time, out, 0);
-    await tick();
+    await clock.tickAsync(0);
     served.columns(time, out, 0);
     assertEquals(asked.length, 1, 'only the pane asked');
-    // Folded: the pane stops; the script is told, and asks for its own.
-    const before = due;
+    // The script keeps the feed live after the pane stops subscribing.
     close = 2;
     feed.stop();
-    assert(due > before, 'the script runs again once the pane has stopped');
-    served.columns(time, out, 0);
-    await tick();
-    assertEquals(asked.length, 2, 'the script asks once of its own');
-    assertEquals(served.steps.cols[3], [2, 2], 'and reads what it got');
-    // Opened again: the pane asks, the script reads from it and stops its own.
-    close = 3;
+    await clock.tickAsync(30_000);
+    await clock.tickAsync(0);
+    assertEquals(asked.length, 2, 'the script polls when the pane is folded');
+    assertEquals(served.steps.cols[3], [1, 2]);
+    assertEquals(pane, [], 'the folded pane receives no updates');
     feed.follow('BTC', step, now - 10 * step, 255);
-    served.columns(time, out, 0);
-    await tick();
-    served.columns(time, out, 0);
-    assertEquals(asked.length, 3, 'the pane asked, the script did not again');
-    assertEquals(served.steps.cols[3], [3, 3], 'the script follows the pane again');
+    assertEquals(asked.length, 2, 'the reopened pane joins the live feed');
+    assertEquals(pane, [1, 2]);
   } finally {
     feed.stop();
     served.stop();
@@ -108,8 +105,8 @@ Deno.test('an answer whose body comes in after the pane folded and opened again 
   let close = 1;
   const { fetchNow, release } = heldFetch(asked, step, now, () => close);
   globalThis.fetch = fetchNow;
-  const shown: number[] = [];
-  const feed = new OpenInterestFeed((s) => shown.push(s.close[1]!));
+  const shown: (number | undefined)[] = [];
+  const feed = new OpenInterestFeed((s) => shown.push(s[4][1]));
   const served = new Served('oi', 'BTC', () => {}, VELO8.split(','));
   const tick = () => new Promise((r) => setTimeout(r, 0));
   try {
@@ -123,7 +120,7 @@ Deno.test('an answer whose body comes in after the pane folded and opened again 
     await tick();
     release(0);
     await tick();
-    assertEquals(shown, [2], 'the pane keeps the newer answer');
+    assertEquals(shown, [undefined, 2], 'folding clears the renderer and the pane keeps the newer answer');
     // The script's own fetch: an older body after a newer one is dropped too.
     feed.stop();
     const time = Float64Array.from([now - step, now]);
@@ -167,11 +164,11 @@ Deno.test('two charts following the same open interest: one folding leaves the s
     b.follow('BTC', step, now - 10 * step, 255);
     served.columns(time, out, 0);
     await tick();
-    assertEquals(asked.length, 2, 'each pane asked once');
+    assertEquals(asked.length, 1, 'both panes and the script share one request');
     a.stop();
     served.columns(time, out, 0);
     await tick();
-    assertEquals(asked.length, 2, 'B open: the script asks nothing of its own');
+    assertEquals(asked.length, 1, 'B and the script keep the same feed');
     // And the other way round: the newer folds, the script reads the older.
     a.follow('BTC', step, now - 10 * step, 255);
     await tick();
@@ -179,7 +176,7 @@ Deno.test('two charts following the same open interest: one folding leaves the s
     b.stop();
     served.columns(time, out, 0);
     await tick();
-    assertEquals(asked.length, 3, 'A open again: still nothing of the script\'s own');
+    assertEquals(asked.length, 1, 'A is back on the same feed');
     assertEquals(served.steps.cols[3], [1, 2]);
   } finally {
     a.stop();

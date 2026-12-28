@@ -1,6 +1,6 @@
 /// <reference lib="deno.ns" />
 import { assertEquals } from 'jsr:@std/assert@1';
-import { foldSteps, isServed, readServed, servedCoin, stepFor, stepsOf } from './served.ts';
+import { foldSteps, isServed, readServed, Served, servedCoin, stepFor, stepsOf } from './served.ts';
 
 const M = 60_000;
 const H = 60 * M;
@@ -121,4 +121,104 @@ Deno.test('cvd names the markets whose taker delta it adds up, and is NaN before
   assertEquals(cols[4], [NaN_, 3, 4], 'a bar before the recording start is not zero; the bar’s delta summed');
   assertEquals(cols[3], [NaN_, 3, 4]);
   assertEquals(cols[0], [NaN_, 4, 3], 'open is the fewest markets counted');
+});
+
+/** The server's funding for every step asked, `to` left out up to now: the URLs asked kept in `asked`. */
+function fakeServer(asked: string[]): () => void {
+  const real = globalThis.fetch;
+  globalThis.fetch = ((input: string | URL | Request) => {
+    const href = String(input);
+    asked.push(href);
+    const q = new URLSearchParams(href.slice(href.indexOf('?')));
+    const step = Number(q.get('step'));
+    const from = Math.floor(Number(q.get('from')) / step) * step;
+    const to = Number(q.get('to') ?? Date.now());
+    const time: number[] = [];
+    for (let t = from; t < to; t += step) time.push(t);
+    const v = time.map((t) => t / step);
+    return Promise.resolve(new Response(JSON.stringify({ time, open: v, high: v, low: v, close: v, mean: v })));
+  }) as typeof fetch;
+  return () => void (globalThis.fetch = real);
+}
+
+/** Bars of 15 minutes, `count` of them up to now. */
+const bars = (count: number) => {
+  const last = Math.floor(Date.now() / (15 * M)) * 15 * M;
+  return Float64Array.from({ length: count }, (_, i) => last - (count - 1 - i) * 15 * M);
+};
+const settle = () => new Promise((r) => setTimeout(r, 0));
+
+Deno.test('a served pane asks once while the chart’s history comes in, from as far back as it is loading', async () => {
+  const asked: string[] = [];
+  const restore = fakeServer(asked);
+  const served = new Served('funding', 'BTC', () => {});
+  try {
+    const all = bars(6_000);
+    const reach = all[0]!;
+    // The chart's history in its chunks: a first screen, then the rest behind it.
+    for (const count of [600, 2_100, 3_600, 5_100, 6_000]) {
+      const t = all.slice(all.length - count);
+      served.columns(t, new Float64Array(6 * t.length), 0, reach);
+      await settle();
+    }
+    assertEquals(asked.length, 1, 'one request on load');
+    assertEquals(new URLSearchParams(asked[0]!.split('?')[1]).get('from'), String(reach));
+    assertEquals(served.steps.time[0], reach, 'the steps reach as far back as the history');
+  } finally {
+    served.stop();
+    restore();
+  }
+});
+
+Deno.test('scrolled back past what it holds, a served pane asks for the steps before those alone', async () => {
+  const asked: string[] = [];
+  const restore = fakeServer(asked);
+  const served = new Served('funding', 'BTC', () => {}, ['binance-usdt']);
+  try {
+    const all = bars(8_000);
+    const first = all.slice(2_000);
+    served.columns(first, new Float64Array(6 * first.length), 0, first[0]!);
+    await settle();
+    served.columns(all, new Float64Array(6 * all.length), 0, first[0]!);
+    await settle();
+    assertEquals(asked.length, 2);
+    const q = new URLSearchParams(asked[1]!.split('?')[1]);
+    assertEquals([q.get('from'), q.get('to')], [String(all[0]), String(first[0])], 'the older steps, up to the first held');
+    const t = served.steps.time;
+    assertEquals([t.length, t[0], t[1]! - t[0]!], [8_000, all[0], 15 * M], 'put in front of those held, none twice');
+    // A chart of hours starts over in hours.
+    const hours = Float64Array.from({ length: 100 }, (_, i) => Math.floor(all[4_000]! / H) * H + i * H);
+    served.columns(hours, new Float64Array(6 * hours.length), 0, hours[0]!);
+    await settle();
+    assertEquals([asked.length, new URLSearchParams(asked[2]!.split('?')[1]).get('step'), new URLSearchParams(asked[2]!.split('?')[1]).has('to')], [3, String(H), false]);
+    assertEquals(served.steps.time.slice(0, 2), [hours[0], hours[1]], 'nothing of the quarter hours kept');
+  } finally {
+    served.stop();
+    restore();
+  }
+});
+
+Deno.test('premium per venue loaded by a pane folds as premium per venue', async () => {
+  const real = globalThis.fetch;
+  globalThis.fetch = ((input: string | URL | Request) => {
+    const q = new URLSearchParams(String(input).split('?')[1]);
+    const step = Number(q.get('step'));
+    const time = [0, 1, 2].map((i) => Math.floor(Number(q.get('from')) / step) * step + i * step);
+    return Promise.resolve(new Response(JSON.stringify({ time, venues: [2, 1, 2], close: [0.1, 0.2, 0.3], avg: [0.1, 0.2, 0.3], since: time[0] })));
+  }) as typeof fetch;
+  const served = new Served('premium', 'BTC', () => {}, ['binance-usdt', 'okx-usdt'], 'avg');
+  try {
+    const t = bars(3);
+    const out = new Float64Array(6 * 3).fill(NaN_);
+    served.columns(t, out, 0);
+    await settle();
+    served.columns(t, out, 0);
+    assertEquals([...out.slice(0, 3)], [2, 1, 2], 'open is the venues counted');
+    assertEquals([...out.slice(3, 6)], [2, 2, 2], 'high the venues listed');
+    assertEquals([...out.slice(9, 12)], [0.1, 0.2, 0.3], 'close is the premium');
+    assertEquals([...out.slice(12, 15)], [0.1, 0.2, 0.3], 'volume its average');
+  } finally {
+    served.stop();
+    globalThis.fetch = real;
+  }
 });

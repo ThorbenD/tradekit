@@ -75,14 +75,14 @@ export class OtherMarkets {
     }
   }
 
-  /** Every market held, its bars at `time`: six columns each, NaN where it had no bar. */
-  columns(time: Float64Array): OtherBars {
+  /** Every market held, its bars at `time`: six columns each, NaN where it had no bar. What the server records is asked back to `reach` (see Served). */
+  columns(time: Float64Array, reach = Infinity): OtherBars {
     const n = time.length;
     const cols = new Float64Array(this.held.size * 6 * n).fill(Number.NaN);
     let at = 0;
     for (const h of this.held.values()) {
       if (h.served !== undefined) {
-        h.served?.columns(time, cols, at);
+        h.served?.columns(time, cols, at, reach);
         at += 6 * n;
         continue;
       }
