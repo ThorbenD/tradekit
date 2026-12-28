@@ -32,3 +32,33 @@ Setup: local preview (Vite dev, port 5179) against a local `tradoor-server --rel
   65–170 ms even on the Classic layout (embedded, not composited on screen), so the numbers say nothing about
   the boards.
 - Open: measure with a Chromium that exposes CDP (worker requests, Performance metrics, 4× CPU throttle).
+
+## Phase 2 (2026-12-28, branch ThorbenD/market-boards rebased on 14b6778, v0.15.0.3)
+
+Setup: production build (`vite preview`, port 5180) against a local `tradoor-server --release` from this branch (own
+Postgres), headless Chromium 1260 (Playwright) with CDP: every request of the page and its workers counted, desktop
+1440×900, phone 390×844 at 3× with touch and 4× CPU throttle. Each run opens the board on a clean desktop list,
+reloads, counts the first 25 s, then 60 s idle. Local preview, not the deployed state.
+
+| Run | First-load requests | of them klines (Binance) | served kinds | Idle CPU | Frame avg / p95 | JS heap |
+|---|---|---|---|---|---|---|
+| Desktop, Classic | 35 | 21 | 0 | 1.07 % | 16.6 / 16.7 ms | 15.7 MB |
+| Desktop, Swing BTC | 62 | 30 | 17 | 0.77 % | 16.6 / 16.7 ms | 16.1 MB |
+| Desktop, Day BTC | 84 | 47 | 17 | 1.27 % | 16.6 / 16.7 ms | 21.5 MB |
+| Phone, Classic | 34 | 21 | 0 | 1.89 % | 16.6 / 16.8 ms | 14.6 MB |
+| Phone, Swing BTC main chart | 51 | 29 | 7 | 1.43 % | 16.5 / 16.8 ms | 15.2 MB |
+| Phone, Day BTC main chart | 38 | 21 | 1 | 1.59 % | 16.6 / 16.8 ms | 18.6 MB |
+
+Against §5.7 (Classic stands in for the bare chart on the phone; the phone's default chart):
+- Phone frame time +0 % (≤ +15 %), heap +4 MB at most (≤ +40 MB): **met**. First-load requests: Day +4 **met**,
+  Swing +17 **over** (≤ 15).
+- Desktop idle CPU: Swing 0.72×, Day 1.19× Classic (≤ 1.2×): **met**, Day at the edge (an earlier run 0.92×).
+  One market stream (Binance), none beyond: **met**.
+- Desktop first-load requests over Classic: Swing +27 **met**, Day +49 **over** (≤ 35). What they are: each served
+  pane pages back with its chart's history (Day 15m: four pages each of OI, funding, premium and liquidations,
+  back to 2026-10), and three charts page their klines, the HTF series with them.
+- `marketstate` adds no request: the boards opened with and without it ask for the same URLs (Day identical but
+  for the footprint's timestamps; Swing two history pages fewer with the strip, timing). **Met.**
+- The earlier Phase 2 runs (before this one) reloaded into whichever desktop the server had last, once a stale
+  "Day BTC" holding the Main desktop's layout; not reproduced since (reload right after opening, a second device
+  open, a phone context), noted as open.
