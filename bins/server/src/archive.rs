@@ -46,6 +46,8 @@ pub const LIQUIDATIONS_VENUE: Kind = Kind { name: "liquidations-venue", step: MI
 pub const PERP_AVG: Kind = Kind { name: "perp-avg", step: MINUTE, scales: &crate::perp_metrics::AVG_SCALES, fold: Fold::Mean };
 /// The same as the minute ended, and each one's index price.
 pub const PERP_LAST: Kind = Kind { name: "perp-last", step: MINUTE, scales: &crate::perp_metrics::LAST_SCALES, fold: Fold::Last };
+/// Takers' dollars bought, then sold, on each of `cvd::MARKETS`, summed.
+pub const CVD: Kind = Kind { name: "cvd", step: MINUTE, scales: &crate::cvd::SCALES, fold: Fold::Sum };
 
 pub fn step_name(step: i64) -> String {
     match step {
@@ -394,7 +396,7 @@ pub struct Source {
     pub drop: Option<&'static str>,
 }
 
-pub const SOURCES: [Source; 8] = [
+pub const SOURCES: [Source; 9] = [
     Source {
         kind: &LIQUIDATIONS,
         day: "SELECT coin, time, long_qty, short_qty, long_usd, short_usd FROM liquidation_minute WHERE time >= $1 AND time < $2 ORDER BY coin, time",
@@ -424,13 +426,14 @@ pub const SOURCES: [Source; 8] = [
     // Both kinds come from one table: perp_metrics.rs drops its rows once both have the day.
     Source { kind: &PERP_AVG, day: crate::perp_metrics::DAY_QUERY_AVG, venues: false, drop: None },
     Source { kind: &PERP_LAST, day: crate::perp_metrics::DAY_QUERY_LAST, venues: false, drop: None },
+    Source { kind: &CVD, day: crate::cvd::DAY_QUERY, venues: false, drop: Some("cvd_minute") },
 ];
 
 /// The tables the fork's kinds are filed from, made by their modules rather than by
 /// migrations (spec §5.7b): all of them, so a day is never closed against a missing one.
 pub async fn create_fork_tables(pool: &deadpool_postgres::Pool) -> anyhow::Result<()> {
     let client = pool.get().await?;
-    for table in [crate::volume::TABLE, crate::perp_metrics::TABLE, crate::liquidations::VENUE_TABLE] {
+    for table in [crate::volume::TABLE, crate::perp_metrics::TABLE, crate::liquidations::VENUE_TABLE, crate::cvd::TABLE] {
         client.batch_execute(table).await?;
     }
     Ok(())

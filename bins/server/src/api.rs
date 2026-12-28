@@ -45,6 +45,8 @@ pub struct AppState {
     pub volume: Option<Arc<crate::volume::Recorder>>,
     /// Velo's premium and funding per venue; with open interest only.
     pub perp_metrics: Option<Arc<crate::perp_metrics::Recorder>>,
+    /// Spot and perpetual taker delta per minute, from the flow minutes; with open interest only.
+    pub cvd: Option<Arc<crate::cvd::Recorder>>,
     /// Recorded metrics kept for good in files.
     pub archive: Arc<crate::archive::Archive>,
     pub long_short: Option<Arc<crate::long_short::Recorder>>,
@@ -240,6 +242,7 @@ pub fn router(state: AppState, data_dir: PathBuf, web_dir: Option<PathBuf>) -> R
         .route("/screener", get(crate::screener::rows))
         .route("/funding", get(crate::funding::candles))
         .route("/volume", get(crate::volume::candles))
+        .route("/cvd", get(crate::cvd::candles))
         .route("/premium", get(crate::perp_metrics::premium))
         .route("/funding-venues", get(crate::perp_metrics::funding))
         .route("/liquidation-history", get(liquidations::history))
