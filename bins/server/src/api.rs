@@ -243,6 +243,8 @@ pub fn router(state: AppState, data_dir: PathBuf, web_dir: Option<PathBuf>) -> R
         .route("/funding", get(crate::funding::candles))
         .route("/volume", get(crate::volume::candles))
         .route("/cvd", get(crate::cvd::candles))
+        .route("/dvol", get(crate::vol_index::candles))
+        .route("/basis", get(crate::basis::candles))
         .route("/premium", get(crate::perp_metrics::premium))
         .route("/funding-venues", get(crate::perp_metrics::funding))
         .route("/liquidation-history", get(liquidations::history))

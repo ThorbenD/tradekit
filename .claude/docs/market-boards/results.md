@@ -113,3 +113,43 @@ the Pi's, but the CVD part can:
 
 What is left for the Pi is a reading after the branch is deployed: the same table, plus `/api/cvd`
 answer times with two CVD panes open.
+
+## Phase 4 · DVOL and quarterly basis
+
+Local production web build and `tradoor-server` on PostgreSQL 18, 2026-12-28. Deribit BTC and ETH
+each returned 366 daily DVOL bars from 2025-12-28 through today, including 30 days backfilled from
+minute candles. Basis returned 181 front and 175 next daily samples from 2026-07-01. During the
+seven-day roll the `next` tenor is empty if the venue has no second eligible contract. Historical
+sources and coverage are described in [endpoints.md](endpoints.md).
+
+Each pair below gives Tradoor and the independently sampled venue value, respectively. All basis
+readings use the BTC contract expiring 2027-03-26. Basis is in percentage points per year.
+[Deribit DVOL and ticker](https://docs.deribit.com/articles/options-data-collection-best-practices) ·
+[Binance COIN-M mark and index](https://developers.binance.com/docs/derivatives/coin-margined-futures/market-data/rest-api/Get-Funding-Info) ·
+[OKX mark and index](https://www.okx.com/docs-v5/en/).
+
+| UTC minute | BTC DVOL close | Binance basis | Deribit basis | OKX basis | API basis, 3 venues |
+|---|---:|---:|---:|---:|---:|
+| 15:53 | 63.82 / 63.82 | 3.90195 / 3.90189 | 3.60966 / 3.60966 | 4.24090 / 4.24090 | 3.7634 |
+| 15:54 | 63.84 / 63.84 | 3.90721 / 3.90308 | 3.59500 / 3.59500 | 4.24861 / 4.25204 | 3.7551 |
+| 15:55 | 63.85 / 63.85 | 3.89979 / 3.89978 | 3.60418 / 3.60418 | 4.23283 / 4.23798 | 3.7577 |
+
+All four DVOL values matched in each candle. The greatest venue basis difference was 0.0052 percentage
+points per year. Recomputing the USD-OI-weighted blend from the recorded venue readings agreed with the
+API to four decimal places. Binance OI was sometimes several minutes old, so the recorder uses it for
+up to five minutes while requiring mark and index from the sampled minute. A Deribit 13025 response
+interrupted the first local history backfill. The next local start completed it, and minute polling resumed.
+
+The Swing 1D chart uses one pane with a DVOL line on the left axis and a basis histogram on the right.
+The phone starts with that pane folded, with CVD and open interest open. The strip takes the same
+DVOL feed and shows `· Vol ↑` after a rise strictly greater than 10% in five days.
+
+Orca browser checks ran against the local production web build at 1440 × 900 and 390 × 844. In a separate
+Chromium request capture, the desktop loaded one `/api/dvol` and one `/api/basis` request in the first
+12 seconds, with or without the strip. The phone loaded one `/api/dvol` and zero `/api/basis` requests.
+The two daily series load their retained history once as the chart fills. After 30 seconds the desktop
+made one top-up per series from today's UTC boundary.
+
+The size check passed with Rust 1.95-built WASM. App JS was 81.145 kB, engine worker JS 33.591 kB,
+engine WASM 198.108 kB and Frost WASM 123.337 kB. The engine worker limit was raised to 33.6 kB with
+Thorben's approval. The combined Phase 3–4 Pi measurement remains with the separately assigned Pi run.

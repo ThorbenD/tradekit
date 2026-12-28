@@ -69,6 +69,7 @@ fn source(name: &str) -> &'static str {
         "htflevels" => include_str!("../sources/htflevels.frost"),
         "marketstate" => include_str!("../sources/marketstate.frost"),
         "cvdsplit" => include_str!("../sources/cvdsplit.frost"),
+        "volbasis" => include_str!("../sources/volbasis.frost"),
         "ribbon" => include_str!("../sources/ribbon.frost"),
         "ema200" => include_str!("../sources/ema200.frost"),
         "volume" => include_str!("../sources/volume.frost"),
@@ -896,6 +897,25 @@ fn cvdsplit_wants_two_served_names() {
 }
 
 #[test]
+fn volbasis_wants_dvol_and_front_basis() {
+    let k = columns(&shaped(&[100.0; 8]));
+    let bars = Bars { time: &k.time, open: &k.open, high: &k.high, low: &k.low, close: &k.close, volume: &k.volume, buy: &[], others: &[] };
+    let src = source("volbasis");
+    let out = run(src, &[], &bars, 2).unwrap();
+    assert_eq!(out.wanted, ["dvol", "basis~front"]);
+    assert_eq!(check(src).unwrap().scales, [(0, 1)], "DVOL is on the left axis");
+    let out = run_given("volbasis", &[], &bars, |name| {
+        let value = if name == "dvol" { 64.0 } else { -5.0 };
+        let mut close = vec![value; 8];
+        close[1] = f64::NAN;
+        std::array::from_fn(|_| close.clone())
+    });
+    assert_eq!(line(&out, "DVOL")[0], 64.0);
+    assert_eq!(line(&out, "Basis % p.a.")[0], -5.0);
+    assert!(line(&out, "DVOL")[1].is_nan() && line(&out, "Basis % p.a.")[1].is_nan());
+}
+
+#[test]
 fn bars_before_recording_are_na_not_zero() {
     // 48 hourly bars from a UTC midnight: the server's record begins at bar 10, a delta of 1 a bar on the perps, -2 on spot.
     let c = shaped(&[100.0; 48]);
@@ -1396,6 +1416,31 @@ fn state_words(c: &[Candle], inputs: &[f64], others: &[Other]) -> (Vec<String>, 
 const SWING: [f64; 1] = [1.0];
 
 #[test]
+fn vol_rise_flag_after_ten_percent_in_five_days() {
+    let mut daily = shaped(&[100.0; 205]);
+    let start = daily[0].open_time;
+    for (i, candle) in daily.iter_mut().enumerate() {
+        candle.open_time = start + i as i64 * 24 * HOUR;
+    }
+    let regime = |bars: &[Candle], inputs: &[f64], earlier, latest| {
+        let mut dvol = vec![40.0; bars.len()];
+        dvol[bars.len() - 6] = earlier;
+        dvol[bars.len() - 1] = latest;
+        let served = [Other { market: "dvol", open: &dvol, high: &dvol, low: &dvol, close: &dvol, volume: &[], buy: &[] }];
+        state_words(bars, inputs, &served).0[0].clone()
+    };
+    assert!(regime(&daily, &SWING, 50.0, 55.01).ends_with("· Vol ↑"));
+    assert!(!regime(&daily, &SWING, 50.0, 55.0).contains("Vol ↑"));
+    assert!(!regime(&daily, &SWING, 20.4, 22.44).contains("Vol ↑"));
+    assert!(!regime(&daily, &SWING, f64::NAN, 61.0).contains("Vol ↑"));
+    assert!(!regime(&daily, &SWING, 0.0, 61.0).contains("Vol ↑"));
+    assert!(!regime(&daily, &[], 50.0, 61.0).contains("Vol ↑"));
+    daily.pop();
+    daily.last_mut().unwrap().open_time += 24 * HOUR;
+    assert!(!regime(&daily, &SWING, 50.0, 61.0).contains("Vol ↑"));
+}
+
+#[test]
 fn regime_trend_up_needs_the_ema_and_the_supertrend() {
     let rising: Vec<f64> = (0..400).map(|i| 100.0 + i as f64 * 0.5).collect();
     assert_eq!(state_words(&shaped(&rising), &SWING, &[]).0[0], "Trend ↑");
@@ -1548,6 +1593,11 @@ fn marketstate_wants_only_what_the_boards_panes_read() {
     let mut swing = wanted(source("marketstate"), &SWING);
     swing.sort();
     let mut swing_panes = [wanted(source("velofunding"), &[1.0; 10]), vec![format!("oi@{VENUES}")], wanted(source("cvdsplit"), &[])].concat();
+    swing_panes.sort();
+    let mut vol = wanted(source("volbasis"), &[]);
+    vol.retain(|name| name == "dvol");
+    assert_eq!(vol, ["dvol"], "the strip shares the pane's DVOL feed");
+    swing_panes.extend(vol);
     swing_panes.sort();
     assert_eq!(swing, swing_panes);
 }

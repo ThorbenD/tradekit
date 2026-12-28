@@ -35,15 +35,19 @@
  *   close, the bar's delta (a script adds them up). Open and high count markets as
  *   volume's do; a bar before the server began keeping it, or where none of them
  *   traded, is NaN.
+ * - `dvol`: Deribit volatility index OHLC; a missing candle stays empty.
+ * - `basis~front|next`: quarterly futures basis in percent per year. Close
+ *   is the last sample, weighted by the venues' USD open interest.
  *
  * Bars a day or longer are read in days, which reach back as far as the
  * server keeps.
  */
 import { coinOf, OI_VENUES } from './open-interest';
 
-export type ServedKind = 'oi' | 'funding' | 'liquidations' | 'liquidations-usd' | 'longshort' | 'longshort-binance' | 'longshort-bybit' | 'longshort-okx' | 'volume' | 'volume-usd' | 'premium' | 'premium-usd' | 'cvd';
+export type ServedKind = 'oi' | 'funding' | 'liquidations' | 'liquidations-usd' | 'longshort' | 'longshort-binance' | 'longshort-bybit' | 'longshort-okx' | 'volume' | 'volume-usd' | 'premium' | 'premium-usd' | 'cvd' | 'dvol' | 'basis';
+type Aggregation = 'avg' | 'oi' | 'front' | 'next';
 
-const NAME = /^(oi|funding|liquidations|liquidations-usd|longshort(?:-binance|-bybit|-okx)?|volume|volume-usd|premium|premium-usd|cvd)(?::([A-Z0-9]+))?(?:@([a-z,-]+))?(?:~(avg|oi))?$/;
+const NAME = /^(oi|funding|liquidations(?:-usd)?|longshort(?:-binance|-bybit|-okx)?|volume(?:-usd)?|premium(?:-usd)?|cvd|dvol|basis)(?::([A-Z0-9]+))?(?:@([a-z,-]+))?(?:~(avg|oi|front|next))?$/;
 const MARKET_ID = /^[a-z]+-[a-z]+$/;
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
@@ -56,29 +60,31 @@ const MAX_STEPS = 19_000;
 const CARRY_MS = 2 * HOUR;
 
 /** A script's name for something the server records, and the coin named after it, if any. */
-export function readServed(name: string): { kind: ServedKind; coin: string | null; venues?: string[]; agg?: 'avg' | 'oi' } | null {
+export function readServed(name: string): { kind: ServedKind; coin: string | null; venues?: string[]; agg?: Aggregation } | null {
   const m = NAME.exec(name);
   if (!m) return null;
   const kind = m[1] as ServedKind;
-  // A script builds the list from its boxes, so an empty entry is left out.
-  const venues = m[3]?.split(',').filter(Boolean) ?? [];
-  const agg = m[4] as 'avg' | 'oi' | undefined;
-  // Volume and premium are put together over the venues named.
-  const must = isVolume(kind) || isPremium(kind);
-  const named = m[3] !== undefined;
-  // Funding and liquidations may name them; only premium and funding are put together otherwise than summed.
-  if (must !== named && !(named && (kind === 'funding' || kind === 'oi' || kind.startsWith('liq')))) return null;
-  if ((named && venues.length === 0) || !venues.every((v) => MARKET_ID.test(v)) || (agg && (!named || !(isPremium(kind) || kind === 'funding')))) return null;
+  const agg = m[4] as Aggregation | undefined;
+  const tenor = agg === 'front' || agg === 'next';
   const read = { kind, coin: m[2] ?? null };
-  return named ? (agg ? { ...read, venues, agg } : { ...read, venues }) : read;
+  if (kind === 'basis') return !m[3] && tenor ? { ...read, agg } : null;
+  // Volume and premium are put together over the venues named.
+  const must = /^(vo|cv|pr)/.test(kind);
+  if (!m[3]) return !must && !agg ? read : null;
+  // Funding and liquidations may name them; only premium and funding are put together otherwise than summed.
+  if (!must && !/^(fu|oi|liq)/.test(kind)) return null;
+  if (tenor || (agg && !/^(pr|fu)/.test(kind))) return null;
+  // A script builds the list from its boxes, so an empty entry is left out.
+  const venues = m[3].split(',').filter(Boolean);
+  if (!venues.length || !venues.every((v) => MARKET_ID.test(v))) return null;
+  return agg ? { ...read, venues, agg } : { ...read, venues };
 }
 
 /** Whether a script's name is one the server keeps, rather than an exchange's market. */
-export const isServed = (name: string): boolean => /^(oi|funding|liq|longshort|volume|premium|cvd)/.test(name);
+export const isServed = (name: string): boolean => NAME.test(name);
 
 /** Volume's steps, and CVD's: the same, summed. */
 const isVolume = (kind: ServedKind) => /^(vo|cv)/.test(kind);
-const isPremium = (kind: ServedKind) => kind.startsWith('premium');
 
 /** Steps as long as a bar up to an hour, days for bars of a day or more; the long/short ratio is kept in fives. */
 export function stepFor(barMs: number, kind?: ServedKind): number {
@@ -96,28 +102,26 @@ interface Steps {
   time: number[];
   cols: number[][];
   since: number;
-  /** Premium or funding per venue: venues counted, close, average. */
-  perVenue?: boolean;
-  /** Its first column is the venues counted (per venue, and volume). */
-  counted?: boolean;
+  /** Its first column is the venue count. */
+  counted?: true;
 }
 
 /** One answer as columns. */
 export function stepsOf(kind: ServedKind, got: Record<string, (number | null)[] | number | null>): Steps {
   const time = got.time as number[];
-  const none = time.map(() => NaN);
+  const none = time.map(() => Number.NaN);
   const col = (k: string) => (got[k] as number[] | undefined) ?? none;
-  if (kind.startsWith('liq')) {
+  if (kind === 'liquidations' || kind === 'liquidations-usd') {
     const [long, short] = kind === 'liquidations' ? [col('long'), col('short')] : [col('longUsd'), col('shortUsd')];
     return { time, cols: [none, none, none, none, long.map((l, i) => l + short[i]!), short], since: (got.since as number | null) ?? Infinity };
   }
-  if ('avg' in got) {
-    const [count, close, avg] = [col('venues'), col('close').map((v) => v ?? NaN), col('avg').map((v) => v ?? NaN)];
-    return { time, cols: [count, close, close, close, avg, none], since: (got.since as number | null) ?? Infinity, perVenue: true, counted: true };
+  if ('avg' in got || kind === 'basis') {
+    const close = col('close').map((v) => v ?? Number.NaN);
+    return { time, cols: [col('venues'), none, none, close, col('avg').map((v) => v ?? Number.NaN), none], since: (got.since as number | null) ?? (kind === 'basis' ? -Infinity : Infinity), counted: true };
   }
   if (isVolume(kind)) {
     const v = col(kind === 'cvd' ? 'delta' : kind === 'volume' ? 'base' : 'quote');
-    return { time, cols: [col('venues'), v, v, v, v, none], since: (got.since as number | null) ?? Infinity, counted: true };
+    return { time, cols: [col('venues'), none, none, none, v, none], since: (got.since as number | null) ?? Infinity, counted: true };
   }
   if (kind.startsWith('longshort')) {
     const one = kind.split('-')[1];
@@ -149,6 +153,7 @@ export function foldSteps(kind: ServedKind, steps: Steps, time: Float64Array, ou
   const n = time.length;
   const sums = kind.startsWith('liq');
   const mean = averaged(kind);
+  const totals = isVolume(kind);
   const cols = steps.cols;
   // The venues that list the coin: the most counted in any step held.
   const listed = steps.counted ? cols[0]!.reduce((m, x) => (x > m ? x : m), 0) : 0;
@@ -178,10 +183,10 @@ export function foldSteps(kind: ServedKind, steps: Steps, time: Float64Array, ou
       // average of the averages, or the volume summed.
       put(0, fewest);
       put(1, listed);
-      const per = steps.perVenue;
-      put(2, per ? c : v);
-      put(3, per ? c : v);
-      put(4, per ? v / count : v);
+      const close = totals ? v : c;
+      put(2, close);
+      put(3, close);
+      put(4, totals ? v : v / count);
       continue;
     }
     if (sums) {
@@ -195,7 +200,7 @@ export function foldSteps(kind: ServedKind, steps: Steps, time: Float64Array, ou
       [o, h, l, c].forEach((x, f) => put(f, x));
       if (mean) put(4, v / count);
       [last, lastAt] = [c, start];
-    } else if (Number.isFinite(last) && start - lastAt <= CARRY_MS) {
+    } else if (kind !== 'dvol' && Number.isFinite(last) && start - lastAt <= CARRY_MS) {
       for (let f = 0; f < 4; f += 1) put(f, last);
       if (mean) put(4, last);
     }
@@ -279,7 +284,7 @@ export class Served {
     private readonly coin: string,
     readonly due: (steps: Steps) => void,
     venues: string[] = [],
-    private readonly agg?: 'avg' | 'oi',
+    private readonly agg?: Aggregation,
   ) {
     this.venues = kind === 'oi' ? [...new Set(venues.length ? venues : OI_VENUES)].sort().join(',') : venues.join(',');
   }
@@ -294,7 +299,12 @@ export class Served {
    */
   columns(time: Float64Array, out: Float64Array, at: number, reach = Infinity): void {
     const n = time.length;
-    if (n > 1) this.follow(stepFor(time[n - 1]! - time[n - 2]!, this.kind), Math.min(time[0]!, reach));
+    if (n > 1) {
+      const step = stepFor(time[n - 1]! - time[n - 2]!, this.kind);
+      // Daily DVOL and basis are compact in the archive: all of it at once, not again as the chart fills.
+      const whole = step === DAY && (this.kind === 'dvol' || this.kind === 'basis');
+      this.follow(step, whole ? 0 : Math.min(time[0]!, reach));
+    }
     foldSteps(this.kind, this.steps, time, out, at);
   }
 
@@ -306,8 +316,12 @@ export class Served {
       const key = kind === 'oi' ? `${coin}|${step}|${venues}` : '';
       let feed = key ? oiHeld.get(key) : undefined;
       if (!feed) {
-        const path = isPremium(kind) ? 'premium' : kind === 'funding' ? (venues ? 'funding-venues' : 'funding') : kind === 'oi' ? 'open-interest' : kind.startsWith('longshort') ? 'long-short' : isVolume(kind) ? kind.slice(0, 6) : 'liquidation-history';
-        const markets = (venues ? `&venues=${venues}` : '') + (agg ? `&agg=${agg}` : '') + (kind === 'premium-usd' ? '&measure=usd' : '');
+        const path = kind === 'funding' && venues ? 'funding-venues'
+          : kind === 'oi' ? 'open-interest'
+          : kind.startsWith('longshort') ? 'long-short'
+          : kind.startsWith('liq') ? 'liquidation-history'
+          : kind.split('-')[0];
+        const markets = (venues ? `&venues=${venues}` : '') + (agg ? `&${kind === 'basis' ? 'tenor' : 'agg'}=${agg}` : '') + (kind === 'premium-usd' ? '&measure=usd' : '');
         // The archive uses a coarse row only if all of it fits. Include the
         // rest of that UTC day and deduplicate any overlap with held steps.
         const boundary = path === 'premium' || path === 'funding-venues' ? step : DAY;

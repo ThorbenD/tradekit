@@ -22,6 +22,7 @@ import velopremium from '../../../crates/frost-script/sources/velopremium.frost?
 import htflevels from '../../../crates/frost-script/sources/htflevels.frost?raw';
 import marketstate from '../../../crates/frost-script/sources/marketstate.frost?raw';
 import cvdsplit from '../../../crates/frost-script/sources/cvdsplit.frost?raw';
+import volbasis from '../../../crates/frost-script/sources/volbasis.frost?raw';
 import veloliquidations from '../../../crates/frost-script/sources/veloliquidations.frost?raw';
 import wavetrendmtf from '../../../crates/frost-script/sources/wavetrendmtf.frost?raw';
 import coinbasepremium from '../../../crates/frost-script/sources/coinbasepremium.frost?raw';
@@ -125,6 +126,12 @@ export const BUILT_IN: Record<string, { name: string; about: string; keywords: s
     about: 'Four words on the market: the trend (daily EMA and Supertrend) and a squeeze, where price stands against the last value area, the last WaveTrend dot, and whether spot or leverage leads (spot and perpetual CVD and open interest) and whether funding and premium say the trade is crowded. Our rules, not tested for profit; every threshold is a setting. Reads only what the board’s panes read. A Frost Script.',
     keywords: 'market state regime trend range squeeze zone value area timing wavetrend driver leverage crowded funding premium open interest board frost script',
   },
+  'tradoor.volbasis': {
+    name: 'DVOL · Basis',
+    where: 'own pane',
+    about: 'Deribit DVOL (BTC and ETH) on the left. BTC front-quarter basis in percent per year on the right, weighted by the venues’ USD open interest. History uses OKX mark closes or Binance futures closes.',
+    keywords: 'dvol implied volatility annualised quarterly futures basis deribit binance okx',
+  },
   'tradoor.velopremium': {
     name: 'Velo · Aggregated Premium',
     where: 'own pane',
@@ -211,7 +218,7 @@ export const BUILT_IN: Record<string, { name: string; about: string; keywords: s
   },
 };
 
-export const SCRIPTS: Record<string, string> = { 'tradoor.cvdaggregated': cvdaggregated, 'tradoor.wavetrendmtf': wavetrendmtf, 'tradoor.aggregatedvolume': aggregatedvolume, 'tradoor.velovolume': velovolume, 'tradoor.velofunding': velofunding, 'tradoor.velopremium': velopremium, 'tradoor.htflevels': htflevels, 'tradoor.marketstate': marketstate, 'tradoor.cvdsplit': cvdsplit, 'tradoor.veloliquidations': veloliquidations, 'tradoor.aggregatedliquidations': aggregatedliquidations, 'tradoor.aggregatedfunding': aggregatedfunding, 'tradoor.longshortratio': longshortratio, 'tradoor.coinbasepremium': coinbasepremium, 'tradoor.fedspread': fedspread, 'tradoor.flowmarks': flowmarks, 'tradoor.fvg': fvg, 'tradoor.anchorlevels': anchorlevels, 'tradoor.pvsra': pvsra, 'tradoor.obv': obv, 'tradoor.emacross': emacross, 'tradoor.smacross': smacross };
+export const SCRIPTS: Record<string, string> = { 'tradoor.cvdaggregated': cvdaggregated, 'tradoor.wavetrendmtf': wavetrendmtf, 'tradoor.aggregatedvolume': aggregatedvolume, 'tradoor.velovolume': velovolume, 'tradoor.velofunding': velofunding, 'tradoor.velopremium': velopremium, 'tradoor.htflevels': htflevels, 'tradoor.marketstate': marketstate, 'tradoor.cvdsplit': cvdsplit, 'tradoor.volbasis': volbasis, 'tradoor.veloliquidations': veloliquidations, 'tradoor.aggregatedliquidations': aggregatedliquidations, 'tradoor.aggregatedfunding': aggregatedfunding, 'tradoor.longshortratio': longshortratio, 'tradoor.coinbasepremium': coinbasepremium, 'tradoor.fedspread': fedspread, 'tradoor.flowmarks': flowmarks, 'tradoor.fvg': fvg, 'tradoor.anchorlevels': anchorlevels, 'tradoor.pvsra': pvsra, 'tradoor.obv': obv, 'tradoor.emacross': emacross, 'tradoor.smacross': smacross };
 
 /** One of them, as the Community gives a script; not found, as it says so. */
 export function builtIn(id: string): CommunityScript & { source: string } {

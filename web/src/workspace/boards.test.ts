@@ -144,3 +144,12 @@ Deno.test('on a phone a board’s main chart leaves CVD and open interest open a
   assert(studies(day).includes('fx-tradoor.cvdsplit:1:1:1:1:1:1:1:1:1:1'), 'the Day board’s CVD from each UTC day');
   assert(studies(chartsOf('swing-btc')[0]!).includes('fx-tradoor.cvdsplit'), 'the Swing board’s from each week');
 });
+
+Deno.test('only Swing has DVOL and basis, folded by default on a phone', () => {
+  const [daily, four] = chartsOf('swing-btc');
+  assert(studies(daily!).includes('fx-tradoor.volbasis'));
+  assert(![four!, ...chartsOf('day-btc')].some((chart) => studies(chart).includes('fx-tradoor.volbasis')));
+  const at = studies(daily!).filter((s) => s.startsWith('fx-')).indexOf('fx-tradoor.volbasis');
+  assert(daily!.phoneFold!.split(',').includes(`fx${at}`));
+  assert(daily!.paneWeights!.split(',').includes(`fx${at}:0.8`));
+});

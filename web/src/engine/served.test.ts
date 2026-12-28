@@ -222,3 +222,43 @@ Deno.test('premium per venue loaded by a pane folds as premium per venue', async
     globalThis.fetch = real;
   }
 });
+
+Deno.test('DVOL exposes OHLC and leaves missing bars empty', () => {
+  assertEquals(readServed('dvol:BTC'), { kind: 'dvol', coin: 'BTC' });
+  assertEquals([readServed('dvol@deribit-usd'), readServed('dvol~oi')], [null, null]);
+  const got = { time: [M, 2 * M], open: [50, 51], high: [53, 55], low: [48, 49], close: [51, 52] };
+  assertEquals(fold('dvol', got, [M, 3 * M]).slice(0, 4), [[50, NaN_], [55, NaN_], [48, NaN_], [52, NaN_]]);
+});
+
+Deno.test('basis selects one tenor and preserves missing closes and venue counts', () => {
+  assertEquals(readServed('basis:BTC~front'), { kind: 'basis', coin: 'BTC', agg: 'front' });
+  assertEquals(readServed('basis~next'), { kind: 'basis', coin: null, agg: 'next' });
+  assertEquals([readServed('basis@okx-usd~front'), readServed('basis~avg'), readServed('funding@okx-usd~next')], [null, null, null]);
+  const got = { time: [M, 2 * M], close: [5, -2], venues: [1, 3] };
+  const [open, , , close] = fold('basis', got, [M, 3 * M]);
+  assertEquals([open, close], [[1, NaN_], [-2, NaN_]]);
+});
+
+Deno.test('daily DVOL and basis each fetch their retained history once while the chart fills', async () => {
+  const day = 24 * H;
+  const now = Math.floor(Date.now() / day) * day;
+  const requested: string[] = [];
+  const fetchBefore = globalThis.fetch;
+  const series = [new Served('dvol', 'BTC', () => {}), new Served('basis', 'BTC', () => {}, [], 'front')];
+  globalThis.fetch = (input) => {
+    requested.push(String(input));
+    return Promise.resolve(Response.json({ time: [] }));
+  };
+  try {
+    const render = (time: number[]) => {
+      for (const feed of series) feed.columns(Float64Array.from(time), new Float64Array(6 * time.length), 0);
+    };
+    render([now - day, now]);
+    render([now - 2 * day, now - day, now]);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    assertEquals(requested.length, 2);
+  } finally {
+    for (const feed of series) feed.stop();
+    globalThis.fetch = fetchBefore;
+  }
+});
