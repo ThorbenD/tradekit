@@ -23,6 +23,7 @@ input premLimit = 0.05 min 0.001 max 1 step 0.001 "Crowded: premium beyond ±%"
 input windowBars = 16 min 1 max 1000 "Driver: window, bars" hint "4 hours of 15m bars on the Day board, 3 days on the Swing board."
 input fundBars = 2880 min 10 max 5000 "Crowded: funding over bars" hint "30 days: 2880 bars of 15m, 30 of 1D."
 input wtFresh = 10 min 1 max 100 "Timing: dot at most bars old"
+input showZone = true "Zone: draw its value area" hint "The prior day's (Day) or week's (Swing) VWAP one deviation either side, the lines the Zone word is measured against."
 
 title("Market State · " + mode)
 dayBoard = mode == "Day"
@@ -77,7 +78,9 @@ if newPeriod and vol > 0 {
   vah = m + sd
   val = m - sd
 }
+state zStart = na
 if newPeriod {
+  zStart = bar
   pv = 0
   pvv = 0
   vol = 0
@@ -123,6 +126,16 @@ driverInk = isna(driver) ? quiet : crowdLong ? bad : crowdShort ? ok : quiet
 
 atrPct = atr(14) / close * 100
 rsi14 = rsi(close, 14)
+
+// The value area the Zone word reads, drawn faint from this period's start, named there (the right edge is
+// the profiles' and VWAP Levels'), and apart from VWAP Levels' own.
+if islast and showZone and not isna(vah) and not isna(zStart) {
+  zoneTag = (dayBoard ? "pd" : "pw") + " VA·1σ "
+  line(zStart, vah, bar + 5, vah, color = #9598a199, width = 1, style = dotted)
+  line(zStart, val, bar + 5, val, color = #9598a199, width = 1, style = dotted)
+  label(zStart, vah, zoneTag + "H", color = na, textcolor = #9598a1, place = left, size = 1, box = false)
+  label(zStart, val, zoneTag + "L", color = na, textcolor = #9598a1, place = left, size = 1, box = false)
+}
 
 table(corner, on_price = true, size = normal)
 if islast {

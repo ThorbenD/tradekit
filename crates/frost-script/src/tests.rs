@@ -1378,6 +1378,38 @@ fn zone_against_the_prior_value_area() {
     assert_eq!(state_words(&shaped(&c), &SWING, &[]).0[1], "Above value");
 }
 
+/// The strip's drawn zone lines: each named line's level.
+fn zone_lines(c: &[Candle], inputs: &[f64]) -> Vec<(String, f64)> {
+    let k = columns(c);
+    let bars = Bars { time: &k.time, open: &k.open, high: &k.high, low: &k.low, close: &k.close, volume: &k.volume, buy: &[], others: &[] };
+    let out = run_frames(source("marketstate"), inputs, &bars, &Frames::NONE, 2).unwrap_or_else(|e| panic!("{e}"));
+    let mut got: Vec<(String, f64)> = out.labels.iter().filter(|l| l.text.contains("VA·1σ")).map(|l| (l.text.clone(), l.y)).collect();
+    for (_, y) in &got {
+        assert!(out.lines.iter().any(|l| l.y1 == *y && l.y2 == *y && l.x2 > l.x1), "a line under each name");
+    }
+    got.sort_by(|a, b| a.0.cmp(&b.0));
+    got
+}
+
+#[test]
+fn zone_word_and_its_drawn_lines_are_the_same_numbers() {
+    let mut c: Vec<f64> = (0..14 * 24).map(|i| 100.0 + ((i % 7) as f64 - 3.0) * 0.2).collect();
+    c.extend((0..30).map(|_| 100.0));
+    let lines = zone_lines(&shaped(&c), &SWING);
+    assert_eq!(lines.iter().map(|l| l.0.as_str()).collect::<Vec<_>>(), ["pw VA·1σ H", "pw VA·1σ L"], "named apart from VWAP Levels' pwVAH");
+    let (high, low) = (lines[0].1, lines[1].1);
+    assert!(high > low);
+    let at = |close: f64| {
+        let mut d = c.clone();
+        *d.last_mut().unwrap() = close;
+        state_words(&shaped(&d), &SWING, &[]).0[1].clone()
+    };
+    assert_eq!(at(high + 0.01), "Above value");
+    assert_eq!(at(high - 0.01), "In value");
+    assert_eq!(at(low - 0.01), "Below value");
+    assert_eq!(zone_lines(&shaped(&c), &[0.0])[0].0, "pd VA·1σ H", "the Day board's: the prior day's");
+}
+
 #[test]
 fn timing_dash_when_the_dot_is_stale() {
     let rising: Vec<f64> = (0..400).map(|i| 100.0 + i as f64 * 0.5).collect();
