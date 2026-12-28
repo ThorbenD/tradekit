@@ -6,7 +6,12 @@
 //! History from before the recording (a one-time backfill) sits in the hour
 //! and day files too, under what was recorded.
 
-use std::path::{Path, PathBuf};
+use std::{
+    collections::hash_map::RandomState,
+    hash::BuildHasher,
+    path::{Path, PathBuf},
+    time::Duration,
+};
 
 use tradoor_codec::Series;
 
@@ -151,6 +156,8 @@ pub struct Archive {
     /// none of their days is closed until it has (a restart past midnight).
     history: std::sync::Mutex<std::collections::HashMap<&'static str, HistoryState>>,
     released: tokio::sync::Notify,
+    /// DVOL and basis repairs can resume after the closer has advanced their cutoff.
+    history_write: tokio::sync::Mutex<()>,
     /// Readers choose the cutoff and take a DB snapshot under a read guard.
     /// CVD publishes its new cutoff under a write guard before deleting rows.
     pub(crate) cvd_publication: tokio::sync::RwLock<()>,
@@ -163,12 +170,12 @@ struct HistoryState {
 }
 
 /// Kinds held by a recorder still catching up, released when this is dropped.
-pub struct Holding {
+pub struct Holding<'a> {
     archive: std::sync::Arc<Archive>,
-    kinds: &'static [&'static Kind],
+    kinds: &'a [&'static Kind],
 }
 
-impl Drop for Holding {
+impl Drop for Holding<'_> {
     fn drop(&mut self) {
         for kind in self.kinds {
             self.archive.release(kind);
@@ -180,45 +187,150 @@ impl Drop for Holding {
 /// HISTORY_WAIT apart, before its days close with what was read.
 pub const CATCH_UP_ROUNDS: usize = 3;
 
-/// One history read at a time across the fork's recorders (volume, perp
-/// metrics): their catch-ups and backfills take turns, never run side by side.
+/// One history read at a time across the fork's recorders: their catch-ups and
+/// backfills take turns, never run side by side.
 pub static HISTORY_LANE: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 /// History reads start this long after the server, once open interest's backfill
 /// (which weighs funding) has had its head start, as funding.rs waits.
-pub const HISTORY_WAIT: std::time::Duration = std::time::Duration::from_secs(120);
+pub const HISTORY_WAIT: Duration = Duration::from_secs(120);
+const ARCHIVE_INTERVAL: Duration = Duration::from_secs(3_600);
+const HISTORY_ATTEMPTS: u32 = 4;
 
-pub(crate) async fn fill_history<F>(
-    kind: &Kind,
-    wait: std::time::Duration,
+pub(crate) async fn maintain_history<F>(
+    archive: &std::sync::Arc<Archive>,
+    kind: &'static Kind,
+    coin: &str,
     mut fill: impl FnMut() -> F,
 ) where
     F: Future<Output = anyhow::Result<()>>,
 {
-    loop {
-        tokio::time::sleep(wait).await;
-        let result = {
-            let _lane = HISTORY_LANE.lock().await;
-            fill().await
-        };
-        match result {
-            Ok(()) => return,
-            Err(error) => tracing::warn!(kind = kind.name, %error, "retrying metric history"),
-        }
+    tokio::time::sleep(HISTORY_WAIT).await;
+    while !fill_history(archive, kind, coin, &mut fill).await {
+        tokio::time::sleep(ARCHIVE_INTERVAL).await;
     }
 }
 
+async fn fill_history<F>(
+    archive: &std::sync::Arc<Archive>,
+    kind: &'static Kind,
+    coin: &str,
+    mut fill: impl FnMut() -> F,
+) -> bool
+where
+    F: Future<Output = anyhow::Result<()>>,
+{
+    for attempt in 1..=HISTORY_ATTEMPTS {
+        let result = {
+            let _lane = HISTORY_LANE.lock().await;
+            archive.repair_history(kind, fill()).await
+        };
+        match result {
+            Ok(()) => return true,
+            Err(error) if attempt == HISTORY_ATTEMPTS => {
+                tracing::warn!(kind = kind.name, coin, attempt, %error, retry_secs = ARCHIVE_INTERVAL.as_secs(),
+                    "metric history attempts exhausted; deferring to the next hourly run");
+            }
+            Err(error) => {
+                let base = HISTORY_WAIT.as_secs() * 2_u64.pow(attempt - 1);
+                let jitter = RandomState::new().hash_one(()) % (base / 4 + 1);
+                let retry_secs = base + jitter;
+                tracing::warn!(kind = kind.name, coin, attempt, %error, retry_secs, "retrying metric history");
+                tokio::time::sleep(Duration::from_secs(retry_secs)).await;
+            }
+        }
+    }
+    false
+}
+
+// Paused clocks in separate runtimes can advance while another test owns HISTORY_LANE.
 #[cfg(test)]
-#[tokio::test]
+static HISTORY_TESTS: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+#[cfg(test)]
+#[tokio::test(start_paused = true)]
 async fn history_recovers_from_a_failed_pass_in_the_same_process() {
+    let _serial = HISTORY_TESTS.lock().unwrap_or_else(|e| e.into_inner());
+    let archive = std::sync::Arc::new(Archive::new(Path::new("unused")));
     let attempts = std::cell::Cell::new(0);
     let attempts = &attempts;
-    fill_history(&DVOL, std::time::Duration::ZERO, || async move {
+    let filled = fill_history(&archive, &DVOL, "BTC", || async move {
         attempts.set(attempts.get() + 1);
         anyhow::ensure!(attempts.get() > 1, "upstream temporarily unavailable");
         Ok(())
     })
     .await;
+    assert!(filled);
     assert_eq!(attempts.get(), 2);
+}
+
+#[cfg(test)]
+#[tokio::test(start_paused = true)]
+async fn history_ends_a_failed_round_after_exponential_delays() {
+    use std::cell::RefCell;
+    use tokio::time::{Instant, timeout};
+
+    let _serial = HISTORY_TESTS.lock().unwrap_or_else(|e| e.into_inner());
+    let archive = std::sync::Arc::new(Archive::new(Path::new("unused")));
+    let attempts = RefCell::new(Vec::new());
+    let attempts = &attempts;
+    let filled = timeout(
+        Duration::from_secs(18 * 60),
+        fill_history(&archive, &DVOL, "BTC", || async move {
+            attempts.borrow_mut().push(Instant::now());
+            anyhow::bail!("upstream unavailable");
+        }),
+    )
+    .await
+    .expect("a permanently failing round must return");
+
+    assert!(!filled);
+    let attempts = attempts.borrow();
+    assert_eq!(attempts.len(), 4);
+    for (pair, base) in attempts.windows(2).zip([120, 240, 480]) {
+        let delay = pair[1] - pair[0];
+        assert!(
+            (Duration::from_secs(base)..=Duration::from_secs(base * 5 / 4)).contains(&delay),
+            "delay was {delay:?}"
+        );
+    }
+}
+
+#[cfg(test)]
+#[tokio::test(start_paused = true)]
+async fn history_allows_closure_during_backoff_and_resumes_next_hour() {
+    use std::cell::Cell;
+    use tokio::{
+        sync::Notify,
+        time::{Instant, timeout},
+    };
+
+    let _serial = HISTORY_TESTS.lock().unwrap_or_else(|e| e.into_inner());
+    let archive = &std::sync::Arc::new(Archive::new(Path::new("unused")));
+    let attempts = &Cell::new(0);
+    let attempted = &Notify::new();
+    let fill = maintain_history(archive, &DVOL, "BTC", || async move {
+        assert!(archive.is_held(&DVOL));
+        assert!(archive.history_write.try_lock().is_err());
+        attempts.set(attempts.get() + 1);
+        attempted.notify_one();
+        anyhow::ensure!(attempts.get() == 5, "upstream unavailable");
+        Ok(())
+    });
+    let check = async {
+        for _ in 0..4 {
+            attempted.notified().await;
+            assert!(!archive.is_held(&DVOL));
+            assert!(archive.history_write.try_lock().is_ok());
+        }
+        let deferred = Instant::now();
+        attempted.notified().await;
+        assert_eq!(deferred.elapsed(), Duration::from_secs(3_600));
+    };
+    timeout(Duration::from_secs(90 * 60), async { tokio::join!(fill, check) })
+        .await
+        .expect("the next scheduled round must repair the transient failure");
+    assert_eq!(attempts.get(), 5);
+    assert!(!archive.is_held(&DVOL));
 }
 
 impl Archive {
@@ -227,6 +339,7 @@ impl Archive {
             root: data_dir.join("metrics"),
             history: Default::default(),
             released: tokio::sync::Notify::new(),
+            history_write: Default::default(),
             cvd_publication: Default::default(),
         }
     }
@@ -258,11 +371,28 @@ impl Archive {
 
     /// [`Archive::hold`] for as long as the guard lives: released when it is dropped,
     /// so a fill that ends early or panics never leaves its kinds' days open for good.
-    pub fn hold_while(self: &std::sync::Arc<Self>, kinds: &'static [&'static Kind]) -> Holding {
+    pub fn hold_while<'a>(self: &std::sync::Arc<Self>, kinds: &'a [&'static Kind]) -> Holding<'a> {
         for kind in kinds {
             self.hold(kind);
         }
         Holding { archive: self.clone(), kinds }
+    }
+
+    pub(crate) async fn repair_history(
+        self: &std::sync::Arc<Self>,
+        kind: &'static Kind,
+        repair: impl Future<Output = anyhow::Result<()>>,
+    ) -> anyhow::Result<()> {
+        let kinds = [kind];
+        let holding;
+        let result = {
+            let _write = self.history_write.lock().await;
+            holding = self.hold_while(&kinds);
+            repair.await
+        };
+        // Wake the closer after the write lock has been released.
+        drop(holding);
+        result
     }
 
     fn dir(&self, kind: &Kind, coin: &str, step: i64) -> PathBuf {
@@ -555,7 +685,7 @@ const SETTLE_MS: i64 = 20 * MINUTE;
 /// Each kind's days, once closed, into the files, oldest first; checked hourly.
 pub fn start(pool: deadpool_postgres::Pool, archive: std::sync::Arc<Archive>) {
     tokio::spawn(async move {
-        let mut every = tokio::time::interval(std::time::Duration::from_secs(3_600));
+        let mut every = tokio::time::interval(ARCHIVE_INTERVAL);
         loop {
             tokio::select! {
                 _ = every.tick() => {}
@@ -612,6 +742,13 @@ async fn file_old_open_interest(pool: &deadpool_postgres::Pool, archive: &Archiv
 
 async fn close(pool: &deadpool_postgres::Pool, archive: &Archive, source: &Source) -> anyhow::Result<()> {
     let kind = source.kind;
+    // Keep the cutoff stable until the day's files, marker and DB deletion agree.
+    let _history_write = if kind.name == DVOL.name || kind.name == BASIS.name {
+        let Ok(write) = archive.history_write.try_lock() else { return Ok(()) };
+        Some(write)
+    } else {
+        None
+    };
     if archive.is_held(kind) {
         return Ok(());
     }

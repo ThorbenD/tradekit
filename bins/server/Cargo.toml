@@ -38,5 +38,8 @@ brotli = "9.0.0"
 flate2 = "1.1.10"
 zstd = { version = "0.13.3", default-features = false }
 
+[dev-dependencies]
+tokio = { version = "1.53.1", features = ["test-util"] }
+
 [target.'cfg(target_os = "linux")'.dependencies]
 libc = "0.2.191"

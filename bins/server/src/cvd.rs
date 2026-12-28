@@ -201,7 +201,7 @@ impl Recorder {
         recorder
     }
 
-    async fn run(self: Arc<Self>, holding: archive::Holding) {
+    async fn run(self: Arc<Self>, holding: archive::Holding<'_>) {
         let mut holding = Some(holding);
         loop {
             let time = now_ms() - SETTLE.as_millis() as i64;

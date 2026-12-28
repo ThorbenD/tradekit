@@ -665,7 +665,6 @@ pub fn start(
 ) -> anyhow::Result<()> {
     let http = Arc::new(Http::new(doh)?);
     let history = Http::history(doh)?;
-    let holding = archive.hold_while(&[&BASIS]);
     let today = floor(now_ms(), DAY);
     for venue in [Venue::Binance, Venue::Deribit, Venue::Okx] {
         let pool = pool.clone();
@@ -690,8 +689,7 @@ pub fn start(
         });
     }
     tokio::spawn(async move {
-        let _holding = holding;
-        archive::fill_history(&BASIS, archive::HISTORY_WAIT, || fill(&pool, &history, &archive, today)).await;
+        archive::maintain_history(&archive, &BASIS, "BTC", || fill(&pool, &history, &archive, today)).await;
     });
     Ok(())
 }

@@ -131,13 +131,15 @@ pub fn start(
     let http = Arc::new(Http::new(doh)?);
     let history = Arc::new(Http::history(doh)?);
     let started = floor(now_ms(), MINUTE);
+    let closed_at_start = archive.closed(&DVOL);
     for coin in COINS {
         tokio::spawn(poll(pool.clone(), http.clone(), history.clone(), archive.clone(), coin, started));
-        let holding = archive.hold_while(&[&DVOL]);
         let (pool, history, archive) = (pool.clone(), history.clone(), archive.clone());
         tokio::spawn(async move {
-            let _holding = holding;
-            archive::fill_history(&DVOL, archive::HISTORY_WAIT, || backfill(&pool, &history, &archive, coin, started)).await;
+            archive::maintain_history(&archive, &DVOL, coin, || {
+                backfill(&pool, &history, &archive, coin, started, closed_at_start)
+            })
+            .await;
         });
     }
     Ok(())
@@ -151,7 +153,6 @@ async fn poll(
     coin: &'static str,
     mut recorded_until: i64,
 ) {
-    let mut holding = None;
     loop {
         next_minute().await;
         let to = floor(now_ms(), MINUTE);
@@ -162,20 +163,18 @@ async fn poll(
                 write_minutes(&pool.get().await?, coin, &rows, true).await
             } else {
                 let _lane = archive::HISTORY_LANE.lock().await;
-                let open_day = archive.closed(&DVOL).unwrap_or(0);
-                fill_minutes(&pool, &history, &archive, coin, from, to, open_day).await
+                archive
+                    .repair_history(&DVOL, async {
+                        let open_day = archive.closed(&DVOL).unwrap_or(0);
+                        fill_minutes(&pool, &history, &archive, coin, from, to, open_day).await
+                    })
+                    .await
             }
         }
         .await;
         match result {
-            Ok(()) => {
-                recorded_until = to;
-                drop(holding.take());
-            }
-            Err(error) => {
-                holding.get_or_insert_with(|| archive.hold_while(&[&DVOL]));
-                tracing::warn!(coin, %error, "recording Deribit DVOL");
-            }
+            Ok(()) => recorded_until = to,
+            Err(error) => tracing::warn!(coin, %error, "recording Deribit DVOL"),
         }
     }
 }
@@ -195,6 +194,7 @@ async fn backfill(
     archive: &archive::Archive,
     coin: &str,
     started: i64,
+    closed_at_start: Option<i64>,
 ) -> anyhow::Result<()> {
     let today = floor(started, DAY);
     let first_minute = today - MINUTE_HISTORY;
@@ -206,8 +206,12 @@ async fn backfill(
         floor(first.unwrap_or(started), DAY)
     };
     let min_filled = archive.filled(&DVOL, coin, MINUTE);
-    // Revisit the open days even when live recording already wrote past a gap.
-    let from = if min_filled { open_day.max(first_minute) } else { first_minute };
+    // Retry the days that were open at startup even if some have since closed.
+    let from = if min_filled {
+        closed_at_start.unwrap_or(first_minute).max(first_minute)
+    } else {
+        first_minute
+    };
     fill_minutes(pool, http, archive, coin, from, started, open_day).await?;
     if !min_filled {
         archive.mark_filled(&DVOL, coin, MINUTE)?;
