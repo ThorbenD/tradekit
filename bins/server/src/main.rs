@@ -52,6 +52,7 @@ mod funding;
 mod funding_check;
 mod volume;
 mod perp_metrics;
+mod predicted;
 mod history_import;
 mod presence;
 mod push;
