@@ -142,11 +142,13 @@ rsi14 = rsi(close, 14)
 // The value area the Zone word reads, drawn faint from this period's start, named there (the right edge is
 // the profiles' and VWAP Levels'), and apart from VWAP Levels' own.
 if islast and showZone and not isna(vah) and not isna(zStart) {
-  zoneTag = (dayBoard ? "pd" : "pw") + " VA·1σ "
-  line(zStart, vah, bar + 5, vah, color = #9598a199, width = 1, style = dotted)
-  line(zStart, val, bar + 5, val, color = #9598a199, width = 1, style = dotted)
-  label(zStart, vah, zoneTag + "H", color = na, textcolor = #9598a1, place = left, size = 1, box = false)
-  label(zStart, val, zoneTag + "L", color = na, textcolor = #9598a1, place = left, size = 1, box = false)
+  // Named as this strip's, and set above the high and below the low: VWAP Levels names its own
+  // week's levels on them, left of the same start.
+  zoneTag = "State · " + (dayBoard ? "pd" : "pw") + " VA·1σ "
+  line(zStart, vah, rightedge, vah, color = #9598a199, width = 1, style = dotted)
+  line(zStart, val, rightedge, val, color = #9598a199, width = 1, style = dotted)
+  label(zStart, vah, zoneTag + "H", color = na, textcolor = #9598a1, place = above, size = 1, box = false)
+  label(zStart, val, zoneTag + "L", color = na, textcolor = #9598a1, place = below, size = 1, box = false)
 }
 
 table(corner, on_price = true, size = normal)

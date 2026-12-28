@@ -1421,13 +1421,18 @@ fn zone_against_the_prior_value_area() {
 }
 
 /// The strip's drawn zone lines: each named line's level.
-fn zone_lines(c: &[Candle], inputs: &[f64]) -> Vec<(String, f64)> {
+/// The strip's value-area names and prices; each checked to stand on a line from the current
+/// period's first bar (`start`) to the plot's right edge, and named there.
+fn zone_lines(c: &[Candle], inputs: &[f64], start: f64) -> Vec<(String, f64)> {
+    use tradoor_core::studies::RIGHT_EDGE;
     let k = columns(c);
     let bars = Bars { time: &k.time, open: &k.open, high: &k.high, low: &k.low, close: &k.close, volume: &k.volume, buy: &[], others: &[] };
     let out = run_frames(source("marketstate"), inputs, &bars, &Frames::NONE, 2).unwrap_or_else(|e| panic!("{e}"));
-    let mut got: Vec<(String, f64)> = out.labels.iter().filter(|l| l.text.contains("VA·1σ")).map(|l| (l.text.clone(), l.y)).collect();
-    for (_, y) in &got {
-        assert!(out.lines.iter().any(|l| l.y1 == *y && l.y2 == *y && l.x2 > l.x1), "a line under each name");
+    let named: Vec<_> = out.labels.iter().filter(|l| l.text.contains("VA·1σ")).collect();
+    let mut got: Vec<(String, f64)> = named.iter().map(|l| (l.text.clone(), l.y)).collect();
+    for l in &named {
+        assert_eq!(l.x, start, "named at the period's start");
+        assert!(out.lines.iter().any(|g| g.y1 == l.y && g.y2 == l.y && (g.x1, g.x2) == (start, RIGHT_EDGE)), "a line from the start to the right edge under {}", l.text);
     }
     got.sort_by(|a, b| a.0.cmp(&b.0));
     got
@@ -1437,8 +1442,15 @@ fn zone_lines(c: &[Candle], inputs: &[f64]) -> Vec<(String, f64)> {
 fn zone_word_and_its_drawn_lines_are_the_same_numbers() {
     let mut c: Vec<f64> = (0..14 * 24).map(|i| 100.0 + ((i % 7) as f64 - 3.0) * 0.2).collect();
     c.extend((0..30).map(|_| 100.0));
-    let lines = zone_lines(&shaped(&c), &SWING);
-    assert_eq!(lines.iter().map(|l| l.0.as_str()).collect::<Vec<_>>(), ["pw VA·1σ H", "pw VA·1σ L"], "named apart from VWAP Levels' pwVAH");
+    let candles = shaped(&c);
+    // The current week's and day's first bars, by the candles' UTC times (shaped bars are hourly).
+    let day = |t: i64| t.div_euclid(86_400_000);
+    let monday = |t: i64| (day(t) + 3).div_euclid(7);
+    let last = candles.last().unwrap().open_time;
+    let week_start = candles.iter().position(|b| monday(b.open_time) == monday(last)).unwrap() as f64;
+    let day_start = candles.iter().position(|b| day(b.open_time) == day(last)).unwrap() as f64;
+    let lines = zone_lines(&candles, &SWING, week_start);
+    assert_eq!(lines.iter().map(|l| l.0.as_str()).collect::<Vec<_>>(), ["State · pw VA·1σ H", "State · pw VA·1σ L"], "named as the strip's, apart from VWAP Levels' pwVAH");
     let (high, low) = (lines[0].1, lines[1].1);
     assert!(high > low);
     let at = |close: f64| {
@@ -1449,7 +1461,16 @@ fn zone_word_and_its_drawn_lines_are_the_same_numbers() {
     assert_eq!(at(high + 0.01), "Above value");
     assert_eq!(at(high - 0.01), "In value");
     assert_eq!(at(low - 0.01), "Below value");
-    assert_eq!(zone_lines(&shaped(&c), &[0.0])[0].0, "pd VA·1σ H", "the Day board's: the prior day's");
+    // The Day board's: the prior day's, its word on the same numbers.
+    let day_lines = zone_lines(&candles, &[0.0], day_start);
+    assert_eq!(day_lines.iter().map(|l| l.0.as_str()).collect::<Vec<_>>(), ["State · pd VA·1σ H", "State · pd VA·1σ L"]);
+    let (dh, dl) = (day_lines[0].1, day_lines[1].1);
+    let on_day = |close: f64| {
+        let mut d = c.clone();
+        *d.last_mut().unwrap() = close;
+        state_words(&shaped(&d), &[0.0], &[]).0[1].clone()
+    };
+    assert_eq!((on_day(dh + 0.01), on_day((dh + dl) / 2.0), on_day(dl - 0.01)), ("Above value".into(), "In value".into(), "Below value".into()));
 }
 
 #[test]
