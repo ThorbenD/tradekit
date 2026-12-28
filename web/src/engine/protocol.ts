@@ -384,7 +384,7 @@ export type ToWorker =
   | { t: 'quote'; id: string; bid: number; ask: number }
   /** The market's active price alerts, as `alertLines` lays them out. */
   | { t: 'alerts'; id: string; flat: Float64Array }
-  /** Minutes whose taker flow ran hard, marked on the candles: each its time, price and dollars, one after the other. */
+  /** Minutes whose taker flow ran hard, marked on the candles: each its time, price, net flow and radius, one after the other (lib/flow `flowFlat`). */
   | { t: 'flow'; id: string; flat: Float64Array }
   /** Volume by price: per bar, its time, how many levels follow, then each
    *  level as price, coins bought, coins sold. */

@@ -183,9 +183,6 @@ const HIT_TOLERANCE: f32 = 8.0;
 const PICK_PX: f32 = 5.0;
 /// A weak magnet takes a bar's open, high, low or close within this many pixels.
 const MAGNET_PX: f32 = 14.0;
-/// How large a flow mark is drawn, by how hard its minute ran.
-const FLOW_MIN_RADIUS: f32 = 4.0;
-const FLOW_MAX_RADIUS: f32 = 10.0;
 /// How near an alert's line the pointer must be to take it. A hairline is hard
 /// to hit, so the grab reaches further than the line is drawn.
 const ALERT_HIT_PX: f32 = 7.0;
@@ -246,8 +243,19 @@ pub enum Event {
 pub struct FlowMark {
     pub at: i64,
     pub price: f64,
-    /// Net dollars: buyers took more above zero, sellers below.
-    pub usd: f64,
+    /// Net dollars, or coins as the reader counts: buyers took more above zero, sellers below.
+    pub net: f64,
+    /// How large it is drawn, before the room its number takes (web/src/lib/flow.ts).
+    pub r: f32,
+}
+
+/// A flow mark on screen: its place in the list, where it is, how large, and whether its number is in it.
+struct FlowSpot {
+    at: usize,
+    x: f32,
+    y: f32,
+    r: f32,
+    numbered: bool,
 }
 
 /// An active price alert, drawn as a level across the price pane.
@@ -843,7 +851,7 @@ pub struct Chart {
     /// The alert a click picked: only it is moved by a drag with a mouse, so a
     /// press that only grazes a line on its way to pan leaves the line be.
     selected_alert: Option<i64>,
-    /// Minutes whose flow ran hard, oldest first, as the page sent them.
+    /// Minutes whose flow ran hard, the hardest first, as the page sent them.
     flow: Vec<FlowMark>,
     /// Another market's candles are on the way; these are the last one's.
     loading: bool,
@@ -1702,22 +1710,22 @@ impl Chart {
     }
 
     /// How a level reads — `split`, `delta`, `total`, `cluster`, `ladder` —
-    /// `sides` — and what else a column carries, as `mode;va;stats;profile;tableRow;hidden;centre;ratio;minimum;stack;naked`:
-    /// `hidden` a bit for each row of the table left out, `naked` one for points
-    /// of control and one for runs of imbalances.
+    /// `sides` — and what else a column carries, as `mode;va;stats;profile;tableRow;changed;centre;ratio;minimum;stack;naked;under`:
+    /// `changed` a bit for each row of the table not as it starts (`DEFAULT_ROWS`), `naked` one for
+    /// points of control and one for runs of imbalances, `under` one for each figure under the candles.
     pub fn set_footprint_options(&mut self, raw: &str) {
         let mut parts = raw.split(';');
         let mode = footprint::Mode::parse(parts.next().unwrap_or_default());
         // The rest are numbers, each its default where it is left empty or not sent.
-        let mut n = [1.0, 1.0, 1.0, f64::from(footprint::TABLE_ROW), 0.0, 0.0, footprint::IMBALANCE, 0.0, footprint::STACKED as f64, 0.0];
+        let mut n = [1.0, 1.0, 1.0, f64::from(footprint::TABLE_ROW), 0.0, 0.0, footprint::IMBALANCE, 0.0, footprint::STACKED as f64, 0.0, 0.0];
         for (n, sent) in n.iter_mut().zip(parts) {
             *n = tradoor_core::format::parse_number(sent).unwrap_or(*n);
         }
-        let [value_area, stats, profile, row, hidden, centre, ratio, minimum, stack, naked] = n;
+        let [value_area, stats, profile, row, changed, centre, ratio, minimum, stack, naked, under] = n;
         let options = footprint::Options {
             mode,
             value_area: value_area != 0.0,
-            stats: if stats != 0.0 { footprint::ALL_ROWS & !(hidden as u8) } else { 0 },
+            stats: if stats != 0.0 { footprint::DEFAULT_ROWS ^ (changed as u8 & footprint::ALL_ROWS) } else { 0 },
             profile: profile != 0.0,
             centre: centre != 0.0,
             ratio,
@@ -1726,6 +1734,7 @@ impl Chart {
             naked_poc: naked as u8 & 1 != 0,
             naked_stacks: naked as u8 & 2 != 0,
             poc: naked as u8 & 4 == 0,
+            under: under as u8 & footprint::ALL_ROWS,
         };
         let row = footprint::table_row(row as f32);
         if self.footprint_options != options || self.footprint_table_row != row {
@@ -1735,7 +1744,7 @@ impl Chart {
         }
     }
 
-    /// The minutes whose flow ran hard, to mark on the candles. Oldest first.
+    /// The minutes whose flow ran hard, to mark on the candles. The hardest first.
     pub fn set_flow(&mut self, marks: Vec<FlowMark>) {
         if self.flow != marks {
             self.flow = marks;
@@ -1779,29 +1788,45 @@ impl Chart {
         self.studies.iter().any(|s| s.kind == StudyKind::Flow && !self.hidden.contains(&s.id))
     }
 
-    /// The flow mark under (x, y), and where it sits — for the page's label.
     fn flow_style(&self, mark: &FlowMark) -> PlotStyle {
-        self.styles.of("flow", if mark.usd > 0.0 { "bought" } else { "sold" })
+        self.styles.of("flow", if mark.net > 0.0 { "bought" } else { "sold" })
     }
 
+    /// The flow mark under (x, y), and where it sits — for the page's label.
     pub fn flow_at(&self, x: f32, y: f32) -> Option<(usize, f32, f32)> {
-        if !self.flow_shown() {
-            return None;
-        }
         let pane = self.panes.first()?;
         if x < 0.0 || x >= pane.plot.w || y < pane.plot.y || y > pane.plot.bottom() {
             return None;
         }
-        self.flow
-            .iter()
-            .enumerate()
-            .filter(|(_, mark)| !self.flow_style(mark).off)
-            .filter_map(|(i, mark)| {
-                let (mx, my) = self.flow_xy(mark, pane)?;
-                let reach = self.flow_radius(mark) + 5.0;
-                ((mx - x).hypot(my - y) <= reach).then_some((i, mx, my))
-            })
-            .min_by(|a, b| (a.1 - x).hypot(a.2 - y).total_cmp(&(b.1 - x).hypot(b.2 - y)))
+        let (mut nearest, mut found) = (f32::MAX, None);
+        for s in self.flow_spots(pane) {
+            let far = (s.x - x).hypot(s.y - y);
+            if far <= s.r + 5.0 && far < nearest {
+                (nearest, found) = (far, Some((s.at, s.x, s.y)));
+            }
+        }
+        found
+    }
+
+    /// The marks on screen, the hardest first. Each has its number in it, and is larger by the room that
+    /// takes, unless a harder one's is in the way: so a crowd stays small dots, and is told apart zoomed in.
+    fn flow_spots(&self, pane: &PaneView) -> Vec<FlowSpot> {
+        let mut spots: Vec<FlowSpot> = Vec::new();
+        if !self.flow_shown() {
+            return spots;
+        }
+        let numbers = self.styles.number("flow", "numbers", 1.0) != 0.0;
+        let room = self.char_width * 1.5;
+        for (at, mark) in self.flow.iter().enumerate() {
+            let Some((x, y)) = self.flow_xy(mark, pane) else { continue };
+            let r = mark.r;
+            if x < -r - room || x > pane.plot.w + r + room || self.flow_style(mark).off {
+                continue;
+            }
+            let numbered = numbers && spots.iter().all(|s| !s.numbered || (s.x - x).hypot(s.y - y) >= s.r + r + room);
+            spots.push(FlowSpot { at, x, y, r: if numbered { r + room } else { r }, numbered });
+        }
+        spots
     }
 
     /// Where a mark sits, or nothing when its minute is off the chart.
@@ -1810,24 +1835,6 @@ impl Chart {
         let x = self.time.x(logical) as f32;
         let y = pane.scale.y(mark.price) as f32;
         (x.is_finite() && y.is_finite()).then_some((x, y))
-    }
-
-    /// How big a mark is drawn: by how many times the smallest it ran — about
-    /// the reader's size, since every mark crossed it — two pixels more each
-    /// time it doubles. Measured against the biggest instead, one wild minute
-    /// left every other mark a speck.
-    fn flow_radius(&self, mark: &FlowMark) -> f32 {
-        let least = self.flow.iter().map(|m| m.usd.abs()).filter(|u| *u > 0.0).fold(f64::INFINITY, f64::min);
-        // Doublings counted by halving, the last in part: no logarithm to carry in the wasm.
-        let (mut ratio, mut doublings) = (mark.usd.abs() / least, 0.0f32);
-        while ratio >= 2.0 && doublings < 3.0 {
-            ratio /= 2.0;
-            doublings += 1.0;
-        }
-        if ratio.is_finite() && doublings < 3.0 {
-            doublings += (ratio as f32 - 1.0).max(0.0);
-        }
-        (FLOW_MIN_RADIUS + 2.0 * doublings).min(FLOW_MAX_RADIUS)
     }
 
     /// The alert line within a few pixels of (x, y) on the price pane.
@@ -2536,6 +2543,10 @@ impl Chart {
                 // with a row's room besides, since a bar's lowest row reaches down past its low.
                 if self.footprint_options.stats != 0 {
                     margins.1 = margins.1.max(f64::from(self.footprint_table(h.max(1.0)) + 24.0) / f64::from(h.max(1.0)));
+                }
+                // And what is written under each candle, under the lowest of them too.
+                if self.footprint_options.under != 0 {
+                    margins.1 = (margins.1 + f64::from(footprint::under_height(self.footprint_options.under, self.theme.font_px) / h.max(1.0))).min(0.7);
                 }
             }
             let scale = PriceScale { invert: *g == Group::Price && self.invert_scale, ..PriceScale::new(mode, f64::from(y), f64::from(h.max(1.0)), margins) };
@@ -3622,7 +3633,22 @@ impl Chart {
                 self.footprint.iter().filter(|bar| bar.time <= newest).filter_map(|bar| time_to_logical(&self.times, bar.time as f64).map(|l| (l, bar))).collect();
             let live = self.live.map(|l| (self.candles.len(), l.low, l.high));
             footprint::paint_naked(f, &view, &self.footprint_naked.levels, live, self.footprint_options.profile);
-            footprint::paint(f, &view, &placed, self.footprint_options, self.footprint_step(&price));
+            let step = self.footprint_step(&price);
+            footprint::paint(f, &view, &placed, self.footprint_options, step);
+            if self.footprint_options.under != 0 {
+                // Under the candle and its lowest row, whichever reaches further down.
+                let mut feet = Vec::new();
+                for (l, bar) in placed.iter().filter(|(l, _)| (i0..=i1).contains(&(*l as usize))) {
+                    if let (Some(b), Some(first), Some(last)) = (self.bar(*l as usize), bar.levels.first(), bar.levels.last()) {
+                        let mut foot = 0.0f32;
+                        for p in [b.low, b.high, (first.0 / step + 1e-9).floor() * step, last.0 + step] {
+                            foot = foot.max(y(p));
+                        }
+                        feet.push(footprint::total(x(*l), foot, bar));
+                    }
+                }
+                footprint::under(f, &view, &feet, self.footprint_options);
+            }
             // Its top edge lights up when it is about to be taken, or is held.
             if let Some(top) = self.table_top().filter(|_| matches!(self.drag, Drag::Table { .. }) || pointed.table) {
                 f.hline(price.plot.x, price.plot.right(), top, 1.0, t.text.with_alpha(170));
@@ -3775,24 +3801,26 @@ impl Chart {
         }
 
         // ---- flow marks: a minute that ran hard one way, where it traded
-        if self.flow_shown() && !self.flow.is_empty() {
-            for (i, mark) in self.flow.iter().enumerate() {
-                let Some((x, y)) = self.flow_xy(mark, &price) else { continue };
-                if x < -FLOW_MAX_RADIUS || x > plot_w + FLOW_MAX_RADIUS {
+        f.clip(Some(price.plot));
+        let spots = self.flow_spots(&price);
+        // Those with a number over the rest, and the hardest over all.
+        for numbered in [false, true] {
+            for s in spots.iter().rev() {
+                if s.numbered != numbered {
                     continue;
                 }
-                let own = self.flow_style(mark);
-                if own.off {
-                    continue;
-                }
-                let base = own.color.unwrap_or(if mark.usd > 0.0 { t.study_up } else { t.study_down });
-                let on = pointed.flow == Some(i);
-                let r = self.flow_radius(mark);
-                // A clear body and a crisp edge: a faint disc alone sank into the candles under it.
-                f.circle(x, y, r, base.faded(if on { 200 } else { 115 }));
-                f.ring(x, y, r - 0.5, 1.0, base.faded(235));
+                let mark = &self.flow[s.at];
+                let base = self.flow_style(mark).color.unwrap_or(if mark.net > 0.0 { t.study_up } else { t.study_down });
+                let on = pointed.flow == Some(s.at);
+                // A clear body and a crisp edge: a faint disc alone sank into the candles under it. A number needs one more solid.
+                let body = base.faded(if on || numbered { 200 } else { 115 });
+                f.circle(s.x, s.y, s.r, body);
+                f.ring(s.x, s.y, s.r - 0.5, 1.0, base.faded(235));
                 if on {
-                    f.ring(x, y, r + 2.5, 1.0, base);
+                    f.ring(s.x, s.y, s.r + 2.5, 1.0, base);
+                }
+                if numbered {
+                    f.text(s.x, s.y, footprint::figures(mark.net.abs(), 2), body.over(t.background).ink(), Align::Center, Baseline::Middle, t.font_px - 2.0, None, Some(price.plot));
                 }
             }
         }
@@ -10086,6 +10114,8 @@ mod tests {
         assert_eq!(c.footprint_options, footprint::Options { ratio: 0.0, naked_stacks: true, ..plain }, "0 marks no imbalance");
         c.set_footprint_options("split;1;1;1;14;0;;;;;4");
         assert_eq!(c.footprint_options, footprint::Options { poc: false, ..plain }, "the box round the busiest row left out");
+        c.set_footprint_options("split;1;1;1;14;96;;;;;;3");
+        assert_eq!(c.footprint_options, footprint::Options { stats: footprint::ALL_ROWS, under: 0b11, ..plain }, "bought and sold in the table, volume and delta under the candles");
     }
 
     #[test]
@@ -10158,8 +10188,9 @@ mod tests {
     fn a_minute_that_ran_hard_is_marked_where_it_traded_and_found_under_the_pointer() {
         let mut c = chart();
         let bar = c.candles()[400];
-        let (green, red) = (FlowMark { at: bar.open_time, price: bar.close, usd: 5_000_000.0 }, FlowMark { at: c.candles()[402].open_time, price: c.candles()[402].close, usd: -1_000_000.0 });
+        let (green, red) = (FlowMark { at: bar.open_time, price: bar.close, net: 5_000_000.0, r: 8.5 }, FlowMark { at: c.candles()[402].open_time, price: c.candles()[402].close, net: -1_000_000.0, r: 4.0 });
         c.set_flow(vec![green, red]);
+        c.set_styles("flow/numbers=0");
         let t = c.theme.clone();
         let painted_now = |c: &mut Chart| {
             let frame = c.render(1_800_000_000_000).clone();
@@ -10174,21 +10205,49 @@ mod tests {
         assert!(painted(t.bear.with_alpha(115)) > 0, "the sellers' minute is red");
         assert!(painted(t.bull.with_alpha(235)) > 0, "with an edge that reads against the candles");
 
-        // The bigger flow draws the bigger dot, and the pointer finds it.
+        // The pointer finds it.
         let pane = c.panes[0];
         let (x, y) = c.flow_xy(&green, &pane).unwrap();
-        assert!(c.flow_radius(&green) > c.flow_radius(&red));
-        assert_eq!(c.flow_radius(&red), FLOW_MIN_RADIUS, "the smallest is drawn smallest");
-        assert_eq!(c.flow_radius(&green), 8.5, "five times it: two doublings and a quarter of the third");
-        c.set_flow(vec![green, red, FlowMark { usd: 40_000_000.0, ..green }]);
-        assert_eq!(c.flow_radius(&FlowMark { usd: 40_000_000.0, ..green }), FLOW_MAX_RADIUS, "past three doublings it grows no more");
-        c.set_flow(vec![green, red]);
         assert_eq!(c.flow_at(x + 1.0, y + 1.0).map(|(i, _, _)| i), Some(0));
         assert_eq!(c.flow_at(x, y + 40.0), None, "nowhere near it");
         c.pointer_move(x, y);
         assert_eq!(c.legend().flow.map(|(i, _, _)| i), Some(0), "the page is told which one is hovered");
         assert!(painted(t.bull.with_alpha(200)) == 0, "and it brightens only once drawn again");
         assert!(c.render(1_800_000_000_000).colors.iter().any(|p| *p == [t.bull.r, t.bull.g, t.bull.b, 200]));
+    }
+
+    #[test]
+    fn a_flow_mark_has_its_size_in_it_unless_a_harder_one_is_in_the_way() {
+        let mut c = chart();
+        let at = |c: &Chart, i: usize, net: f64, r: f32| FlowMark { at: c.candles()[i].open_time, price: c.candles()[i].close, net, r };
+        // Two on one bar, and one well away from them.
+        let marks = vec![at(&c, 440, 12_400_000.0, 10.0), at(&c, 440, -2_410_000.0, 6.5), at(&c, 470, -516_300.0, 4.0)];
+        c.set_flow(marks);
+        // A study under the candles after it, whose pane the marks are not to be cut to.
+        c.set_studies("flow,rsi:14");
+        let numbers = |c: &mut Chart| {
+            let price = c.panes[0].plot;
+            let f = c.render(1_800_000_000_000);
+            f.texts.iter().filter(|t| t.clip == Some(price) && ["12M", "2.4M", "516K"].contains(&t.text.as_str())).map(|t| t.text.clone()).collect::<Vec<_>>()
+        };
+        c.render(1_800_000_000_000);
+        assert_eq!(numbers(&mut c), ["516K", "12M"], "the harder of the two that meet, and the one alone");
+        let pane = c.panes[0];
+        let spots = c.flow_spots(&pane);
+        let room = c.char_width * 1.5;
+        assert_eq!(spots.iter().map(|s| s.r).collect::<Vec<_>>(), [10.0 + room, 6.5, 4.0 + room]);
+        // Room for four figures inside the smallest there is.
+        assert!(4.0 + room > 2.0 * c.char_width * (c.theme.font_px - 2.0) / c.theme.font_px);
+        // The pointer finds it to its edge, as large as it is drawn.
+        let s = &spots[2];
+        assert_eq!(c.flow_at(s.x + s.r, s.y).map(|(i, ..)| i), Some(2));
+        let marked = c.render(1_800_000_000_000).batches.iter().any(|b| b.clip == Some(pane.plot) && b.count > 0);
+        assert!(marked);
+        c.set_styles("flow/numbers=0");
+        assert!(numbers(&mut c).is_empty());
+        c.set_styles("flow/numbers=1;flow/sold/v=0");
+        c.set_flow(Vec::new());
+        assert!(numbers(&mut c).is_empty() && c.flow_at(s.x, s.y).is_none(), "and none at all is no trouble");
     }
 
     #[test]
@@ -10498,7 +10557,7 @@ mod tests {
         c.render(1_800_000_000_000);
         let pane = c.panes[0];
         let top = c.table_top().expect("a table");
-        assert_eq!(pane.plot.bottom() - top, footprint::table_height(footprint::TABLE_ROW, pane.plot.h, footprint::ALL_ROWS));
+        assert_eq!(pane.plot.bottom() - top, footprint::table_height(footprint::TABLE_ROW, pane.plot.h, footprint::DEFAULT_ROWS));
 
         c.pointer_down(300.0, top, 0);
         c.pointer_move(300.0, top - 30.0);
@@ -10514,7 +10573,7 @@ mod tests {
         assert_eq!(c.footprint_table_row, row);
         c.set_footprint_options("delta;1;1;1");
         assert_eq!(c.footprint_table_row, footprint::TABLE_ROW);
-        assert_eq!(c.footprint_options.stats, footprint::ALL_ROWS);
+        assert_eq!(c.footprint_options.stats, footprint::DEFAULT_ROWS);
 
         // Rows left out, and every one of them left out: no table to drag.
         c.set_footprint_options("delta;1;1;1;;26");

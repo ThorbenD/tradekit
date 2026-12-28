@@ -5,7 +5,7 @@
 /** Moving panels: onto a group, beside it, and among a strip's tabs. */
 import { assertEquals } from 'jsr:@std/assert@1';
 import { addDocked, dockPanel, undock } from './dock.ts';
-import { defaultWorkspace, FOOTPRINT_STATS, footprintMoreText, footprintStatOn, inDock, movePanel, newPanel, panelTimeframe, removePanel, shares, tabsOf, toggleFootprintStat, validate, type ChartPanelState, type FlowPanelState, type LayoutNode, type SplitNode, type WatchlistPanelState, type WorkspaceDoc } from './model.ts';
+import { defaultWorkspace, FOOTPRINT_STATS, footprintMoreText, footprintStatOn, footprintUnder, inDock, movePanel, newPanel, panelTimeframe, removePanel, shares, tabsOf, toggleFootprintStat, toggleFootprintUnder, validate, type ChartPanelState, type FlowPanelState, type LayoutNode, type SplitNode, type WatchlistPanelState, type WorkspaceDoc } from './model.ts';
 
 const types = (doc: WorkspaceDoc, n: LayoutNode): string => (n.kind === 'tabs' ? `[${n.panels.map((p) => doc.panels[p]!.type).join(',')}]` : `${n.dir}(${n.children.map((c) => types(doc, c)).join(' ')})`);
 const idOf = (doc: WorkspaceDoc, type: string) => Object.values(doc.panels).find((p) => p.type === type)!.id;
@@ -49,13 +49,13 @@ Deno.test('a footprint keeps its own settings, and the chart is told them in the
   const doc = defaultWorkspace();
   const chart = Object.values(doc.panels).find((p) => p.type === 'chart')!;
   const back = (footprintMore: unknown, footprintUnit = 'usd') => validate(JSON.parse(JSON.stringify({ ...doc, panels: { ...doc.panels, [chart.id]: { ...chart, footprintUnit, footprintMore } } })))!.panels[chart.id] as ChartPanelState;
-  assertEquals(footprintMoreText(back(undefined)), ';;;;0', 'left alone, every place is the engine’s default');
+  assertEquals(footprintMoreText(back(undefined)), ';;;;0;', 'left alone, every place is the engine’s default');
   const all = { centre: true, ratio: 4, minUsd: 250_000, minCoins: 3, stack: 5, nakedPoc: true, nakedStacks: true };
   assertEquals(back(all).footprintMore, all);
-  assertEquals(footprintMoreText(back(all)), '1;4;250000;5;3');
-  assertEquals(footprintMoreText(back(all, 'coins')), '1;4;3;5;3', 'the least is kept for each of what it can count in');
-  assertEquals(footprintMoreText(back({ pocOff: true })), ';;;;4', 'no box round the busiest row');
-  assertEquals(footprintMoreText(back({ ...all, imbalancesOff: true })), '1;0;250000;5;3', 'off is a ratio of none, the one set kept for when it is on again');
+  assertEquals(footprintMoreText(back(all)), '1;4;250000;5;3;');
+  assertEquals(footprintMoreText(back(all, 'coins')), '1;4;3;5;3;', 'the least is kept for each of what it can count in');
+  assertEquals(footprintMoreText(back({ pocOff: true })), ';;;;4;', 'no box round the busiest row');
+  assertEquals(footprintMoreText(back({ ...all, imbalancesOff: true })), '1;0;250000;5;3;', 'off is a ratio of none, the one set kept for when it is on again');
   assertEquals(back({ centre: 'yes', ratio: 0.2, stack: 90, minUsd: -1, minCoins: 'x', other: 1 }).footprintMore, {}, 'nothing the chart could not draw');
   assertEquals(back('text').footprintMore, undefined);
 });
@@ -68,6 +68,11 @@ Deno.test('the rows of a footprint table hide one by one, and come back with the
   const onlyVol = { footprintStats: true, footprintStatsOff: ['delta', 'pct', 'max', 'min'] };
   assertEquals(toggleFootprintStat(onlyVol, 'vol'), { footprintStats: false, footprintStatsOff: [] }, 'the last one takes the table with it');
   assertEquals(toggleFootprintStat({ footprintStats: false }, 'vol'), onlyVol, 'one picked with the table off shows alone');
+  // Bought and sold are left out until picked, so a layout kept from before them is drawn as it was.
+  const sold = toggleFootprintStat(noPct, 'sell');
+  assertEquals(sold, { footprintStats: true, footprintStatsOff: ['pct', 'sell'] });
+  assertEquals(FOOTPRINT_STATS.filter((s) => footprintStatOn(sold, s.key)).map((s) => s.key), ['vol', 'delta', 'max', 'min', 'sell']);
+  assertEquals(toggleFootprintStat(sold, 'sell'), noPct);
 
   const back = (saved: object) => {
     const doc = defaultWorkspace();
@@ -76,7 +81,7 @@ Deno.test('the rows of a footprint table hide one by one, and come back with the
     return read.panels[chart.id] as ChartPanelState;
   };
   assertEquals(back({ footprintStatsOff: ['pct', 'nonsense'] }).footprintStatsOff, ['pct']);
-  assertEquals(FOOTPRINT_STATS.every((s) => footprintStatOn(back({}), s.key)), true, 'every row by default');
+  assertEquals(FOOTPRINT_STATS.filter((s) => !footprintStatOn(back({}), s.key)).map((s) => s.key), ['buy', 'sell'], 'every row by default but what was bought and sold');
   assertEquals(back({ footprintUnit: 'coins' }).footprintUnit, 'coins', 'a chart kept in coins stays in coins');
 });
 
@@ -211,4 +216,14 @@ Deno.test('a watchlist keeps the columns chosen, in their order, and an old one 
   };
   assertEquals(cols(['pct', 'chg', 'last', 'junk']), ['last', 'chg', 'pct']);
   assertEquals(cols(undefined), undefined);
+});
+
+Deno.test('what is written under each candle is picked figure by figure, none to begin with', () => {
+  const at = (key: string) => FOOTPRINT_STATS.findIndex((s) => s.key === key);
+  const delta = toggleFootprintUnder({ footprintMore: { ratio: 4 } }, at('delta'));
+  assertEquals(delta, { footprintMore: { ratio: 4, under: 2 } }, 'the rest of its settings stay');
+  const both = toggleFootprintUnder(delta, at('vol'));
+  assertEquals([footprintUnder(both, at('vol')), footprintUnder(both, at('delta')), footprintUnder(both, at('sell')), footprintUnder({}, 0)], [true, true, false, false]);
+  assertEquals(footprintMoreText({ footprintUnit: 'usd', ...both }), ';4;;;0;3');
+  assertEquals(toggleFootprintUnder(toggleFootprintUnder(both, at('vol')), at('delta')).footprintMore?.under, undefined, 'the last one off leaves nothing to keep');
 });

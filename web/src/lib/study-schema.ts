@@ -39,7 +39,7 @@ const STUDIES: Record<string, Described> = {
   keylevels: { name: 'Historical Key Levels', category: 'Levels and structure', keywords: 'weekly monthly yearly open monday high low', about: 'Weekly, monthly and yearly opens plus Monday’s high and low: the prices the week is measured against.' },
   vpvr: { name: 'Volume Profile, Visible Range', category: 'Levels and structure', keywords: 'vp vrvp vpvr poc value area vah val', about: 'Volume by price over the bars on screen, split by whether each bar closed up or down, with its point of control and value area. It redraws as you scroll. Each bar’s volume is spread evenly over its range, so the levels are zones.' },
   swingmap: { name: 'Range Swing Structure Map', category: 'Levels and structure', keywords: 'pivot zigzag hh hl lh ll market structure', about: 'Zigzag of confirmed pivots tagged HH/HL/LH/LL, with each leg’s move and duration, and the averages across the window.' },
-  flow: { name: 'Net Taker Flow Marks', category: 'Flow and positioning', keywords: 'delta orderflow buyers sellers', about: 'Minutes whose net taker flow ran hard one way, marked where they traded, the dot larger the harder it ran. What counts as hard is the size set per market in the Flow panel, and the server keeps two days of them.' },
+  flow: { name: 'Net Taker Flow Marks', category: 'Flow and positioning', keywords: 'delta orderflow buyers sellers', about: 'Minutes whose net taker flow ran hard one way, marked where they traded, the bubble larger the harder it ran, its size in it, in dollars or coins. What counts as hard is the size set here, or per market in the Flow panel, and the server keeps two days of them.' },
   volumedelta: { name: 'Volume Delta', category: 'Flow and positioning', keywords: 'cvd cumulative taker buyers sellers orderflow', about: 'What market buyers took less what market sellers did, in coins, bar by bar or added up. Exact where the exchange reports its buyers, as Binance does. Any other bar is estimated from where it closed in its range, and the legend says how many are.' },
   cvd: { name: 'Cumulative Volume Delta', category: 'Flow and positioning', keywords: 'cvd delta cumulative taker buyers sellers orderflow divergence', about: 'What market buyers took less what market sellers did, added up bar by bar in a pane of its own, as a line or as candles of each bar’s move. It can start again from zero each session, week, month, quarter or year, and carry an EMA of itself. Exact where the exchange reports its buyers, as Binance does; elsewhere, and on the forming bar until it closes, each bar is estimated from where it closed in its range, and the legend says which.' },
   liqmap: { name: 'Liquidation Levels', category: 'Flow and positioning', keywords: 'liquidation map heatmap levels liq clusters leverage longs shorts', about: 'Where the positions opened over the last day, week or month would be liquidated, estimated by the tradoor server from each rise in open interest on every exchange it records, spread over a mix of leverage from 5× to 100×. A level goes once price trades through it. Longs below the price, shorts above, against the edge of the pane; the Liquidation Map panel shows each exchange’s share.' },
@@ -60,6 +60,14 @@ export interface NumberInput {
   max: number;
   step?: number;
   hint?: string;
+  /** One of these, by its place, rather than a number typed. */
+  options?: readonly string[];
+  /** A box to tick: 1 or 0. */
+  toggle?: true;
+  /** A size, typed as `750K` or `5M`. */
+  size?: true;
+  /** Shown only while another of the same study's is at this value: its key, that and its default. */
+  when?: readonly [key: string, value: number, none: number];
 }
 
 /** One row of the Style tab. */
@@ -361,7 +369,16 @@ const KEY_LEVEL_NUMBERS: readonly NumberInput[] = [
   { key: 'ahead', label: 'Line past the last bar', default: 8, min: 0, max: 500, hint: 'How many bars a level still in force runs on into the space ahead; 0 stops it at the last bar' },
 ];
 
-export const studyNumbers = (kind: string, group?: string): readonly NumberInput[] => (kind === 'keylevels' ? KEY_LEVEL_NUMBERS : guidesOf(kind, group));
+/** The Flow marks' own: read by the page (ChartPanel, lib/flow), bar `numbers`, which the engine reads. */
+const FLOW_LEAST = { default: NaN, min: 1e-9, max: 1e12, size: true, hint: 'The least a minute must run one way to be marked, as 750K or 5M. Empty: the size set for the market in the Flow panel' } as const;
+const FLOW_NUMBERS: readonly NumberInput[] = [
+  { key: 'coins', label: 'Counted in', default: 0, min: 0, max: 1, options: ['USD', 'Coins'] },
+  { key: 'minUsd', label: 'Smallest size, USD', ...FLOW_LEAST, when: ['coins', 0, 0] },
+  { key: 'minCoins', label: 'Smallest size, coins', ...FLOW_LEAST, when: ['coins', 1, 0] },
+  { key: 'numbers', label: 'Sizes in the bubbles', default: 1, min: 0, max: 1, toggle: true, hint: 'Where bubbles crowd, the largest have theirs: zoom in for the rest' },
+];
+
+export const studyNumbers = (kind: string, group?: string): readonly NumberInput[] => (kind === 'keylevels' ? KEY_LEVEL_NUMBERS : kind === 'flow' ? FLOW_NUMBERS : guidesOf(kind, group));
 /** The owners besides a study's own that its settings change. */
 export const otherOwners = (kind: string): readonly string[] => (paired(kind) ? ['pct'] : []);
 

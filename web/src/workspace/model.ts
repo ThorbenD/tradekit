@@ -55,8 +55,10 @@ export interface FootprintMore {
   nakedStacks?: boolean;
   /** No box round each bar's busiest row. */
   pocOff?: boolean;
+  /** What is written under each candle: a bit for each of `FOOTPRINT_STATS`. */
+  under?: number;
 }
-export const FOOTPRINT_LIMITS = { ratio: [1, 100], minUsd: [0, 1e12], minCoins: [0, 1e12], stack: [1, 20] } as const;
+export const FOOTPRINT_LIMITS = { ratio: [1, 100], minUsd: [0, 1e12], minCoins: [0, 1e12], stack: [1, 20], under: [1, 127] } as const;
 
 function readFootprintMore(raw: unknown): FootprintMore | undefined {
   if (!isObj(raw)) return undefined;
@@ -69,7 +71,7 @@ function readFootprintMore(raw: unknown): FootprintMore | undefined {
 /** The same as the engine reads them (`set_footprint_options`): an empty place is the default. */
 export function footprintMoreText(p: Pick<ChartPanelState, 'footprintUnit' | 'footprintMore'>): string {
   const m = p.footprintMore ?? {};
-  return [m.centre ? 1 : '', m.imbalancesOff ? 0 : m.ratio, p.footprintUnit === 'usd' ? m.minUsd : m.minCoins, m.stack, (m.nakedPoc ? 1 : 0) + (m.nakedStacks ? 2 : 0) + (m.pocOff ? 4 : 0)].join(';');
+  return [m.centre ? 1 : '', m.imbalancesOff ? 0 : m.ratio, p.footprintUnit === 'usd' ? m.minUsd : m.minCoins, m.stack, (m.nakedPoc ? 1 : 0) + (m.nakedStacks ? 2 : 0) + (m.pocOff ? 4 : 0), m.under].join(';');
 }
 
 /** The rows of that table, top to bottom, as the engine draws them: `TABLE_ROWS` in footprint.rs. */
@@ -79,17 +81,25 @@ export const FOOTPRINT_STATS: readonly { key: string; label: string }[] = [
   { key: 'pct', label: 'Delta %' },
   { key: 'max', label: 'Delta Max ≈' },
   { key: 'min', label: 'Delta Min ≈' },
+  { key: 'buy', label: 'Bought' },
+  { key: 'sell', label: 'Sold' },
 ];
+/** The table's rows left out until they are picked. */
+const extra = (key: string): boolean => key === 'buy' || key === 'sell';
 
 /** Whether a row of a footprint's table is shown. */
-export const footprintStatOn = (p: Pick<ChartPanelState, 'footprintStats' | 'footprintStatsOff'>, key: string): boolean => p.footprintStats && !p.footprintStatsOff?.includes(key);
+export const footprintStatOn = (p: Pick<ChartPanelState, 'footprintStats' | 'footprintStatsOff'>, key: string): boolean => p.footprintStats && !!p.footprintStatsOff?.includes(key) === extra(key);
 
-/** That row shown or hidden. The last one hidden turns the table off, so turning it on again shows them all. */
+/** That row shown or hidden. The last one hidden turns the table off, so turning it on again shows those it starts with. */
 export function toggleFootprintStat(p: Pick<ChartPanelState, 'footprintStats' | 'footprintStatsOff'>, key: string): { footprintStats: boolean; footprintStatsOff: string[] } {
-  const off = FOOTPRINT_STATS.map((s) => s.key).filter((k) => footprintStatOn(p, k) === (k === key));
-  const any = off.length < FOOTPRINT_STATS.length;
-  return { footprintStats: any, footprintStatsOff: any ? off : [] };
+  const keys = FOOTPRINT_STATS.map((s) => s.key);
+  const on = keys.filter((k) => footprintStatOn(p, k) !== (k === key));
+  return { footprintStats: on.length > 0, footprintStatsOff: on.length > 0 ? keys.filter((k) => on.includes(k) === extra(k)) : [] };
 }
+
+/** Whether the figure `i` of `FOOTPRINT_STATS` is written under each candle, and that turned on or off. */
+export const footprintUnder = (p: Pick<ChartPanelState, 'footprintMore'>, i: number): boolean => (((p.footprintMore?.under ?? 0) >> i) & 1) === 1;
+export const toggleFootprintUnder = (p: Pick<ChartPanelState, 'footprintMore'>, i: number): { footprintMore: FootprintMore } => ({ footprintMore: { ...p.footprintMore, under: ((p.footprintMore?.under ?? 0) ^ (1 << i)) || undefined } });
 
 /**
  * How long a TPO profile runs, its session period: a UTC day,
@@ -180,7 +190,7 @@ export interface ChartPanelState extends PanelBase {
   footprintStats: boolean;
   /** How tall a row of that table stands, once its top edge has been dragged. */
   footprintStatsRow?: number;
-  /** The rows of that table left out, by their `FOOTPRINT_STATS` key. */
+  /** The rows of that table not as they start, by their `FOOTPRINT_STATS` key: left out, or `buy` and `sell` shown. */
   footprintStatsOff?: string[];
   /** Every visible bar summed by price, against the right edge. */
   footprintProfile: boolean;

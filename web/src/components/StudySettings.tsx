@@ -11,6 +11,7 @@
  */
 import { createEffect, createMemo, createResource, createSignal, For, onCleanup, onMount, Show, untrack, type JSX } from 'solid-js';
 import { pointerDrag } from '../lib/drag';
+import { readUsd, typedSize } from '../lib/flow';
 import { Portal } from 'solid-js/web';
 import { studyCatalog } from '../engine/client';
 import type { StudyMeta, StudyParam } from '../engine/protocol';
@@ -303,11 +304,52 @@ export function StudySettings(props: { panel: ChartPanelState; target: string; m
     /** May be left empty: a level in whatever the indicator counts, to any decimal. */
     const free = Number.isNaN(i.default);
     const put = (v: number) => patch({ studyStyles: withNumber(styles(), owner(i.owner), i.key, v, i.default) });
+    const value = () => numberOf(styles(), owner(i.owner), i.key, i.default);
+    const Size = () => (
+      <input
+        class="dinput narrow num"
+        inputmode="text"
+        aria-label={tl(i.label)}
+        placeholder={tl('auto')}
+        value={Number.isNaN(value()) ? '' : typedSize(value())}
+        onFocus={(e) => e.currentTarget.select()}
+        onChange={(e) => {
+          const text = e.currentTarget.value.trim();
+          const typed = text === '' ? NaN : readUsd(text);
+          const wrong = typed === null || typed < i.min || typed > i.max;
+          setProblem(wrong ? 'A size is typed as 750K, 5M or 12.5' : null);
+          if (!wrong) put(typed);
+          // As it now is: 5000000 becomes 5M, and what does not read goes.
+          e.currentTarget.value = Number.isNaN(value()) ? '' : typedSize(value());
+        }}
+      />
+    );
+    if (i.options || i.toggle || i.size) {
+      return (
+        <Show when={!i.when || numberOf(styles(), owner(i.owner), i.when[0], i.when[2]) === i.when[1]}>
+          <SettingRow label={i.label} tip={i.hint}>
+            <Show when={!i.size} fallback={<Size />}>
+              <Show when={i.options} fallback={<input type="checkbox" aria-label={tl(i.label)} checked={value() !== 0} onChange={(e) => put(+e.currentTarget.checked)} />}>
+                <select class="dinput" aria-label={tl(i.label)} onChange={(e) => put(Number(e.currentTarget.value))}>
+                  <For each={i.options}>
+                    {(name, at) => (
+                      <option value={at()} selected={value() === at()}>
+                        {tl(name)}
+                      </option>
+                    )}
+                  </For>
+                </select>
+              </Show>
+            </Show>
+          </SettingRow>
+        </Show>
+      );
+    }
     return (
       <SettingRow label={i.label} tip={i.hint}>
         <NumField
           class="dinput narrow num"
-          value={numberOf(styles(), owner(i.owner), i.key, i.default)}
+          value={value()}
           step={free ? 'any' : i.step ?? 1}
           label={tl(i.label)}
           onEmpty={free ? () => put(NaN) : undefined}

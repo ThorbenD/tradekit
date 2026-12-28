@@ -181,3 +181,12 @@ Deno.test('another of a Frost Script sets its first setting that can be otherwis
   const colour = { ...fx, params: [{ name: 'c', default: 255, min: 0, max: 4_294_967_295, step: 1, kind: 'colour' as const }] };
   assertEquals(anotherId(colour, ['fx-x']), null, 'a colour alone tells none apart');
 });
+
+Deno.test('the flow marks take a unit, a smallest size for each unit, and numbers on or off', () => {
+  const inputs = studyNumbers('flow');
+  assertEquals(inputs.map((i) => i.key), ['coins', 'minUsd', 'minCoins', 'numbers']);
+  const shown = (coins: number) => inputs.filter((i) => !i.when || (i.when[0] === 'coins' && i.when[1] === coins)).map((i) => i.key);
+  assertEquals(shown(0), ['coins', 'minUsd', 'numbers']);
+  assertEquals(shown(1), ['coins', 'minCoins', 'numbers']);
+  assertEquals(inputs.filter((i) => i.size).every((i) => Number.isNaN(i.default)), true, 'left empty, the Flow panel’s size counts');
+});

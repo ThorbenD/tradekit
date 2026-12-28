@@ -22,6 +22,7 @@ import { defaultStyle, engineKind, rememberLook, visibleOn, type Style } from '.
 import { orderOf, painted, reorder, type OrderMove } from '../lib/drawing-order';
 import { before, DrawingHistory, type DrawingChange, type DrawingRef, type Step } from '../lib/drawing-history';
 import { demoRate, forceFlatRenderer } from '../lib/demo';
+import { flowFlat, flowQuery } from '../lib/flow';
 import { flowMarks, watchFlowMarks } from '../lib/flow-marks';
 import type { Levels } from '../lib/footprint';
 import type { Resume } from '../lib/fp-feed';
@@ -33,7 +34,7 @@ import { recordable, recordedMarkets, recordedNow, recorderSettings } from '../l
 type FpKit = typeof import('../lib/fp-kit');
 /** The kit once loaded: a chart shown again has it from its first run. */
 let kitLoaded: FpKit | null = null;
-import { FOOTPRINT_EXTRAS, FOOTPRINT_MODES, FOOTPRINT_STATS, footprintMoreText, footprintStatOn, toggleFootprintStat } from '../workspace/model';
+import { FOOTPRINT_EXTRAS, FOOTPRINT_MODES, FOOTPRINT_STATS, footprintMoreText, footprintStatOn, footprintUnder, toggleFootprintStat, toggleFootprintUnder } from '../workspace/model';
 import { useDismiss } from '../lib/dismiss';
 import { decimalsOf, formatPrice, marketPrice, mostDecimals } from '../lib/format';
 import type { LastPrice } from '../lib/last-price';
@@ -459,11 +460,20 @@ function ChartPanelMount(props: ChartPanelProps & { lost: () => void }) {
   // ---------------------------------------------------------------- flow
   // Minutes whose taker flow ran hard, marked on the candles. They are the Flow
   // study's: without it nothing is asked for and nothing is drawn. The server
-  // keeps two days; which minutes count is the size set in the flow panel.
+  // keeps two days; which minutes count is the size set in the study's settings,
+  // else in the flow panel.
   const studyOn = (id: string) => !isRatio(market()) && splitList(props.panel.studies).some((s) => s.split(':')[0] === id);
   const flowOn = () => studyOn('flow');
+  const flowSetting = (key: string, none: number) => numberOf(props.panel.studyStyles, 'flow', key, none);
+  const flowCoins = () => flowSetting('coins', 0) === 1;
+  const flowAsked = createMemo(() => (flowOn() ? flowQuery(market(), flowCoins(), flowSetting(flowCoins() ? 'minCoins' : 'minUsd', NaN)) : ''));
   createEffect(() => {
-    if (flowOn()) onCleanup(watchFlowMarks(market()));
+    if (flowAsked()) onCleanup(watchFlowMarks(flowAsked()));
+  });
+  /** Those drawn, as the engine counts them. */
+  const flowDrawn = createMemo(() => {
+    const at = replayAt();
+    return flowMarks(flowAsked()).filter((m) => at === null || m.at < at);
   });
   // The Liquidations indicator sounds as the panel does, from the panel's shared
   // tape, so a hit both show plays once. Loaded only with the indicator on.
@@ -473,11 +483,7 @@ function ChartPanelMount(props: ChartPanelProps & { lost: () => void }) {
     const off = import('../lib/liquidation-sound').then((l) => l.soundIndicator(m));
     onCleanup(() => void off.then((f) => f()));
   });
-  createEffect(() => {
-    const list = flowOn() ? flowMarks(market()) : [];
-    const at = replayAt();
-    send({ t: 'flow', id: sid, flat: Float64Array.from(list.filter((m) => at === null || m.at < at).flatMap((m) => [m.at, m.price, m.deltaUsd])) });
-  });
+  createEffect(() => send({ t: 'flow', id: sid, flat: flowFlat(flowDrawn(), flowCoins()) }));
   /** The row under the pointer, with the numbers that made it. */
   const hoveredCell = () => {
     const c = legend()?.footprint;
@@ -486,7 +492,7 @@ function ChartPanelMount(props: ChartPanelProps & { lost: () => void }) {
 
   const hoveredFlow = () => {
     const at = legend()?.flow;
-    const mark = at && flowMarks(market())[at.index];
+    const mark = at && flowDrawn()[at.index];
     return mark ? { mark, x: at.x, y: at.y } : null;
   };
 
@@ -2243,10 +2249,10 @@ function ChartPanelMount(props: ChartPanelProps & { lost: () => void }) {
             <Show when={extra.key === 'footprintStats'}>
               <button
                 class="tb fp-rows"
-                aria-label={tl('Show or hide rows')}
+                aria-label={tl('Figures in the table and under each candle')}
                 aria-haspopup="menu"
                 aria-expanded={statsMenu() !== null}
-                data-tip="Show or hide rows"
+                data-tip="Figures in the table and under each candle"
                 onPointerDown={(e) => e.stopPropagation()}
                 onClick={(e) => {
                   const left = e.currentTarget.getBoundingClientRect().left - bar.getBoundingClientRect().left;
@@ -2447,15 +2453,25 @@ function ChartPanelMount(props: ChartPanelProps & { lost: () => void }) {
       <Show when={statsMenu()} keyed>
         {(left) => (
           <div class="menu type-menu" role="menu" ref={fitMenu} style={{ left: `${left}px`, top: '25px' }} onPointerDown={(e) => e.stopPropagation()}>
-            <For each={FOOTPRINT_STATS}>
-              {(s) => (
-                <button role="menuitemcheckbox" aria-checked={footprintStatOn(props.panel, s.key)} classList={{ cur: footprintStatOn(props.panel, s.key) }} onClick={() => patchPanel(id, toggleFootprintStat(props.panel, s.key))}>
-                  <span>{tl(s.label)}</span>
-                  {/* Kept in place unticked, so the rows under it do not move. */}
-                  <span class="tick">
-                    <Icon name="check" size={13} stroke={2.2} />
-                  </span>
-                </button>
+            <For each={[false, true]}>
+              {(under) => (
+                <>
+                  <div class="menu-head">{tl(under ? 'Under each candle' : 'In the table')}</div>
+                  <For each={FOOTPRINT_STATS}>
+                    {(s, i) => {
+                      const on = () => (under ? footprintUnder(props.panel, i()) : footprintStatOn(props.panel, s.key));
+                      return (
+                        <button role="menuitemcheckbox" aria-checked={on()} classList={{ cur: on() }} onClick={() => patchPanel(id, under ? toggleFootprintUnder(props.panel, i()) : toggleFootprintStat(props.panel, s.key))}>
+                          <span>{tl(s.label)}</span>
+                          {/* Kept in place unticked, so the rows under it do not move. */}
+                          <span class="tick">
+                            <Icon name="check" size={13} stroke={2.2} />
+                          </span>
+                        </button>
+                      );
+                    }}
+                  </For>
+                </>
               )}
             </For>
           </div>
@@ -2957,7 +2973,7 @@ function ChartPanelMount(props: ChartPanelProps & { lost: () => void }) {
               </div>
             )}
           </Show>
-          <Show when={hoveredFlow()}>{(h) => <FlowLens mark={h().mark} x={h().x} y={h().y} box={box} market={market()} />}</Show>
+          <Show when={hoveredFlow()}>{(h) => <FlowLens mark={h().mark} x={h().x} y={h().y} box={box} market={market()} coins={flowCoins()} />}</Show>
           <Show when={hoveredLive()}>
             {(h) => (
               <LiveEntry

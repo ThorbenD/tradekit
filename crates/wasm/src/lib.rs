@@ -715,12 +715,12 @@ impl ChartEngine {
         self.chart.set_alerts(alert_lines(flat));
     }
 
-    /// Minutes whose taker flow ran hard, as `[at, price, usd, …]`, oldest first.
+    /// Minutes whose taker flow ran hard, as `[at, price, net, radius, …]`, the hardest first.
     pub fn set_flow(&mut self, flat: &[f64]) {
         let marks = flat
-            .chunks_exact(3)
+            .chunks_exact(4)
             .filter(|c| c[1].is_finite() && c[1] > 0.0 && c[2].is_finite())
-            .map(|c| tradoor_render::chart::FlowMark { at: c[0] as i64, price: c[1], usd: c[2] })
+            .map(|c| tradoor_render::chart::FlowMark { at: c[0] as i64, price: c[1], net: c[2], r: c[3] as f32 })
             .collect();
         self.chart.set_flow(marks);
     }

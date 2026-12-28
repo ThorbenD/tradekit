@@ -787,6 +787,27 @@ fn flow_marks_mark_the_bars_whose_dollars_ran_past_the_size_larger_as_they_doubl
     // Sold off: no red at all.
     let quiet = run_with_buyers(source("flowmarks"), &[size, 0.0, 1.0, 0.0], &c);
     assert!(["Sold", "Sold 2x", "Sold 4x", "Sold 8x"].iter().all(|t| line(&quiet, t).iter().all(|v| v.is_nan())));
+    // Each with its size beside it, the newest 500 of them: bought above, sold below. Off, none.
+    let marked: Vec<usize> = (0..c.len()).filter(|i| usd[*i].abs() / size >= 1.0).collect();
+    assert_eq!(out.labels.iter().map(|l| l.x as usize).collect::<Vec<_>>(), marked[marked.len().saturating_sub(500)..]);
+    assert!(out.labels.iter().all(|l| (l.place == 0) == (usd[l.x as usize] > 0.0)));
+    assert!(run_with_buyers(source("flowmarks"), &[size, 0.0, 1.0, 1.0, 0.0, 0.0, 0.0, 50.0, 0.0], &c).labels.is_empty());
+    // In coins, by a size of coins.
+    let delta: Vec<f64> = c.iter().map(|c| 2.0 * c.taker_buy.unwrap() - c.volume).collect();
+    let least = delta.iter().map(|d| d.abs()).filter(|d| *d > 0.0).fold(f64::INFINITY, f64::min) * 1.5;
+    let coins = run_with_buyers(source("flowmarks"), &[size, 0.0, 1.0, 1.0, 0.0, 0.0, 1.0, least, 1.0], &c);
+    let up = ["Bought", "Bought 2x", "Bought 4x", "Bought 8x"].iter().map(|t| line(&coins, t).iter().filter(|v| v.is_finite()).count()).sum::<usize>();
+    assert_eq!(up, delta.iter().filter(|d| **d >= least).count());
+}
+
+#[test]
+fn a_flow_mark_s_size_is_written_short() {
+    // One bar all bought, counted in coins from the smallest there is: the figure it is given.
+    for (coins, want) in [(2_410_000.0, "2.4M"), (999_600.0, "1.0M"), (516_300.0, "516K"), (12_400_000_000.0, "12.4B"), (48.25, "48.3"), (482.4, "482"), (0.0525, "0.053")] {
+        let c = vec![Candle { open_time: 0, open: 1.0, high: 1.0, low: 1.0, close: 1.0, volume: coins, taker_buy: Some(coins), ..candles()[0] }];
+        let out = run_with_buyers(source("flowmarks"), &[5e6, 0.0, 1.0, 1.0, 0.0, 0.0, 1.0, 0.001], &c);
+        assert_eq!(out.labels.iter().map(|l| l.text.as_str()).collect::<Vec<_>>(), [want]);
+    }
 }
 
 #[test]

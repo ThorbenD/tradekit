@@ -847,7 +847,8 @@ export const api = {
   flow: (coin: string) => json<FlowState>(`/api/flow?coin=${encodeURIComponent(coin)}`),
   flowFollow: (coin: string, span: FlowSpan = 'day') => json<FlowCoin & { markets: string[] }>(`/api/flow/coins/${encodeURIComponent(coin)}?for=${span}`, { method: 'PUT' }),
   flowUnfollow: (coin: string) => json<{ coin: string }>(`/api/flow/coins/${encodeURIComponent(coin)}`, { method: 'DELETE' }),
-  flowMinutes: (market: string) => json<{ market: string; thresholdUsd: number; minutes: FlowMinute[] }>(`/api/flow/minutes?market=${encodeURIComponent(market)}`),
+  /** `query`: the market, and the least flow the chart itself asks for (lib/flow `flowQuery`). */
+  flowMinutes: (query: string) => json<{ market: string; thresholdUsd: number | null; minutes: FlowMinute[] }>(`/api/flow/minutes?${query}`),
   flowWatch: (market: string, watch: { thresholdUsd: number; notify: boolean }) => json<FlowWatch>(`/api/flow/${encodeURIComponent(market)}`, { method: 'PUT', body: watch }),
   /** With `have`, the version the page holds: while it is still the server's, no doc comes back. */
   workspace: (id: string, have?: number) => json<{ id: string; name?: string; doc?: unknown; version: number }>(`/api/workspaces/${id}${have ? `?have=${have}` : ''}`),

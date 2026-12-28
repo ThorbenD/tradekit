@@ -115,7 +115,7 @@ export const BUILT_IN: Record<string, { name: string; about: string; keywords: s
   'tradoor.flowmarks': {
     name: 'Net Taker Flow Marks',
     where: 'on candles',
-    about: 'Bars whose net taker flow in dollars ran past a size, marked where they closed, the dot larger each time the flow doubles it: from each bar’s own buyers, so as far back as the chart goes, on any market. A Frost Script to copy and change: add another exchange’s flow with delta("bybit-perp").',
+    about: 'Bars whose net taker flow, in dollars or coins, ran past a size, marked where they closed with how much it was, the dot larger each time the flow doubles it: from each bar’s own buyers, so as far back as the chart goes, on any market. A Frost Script to copy and change: add another exchange’s flow with delta("bybit-perp").',
     keywords: 'flow net taker marks delta buyers sellers orderflow aggressor big minute dots frost script',
   },
   'tradoor.fvg': {
