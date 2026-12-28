@@ -46,7 +46,8 @@ export function merge(a: WorkspaceDoc, b: WorkspaceDoc): WorkspaceDoc {
   const [list, other] = a.desktopsAt >= b.desktopsAt ? [a.desktops, b.desktops] : [b.desktops, a.desktops];
   const desktops = list.map((d) => {
     const o = other.find((x) => x.id === d.id);
-    return o && o.savedAt > d.savedAt && holds(o) ? { ...d, savedAt: o.savedAt, ...own(o) } : d;
+    // The other copy's where it is newer, or where it alone holds a layout.
+    return o && holds(o) && (o.savedAt > d.savedAt || !holds(d)) ? { ...d, savedAt: Math.max(o.savedAt, d.savedAt), ...own(o) } : d;
   }).filter(kept);
   return { ...newer, savedAt: Math.max(a.savedAt, b.savedAt), desktopsAt: Math.max(a.desktopsAt, b.desktopsAt), desktops, ...own(desktops[0] as Desktop & Own) };
 }

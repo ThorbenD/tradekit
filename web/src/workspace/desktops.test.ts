@@ -142,3 +142,20 @@ Deno.test('a desktop neither copy holds a layout of is left out of the merge, no
     assertEquals(m.desktops.map((d) => d.id), base.desktops.map((d) => d.id).filter((id) => id !== board), 'only those with a layout');
   }
 });
+
+Deno.test('a newer copy of a desktop holding no layout does not lose the older copy that holds one', () => {
+  const base = stored(defaultWorkspace());
+  const board = addDesktop(base, freshLayout(), 10)!;
+  const good = structuredClone(base);
+  const broken = structuredClone(base);
+  const entry = broken.desktops.find((d) => d.id === board)!;
+  delete entry.root;
+  delete entry.panels;
+  delete entry.theme;
+  entry.savedAt += 1000;
+  broken.savedAt = broken.desktopsAt = base.savedAt + 1000;
+  const layout = good.desktops.find((d) => d.id === board)!.root;
+  for (const m of [merge(good, broken), merge(broken, good), merge3(broken, good, null), merge3(good, broken, base)]) {
+    assertEquals(m.desktops.find((d) => d.id === board)?.root, layout, 'the copy with a layout stands');
+  }
+});
