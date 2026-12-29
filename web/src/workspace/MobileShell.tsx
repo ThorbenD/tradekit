@@ -226,7 +226,7 @@ export function MobileShell() {
   const turned = () => setSide(sideMedia.matches);
   sideMedia.addEventListener('change', turned);
   onCleanup(() => sideMedia.removeEventListener('change', turned));
-  const { share, folded, sliding, held, toggle, grip, pullable, shell, shellStyle, sheetStyle } = createSheet({ key: 'phoneDockShare', sideKey: 'phoneDockSide', side });
+  const { share, folded, sliding, held, toggle, grip, shell, shellStyle, sheetStyle } = createSheet({ key: 'phoneDockShare', sideKey: 'phoneDockSide', side });
   // The order system loads with the sheet, not with the phone's page.
   const [client, setClient] = createSignal<typeof import('../trade/client') | null>(null);
   createEffect(() => docked() && !client() && void import('../trade/client').then((m) => setClient(() => m)));
@@ -344,15 +344,15 @@ export function MobileShell() {
             classList={{ folded: folded(), held: held() }}
             style={sheetStyle()}
           >
-            {/* On its side the grip is the sheet's left edge, and the tabs are tapped, not dragged. */}
+            {/* On its side the grip is at the sheet's left edge. */}
             <Show when={side()}>
               <button class="mdock-grip" aria-label={tl(folded() ? 'Open' : 'Fold')} data-tip="Drag to resize, tap to fold or open" onPointerDown={grip} onClick={toggle}>
                 <i />
               </button>
             </Show>
-            <div class="mdock-head" onPointerDown={(e) => !side() && grip(e)}>
+            <div class="mdock-head">
               <Show when={!side()}>
-                <button class="mdock-grip" aria-label={tl(folded() ? 'Open' : 'Fold')} data-tip="Drag to resize, tap to fold or open" onClick={toggle}>
+                <button class="mdock-grip" aria-label={tl(folded() ? 'Open' : 'Fold')} data-tip="Drag to resize, tap to fold or open" onPointerDown={grip} onClick={toggle}>
                   <i />
                 </button>
               </Show>
@@ -377,7 +377,7 @@ export function MobileShell() {
             </div>
             <Show when={panel().id} keyed>
               {(id) => (
-                <div class="panelbody" ref={pullable}>
+                <div class="panelbody">
                   <PanelView panel={doc.panels[id]!} />
                 </div>
               )}

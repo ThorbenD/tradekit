@@ -1200,9 +1200,10 @@ table.venues tr.off td { color: var(--dim); }
 .mshell { display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; }
 .mshell > .panelbody { flex: 1; min-height: 0; }
 .mdock { display: flex; flex: none; flex-direction: column; min-height: 0; border-top: 1px solid var(--border); background: var(--surface); }
-/* The handle and the tabs under it drag the sheet: a thumb finds the whole strip, not a 16 px line. */
+/* The handle alone drags the sheet, and a tap on it folds or opens it: a thumb's width about the bar, a little over it and under. */
 .mdock-head { display: flex; flex: none; flex-direction: column; touch-action: none; user-select: none; -webkit-user-select: none; }
-.mdock-grip { display: flex; flex: 0 0 12px; align-items: center; justify-content: center; width: 100%; padding: 0; background: none; cursor: ns-resize; -webkit-tap-highlight-color: transparent; }
+.mdock-grip { position: relative; display: flex; flex: 0 0 12px; align-items: center; justify-content: center; align-self: center; width: 120px; padding: 0; background: none; cursor: ns-resize; touch-action: none; -webkit-tap-highlight-color: transparent; }
+.mdock-grip::before { content: ''; position: absolute; inset: -6px 0 -4px; }
 /* The mark a thumb drags by, the sheet's and the split screen's alike: in the accent from the touch until it lets go.
    The divider keeps its :active too: Chrome gives a finger to the nearest thing with one, else to a button beside it. */
 .mdock-grip i, .mdivide i { width: 40px; height: 4px; border-radius: 2px; background: var(--muted); opacity: .55; transition: background-color .25s, opacity .25s; }
@@ -1232,7 +1233,8 @@ table.venues tr.off td { color: var(--dim); }
 /* A phone on its side: the sheet beside the chart, its left edge the grip; the head is a column of tabs over the panel. */
 .mshell.side { flex-direction: row; }
 .mshell.side > .mdock { display: grid; grid-template-columns: 22px minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); min-width: 0; border-top: 0; border-left: 1px solid var(--border); }
-.mshell.side > .mdock > .mdock-grip { grid-row: 1 / 3; width: 22px; height: auto; cursor: ew-resize; touch-action: none; }
+.mshell.side > .mdock > .mdock-grip { grid-row: 1 / 3; width: 22px; height: 120px; cursor: ew-resize; }
+.mshell.side > .mdock > .mdock-grip::before { content: none; }
 .mshell.side > .mdock > .mdock-grip i { width: 4px; height: 40px; }
 .mshell.side > .mdock > .mdock-head { grid-column: 2; min-width: 0; touch-action: auto; }
 .mshell.side > .mdock > .panelbody { grid-column: 2; }
