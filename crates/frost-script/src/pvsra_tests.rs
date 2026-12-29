@@ -552,6 +552,30 @@ fn intrapoc_gives_the_references_points_of_control() {
 }
 
 #[test]
+fn intrapoc_reads_an_explicit_origin_with_its_source() {
+    let chart = hours().first(24);
+    let start = chart.time[0] as i64;
+    let src = format!("p = intrapoc({start}, 900000)\nq = intrapoc({start}, 900000)\nplot(p, \"POC\")\nplot(pocmeasured({start}, 900000), \"Measured\")");
+    let run = |series: &[FrameBars], now| run_frames(&src, &[], &chart.bars(), &Frames { chart: "1h", now, forming: true, series }, 2).unwrap_or_else(|e| panic!("{e}"));
+    let missing = run(&[], f64::INFINITY);
+    assert!(values(&missing, "POC").iter().all(|v| v.is_nan()));
+    assert_eq!(missing.minutes, [-(start as f64 * 4.0 + 1.0)]);
+
+    let t = [missing.minutes[0]];
+    let p = [103.0];
+    let measured = FrameBars { timeframe: "intra", time: &t, open: &[], high: &p, low: &p, close: &[], volume: &[1.0], buy: &[] };
+    let exact = run(std::slice::from_ref(&measured), f64::INFINITY);
+    assert_eq!(values(&exact, "POC").last(), Some(&103.0));
+    assert_eq!(values(&exact, "Measured").last(), Some(&1.0));
+    assert_eq!(exact.minutes, missing.minutes);
+
+    let minutes = FrameBars { low: &[106.0], volume: &[0.0], ..measured };
+    let estimated = run(&[minutes], f64::INFINITY);
+    assert_eq!(values(&estimated, "POC").last(), Some(&106.0));
+    assert_eq!(values(&estimated, "Measured").last(), Some(&0.0));
+}
+
+#[test]
 fn intrapoc_asks_for_the_minutes_it_was_not_given() {
     let made = hours();
     let start = shapes("poc")[0].1;

@@ -29,9 +29,10 @@ import { StreamHub, type KlineMsg, type SocketState, type StreamListener, type S
 import { onWake } from './reach';
 import { LevelFeed } from './vwap-levels';
 import { MinuteFeed } from './session-minutes';
-import { describeFormula, formulaModule, formulaReady, runFormula, type FormulaBars } from './formula';
+import { describeFormula, formulaModule, formulaReady, runFormula, type FormulaBars, type FrameInput } from './formula';
 import { framesOf, insideOf, labelOf, othersOf } from './formula-meta';
 import { InsideFeed } from './intra';
+import type { OriginPocFeed } from './origin-poc';
 import { WARMUP } from './frame-cols';
 import { TimeframeFeed } from './frames';
 import { OtherMarkets } from './others';
@@ -385,6 +386,7 @@ class Slot {
   /** The other timeframes the formulas read: see frames.ts. Null until one asks. */
   private frames: TimeframeFeed | null = null;
   private inside: InsideFeed | null = null;
+  private originPocs?: OriginPocFeed | null;
   /** The strategy tester's: its bars are handed to the page as they change, and its trades drawn as it says. */
   private watching = false;
   /** The formula ids its drawing goes under now. */
@@ -593,6 +595,7 @@ class Slot {
       this.others?.keep(new Set());
       this.frames?.keep(new Set());
       this.inside = null;
+      this.originPocs?.want([]);
       return;
     }
     const x = formulaModule();
@@ -607,9 +610,12 @@ class Slot {
     const start = performance.now();
     const others = this.others?.held.size ? this.others.columns(bars.time, this.reachBack(), this.replayAt ?? Infinity) : null;
     const frames = { chart: this.timeframe, now: this.replayAt ?? Date.now(), forming: true, series: this.frames?.series(bars, this.replayAt) ?? [] };
-    const minutes = this.inside?.series();
-    if (minutes) frames.series.push(minutes);
+    const minutes = this.inside?.series()?.cols;
+    const profiles = this.originPocs?.columns(frames.now);
+    const intra = minutes && profiles ? concatCols([profiles, minutes]) : profiles ?? minutes;
+    if (intra) frames.series.push({ timeframe: 'intra', cols: intra });
     const inside = new Set<number>();
+    const origins: number[] = [];
     const [wanted, read] = [new Set<string>(), new Set<string>()];
     const [timeframes, late] = [new Set<string>(), new Set<string>()];
     let failed = false;
@@ -626,7 +632,7 @@ class Slot {
         if (!this.hiddenLayers.has(f.id)) {
           othersOf(out.meta, wanted, read);
           framesOf(out.meta, timeframes, late);
-          insideOf(out.meta, inside);
+          insideOf(out.meta, inside, origins);
         }
         this.engine.set_formula(f.id, labelOf(out.meta, f.label), out.meta, out.values, live);
       }
@@ -639,6 +645,7 @@ class Slot {
     if (wanted.size > 0 || this.others) this.wantOthers(wanted, failed ? null : read, n);
     if (timeframes.size > 0 || this.frames) this.wantFrames(timeframes, late, failed, bars.time[0] ?? Date.now());
     if (inside.size > 0) this.wantInside(inside);
+    if (origins.length || this.originPocs) this.wantOriginPocs(origins, frames, bars);
   }
 
   /** Timeframes the formulas read loaded, and the ones none reads any more let go. */
@@ -679,6 +686,25 @@ class Slot {
       });
     }
     this.inside.want(times, info(this.timeframe).barMs);
+  }
+
+  private wantOriginPocs(origins: number[], frames: FrameInput, bars: FormulaBars): void {
+    if (this.originPocs === undefined) {
+      const { gen, market } = this;
+      this.originPocs = null;
+      void import('./origin-poc').then(({ OriginPocFeed, loadRecordedPoc }) => {
+        if (gen !== this.gen) return;
+        this.originPocs = new OriginPocFeed({
+          recorded: (origin) => loadRecordedPoc(market, origin),
+          minutes: (start, end) => rangeCols(market, '1m', start, end),
+          due: () => this.formulasDue(),
+        });
+        this.formulasDue();
+      }, () => {
+        if (gen === this.gen) this.originPocs = undefined;
+      });
+    }
+    this.originPocs?.read(origins, [...frames.series, { timeframe: frames.chart, cols: bars }], frames.now);
   }
 
   /** Markets the formulas asked for loaded, and the ones none read any more let go. */
@@ -938,6 +964,8 @@ class Slot {
     this.frames?.keep(new Set());
     this.frames = null;
     this.inside = null;
+    this.originPocs?.want([]);
+    this.originPocs = undefined;
     // Another market's bars: a hidden formula's run is of the last one's.
     this.formulasRan.clear();
     for (const fn of this.cleanup.splice(0)) fn();

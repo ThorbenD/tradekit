@@ -12,6 +12,7 @@ import ema from '../../../crates/frost-script/sources/ema.frost?raw';
 import emacross from '../../../crates/frost-script/sources/emacross.frost?raw';
 import flowmarks from '../../../crates/frost-script/sources/flowmarks.frost?raw';
 import fvg from '../../../crates/frost-script/sources/fvg.frost?raw';
+import orderblocks from '../../../crates/frost-script/sources/orderblocks.frost?raw';
 import aggregatedfunding from '../../../crates/frost-script/sources/aggregatedfunding.frost?raw';
 import longshortratio from '../../../crates/frost-script/sources/longshortratio.frost?raw';
 import aggregatedliquidations from '../../../crates/frost-script/sources/aggregatedliquidations.frost?raw';
@@ -186,6 +187,12 @@ export const BUILT_IN: Record<string, { name: string; about: string; keywords: s
     about: 'Fair value gaps, three bars whose first and third never traded at the same price, shaded with their size in percent, and the block each starts: one ATR deep on its far side, carried right until a close goes through it, the latest few each way. A Frost Script: each new gap is an alert(…).',
     keywords: 'fvg fair value gap imbalance order block ob smart money smc ict zone supply demand liquidity void frost script',
   },
+  'tradoor.orderblocks': {
+    name: 'Order Blocks',
+    where: 'on candles',
+    about: 'Demand and supply zones from the last opposing candle before a confirmed break of structure on 15m, 1h, 4h and 1D. A dashed line marks each origin’s Point of Control. The ≈ symbol marks an estimate from one-minute candles. Optional RSI divergence marks show where a confirmed divergence meets a zone.',
+    keywords: 'order blocks ob demand supply structure bos poc point of control divergence rsi multi timeframe mtf',
+  },
   'tradoor.anchorlevels': {
     name: 'Anchor Levels',
     where: 'on candles',
@@ -218,7 +225,7 @@ export const BUILT_IN: Record<string, { name: string; about: string; keywords: s
   },
 };
 
-export const SCRIPTS: Record<string, string> = { 'tradoor.cvdaggregated': cvdaggregated, 'tradoor.wavetrendmtf': wavetrendmtf, 'tradoor.aggregatedvolume': aggregatedvolume, 'tradoor.velovolume': velovolume, 'tradoor.velofunding': velofunding, 'tradoor.velopremium': velopremium, 'tradoor.htflevels': htflevels, 'tradoor.marketstate': marketstate, 'tradoor.cvdsplit': cvdsplit, 'tradoor.volbasis': volbasis, 'tradoor.veloliquidations': veloliquidations, 'tradoor.aggregatedliquidations': aggregatedliquidations, 'tradoor.aggregatedfunding': aggregatedfunding, 'tradoor.longshortratio': longshortratio, 'tradoor.coinbasepremium': coinbasepremium, 'tradoor.fedspread': fedspread, 'tradoor.flowmarks': flowmarks, 'tradoor.fvg': fvg, 'tradoor.anchorlevels': anchorlevels, 'tradoor.pvsra': pvsra, 'tradoor.obv': obv, 'tradoor.emacross': emacross, 'tradoor.smacross': smacross };
+export const SCRIPTS: Record<string, string> = { 'tradoor.cvdaggregated': cvdaggregated, 'tradoor.wavetrendmtf': wavetrendmtf, 'tradoor.aggregatedvolume': aggregatedvolume, 'tradoor.velovolume': velovolume, 'tradoor.velofunding': velofunding, 'tradoor.velopremium': velopremium, 'tradoor.htflevels': htflevels, 'tradoor.marketstate': marketstate, 'tradoor.cvdsplit': cvdsplit, 'tradoor.volbasis': volbasis, 'tradoor.veloliquidations': veloliquidations, 'tradoor.aggregatedliquidations': aggregatedliquidations, 'tradoor.aggregatedfunding': aggregatedfunding, 'tradoor.longshortratio': longshortratio, 'tradoor.coinbasepremium': coinbasepremium, 'tradoor.fedspread': fedspread, 'tradoor.flowmarks': flowmarks, 'tradoor.fvg': fvg, 'tradoor.orderblocks': orderblocks, 'tradoor.anchorlevels': anchorlevels, 'tradoor.pvsra': pvsra, 'tradoor.obv': obv, 'tradoor.emacross': emacross, 'tradoor.smacross': smacross };
 
 /** One of them, as the Community gives a script; not found, as it says so. */
 export function builtIn(id: string): CommunityScript & { source: string } {

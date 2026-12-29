@@ -3,7 +3,16 @@
  * no imports of its own, so the seconds worker and the ratio chunk take these
  * without taking the history code (and its wasm) with them.
  */
-import type { Cols } from './history';
+export interface Cols {
+  time: Float64Array;
+  open: Float64Array;
+  high: Float64Array;
+  low: Float64Array;
+  close: Float64Array;
+  volume: Float64Array;
+  /** What market buyers took, in coins; -1 where the exchange does not say. */
+  buy: Float64Array;
+}
 
 export const KEYS = ['time', 'open', 'high', 'low', 'close', 'volume', 'buy'] as const;
 
