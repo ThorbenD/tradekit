@@ -1,0 +1,169 @@
+// Order Blocks: last opposing candle before confirmed structure breaks.
+history(6000, 1200)
+input show15m = true "15m zones"
+input show1h = true "1h zones"
+input show4h = true "4h zones"
+input show1d = true "1D zones"
+input showPoc = true "Point of Control" hint "Recorded volume at each price where available. ≈ marks a POC estimated from 1-minute candles."
+input showDiv = true "RSI divergence" hint "Marks a confirmed RSI divergence when its second swing hits an active zone."
+input bull = #2ebda0 "Demand colour"
+input bear = #f36874 "Supply colour"
+
+fn at(values, index) {
+  if values.size() > index {
+    return values.get(index)
+  }
+  return na
+}
+
+fn scan(short) {
+  state origins = list()
+  state bottoms = list()
+  state tops = list()
+  state status = list()
+  state swing = na
+  state oppositeAt = na
+  state oppositeBar = na
+  state oppositeLow = na
+  state oppositeHigh = na
+
+  extreme = short ? pivotlow(low, 3, 3) : pivothigh(high, 3, 3)
+  range = atr(14)
+  if not isna(extreme) {
+    swing = extreme
+  }
+
+  i = origins.size() - 1
+  while i >= 0 {
+    lo = bottoms.get(i)
+    hi = tops.get(i)
+    if short ? close > hi : close < lo {
+      origins.remove(i)
+      bottoms.remove(i)
+      tops.remove(i)
+      status.remove(i)
+    } else {
+      stage = status.get(i)
+      touch = low <= hi and high >= lo
+      if touch and stage == 2 {
+        stage = 3
+      }
+      if touch and stage == 0 {
+        stage = 1
+      }
+      if stage == 1 and (short ? close < lo : close > hi) {
+        stage = 2
+      }
+      status.set(i, stage)
+    }
+    i = i - 1
+  }
+
+  if short ? close < swing : close > swing {
+    swing = na
+    body = short ? open - close : close - open
+    if body > 0 and body >= range[1] and bar - oppositeBar <= 6 and oppositeHigh > oppositeLow and not origins.includes(oppositeAt) {
+      origins.unshift(oppositeAt)
+      bottoms.unshift(oppositeLow)
+      tops.unshift(oppositeHigh)
+      status.unshift(0)
+      if origins.size() > 3 {
+        origins.pop()
+        bottoms.pop()
+        tops.pop()
+        status.pop()
+      }
+    }
+  }
+  if short ? close > open : close < open {
+    oppositeAt = time
+    oppositeBar = bar
+    oppositeLow = low
+    oppositeHigh = high
+  }
+
+  return origins.first(), bottoms.first(), tops.first(), status.first(), at(origins, 1), at(bottoms, 1), at(tops, 1), at(status, 1), at(origins, 2), at(bottoms, 2), at(tops, 2), at(status, 2)
+}
+
+fn zone(start, lo, hi, status, span, name, ink, strength) {
+  if not isna(start) {
+    x = nz(barat(start), 0)
+    end = bar + 5
+    vivid = status == 0 ? 1 : 0.58
+    box(x, hi, end, lo, color = alpha(ink, strength * vivid), border = alpha(ink, 0.62 * vivid), width = 1)
+    text = name + " OB" + (status == 0 ? "" : status == 1 ? " · Touched" : status == 2 ? " · Reacted" : " · Retouched")
+    if showPoc {
+      price = intrapoc(start, span)
+      if not isna(price) {
+        recorded = pocmeasured(start, span)
+        line(x, price, end, price, color = alpha(ink, 0.85), style = dashed)
+        text = text + (recorded ? " · POC " : " · POC ≈ ") + str(price, decimals)
+      }
+    }
+    label(end, (lo + hi) / 2, text, color = na, textcolor = ink, place = left, size = tiny, box = false)
+  }
+}
+
+fn inZone(origin, lo, hi, a, b, c, price) {
+  return (origin == a or origin == b or origin == c) and price >= lo and price <= hi
+}
+
+fn display(short, span, name, strength, t1, l1, h1, s1, t2, l2, h2, s2, t3, l3, h3, s3) {
+  // Read at the chart bar's open, including when its timeframe is the source.
+  a = t1[1]
+  b = t2[1]
+  c = t3[1]
+  eligible = interval <= span
+  if islast and eligible {
+    ink = short ? bear : bull
+    zone(a, l1[1], h1[1], s1[1], span, name, ink, strength)
+    zone(b, l2[1], h2[1], s2[1], span, name, ink, strength)
+    zone(c, l3[1], h3[1], s3[1], span, name, ink, strength)
+  }
+  // The confirmation candle was the preceding bar. The second pivot was two
+  // candles before it. Its zone must already be known at that pivot's open.
+  price = short ? high[3] : low[3]
+  return eligible and showDiv and (inZone(t1[4], l1[4], h1[4], a, b, c, price) or inZone(t2[4], l2[4], h2[4], a, b, c, price) or inZone(t3[4], l3[4], h3[4], a, b, c, price))
+}
+
+a, b, c, d, e, f, g, h, i, j, k, l = timeframe(show1d ? "1d" : "", scan(false))
+bull1d = display(false, 86400000, "1D", 0.18, a, b, c, d, e, f, g, h, i, j, k, l)
+a, b, c, d, e, f, g, h, i, j, k, l = timeframe(show1d ? "1d" : "", scan(true))
+bear1d = display(true, 86400000, "1D", 0.18, a, b, c, d, e, f, g, h, i, j, k, l)
+
+a, b, c, d, e, f, g, h, i, j, k, l = timeframe(show4h ? "4h" : "", scan(false))
+bull4h = display(false, 14400000, "4h", 0.15, a, b, c, d, e, f, g, h, i, j, k, l)
+a, b, c, d, e, f, g, h, i, j, k, l = timeframe(show4h ? "4h" : "", scan(true))
+bear4h = display(true, 14400000, "4h", 0.15, a, b, c, d, e, f, g, h, i, j, k, l)
+
+a, b, c, d, e, f, g, h, i, j, k, l = timeframe(show1h ? "1h" : "", scan(false))
+bull1h = display(false, 3600000, "1h", 0.12, a, b, c, d, e, f, g, h, i, j, k, l)
+a, b, c, d, e, f, g, h, i, j, k, l = timeframe(show1h ? "1h" : "", scan(true))
+bear1h = display(true, 3600000, "1h", 0.12, a, b, c, d, e, f, g, h, i, j, k, l)
+
+a, b, c, d, e, f, g, h, i, j, k, l = timeframe(show15m ? "15m" : "", scan(false))
+bull15m = display(false, 900000, "15m", 0.09, a, b, c, d, e, f, g, h, i, j, k, l)
+a, b, c, d, e, f, g, h, i, j, k, l = timeframe(show15m ? "15m" : "", scan(true))
+bear15m = display(true, 900000, "15m", 0.09, a, b, c, d, e, f, g, h, i, j, k, l)
+
+fn diverged(short, oscillator) {
+  state prevBar = na
+  state prevPrice = na
+  state prevOscillator = na
+  price = short ? pivothigh(high, 2, 2) : pivotlow(low, 2, 2)
+  osc = oscillator[2]
+  found = false
+  if not isna(price) {
+    found = bar - prevBar <= 60 and (short ? price > prevPrice and osc < prevOscillator : price < prevPrice and osc > prevOscillator)
+    prevBar = bar
+    prevPrice = price
+    prevOscillator = osc
+  }
+  return found
+}
+
+oscillator = rsi(close, 14)
+bullDiv = diverged(false, oscillator)
+bearDiv = diverged(true, oscillator)
+mark(bullDiv[1] and (bull15m or bull1h or bull4h or bull1d), "RSI ▲", below, bull)
+mark(bearDiv[1] and (bear15m or bear1h or bear4h or bear1d), "RSI ▼", above, bear)

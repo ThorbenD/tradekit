@@ -30,7 +30,8 @@ cargo build -p tradoor-frost-script-wasm --target wasm32-unknown-unknown --profi
 mkdir -p web/src/wasm/frost-script
 cp target/wasm32-unknown-unknown/wasm/tradoor_frost_script_wasm.wasm web/src/wasm/frost-script/frost-script.wasm
 if command -v wasm-opt >/dev/null 2>&1; then
-  wasm-opt -Oz --converge --strip-target-features --strip-producers --strip-debug --enable-bulk-memory --enable-nontrapping-float-to-int --enable-sign-ext --enable-mutable-globals \
+  # Put related functions together before their names are stripped, so the script module compresses better.
+  wasm-opt -Oz --converge --reorder-functions-by-name --strip-target-features --strip-producers --strip-debug --enable-bulk-memory --enable-nontrapping-float-to-int --enable-sign-ext --enable-mutable-globals \
     -o web/src/wasm/frost-script/frost-script.wasm web/src/wasm/frost-script/frost-script.wasm
 fi
 # A footprint's minutes read and folded, in the footprint worker: no glue, nothing imported.

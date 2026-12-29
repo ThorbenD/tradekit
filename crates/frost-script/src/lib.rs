@@ -94,6 +94,8 @@ pub const MAX_FRAME_BARS: usize = 5_000;
 pub const MAX_INSIDE: usize = 64;
 /// The series of one-minute candles `intrapoc` reads, as a host names it.
 pub const INTRA: &str = "intra";
+/// Slot 0 is the chart's own bar. Other slots form the low bits of origin keys.
+const INTRA_SPANS: [f64; 5] = [0.0, 900_000.0, 3_600_000.0, 14_400_000.0, 86_400_000.0];
 /// `timeframe(…)` calls in all, each running its function over its bars.
 pub const MAX_FRAME_CALLS: usize = 64;
 /// What one list holds: pushed when full, its oldest value is let go.
@@ -424,8 +426,8 @@ pub struct Output {
     pub scales: Vec<(usize, u8)>,
     /// Marks, by their place, of alerts that are not to be drawn (`mark = false`).
     pub unmarked: Vec<usize>,
-    /// Chart bars (by open time) it asked to look inside (`intrapoc`) and was not given the
-    /// one-minute candles of: give them as a series named `intra`, and run it again.
+    /// Chart bars whose one-minute candles it requested (`intrapoc`), by open time.
+    /// Explicit origin requests use negative keys in the same `intra` series.
     pub minutes: Vec<f64>,
     /// The markets given it that it read: the rest it no longer needs.
     pub read: Vec<String>,
@@ -573,6 +575,9 @@ mod wavetrend_tests;
 
 #[cfg(test)]
 mod pvsra_tests;
+
+#[cfg(test)]
+mod orderblocks_tests;
 
 #[cfg(test)]
 mod anchor_tests;

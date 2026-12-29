@@ -26,12 +26,29 @@ export default defineConfig({
   },
   worker: {
     format: 'es',
-    // One file, its lazy imports inlined. A chunk split off the worker imports
+    // Keep each worker's lazy imports inlined by default. A chunk split off the worker imports
     // back from the worker's own file, and Safari runs that file a second time
     // in the same worker on the first such import: the copy takes over the
     // messages with no charts, while the first keeps drawing what it had — on
     // an iPhone, a chart that stopped answering after a Bitget market.
     rolldownOptions: { output: { codeSplitting: false } },
+    // The POC feed has no runtime imports from the chart worker, so it can load on demand.
+    plugins: () => {
+      let chart = false;
+      return [{
+        name: 'chart-poc-chunk',
+        options(options) {
+          chart = typeof options.input === 'string' && options.input.endsWith('/engine/worker.ts');
+        },
+        outputOptions(options) {
+          if (!chart) return;
+          return { ...options, codeSplitting: { groups: [
+            { name: 'origin-poc', test: /\/engine\/origin-poc\.ts$/, priority: 1 },
+            { name: 'worker-core', test: /./ },
+          ] } };
+        },
+      }];
+    },
   },
   build: {
     target: 'es2022',

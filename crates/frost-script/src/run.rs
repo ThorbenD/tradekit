@@ -657,7 +657,7 @@ pub(crate) struct Machine<'a> {
     /// Other markets asked for that were not given, in the order first asked.
     wanted: Vec<Rc<str>>,
     /// The one-minute candles the host gave, and the chart bars asked for beyond them.
-    minutes: Rc<Minutes>,
+    minutes: Minutes,
     asked_inside: Vec<f64>,
     /// Which of the markets given it read.
     read: Vec<bool>,
@@ -823,7 +823,7 @@ impl<'a> Machine<'a> {
             broker,
             signals: Signals::default(),
             wanted: Vec::new(),
-            minutes: Rc::default(),
+            minutes: Minutes::default(),
             asked_inside: Vec::new(),
             read: vec![false; bars.others.len()],
             frames: Vec::new(),
@@ -956,7 +956,7 @@ pub fn run_with<'a>(p: &Program, bars: &'a Bars<'a>, frames: &Frames<'a>, decima
 impl<'a> Machine<'a> {
     /// The one-minute candles the host gave under `INTRA`, if any.
     pub(crate) fn set_minutes(&mut self, frames: &Frames) {
-        self.minutes = Rc::new(frames.series.iter().find(|s| s.timeframe == INTRA).map(Minutes::of).unwrap_or_default());
+        self.minutes = frames.series.iter().find(|s| s.timeframe == INTRA).map(Minutes::of).unwrap_or_default();
     }
 
     /// The first bar it is to be run over.
@@ -1009,7 +1009,7 @@ impl<'a> Machine<'a> {
             broker: None,
             signals: *signals,
             wanted: wanted.clone(),
-            minutes: Rc::default(),
+            minutes: Minutes::default(),
             asked_inside: Vec::new(),
             read: read.clone(),
             frames: frames.clone(),
@@ -1178,6 +1178,13 @@ pub(crate) fn plain(v: f64) -> String {
 }
 
 impl Machine<'_> {
+    #[inline(never)]
+    fn ask_inside(&mut self, time: f64) {
+        if self.asked_inside.len() < MAX_INSIDE && !self.asked_inside.contains(&time) {
+            self.asked_inside.push(time);
+        }
+    }
+
     fn count(&mut self, steps: u64, at: Option<At>) -> Result<(), Error> {
         self.steps += steps;
         if self.steps > self.limit {
@@ -1619,23 +1626,36 @@ impl Machine<'_> {
                 }
                 (times.partition_point(|x| *x <= t) - 1) as f64
             }
-            Ex::IntraPoc(t) => {
+            Ex::IntraPoc(t, slot, source) => {
                 let t = self.ex(t)?;
                 // Of the newest bar alone: what is read there may come later than the bars did, and
                 // earlier bars would then differ between a run going on and a whole one.
-                // Nor of bars under five minutes: a few candles of a minute say nothing of where it traded.
-                if self.i + 1 != self.n || t.is_nan() || !(300_000.0..=86_400_000.0).contains(&self.interval) {
+                if self.i + 1 != self.n || !t.is_finite() || t < 0.0 {
                     return Ok(NA);
                 }
-                let m = Rc::clone(&self.minutes);
+                if *slot != 0 {
+                    if t > (1_u64 << 50) as f64 {
+                        return Ok(NA);
+                    }
+                    // Negative keys leave the minute timestamps intact. Low holds the POC and volume says if it was measured.
+                    let key = -(t.trunc() * 4.0 + f64::from(*slot));
+                    self.ask_inside(key);
+                    let m = &self.minutes;
+                    let i = m.time.partition_point(|&t| t < key);
+                    return Ok(if m.time.get(i) != Some(&key) { NA } else if *source { m.volume[i] } else { m.low[i] });
+                }
+                // Nor of bars under five minutes: a few candles of a minute say nothing of where it traded.
+                if !(300_000.0..=86_400_000.0).contains(&self.interval) {
+                    return Ok(NA);
+                }
+                let m = &self.minutes;
                 let (a, b) = (m.time.partition_point(|x| *x < t), m.time.partition_point(|x| *x < t + self.interval));
                 if a == b {
-                    if self.asked_inside.len() < MAX_INSIDE && !self.asked_inside.contains(&t) {
-                        self.asked_inside.push(t);
-                    }
+                    self.ask_inside(t);
                     return Ok(NA);
                 }
                 self.count(2_000 + (b - a) as u64, None)?;
+                let m = &self.minutes;
                 point_of_control(&m.high[a..b], &m.low[a..b], &m.volume[a..b])
             }
             Ex::Frame(call, value) => {
