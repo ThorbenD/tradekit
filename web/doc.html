@@ -153,6 +153,7 @@
         <ol>
           <li><a href="#colours">Colours</a></li>
           <li><a href="#drawing">Plots, marks and shading</a></li>
+          <li><a href="#compare-coins">Comparing coins</a></li>
           <li><a href="#shapes">Lines, labels and boxes</a></li>
           <li><a href="#drawings">Drawing tools</a></li>
           <li><a href="#table">The table</a></li>
@@ -929,6 +930,7 @@ upper, lower = band(base, atr(14))</code></pre>
       <tr><td><code>overlay(height, gap)</code></td><td>Draws the script in the candle pane, along its foot, on a scale of its own: <code>height</code> percent of the pane tall (10 to 80), the candles kept <code>gap</code> percent above it (0 to 50, 5 unless given). Several stack up from the foot. <code>na</code> for the height leaves it where <code>pane</code> says, so a setting can choose: <code>overlay(place == "Own pane" ? na : 30, 5)</code>.</td></tr>
       <tr><td><code>behind()</code></td><td>Draws the whole script behind the candles, so its lines, labels and boxes no longer cover them; a table stays over them. Written once, at the top level. For one box or label alone, give it <code>behind = true</code> instead: see Lines, labels and boxes. Whoever has the script on a chart can still choose: its settings, <b>Style</b>, <b>Visual order</b>. It changes nothing in a pane of its own, or with <code>overlay</code>.</td></tr>
       <tr><td><code>title(text)</code></td><td>The script's name in the legend, in place of its name and number settings, written from texts and settings: <code>title("CVD · " + kind + " · " + unit)</code>.</td></tr>
+      <tr><td><code>compare(coins, color, width, since, names, bold)</code></td><td>Other coins as lines of per cent, all on one scale: see <a href="#compare-coins">Comparing coins</a>.</td></tr>
       <tr><td><code>fill("Upper", "Lower", color)</code></td><td>Shades between two lines drawn above it, named by their titles.</td></tr>
       <tr><td><code>mark(condition, "Text", above or below, color)</code></td><td>A mark at the bar where the condition is true: below its low (green unless named) or above its high (red unless named). Text up to 12 characters, or none.</td></tr>
       <tr><td><code>alert(condition, "Text")</code></td><td>An amber mark above each bar where the condition held, and an alert that can be set on the script: see <a href="#alerts">Alerts</a>. The text may be made from values.</td></tr>
@@ -937,6 +939,22 @@ upper, lower = band(base, atr(14))</code></pre>
       <tr><td><code>pane own</code></td><td>Draws the script in a pane of its own below the chart, with its own scale. <code>pane price</code>, the default, draws on the price chart.</td></tr>
     </table></div>
     <div class="note">A colour as solid as can be is shaded lightly in <code>fill</code> and <code>background</code>, so the candles show through; give one an opacity of its own with <code>alpha()</code>. <code>plot(x, "X", color = na)</code> keeps a line's values, for a fill, without drawing it. Up to 32 lines, 16 fills, 16 marks and 4 backgrounds.</div>
+
+    <h2 id="compare-coins">Comparing coins</h2>
+<pre><code>pane own
+input since = "Day" from "Screen", "Day", "Week", "Month" "Count from"
+compare("top 100", since = since, names = 12)
+compare("SOL, AVAX, SUI", aqua, 2, since)
+compare("BTC", orange, 3, since, bold = true)</code></pre>
+    <p><code>compare</code> draws up to 150 coins at once, a line each, as the per cent they moved. It is what the built-in <b>Spaghetti Chart</b> is made of. The lines are read and drawn apart from the script and the chart, so a hundred of them take nothing from either.</p>
+    <ul>
+      <li><code>coins</code>, a text: <code>"top 100"</code> (Binance's busiest perpetuals, up to 150), <code>"watchlist"</code>, <code>"my list"</code> (the coins added with the pane's <b>Coins</b> button), <code>"chart"</code> (this chart's market), or coins with commas between, as <code>"BTC, ETH, SOL"</code> or <code>"bybit-perp:HYPEUSDT"</code>. An empty text is none, so a setting can switch a line off.</li>
+      <li><code>color</code>: one for all of them; without it each coin has a colour of its own. <code>width</code>: 0.5 to 10, 1 unless given.</li>
+      <li><code>since</code>, what the per cent counts from: <code>screen</code> (the first bar on screen, unless given), <code>day</code>, <code>week</code> or <code>month</code>, UTC.</li>
+      <li><code>names</code>: how many lines are named at the right, the strongest and the weakest, 10 unless given, 50 at most. <code>bold = true</code>: drawn over the others and always named; a coin named that way in the script stays, as BTC does in the Spaghetti Chart: the <b>Coins</b> list cannot take it off.</li>
+      <li>Up to 16 a script. A coin named twice is drawn once, as the last one says.</li>
+    </ul>
+    <div class="note">Everything in it is the same on every bar: settings may choose it, prices may not. The coins' prices are for drawing only: to work with another market's, use <code>close("bybit-perp")</code> and the like. In a pane of its own the lines have it to themselves, so give a script's other plots another. Timeframes from 1 minute to weeks. Drag its scale up or down to stretch the lines, and double-click it to fit them all again.</div>
 
     <h2 id="shapes">Lines, labels and boxes</h2>
 <pre><code>state last = na

@@ -43,3 +43,7 @@ opt-level = 3
 # The Order Book panel's books are read and drawn many times a second: speed too.
 [profile.wasm.package.tradoor-book-wasm]
 opt-level = 2
+
+# The Spaghetti Chart goes through every line's bars on screen each frame: speed too.
+[profile.wasm.package.tradoor-spaghetti-wasm]
+opt-level = 3

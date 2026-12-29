@@ -44,6 +44,17 @@
       "gzip": true
     },
     {
+      "name": "spaghetti worker js",
+      "path": "dist/assets/spaghetti-worker-*.js",
+      "limit": "14 kB"
+    },
+    {
+      "name": "spaghetti wasm",
+      "path": "dist/assets/spaghetti-*.wasm",
+      "limit": "20 kB",
+      "gzip": true
+    },
+    {
       "name": "order book worker js",
       "path": "dist/assets/book-worker-*.js",
       "limit": "20 kB"

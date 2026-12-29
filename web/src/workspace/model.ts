@@ -212,6 +212,8 @@ export interface ChartPanelState extends PanelBase {
   /** The order book heatmap under the candles, and its settings, `key=value;…` (lib/heatmap). */
   heat?: boolean;
   heatSettings?: string;
+  /** The coins added to the Spaghetti Chart, taken off it or given a colour (lib/spaghetti readOwn). */
+  spaghetti?: string;
   /** The strategy tester under the chart, where it has been opened: kept as stored, and read
    *  with every value checked by lib/backtest-state readBacktest before anything uses it. */
   backtest?: unknown;
@@ -630,6 +632,7 @@ function readPanel(id: string, raw: unknown): Panel | null {
     p.heat = raw.heat === true;
     // Every setting and every exchange of Aggregate: some 300 characters, with room.
     if (typeof raw.heatSettings === 'string' && raw.heatSettings.length <= 2_000) p.heatSettings = raw.heatSettings;
+    if (typeof raw.spaghetti === 'string' && raw.spaghetti.length <= 8_000) p.spaghetti = raw.spaghetti;
     p.paneWeights = str(raw.paneWeights, '');
     p.view = parseView(raw.view as string | undefined) ? (raw.view as string) : undefined;
     p.viewTpo = parseView(raw.viewTpo as string | undefined) ? (raw.viewTpo as string) : undefined;

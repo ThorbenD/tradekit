@@ -3000,6 +3000,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "tradoor-spaghetti-wasm"
+version = "0.17.1"
+dependencies = [
+ "tradoor-codec",
+ "tradoor-core",
+]
+
+[[package]]
 name = "tradoor-store"
 version = "0.17.1"
 dependencies = [

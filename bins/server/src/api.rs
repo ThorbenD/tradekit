@@ -45,6 +45,8 @@ pub struct AppState {
     pub liq_map: Option<Arc<crate::liq_map::LiqMap>>,
     /// The busiest perpetuals of five exchanges, for the screener panel.
     pub screener: Arc<crate::screener::Screener>,
+    /// The busiest coins' closes in one file a bar length, for the Spaghetti Chart.
+    pub closes: Arc<crate::closes::Keeper>,
     /// Absent when open interest is not recorded: funding is weighed by it.
     pub funding: Option<Arc<crate::funding::Recorder>>,
     /// Recorded metrics kept for good in files.
@@ -262,6 +264,8 @@ pub fn router(state: AppState, data_dir: PathBuf, web_dir: Option<PathBuf>) -> R
         .route("/liq-map", get(crate::liq_map::ladder))
         .route("/liq-map/heat", get(crate::liq_map::heat))
         .route("/screener", get(crate::screener::rows))
+        .route("/closes", get(crate::closes::file))
+        .route("/closes/now", get(crate::closes::now))
         .route("/funding", get(crate::funding::candles))
         .route("/liquidation-history", get(liquidations::history))
         .route("/long-short", get(crate::long_short::history))

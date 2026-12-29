@@ -7,7 +7,7 @@
  * magnifier on the cells under the pointer. Loaded the first time a chart
  * switches it on; until then none of it costs a byte or a socket.
  */
-import { createEffect, createMemo, createSignal, For, onCleanup, onMount, Show } from 'solid-js';
+import { createEffect, createMemo, createSignal, For, onCleanup, onMount, Show, untrack } from 'solid-js';
 import { pointerDrag } from '../lib/drag';
 import { watchPixels } from '../lib/pixel-size';
 import { send } from '../engine/client';
@@ -25,6 +25,7 @@ import { recorderSettings } from '../lib/fp-settings';
 import { doc, marketOf, patchPanel, timeframeOf } from '../workspace/store';
 import type { ChartPanelState } from '../workspace/model';
 import { tfMs } from '../lib/timeframes';
+import { passesOn } from '../lib/view-chain';
 import { formatClock } from '../lib/timezone';
 import { Segmented, Switch, Tabs } from './controls';
 import { tl, tlf } from '../lib/i18n';
@@ -211,9 +212,15 @@ export function Heatmap(own: HeatmapProps) {
   onMount(() => {
     props.box.insertBefore(canvas, props.gl);
     const offscreen = canvas.transferControlToOffscreen();
-    const channel = new MessageChannel();
-    post({ t: 'chart', id, canvas: offscreen, port: channel.port2 }, [offscreen, channel.port2]);
-    send({ t: 'heat', id, port: channel.port1, bg: `${hex(props.background)}00` }, [channel.port1]);
+    post({ t: 'chart', id, canvas: offscreen }, [offscreen]);
+    // The chart's view from its engine, or by way of the Spaghetti Chart where that is on it too.
+    createEffect(() => {
+      const over = passesOn(id);
+      const channel = new MessageChannel();
+      post({ t: 'port', id, port: channel.port2 }, [channel.port2]);
+      if (over) over(channel.port1);
+      else send({ t: 'heat', id, port: channel.port1, bg: `${hex(untrack(() => props.background))}00` }, [channel.port1]);
+    });
     const unwatch = watchPixels(canvas, setSize);
     levelsOf.set(id, setLevels);
 
@@ -307,7 +314,9 @@ export function Heatmap(own: HeatmapProps) {
   });
 
   onCleanup(() => {
-    send({ t: 'heat', id, port: null, bg: props.background });
+    const over = passesOn(id);
+    over?.(null);
+    send({ t: 'heat', id, port: over ? undefined : null, bg: props.background });
     post({ t: 'drop', id });
     canvas.remove();
   });

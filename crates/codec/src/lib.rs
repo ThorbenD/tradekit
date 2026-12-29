@@ -11,6 +11,7 @@
 //! the built-in `DecompressionStream`. See docs/format.md for the byte layout.
 #![forbid(unsafe_code)]
 
+pub mod closes;
 pub mod decimal;
 pub mod footprint;
 pub mod heat;

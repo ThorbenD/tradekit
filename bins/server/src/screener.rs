@@ -351,6 +351,26 @@ impl Screener {
         Ok(s)
     }
 
+    /// The busiest of Binance's USDT perpetuals on coins, by symbol, for the Spaghetti Chart; a stablecoin's only ever lies flat.
+    /// Those named in letters no market of ours has are left out. None in the first seconds, before the catalogue has
+    /// said which are stocks and metals.
+    pub fn busiest(&self, n: usize) -> Vec<String> {
+        const STABLE: [&str; 8] = ["USDCUSDT", "FDUSDUSDT", "TUSDUSDT", "USDEUSDT", "USD1USDT", "RLUSDUSDT", "PYUSDUSDT", "USDSUSDT"];
+        let classes = self.classes.read().expect("classes").clone();
+        if classes.is_empty() {
+            return Vec::new();
+        }
+        let snapshot = self.snapshot.read().expect("snapshot").clone();
+        snapshot.rows.iter().filter(|r| !classes.contains_key(&r.market)).filter_map(|r| r.market.strip_prefix("binance-perp:")).filter(|s| s.ends_with("USDT") && !STABLE.contains(s) && tradoor_venues::MarketRef::new(tradoor_venues::Venue::BinancePerp, s).is_some()).take(n).map(str::to_string).collect()
+    }
+
+    /// Every Binance perpetual's last price by symbol, read every fifteen seconds while asked for.
+    pub fn binance_prices(&self) -> HashMap<String, f64> {
+        self.view();
+        let snapshot = self.snapshot.read().expect("snapshot").clone();
+        snapshot.rows.iter().filter_map(|r| Some((r.market.strip_prefix("binance-perp:")?.to_string(), r.last))).collect()
+    }
+
     fn watched(&self) -> bool {
         now_ms() - self.viewed.load(Ordering::Relaxed) < VIEWED_MS
     }

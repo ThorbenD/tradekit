@@ -34,6 +34,8 @@
 //! read    okx-spot:ETHUSDT                        one it was given and read
 //! alert   3     1     Up at 61,204               an alert(…): its mark (its hits the bars it held on),
 //!                                                 whether it held on the newest bar, its text there
+//! compare top 100  16711680  15  0  10  0          fx_describe alone: coins, colour (red, green, blue), width in
+//!                                                 tenths, counted from, lines named, bold
 //! error   3     12    ema(…) …                    line, column, message
 //! ```
 //!
@@ -47,7 +49,7 @@
 //! `TRADE` a trade (see `trade`), the equity a bar, and the bars decided as stopped.
 use std::cell::RefCell;
 
-use tradoor_frost_script::{backtest, describe, run, Bars, Other, Error, Exit, Funding, Inner, InputKind, Output, PlotKind, PlotStyle, Report, Settings, Size, Trade};
+use tradoor_frost_script::{backtest, describe_with, run, Bars, Other, Error, Exit, Funding, Inner, InputKind, Output, PlotKind, PlotStyle, Report, Settings, Size, Trade};
 use tradoor_core::studies::DRAWING_KINDS;
 
 #[derive(Default)]
@@ -418,9 +420,9 @@ pub extern "C" fn fx_report_len() -> usize {
 /// # Safety
 /// As `fx_run`.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn fx_describe(src: *const u8, src_len: usize) -> u32 {
-    let src = unsafe { text(src, src_len) };
-    let (text, ok) = match describe(src) {
+pub unsafe extern "C" fn fx_describe(src: *const u8, src_len: usize, inputs: *const f64, inputs_len: usize) -> u32 {
+    let (src, inputs) = unsafe { (text(src, src_len), numbers(inputs, inputs_len)) };
+    let (text, ok) = match describe_with(src, inputs) {
         Ok(d) => {
             let mut t = String::new();
             row(&mut t, "pane", &[&pane(d.own_pane, d.behind)]);
@@ -445,6 +447,10 @@ pub unsafe extern "C" fn fx_describe(src: *const u8, src_len: usize) -> u32 {
             }
             if d.alerts > 0 {
                 row(&mut t, "alerts", &[&d.alerts]);
+            }
+            for c in &d.compares {
+                let [color, width, since, names, bold] = c.look;
+                row(&mut t, "compare", &[&clean(&c.coins), &colour((!color.is_nan()).then_some(color as u32 >> 8)), &tenths(width as f32), &(since as u32), &(names as u32), &(bold as u32)]);
             }
             (t, 1)
         }

@@ -82,6 +82,8 @@ pub const MAX_STEPS: u64 = 40_000_000;
 pub const MAX_BARS: usize = 100_000;
 /// Other markets one script reads: `cvd("bybit-perp")`.
 pub const MAX_MARKETS: usize = 40;
+/// `compare(…)` calls in one script: the coins they name are lines the page draws, 150 of them at most.
+pub const MAX_COMPARES: usize = 16;
 /// Higher timeframes one script reads: `high("1D", 1)`.
 pub const MAX_TIMEFRAMES: usize = 8;
 pub const MAX_LISTS: usize = 32;
@@ -208,6 +210,17 @@ impl Bars<'_> {
     pub fn is_empty(&self) -> bool {
         self.close.is_empty()
     }
+}
+
+/// `compare(coins, color, width, since, names, bold)`: coins as lines of per cent, all on one scale. Only what is
+/// asked: the closes are read, counted and drawn apart from the script and the chart (crates/spaghetti-wasm).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Compared {
+    /// `top 100`, `watchlist`, `my list`, `chart`, or coins with commas between.
+    pub coins: String,
+    /// Its colour, one for all of them, or NaN where each has its own; the width; what the per cent counts from (0 the
+    /// first bar on screen, 1 the day, 2 the week, 3 the month); how many are named; 1 where it stands out.
+    pub look: [f64; 5],
 }
 
 /// Colours are `0xRRGGBBAA`; 0 is none.
@@ -398,6 +411,8 @@ pub struct Description {
     pub strategy: bool,
     /// How many `alert(…)` calls it makes: an alert may be set on it where any.
     pub alerts: usize,
+    /// The coins its `compare(…)` lines ask for.
+    pub compares: Vec<Compared>,
 }
 
 fn program(src: &str, inputs: &[f64]) -> Result<compile::Program, Error> {
@@ -409,7 +424,12 @@ fn program(src: &str, inputs: &[f64]) -> Result<compile::Program, Error> {
 
 /// Checked, and what it offers: an error points to its line and column.
 pub fn describe(src: &str) -> Result<Description, Error> {
-    let p = program(src, &[])?;
+    describe_with(src, &[])
+}
+
+/// As `describe`, with these settings: they choose the coins a `compare(…)` asks for.
+pub fn describe_with(src: &str, inputs: &[f64]) -> Result<Description, Error> {
+    let p = program(src, inputs)?;
     Ok(Description {
         own_pane: p.own_pane,
         behind: p.behind,
@@ -419,6 +439,7 @@ pub fn describe(src: &str) -> Result<Description, Error> {
         strategy: p.orders.iter().any(|o| matches!(o, compile::Order::Long | compile::Order::Short)),
         alerts: p.alerts.len(),
         inputs: p.inputs,
+        compares: p.compares,
     })
 }
 

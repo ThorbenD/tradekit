@@ -90,6 +90,7 @@ fn source(name: &str) -> &'static str {
         "obdepth" => include_str!("../sources/obdepth.frost"),
         "longshortratio" => include_str!("../sources/longshortratio.frost"),
         "coinbasepremium" => include_str!("../sources/coinbasepremium.frost"),
+        "spaghetti" => include_str!("../sources/spaghetti.frost"),
         _ => panic!("no source {name}"),
     }
 }
@@ -1177,4 +1178,35 @@ fn profile_is_the_charts_own_volume_profile() {
     fails("x = profile(100, 0)", 1, "rows is from 1 to 500");
     fails("if close > open {\n  x = profile(100, 24)\n}", 2, "runs on every bar");
     fails("a, b = profile(100, 24)", 1, "three names");
+}
+
+#[test]
+fn compare_names_coins_without_running() {
+    let list = crate::describe("compare(\"top 100\", width = 1.5, since = day, names = 12)\ncompare(\"BTC, ETH\", orange, bold = true)").unwrap().compares;
+    assert_eq!(list.len(), 2);
+    assert_eq!((list[0].coins.as_str(), &list[0].look[1..]), ("top 100", &[1.5, 1.0, 12.0, 0.0][..]));
+    assert!(list[0].look[0].is_nan(), "each in its own colour");
+    assert_eq!((list[1].coins.as_str(), &list[1].look[1..]), ("BTC, ETH", &[1.0, 0.0, 10.0, 1.0][..]));
+    assert!(list[1].look[0] > 0.0);
+    for (wrong, says) in [("compare(close)", "same on every bar"), ("compare(\"BTC\", close > open ? red : green)", "same on every bar"), ("compare()", "compare(coins"), ("if close > open {\n compare(\"BTC\")\n}", "top level"), ("compare(\"BTC\", since = 9)", "screen, day, week or month"), ("compare(\"BTC\", width = 20)", "width 0.5 to 10"), (&"compare(\"BTC\")\n".repeat(17), "16 of these")] {
+        let e = crate::describe(wrong).unwrap_err();
+        assert!(e.message.contains(says), "{wrong}: {e}");
+    }
+}
+
+#[test]
+fn a_function_named_compare_before_there_was_one_still_works() {
+    let src = "fn compare(a, b) {\n  return a - b\n}\nplot(compare(close, open), \"Body\")";
+    assert_eq!(crate::describe(src).unwrap().plots.len(), 1);
+    assert!(crate::describe(src).unwrap().compares.is_empty());
+}
+
+#[test]
+fn the_spaghetti_chart_asks_for_what_its_settings_say() {
+    let coins = |inputs: &[f64]| crate::describe_with(source("spaghetti"), inputs).unwrap().compares.iter().map(|c| c.coins.clone()).collect::<Vec<_>>();
+    assert_eq!(coins(&[]), ["Top 100", "my list", "chart", "BTC"]);
+    // Its watchlist, the chart's coin not standing out; BTC is there whatever is set.
+    assert_eq!(coins(&[3.0, 0.0, 0.0, 0.5, 0.0]), ["Watchlist", "my list", "", "BTC"]);
+    assert!(crate::describe_with(source("spaghetti"), &[4.0, 3.0, 0.0, 0.5, 0.0]).unwrap().compares.last().unwrap().look[4] == 1.0);
+    assert!(crate::describe(source("spaghetti")).unwrap().own_pane);
 }

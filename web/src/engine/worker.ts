@@ -338,6 +338,8 @@ class Slot {
   parkedAt = 0;
   /** The order book heatmap's worker, drawing under this chart: told where the price pane stands after every frame. */
   heat: MessagePort | null = null;
+  /** The leftmost bar in view as that port was last told it. */
+  private from = 0;
   /** The footprint as last handed in: a later one may keep the start of it (`keep`) and send the rest. */
   fp = new Float64Array();
   /** The oldest footprint bar older ones were last asked for before: asked once an edge. */
@@ -1498,6 +1500,8 @@ class Slot {
   }
 
   afterInput(): void {
+    // Where a drag or a zoom took it, told now and not with the frame: lines drawn over this chart are then ready for that frame.
+    if (this.heat && this.from !== (this.from = this.engine.visible_from())) this.heat.postMessage(this.where());
     if (syncCrosshair || syncTime || syncZoom) keepInStep(this);
     const cursor = this.engine.cursor();
     if (cursor !== this.cursor) {
@@ -1552,6 +1556,9 @@ class Slot {
     this.pushLive();
   }
 
+  /** The bar at x 0, the room past the newest, and the times of the first and the last bar on screen. */
+  private where = () => [this.engine.visible_from(), this.engine.right_room(), this.engine.bar_time_at(0), this.engine.bar_time_at(1e9)];
+
   frame(now: number): void {
     // Every trade drew the whole chart again to move the forming bar, some twenty times a second on BTC:
     // ten is as smooth to read and half the drawing, which a slow laptop with two charts feels.
@@ -1572,7 +1579,7 @@ class Slot {
         this.noteView();
         this.tree();
         const e = this.engine;
-        this.heat?.postMessage([e.visible_from(), e.right_room(), e.bar_time_at(0), e.bar_time_at(1e9), e.price_at(0), e.price_at(500), e.price_at(1000), legend.axisX, legend.panes[legend.panes.findIndex((p: { group: string }) => p.group === 'price') + 1]?.top]);
+        this.heat?.postMessage([...this.where(), e.price_at(0), e.price_at(500), e.price_at(1000), legend.axisX, legend.panes[legend.panes.findIndex((p: { group: string }) => p.group === 'price') + 1]?.top]);
         scope.tradoorMini?.tell(this);
         this.askOlderFootprint();
         this.flushEvents();

@@ -308,7 +308,13 @@ const CONSTS: [(&str, f64); 13] = [
 const ALERT_COLOUR: u32 = 0xff98_00ff;
 
 /// What a script draws along the bars, at its top level.
-const DRAWS: [&str; 13] = ["plot", "candles", "ohlc", "histogram", "hline", "fill", "mark", "alert", "background", "barcolor", "overlay", "behind", "title"];
+const DRAWS: [&str; 14] = ["plot", "candles", "ohlc", "histogram", "hline", "fill", "mark", "alert", "background", "barcolor", "overlay", "behind", "title", "compare"];
+/// The one of them a script may have a function of its own by the name of, and keeps: some did before it was added.
+const YIELDS: &str = "compare";
+/// What `compare`'s per cent counts from.
+const SINCE: [(&str, f64); 4] = [("screen", 0.0), ("day", 1.0), ("week", 2.0), ("month", 3.0)];
+/// Its colour, width, since, names and bold: what each is where not given, its least and its most.
+const LOOK: [(f64, f64, f64); 5] = [(f64::NAN, 0.0, 4_294_967_295.0), (1.0, 0.5, 10.0), (0.0, 0.0, 3.0), (10.0, 0.0, 50.0), (0.0, 0.0, 1.0)];
 /// Shapes it keeps and moves, anywhere.
 const SHAPES: [&str; 23] = [
     "line", "label", "box", "drawing", "delete", "set_x1", "set_y1", "set_x2", "set_y2", "set_xy1", "set_xy2", "set_x", "set_y", "set_xy", "set_text", "set_color", "set_textcolor", "set_width", "get_x1", "get_y1", "get_x2", "get_y2",
@@ -333,7 +339,7 @@ fn reserved(w: &str) -> bool {
 /// A built-in only ever called, as `rising(close, 3)`. A variable may share its name, as
 /// scripts written before it was added do: a call has brackets, and a variable has none.
 fn called(w: &str) -> bool {
-    MATH.iter().any(|(n, ..)| *n == w) || KEEPS.iter().any(|(n, ..)| *n == w) || DRAWS.contains(&w) || SHAPES.contains(&w) || OTHERS.contains(&w) || ORDERS.iter().any(|(n, _)| *n == w)
+    MATH.iter().any(|(n, ..)| *n == w) || KEEPS.iter().any(|(n, ..)| *n == w) || (DRAWS.contains(&w) && w != YIELDS) || SHAPES.contains(&w) || OTHERS.contains(&w) || ORDERS.iter().any(|(n, _)| *n == w)
 }
 
 const PLOT_STYLES: [(&str, f64); 7] = [("line", 0.0), ("solid", 0.0), ("dashed", 1.0), ("dotted", 2.0), ("steps", 3.0), ("dots", 4.0), ("circles", 4.0)];
@@ -560,6 +566,8 @@ pub struct MarkSpec {
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Program {
+    /// `compare(…)`: other coins as lines of per cent. Nothing of it runs here: the page reads and draws them (lib.rs, `describe_with`).
+    pub compares: Vec<crate::Compared>,
     pub own_pane: bool,
     pub inputs: Vec<InputSpec>,
     pub nums: usize,
@@ -1329,7 +1337,7 @@ impl<'a> Compiler<'a> {
         if let Some((_, order)) = ORDERS.iter().find(|(n, _)| *n == name.as_str()) {
             return Ok(vec![self.order(node, name, *order, args, named, top && self.frames.is_empty())?]);
         }
-        if DRAWS.contains(&name.as_str()) {
+        if self.draws(name) {
             if !top || !self.frames.is_empty() {
                 return Err(Error::at(node.at, format!("{name}(…) draws on every bar: put it at the script's top level, outside if, for, while and functions")));
             }
@@ -1380,6 +1388,11 @@ impl<'a> Compiler<'a> {
             return Ok(vec![Run::Eval(self.num(node, top)?)]);
         }
         Err(Error::at(node.at, format!("{name}(…) works out a value and keeps it nowhere: name it, as x = {name}(…)")))
+    }
+
+    /// Whether a call draws, and is no function of the script's by the same name.
+    fn draws(&self, name: &str) -> bool {
+        DRAWS.contains(&name) && !(name == YIELDS && self.functions.iter().any(|f| f.name == name))
     }
 
     /// Positional, then named, into the order `spec` writes them.
@@ -1658,6 +1671,24 @@ impl<'a> Compiler<'a> {
                     return Err(Error::at(node.at, "overlay(…) once a script"));
                 }
                 self.program.own_pane = true;
+                Ok(None)
+            }
+            // Which coins and how they look comes from the script's text and settings alone, never from a bar.
+            "compare" => {
+                let a = self.bind(node.at, name, &["coins", "color", "width", "since", "names", "bold"], args, named)?;
+                // One message for whatever is wrong with it, and one way through its settings: it weighs a third of a check each.
+                let wrong = || Error::at(node.at, "compare(coins, color, width, since, names, bold), each the same on every bar: coins as \"top 100\" or \"BTC, ETH\", width 0.5 to 10, since screen, day, week or month, names 0 to 50; 16 of these at most");
+                let Tx::Lit(coins) = self.text(a[0].ok_or_else(wrong)?, true)? else { return Err(wrong()) };
+                let mut look = LOOK.map(|(otherwise, ..)| otherwise);
+                for (k, (otherwise, low, high)) in LOOK.into_iter().enumerate() {
+                    let e = self.word(a[k + 1], if k == 2 { &SINCE } else { &[] }, otherwise)?;
+                    // No colour is one: each coin then has its own.
+                    look[k] = constant(&e).filter(|v| (low..=high).contains(v) || (k == 0 && v.is_nan())).ok_or_else(wrong)?;
+                }
+                if self.program.compares.len() == crate::MAX_COMPARES {
+                    return Err(wrong());
+                }
+                self.program.compares.push(crate::Compared { coins: coins.to_string(), look });
                 Ok(None)
             }
             "behind" => {
@@ -1960,7 +1991,7 @@ impl<'a> Compiler<'a> {
             }
             return self.keep(node, name, args, *series, *lengths, top);
         }
-        if DRAWS.contains(&name) || name == "cell" {
+        if self.draws(name) || name == "cell" {
             return Err(Error::at(node.at, format!("{name}(…) draws, and gives no value: a line of its own")));
         }
         Err(Error::at(node.at, format!("{name}(…) is not a function here")))

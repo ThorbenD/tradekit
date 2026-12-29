@@ -17,6 +17,7 @@ mod announce;
 mod promos;
 mod api;
 mod catalog;
+mod closes;
 mod depth;
 mod discord;
 mod dns;
@@ -332,6 +333,7 @@ async fn main() -> anyhow::Result<()> {
             let econ = econ::Calendar::start(&doh)?;
             let screener = screener::Screener::start(&doh, &cli.data_dir, catalog.clone())?;
             let screener_history = screener.clone();
+            let closes = closes::Keeper::start(&doh, screener.clone())?;
             alert_watch::start(work.clone(), doh.clone(), catalog.clone(), notify.clone());
             rule_watch::start(work.clone(), &doh, catalog.clone(), notify.clone());
             let flow = Some(flow::Flow::start(work.clone(), doh.clone(), catalog.clone(), notify.clone()));
@@ -356,6 +358,7 @@ async fn main() -> anyhow::Result<()> {
                 gate_channel,
                 liq_map,
                 screener,
+                closes,
                 econ,
                 open_interest,
                 funding,

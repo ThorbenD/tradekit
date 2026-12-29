@@ -113,6 +113,8 @@ ready(DrawingSettings, StudySettings, TimeframeMenu);
 const FlowLens = lazy(() => import('../components/FlowLens'));
 const FootprintLens = lazy(() => import('../components/FootprintLens').then((m) => ({ default: m.FootprintLens })));
 const Heatmap = lazy(() => import('../components/Heatmap').then((m) => ({ default: m.Heatmap })));
+/** Other coins as lines of per cent, for any script that says `compare(…)`. */
+const Spaghetti = lazy(() => import('../components/Spaghetti').then((m) => ({ default: m.Spaghetti })));
 const StrategyTester = lazy(() => import('../components/StrategyTester').then((m) => ({ default: m.StrategyTester })));
 
 
@@ -1330,7 +1332,9 @@ function ChartPanelMount(props: ChartPanelProps & { lost: () => void }) {
   });
   createEffect(() => send({ t: 'studies', id: sid, value: props.panel.studies }));
   // The reader's formulas on it, with their text: again when one is edited.
-  createEffect(() => send({ t: 'formulas', id: sid, value: formulaRuns(props.panel.studies) }));
+  const scripts = createMemo(() => formulaRuns(props.panel.studies));
+  createEffect(() => send({ t: 'formulas', id: sid, value: scripts() }));
+  const comparing = createMemo(() => !props.training && !forceFlatRenderer() && scripts().some((s) => s.source.includes('compare(')));
   // The long EMA is no longer a layer: an EMA study of 200 draws it where it is wanted, so the engine's own stays off.
   // The rail's eye can hide every indicator at once: only what is sent, the workspace keeps its own.
   createEffect(() => send({ t: 'hidden', id: sid, value: [props.panel.hidden, 'ema200', ...(chartView().hideIndicators ? [props.panel.studies, ...LAYERS.map((l) => l.id), 'bt', 'bt-trades'] : [])].filter(Boolean).join(',') }));
@@ -2956,6 +2960,9 @@ function ChartPanelMount(props: ChartPanelProps & { lost: () => void }) {
           </Show>
           <Show when={heatOn()}>
             <Heatmap sid={sid} panel={props.panel} gl={chart.gl} box={box} menu={heatMenu()} onMenu={setHeatMenu} finger={fingerCursor()} />
+          </Show>
+          <Show when={comparing()}>
+            <Spaghetti sid={sid} panel={props.panel} scripts={scripts()} studies={studies()} legend={legend()} box={box} under={chart.feed} paused={paused()} heat={heatOn()} finger={fingerCursor()} cursor={cursor()} />
           </Show>
           <Show when={hoveredCell()}>
             {(h) => (

@@ -955,6 +955,53 @@ which exchanges send, spread      ◄──   WebGL2 (or 2D) → ImageBitmap →
   about 20 % of the graphics process, against 4 % with the glide off (the DOM: 6 %). The worker, its wasm, the settings and the guide load with the first
   such panel.
 
+### The Spaghetti Chart
+
+Up to 150 coins as lines of per cent, for the built-in indicator and any script
+that says `compare(…)`. The chart's own worker does none of it: the script's
+pane is empty to the engine, and a layer over it draws the lines.
+
+```
+/api/closes (one file, 200 coins) ─┐
+!miniTicker@arr (one stream)  ─────┤→ spaghetti-worker → crates/spaghetti-wasm → WebGL2
+engine worker → port: where the chart stands ┘   (compare(…) read by Frost Script's wasm)
+```
+
+- **What is held.** A close a bar a coin, single precision, 2,048 bars, in a
+  ring: a new bar is written over the oldest. The graphics chip holds the same
+  picture (an `R32F` texture, a bar a column, a coin a row), so a price that
+  ticks sends one column, and a drag or a zoom sends eight numbers a line and no
+  points at all. What a line counts its per cent from is one of the eight.
+- **In step.** A browser takes a worker's picture as a frame begins, so lines
+  drawn once the chart had drawn were a frame behind it at every step of a drag
+  (98 % of frames). The engine therefore says where a drag or a zoom took it as
+  it hears of it (`Slot.afterInput`: four numbers, only where the view moved and
+  a layer listens), some milliseconds before the frame that shows it. The lines
+  are drawn there and then beside the screen and put on it as that frame starts:
+  put on it at once, a phone showed them a frame early. Said at the frame's
+  start instead, both workers drew at once and the chart's own words fell
+  behind its candles.
+  After each frame it posts the whole view, prices too, as it does for the
+  heatmap; these lines are drawn again only if something of theirs changed.
+  With both on, the engine tells this layer and it tells the heatmap
+  (`lib/view-chain.ts`): the engine knows of one port.
+- **The scale by hand.** A drag or a wheel on the per cent scale stretches it, a
+  double-click fits the lines again, by the same steps as the price scale's.
+  The page catches those before the chart does and tells this worker alone: the
+  engine's scale there is an empty pane's. It stretches about nought, and a pan
+  of the chart then takes the lines up and down too. Not kept: another bar
+  length, or other settings, fit the lines again.
+- **Rust** works out the base of each line, the range, the scale's figures,
+  which lines are named and where so that no name lies on another, and the line
+  under the pointer.
+- **History** comes from the tradoor server (`bins/server/src/closes.rs`), which
+  reads each bar length from Binance once for everyone, when someone first asks,
+  and a bar at a time after. Each browser asking for itself would be 150 requests
+  a chart, and through the relay all on the server's one address. Coins the
+  server does not keep are asked of their exchange, four at a time.
+- **The figure at the pointer** is the page's, laid over the engine's own, which
+  counts in the empty pane's scale.
+
 ## Why these choices
 
 - **WebGL2 written by hand, not wgpu.** Measured on this renderer: 11 KB gzip

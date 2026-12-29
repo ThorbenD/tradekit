@@ -25,7 +25,9 @@ const HEIGHT = ROWS * 2;
 const TIME_AXIS = 22;
 
 export type HeatIn =
-  | { t: 'chart'; id: string; canvas: OffscreenCanvas; port: MessagePort }
+  | { t: 'chart'; id: string; canvas: OffscreenCanvas }
+  /** Where the chart says its view: from its engine, or by way of another layer on it (lib/view-chain). */
+  | { t: 'port'; id: string; port: MessagePort }
   /** `lut`: the colormap, then bids' and asks' ramps, 256 colours each. */
   | { t: 'set'; id: string; market: string; settings: HeatSettings; lut: Uint32Array; colors: string[]; sides: [string, string]; bg: string; barMs: number; width: number; height: number; dpr: number; axisLeft: boolean }
   | { t: 'drop'; id: string }
@@ -224,13 +226,20 @@ class Chart {
   constructor(
     private readonly name: string,
     private readonly canvas: OffscreenCanvas,
-    private readonly port: MessagePort,
   ) {
     this.ctx = canvas.getContext('2d')!;
     this.id = x!.chart_new(0);
+  }
+
+  private port: MessagePort | null = null;
+  listen(port: MessagePort): void {
+    this.port?.close();
+    this.port = port;
     // Drawn at once, in step with the frame the chart just drew — but only where something moved:
     // a chart redrawn for a trade, its view the same, leaves the picture as it is.
     port.onmessage = (e: MessageEvent<number[]>) => {
+      // A view told as it is moved, before its frame, has no prices yet: this picture waits for them.
+      if (e.data.length < 5) return;
       const key = e.data.join();
       if (key === this.viewKey && !this.stale) return;
       this.viewKey = key;
@@ -444,7 +453,7 @@ class Chart {
 
   close(): void {
     cancelAnimationFrame(this.frame);
-    this.port.close();
+    this.port?.close();
     x!.chart_free(this.id);
     // The picture's memory given back now, not whenever it is collected.
     this.pic.width = this.pic.height = this.live.width = this.live.height = 0;
@@ -468,7 +477,8 @@ function letGo(market: string): void {
 }
 
 function handle(m: HeatIn): void {
-  if (m.t === 'chart') charts.set(m.id, new Chart(m.id, m.canvas, m.port));
+  if (m.t === 'chart') charts.set(m.id, new Chart(m.id, m.canvas));
+  else if (m.t === 'port') charts.get(m.id)?.listen(m.port);
   else if (m.t === 'drop') {
     charts.get(m.id)?.close();
     charts.delete(m.id);

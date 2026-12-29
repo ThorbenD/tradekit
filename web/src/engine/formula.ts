@@ -10,6 +10,7 @@
  */
 import formulaUrl from '../wasm/frost-script/frost-script.wasm?url';
 import type { FormulaDescription, FormulaInput } from './protocol';
+import { readCompared, type Compared } from '../lib/spaghetti';
 import { loadWasm } from '../lib/wasm-load';
 
 interface Exports {
@@ -17,7 +18,8 @@ interface Exports {
   fx_alloc(len: number): number;
   fx_free(ptr: number, len: number): void;
   fx_run(src: number, srcLen: number, inputs: number, inputsLen: number, bars: number, n: number, decimals: number, names: number, namesLen: number, others: number): number;
-  fx_describe(src: number, srcLen: number): number;
+  /** With settings, for the coins they choose; without, as the script writes them. */
+  fx_describe(src: number, srcLen: number, inputs?: number, inputsLen?: number): number;
   fx_backtest(src: number, srcLen: number, inputs: number, inputsLen: number, bars: number, n: number, decimals: number, settings: number, settingsLen: number, inner: number, innerN: number, funding: number, fundingN: number): number;
   fx_report_ptr(): number;
   fx_report_len(): number;
@@ -180,6 +182,21 @@ export function runBacktest(x: Exports, src: string, inputs: readonly number[], 
   });
   if ('message' in result) return { error: `error\t${result.line}\t${result.col}\t${result.message}` };
   return result;
+}
+
+/** The coins a script draws as lines of per cent, its `compare(…)`s, read without running it; or its mistake. */
+export function compareFormula(x: Exports, src: string, inputs: readonly number[]): Compared[] | string {
+  const result = using(x, src, (sp, sl) => {
+    const ip = x.fx_alloc(inputs.length * 8);
+    try {
+      new Float64Array(x.memory.buffer, ip, inputs.length).set(inputs);
+      return { ok: x.fx_describe(sp, sl, ip, inputs.length) === 1, t: text(x) };
+    } finally {
+      x.fx_free(ip, inputs.length * 8);
+    }
+  });
+  if ('message' in result) return result.message;
+  return result.ok ? readCompared(result.t) : parseError(result.t).message;
 }
 
 /** A formula checked, and what it offers: its settings, lines and marks, or the first mistake in it. */
