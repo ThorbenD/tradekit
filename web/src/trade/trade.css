@@ -437,8 +437,8 @@ a.om-wallet { text-decoration: none; }
 .om-switch-btn { display: inline-flex; align-items: center; gap: 6px; min-width: 0; height: 22px; padding: 0 8px; border: 1px solid var(--border); border-radius: 4px; color: var(--text); font-size: .6875rem; }
 .om-switch-btn > :not(.om-switch-name) { flex: none; }
 .om-switch-btn:hover { border-color: var(--primary); }
-/* Room under the trimmed letters, or a g loses its tail. */
-.om-switch-name { min-width: 0; max-width: 140px; overflow: clip; overflow-clip-margin: 4px; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+/* Cut at its sides alone, or a trimmed y or g loses its tail; Safari has no overflow-clip-margin to leave it room by. */
+.om-switch-name { min-width: 0; max-width: 140px; overflow-x: clip; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
 .om-switch-menu { min-width: 230px; max-width: min(300px, calc(100vw - 16px)); }
 .om-switch-group .cap { display: flex; align-items: center; gap: 6px; padding: 7px 10px 3px; color: var(--dim); font-size: .625rem; letter-spacing: 0.12em; text-transform: uppercase; }
 .om-switch-group .cap > span { text-box: trim-both cap alphabetic; }
@@ -515,6 +515,8 @@ a.om-wallet { text-decoration: none; }
 .om-nettag.test { border-color: color-mix(in oklab, var(--warn) 45%, transparent); background: color-mix(in oklab, var(--warn) 12%, transparent); color: var(--warn); }
 /* On a phone nothing is cut: the tabs, a line's controls and an account's buttons each take another row where one is too short. */
 @media (max-width: 760px), (max-height: 500px) and (pointer: coarse) {
+  .toolbar > .om-switch { margin-left: 6px; }
+  .toolbar > .om-switch > .om-switch-btn { height: 28px; font-size: .75rem; }
   .om-tabs button { padding: 9px 11px; }
   .om-settings .om-tabs { flex-wrap: wrap; }
   .om-settings .om-tabs button { padding: 9px 8px; }
@@ -655,7 +657,7 @@ a.om-wallet { text-decoration: none; }
 .om-sc-sum .warn { color: var(--warn); }
 .om-sc-go { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 6px; }
 .om-sc-go button { display: inline-flex; align-items: center; justify-content: center; min-width: 0; }
-.om-sc-go button > span { overflow: clip; overflow-clip-margin: 4px; text-overflow: ellipsis; white-space: nowrap; text-box: trim-both cap alphabetic; }
+.om-sc-go button > span { overflow-x: clip; text-overflow: ellipsis; white-space: nowrap; text-box: trim-both cap alphabetic; }
 .om-both { height: 32px; font-weight: 700; font-size: .75rem; --fill: var(--surface-3); background: var(--fill); color: var(--text); border: 1px solid var(--border); }
 .om-both:hover:not(:disabled) { border-color: var(--primary); }
 .om-both:disabled { opacity: 0.4; }
@@ -684,7 +686,7 @@ a.om-wallet { text-decoration: none; }
 .om-sc-cancel { display: flex; align-items: center; gap: 6px; padding-top: 6px; border-top: 1px solid var(--border); }
 .om-sc-pos + .om-sc-cancel { border-top: 0; padding-top: 0; }
 .om-sc-cancel-cap { flex: 1; display: inline-flex; align-items: center; min-width: 0; color: var(--muted); font-size: .6875rem; }
-.om-sc-cancel-cap > span { overflow: clip; overflow-clip-margin: 4px; text-overflow: ellipsis; white-space: nowrap; text-box: trim-both cap alphabetic; }
+.om-sc-cancel-cap > span { overflow-x: clip; text-overflow: ellipsis; white-space: nowrap; text-box: trim-both cap alphabetic; }
 .om-sc-x { display: inline-flex; align-items: center; gap: 6px; height: 22px; padding: 0 8px; border: 1px solid var(--border); background: var(--surface-2); color: var(--text); font-size: .6875rem; white-space: nowrap; }
 .om-sc-x > span, .om-sc-x > b { text-box: trim-both cap alphabetic; }
 .om-sc-x > b { color: var(--muted); font-weight: 600; }
@@ -765,7 +767,7 @@ a.om-wallet { text-decoration: none; }
 .om-noliq { color: var(--bull); font-weight: 700; }
 .om-side-pill { display: inline-flex; align-items: center; height: 16px; margin: 0 6px 0 8px; padding: 0 6px; border-radius: 3px; background: color-mix(in srgb, var(--side) 20%, transparent); color: var(--side); font-size: .6875rem; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; }
 .om-owner { display: inline-flex; align-items: center; gap: 4px; margin-left: 8px; max-width: 140px; color: var(--muted); font-weight: 400; font-size: .6875rem; white-space: nowrap; vertical-align: bottom; }
-.om-owner > span { min-width: 0; overflow: clip; overflow-clip-margin: 4px; text-overflow: ellipsis; }
+.om-owner > span { min-width: 0; overflow-x: clip; text-overflow: ellipsis; }
 .om-owner svg, .om-owner img { flex: none; border-radius: 2px; }
 .om-liq { color: var(--text); }
 .om-mmr.warn { color: var(--warn); }
@@ -835,7 +837,7 @@ a.om-wallet { text-decoration: none; }
 /* The basket: each leg as it would go, and the baskets open. */
 .om-bk-sum { display: grid; grid-template-columns: minmax(0, 1fr) auto auto auto; align-items: center; gap: 6px 12px; padding: 8px 9px; border: 1px solid var(--border); font-size: .6875rem; }
 .om-bk-sum > span { text-align: right; white-space: nowrap; color: var(--text); text-box: trim-both cap alphabetic; }
-.om-bk-sum > .l { text-align: left; overflow: clip; overflow-clip-margin: 4px; text-overflow: ellipsis; }
+.om-bk-sum > .l { text-align: left; overflow-x: clip; text-overflow: ellipsis; }
 .om-bk-sum > .h { font-size: .5625rem; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
 /* A leg with its exchange's mark before it: which of the accounts it is on. */
 .om-bk-leg { display: inline-flex; align-items: center; gap: 5px; min-width: 0; }
@@ -857,7 +859,7 @@ a.om-wallet { text-decoration: none; }
 .om-bk-cap > span { text-box: trim-both cap alphabetic; }
 .om-bk-row { display: grid; grid-template-columns: minmax(0, 1fr) auto auto auto; align-items: center; gap: 10px; padding: 6px 8px; border-top: 1px solid var(--border); font-size: .6875rem; }
 .om-bk-name { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
-.om-bk-name > span { overflow: clip; overflow-clip-margin: 4px; text-overflow: ellipsis; white-space: nowrap; text-box: trim-both cap alphabetic; }
+.om-bk-name > span { overflow-x: clip; text-overflow: ellipsis; white-space: nowrap; text-box: trim-both cap alphabetic; }
 .om-bk-name > .dim { font-size: .625rem; }
 .om-bk-row > .num { text-box: trim-both cap alphabetic; }
 .om-bk-row b.bull { color: var(--bull); }
