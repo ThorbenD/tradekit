@@ -450,7 +450,7 @@ pub enum Ex {
     /// The place of the bar that holds a moment.
     BarAt(Box<Ex>),
     /// The point of control inside the chart bar that opened at a time, from its one-minute candles.
-    IntraPoc(Box<Ex>),
+    IntraPoc(Box<Ex>, u8, bool),
     /// The value a `timeframe(…)` call gives on this bar: which call, and which of its values.
     Frame(usize, usize),
     /// Another market's value on this bar, the market named by the text: `close("bybit-perp")`;
@@ -2201,9 +2201,18 @@ impl<'a> Compiler<'a> {
                 let [t] = args else { return Err(Error::at(node.at, "barat(time)")) };
                 return Ok(Any::N(Ex::BarAt(Box::new(self.num(t, top)?))));
             }
-            "intrapoc" => {
-                let [t] = args else { return Err(Error::at(node.at, "intrapoc(time)")) };
-                return Ok(Any::N(Ex::IntraPoc(Box::new(self.num(t, top)?))));
+            "intrapoc" | "pocmeasured" => {
+                let source = name == "pocmeasured";
+                let (t, duration) = match args {
+                    [t] if !source => (t, 0),
+                    [t, duration] if !self.framed => {
+                        let span = constant(&self.num(duration, top)?).unwrap_or(f64::NAN);
+                        let slot = crate::INTRA_SPANS[1..].iter().position(|&n| n == span).ok_or_else(|| Error::at(duration.at, "unsupported POC duration"))?;
+                        (t, slot as u8 + 1)
+                    }
+                    _ => return Err(Error::at(node.at, "expected a time, or a time and duration")),
+                };
+                return Ok(Any::N(Ex::IntraPoc(Box::new(self.num(t, top)?), duration, source)));
             }
             _ => {}
         }
@@ -2544,8 +2553,9 @@ fn join(a: Tx, b: Tx) -> Tx {
 fn has_keep(e: &Ex) -> bool {
     match e {
         Ex::Keep(..) | Ex::Call(..) => true,
-        Ex::Back(_, a, _) | Ex::Neg(a) | Ex::Not(a) | Ex::BarAt(a) | Ex::IntraPoc(a) | Ex::Of(_, _, a) => has_keep(a),
+        Ex::Back(_, a, _) | Ex::Neg(a) | Ex::Not(a) | Ex::BarAt(a) | Ex::Of(_, _, a) => has_keep(a),
         Ex::Bin(_, a, b) => has_keep(a) || has_keep(b),
+        Ex::IntraPoc(t, ..) => has_keep(t),
         Ex::Pick(c, a, b) => has_keep(c) || has_keep(a) || has_keep(b),
         Ex::Math(_, args) | Ex::List(_, _, args, _) | Ex::Shape(_, args, _, _) => args.iter().any(has_keep),
         _ => false,

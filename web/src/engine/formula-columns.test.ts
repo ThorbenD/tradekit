@@ -192,3 +192,21 @@ Deno.test('a script looking inside a bar asks for it, then reads the series name
   const given = runWithFrames(src, chart, '1h', [{ timeframe: 'intra', columns: minutes }]);
   assertEquals(Math.abs(given.values.at(-1)! - 2.5) < 0.01, true, String(given.values));
 });
+
+Deno.test('an explicit origin and ordinary minute candles share the intrabar series', () => {
+  const start = 1_767_571_200_000;
+  const hour = 3_600_000;
+  const key = -4 * start - 1;
+  const chart = [[start, start + hour, start + 2 * hour], [1, 1, 1], [4, 4, 4], [1, 1, 1], [2, 2, 2], [9, 9, 9], [-1, -1, -1]];
+  const src = `plot(intrapoc(${start}, 900000), "Origin POC")\nplot(pocmeasured(${start}, 900000), "Measured")\nplot(intrapoc(${start}), "Minute POC")`;
+  const asked = runWithFrames(src, chart, '1h', []);
+  const minutes = new Set<number>();
+  const origins: number[] = [];
+  insideOf(asked.text, minutes, origins);
+  assertEquals([...minutes], [start]);
+  assertEquals(origins, [key]);
+  const prices = [3, 2.5];
+  const data = [[key, start], prices, prices, prices, prices, [1, 50], [-1, -1]];
+  const given = runWithFrames(src, chart, '1h', [{ timeframe: 'intra', columns: data }]);
+  assertEquals([given.values[2], given.values[5], given.values[8]], [3, 1, 2.5]);
+});

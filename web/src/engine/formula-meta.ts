@@ -11,8 +11,12 @@ export function framesOf(meta: string, frames: Set<string>, late: Set<string>): 
 }
 
 /** The chart bars, by open time, a run asked to look inside (`inside`). */
-export function insideOf(meta: string, times: Set<number>): void {
-  for (const m of meta.matchAll(/^inside\t(\d+)$/gm)) times.add(Number(m[1]));
+export function insideOf(meta: string, times: Set<number>, origins?: number[]): void {
+  for (const m of meta.matchAll(/^inside\t(-?\d+)$/gm)) {
+    const time = Number(m[1]);
+    if (time < 0) origins?.push(time);
+    else times.add(time);
+  }
 }
 
 /** Its name in the legend: the title it gives itself in place of its name and settings, its author's mark kept. */

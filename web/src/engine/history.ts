@@ -9,25 +9,14 @@
  */
 import { decode_partition } from '../wasm/pkg/tradoor_wasm.js';
 import { parseMarket, type MarketRef } from '../lib/markets';
-import { emptyCols, KEYS } from './cols';
+import { emptyCols, KEYS, type Cols } from './cols';
 import { INTERVALS, lacksUtc, marketInterval } from './intervals';
 import { fetchExchange, getJson, intervalEnd, intervalMs, MINUTE, pageLimit, rowsIn, type Range, type Row } from './exchange-rest';
 import { nativeOf } from '../lib/native';
 
 export { getJson, intervalEnd, intervalMs, type Range, type Row };
 
-export interface Cols {
-  time: Float64Array;
-  open: Float64Array;
-  high: Float64Array;
-  low: Float64Array;
-  close: Float64Array;
-  volume: Float64Array;
-  /** What market buyers took, in coins; -1 where the exchange does not say. */
-  buy: Float64Array;
-}
-
-export { emptyCols };
+export { emptyCols, type Cols };
 
 /** Whether two runs of bars are the same bars, to the last figure. */
 export function sameCols(a: Cols, b: Cols): boolean {
