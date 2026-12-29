@@ -104,6 +104,8 @@ export function linesOver(o: {
       scale = m.panes[0];
       return show();
     }
+    // `at` answers a click of the app's.
+    if (m.t === 'at') return;
     const s = m.panes[0];
     if (!s) return;
     said.textContent = saidOf(s);

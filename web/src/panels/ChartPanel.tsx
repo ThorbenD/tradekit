@@ -365,6 +365,16 @@ function ChartPanelMount(props: ChartPanelProps & { lost: () => void }) {
   const rowOf = (e: PointerEvent) => (e.target as Element).closest<HTMLElement>('.layer')?.dataset.study ?? '';
   /** The last click was on a legend row: a double click there is that row's. */
   let rowClicked = false;
+  /** Whose Spaghetti line is at a point, while such lines are on: the engine draws none of them. And whether the last click was on one. */
+  let lineAt: ((x: number, y: number) => Promise<string>) | null = null;
+  let lineClicked = false;
+  /** The indicator at a click: the engine's word, and where it has none, and no drawing either, the Spaghetti Chart's. */
+  const clickedStudy = async (x: number, y: number): Promise<string> => {
+    const at = { id: sid, x, y };
+    const [study, line] = await Promise.all([call('studyAt', at), lineAt ? Promise.all([call('drawingAt', at), lineAt(x, y)]).then(([drawing, key]) => (drawing === null ? key : '')) : '']);
+    lineClicked = study === '' && line !== '';
+    return study || line;
+  };
   const [drawings, setDrawings] = createSignal<Drawing[]>([]);
   const [offline, setOffline] = createSignal<string | null>(null);
   const [drawError, setDrawError] = createSignal<string | null>(null);
@@ -2698,7 +2708,7 @@ function ChartPanelMount(props: ChartPanelProps & { lost: () => void }) {
             const clicked = e.button === 0 && tool() === '' && !onLive && !pricePick() && !replayPicking() && !!replayPress && Math.hypot(p.x - replayPress.x, p.y - replayPress.y) <= REPLAY_CLICK_SLOP;
             rowClicked = clicked && rowPress !== '';
             if (rowClicked) pickStudy(rowPress);
-            else if (clicked) void call('studyAt', { id: sid, x: p.x, y: p.y }).then(pickStudy, () => {});
+            else if (clicked) void clickedStudy(p.x, p.y).then(pickStudy, () => {});
             // On a legend row it is not the chart's: nothing under it is picked, and no crosshair pinned.
             if (e.button !== 2) pointer(rowClicked ? 'leave' : 'up', e);
             // A fill's mark clicked (not dragged): its trades, in the Positions panel's Trades tab.
@@ -2760,7 +2770,7 @@ function ChartPanelMount(props: ChartPanelProps & { lost: () => void }) {
             if (!rowClicked) pointer('dblclick', e);
             // On an indicator, or its name: its settings. The first click picked it, and the hand says the pointer is
             // still on it. A name's comes here too: the chart holds every press.
-            if (pickedStudy() && (rowClicked || cursor() === 'pointer') && !chartView().lockIndicators) setRow(pickedStudy());
+            if (pickedStudy() && (rowClicked || lineClicked || cursor() === 'pointer') && !chartView().lockIndicators) setRow(pickedStudy());
           }}
           onContextMenu={(e) => {
             e.preventDefault();
@@ -2962,7 +2972,7 @@ function ChartPanelMount(props: ChartPanelProps & { lost: () => void }) {
             <Heatmap sid={sid} panel={props.panel} gl={chart.gl} box={box} menu={heatMenu()} onMenu={setHeatMenu} finger={fingerCursor()} />
           </Show>
           <Show when={comparing()}>
-            <Spaghetti sid={sid} panel={props.panel} scripts={scripts()} studies={studies()} legend={legend()} box={box} under={chart.feed} paused={paused()} heat={heatOn()} finger={fingerCursor()} cursor={cursor()} />
+            <Spaghetti sid={sid} panel={props.panel} scripts={scripts()} studies={studies()} legend={legend()} box={box} under={chart.feed} paused={paused()} heat={heatOn()} finger={fingerCursor()} cursor={cursor()} picked={pickedStudy()} asks={(f) => (lineAt = f)} />
           </Show>
           <Show when={hoveredCell()}>
             {(h) => (
@@ -3124,14 +3134,15 @@ function ChartPanelMount(props: ChartPanelProps & { lost: () => void }) {
             </Show>
           </div>
           {/* A pane's own studies at its own top; the one handle above folds them with the rest.
-              Its buttons at its top right, by the price axis, fold with them. */}
+              Its buttons at its top right, by the price axis, fold with them, but for a maximised pane's: the one
+              handle is away with the price's pane then, and these are the way back. */}
           <For each={paneGroups().filter(paneShown)}>
             {(group) => (
               <>
                 <div class="legend pane-legend" style={{ top: `${(paneTops().get(group) ?? 0) + 3}px`, left: plotLeft() ? `${plotLeft() + 6}px` : undefined }}>
                   <For each={rows(paneStudies(group))}>{(s) => studyRow(s)}</For>
                 </div>
-                <Show when={!props.panel.legendShut}>
+                <Show when={!props.panel.legendShut || maxed() === group}>
                 <div class="pane-tools" classList={{ open: toolsOpen() === group }} style={{ top: `${(paneTops().get(group) ?? 0) + 3}px`, left: `${plotRight() - 4}px` }} onPointerDown={(e) => e.stopPropagation()}>
                   <button class="more" data-tip="Pane buttons" aria-label={tl('Pane buttons')} aria-expanded={toolsOpen() === group} onClick={() => setToolsOpen((g) => (g === group ? null : group))}>
                     <Icon name={toolsOpen() === group ? 'close' : 'more'} size={15} />

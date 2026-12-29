@@ -997,6 +997,10 @@ engine worker → port: where the chart stands ┘   (compare(…) read by Frost
   line began: the names part round it, coins that are up above it and coins that
   are down under it, so a side with little room names fewer and the other more.
   Lines that fit their pane leave room for one name on each side.
+- **A click on a line** picks the indicator, as on any other's: its row comes up
+  with its buttons, the names folded away or not, and Delete takes it off. The
+  engine is asked first (`studyAt`, `drawingAt`); where it has nothing there, the
+  page asks this worker (`at`), which picks as the pointer does.
 - **History** comes from the tradoor server (`bins/server/src/closes.rs`), which
   reads each bar length from Binance once for everyone, when someone first asks,
   and a bar at a time after. Each browser asking for itself would be 150 requests

@@ -53,6 +53,8 @@ export type SpaghettiIn =
   /** A pane's scale by hand: its range `by` times what it was, 0 to fit the lines again; and its lines `down` as many pixels. */
   | { t: 'stretch'; id: string; key: string; by: number }
   | { t: 'slide'; id: string; key: string; down: number }
+  /** Which pane's line is at a point, for a click there: answered by `at`, in the order asked. */
+  | { t: 'at'; id: string; x: number; y: number }
   | { t: 'drop'; id: string };
 
 /** A pane as the page needs it: its scale, for the price tag at the pointer, and what its lines are doing. */
@@ -73,7 +75,7 @@ export interface SpaghettiState {
   free: boolean;
   coins: { market: string; color: number; bold: boolean; stays: boolean; ready: boolean }[];
 }
-export type SpaghettiOut = { t: 'scale'; id: string; panes: SpaghettiScale[] } | { t: 'state'; id: string; panes: SpaghettiState[] };
+export type SpaghettiOut = { t: 'scale'; id: string; panes: SpaghettiScale[] } | { t: 'state'; id: string; panes: SpaghettiState[] } | { t: 'at'; id: string; key: string };
 
 interface Exports {
   memory: WebAssembly.Memory;
@@ -510,6 +512,20 @@ class Chart {
     this.draw();
   }
 
+  /** The key of the pane with a line at a point, picked there as the pointer picks one; '' where none is. */
+  at(px: number, py: number): string {
+    const [m, wide] = [this.own, this.view?.[7]];
+    if (!m || wide === undefined) return '';
+    const left = m.axisLeft ? m.width - wide : 0;
+    const on = this.panes.find((p) => {
+      if (py <= p.top || py >= p.bottom) return false;
+      // The next frame sets the pointer again, and works everything out anew.
+      x!.chart_pointer(p.id, px - left, py);
+      return x!.chart_draw(p.id, m.dpr) > 0 && out(p.id, 3)[8]! >= 0;
+    });
+    return on?.key ?? '';
+  }
+
   /** A scale stretched, or fitted again with 0. */
   stretch(key: string, by: number): void {
     const p = this.panes.find((x) => x.key === key);
@@ -645,6 +661,7 @@ function take(m: SpaghettiIn): void {
   else if (m.t === 'pointer') c.point(m.x, m.y);
   else if (m.t === 'stretch') c.stretch(m.key, m.by);
   else if (m.t === 'slide') c.slide(m.key, m.down);
+  else if (m.t === 'at') say({ t: 'at', id: m.id, key: c.at(m.x, m.y) });
   else {
     c.close();
     charts.delete(m.id);

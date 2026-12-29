@@ -68,6 +68,10 @@ export interface SpaghettiProps {
   finger: { x: number; y: number } | null;
   /** The chart's: `grabbing` while a press pans it. */
   cursor: string;
+  /** The indicator picked on the chart: with the names folded away, its own buttons are there all the same. */
+  picked: string;
+  /** Given, for the chart's clicks, what says whose line is at a point ('' for none); null once these lines are gone. */
+  asks: (lineAt: ((x: number, y: number) => Promise<string>) | null) => void;
 }
 
 export function Spaghetti(props: SpaghettiProps) {
@@ -83,7 +87,9 @@ export function Spaghetti(props: SpaghettiProps) {
   const pointer = () => props.finger ?? mouse();
   const theme = (name: 'background' | 'text' | 'border' | 'labelBackground') => doc.theme[name] ?? CHART_THEME.find((t) => t.name === name)?.value ?? '#0f0f0f';
 
-  listeners.set(id, (m) => (m.t === 'scale' ? setScales(m.panes) : setStates(m.panes)));
+  /** Clicks waiting for the worker's word, in the order asked. */
+  const asked: ((key: string) => void)[] = [];
+  listeners.set(id, (m) => (m.t === 'scale' ? setScales(m.panes) : m.t === 'at' ? asked.shift()?.(m.key) : setStates(m.panes)));
 
   /** Where each script's pane stands; one folded away is left out. */
   const panes = createMemo<SpaghettiPane[]>(
@@ -111,6 +117,7 @@ export function Spaghetti(props: SpaghettiProps) {
     props.under.after(strip);
     const [offscreen, scale] = [canvas.transferControlToOffscreen(), strip.transferControlToOffscreen()];
     post({ t: 'chart', id, canvas: offscreen, scale }, [offscreen, scale]);
+    props.asks((x, y) => (panes().some((p) => y > p.top && y < p.bottom) ? new Promise((done) => (asked.push(done), post({ t: 'at', id, x, y }))) : Promise.resolve('')));
     // The heatmap, where it is on this chart too, hears the view by way of this worker.
     const undo = passOn(id, (port) => post({ t: 'behind', id, port }, port ? [port] : []));
     const channel = new MessageChannel();
@@ -154,6 +161,8 @@ export function Spaghetti(props: SpaghettiProps) {
       props.box.removeEventListener('pointerleave', leave);
       document.removeEventListener('visibilitychange', seen);
       listeners.delete(id);
+      props.asks(null);
+      for (const done of asked) done('');
       if (!props.heat) send({ t: 'heat', id, port: null, bg: theme('background') });
       post({ t: 'drop', id });
       canvas.remove();
@@ -211,7 +220,7 @@ export function Spaghetti(props: SpaghettiProps) {
           </div>
         )}
       </Show>
-      <For each={panes()}>{(p) => <Coins pane={p} state={states().find((s) => s.key === p.key)} left={props.panel.axisLeft ? size().width - (props.legend?.axisX ?? size().width) : 0} shut={props.panel.legendShut === true} own={own()} keep={keep} fit={() => post({ t: 'stretch', id, key: p.key, by: 0 })} />}</For>
+      <For each={panes()}>{(p) => <Coins pane={p} state={states().find((s) => s.key === p.key)} left={props.panel.axisLeft ? size().width - (props.legend?.axisX ?? size().width) : 0} shut={props.panel.legendShut === true && props.picked !== p.key} own={own()} keep={keep} fit={() => post({ t: 'stretch', id, key: p.key, by: 0 })} />}</For>
     </>
   );
 }
