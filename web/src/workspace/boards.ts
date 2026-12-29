@@ -126,7 +126,7 @@ export function openBoard(doc: WorkspaceDoc, board: Board, now = Date.now()): { 
 }
 
 /** Velo's panes under the candles, and the visible-range profile beside them: the order velo.xyz shows them in. */
-const VELO_VIEW = ['fx-tradoor.velovolume', OI, FUNDING, PREMIUM, LIQUIDATIONS, 'vpvr'];
+const VELO_VIEW = ['fx-tradoor.velovolume:1:1:1:1:1:1:1:1:1:1:1:1:0:1', OI, FUNDING, PREMIUM, LIQUIDATIONS, 'vpvr'];
 /** The most studies a chart holds: the indicator picker's limit too. */
 export const MOST_STUDIES = 12;
 

@@ -99,8 +99,8 @@ export const BUILT_IN: Record<string, { name: string; about: string; keywords: s
   'tradoor.velovolume': {
     name: 'Velo · Aggregated Volume',
     where: 'own pane',
-    about: 'Velo’s Aggregated Volume and Aggregated Spot Volume as two lines over one another, perpetuals on the right scale and spot on one of its own at the left: the coin’s volume on Velo’s eight perpetuals and on Binance, Coinbase, Bybit and OKX spot, in dollars or coins. Kept by the tradoor server from the exchanges’ own minute bars and summed there, so a chart loads one answer per line; a bar missing a market that lists the coin is drawn faint. Only for the coins the server is set to record (TRADOOR_OPEN_INTEREST): empty for others. A Frost Script: volume("volume-usd@binance-usdt,okx-usd").',
-    keywords: 'velo aggregated volume spot volume perp perpetual exchanges combined total dollars coins binance bybit okx deribit hyperliquid coinbase frost script',
+    about: 'Perpetuals on the right scale, spot on the left. Volume per bar totals eight perpetuals and four spot markets in dollars or coins. Cumulative Delta sums recorded taker buys less sells in dollars on five perpetuals and four spot markets, starting at the first available bar in the loaded history. The three inverse perps are available for volume per bar. Only for coins recorded by the server (TRADOOR_OPEN_INTEREST).',
+    keywords: 'velo aggregated volume spot volume perp perpetual cvd cumulative delta exchanges combined total dollars coins binance bybit okx deribit hyperliquid coinbase frost script',
   },
   'tradoor.velofunding': {
     name: 'Velo · Aggregated Funding',
