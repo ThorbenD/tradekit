@@ -7,7 +7,7 @@ import { batch, createEffect, createMemo, createSignal, For, type JSX, on, onCle
 import { listedAtTop } from '../lib/legend-place';
 import { lazy } from '../lib/lazy';
 import { watchPixels } from '../lib/pixel-size';
-import { chartPrefs, setChartPrefs, setFillFocus, positionsPanels, fillOnChart, ladderPress, pricePick, armedTool, chartControllers, chartView, setChartView, controllersChanged, covered, drawingsChanged, layersOpen, liveShapes, setLiveShapes, magnet, mobile, ready, setArmedTool, setControllersChanged, setDrawingsChanged, setLayersOpen, setMobileMenu, setOverlay, setShownPattern, setShownTrades, setStudyEditing, sharedRail, shownPattern, type ShownPattern, shownTrades, type ShownTrades, smoothZoom, studyEditing } from '../app/ui';
+import { chartPrefs, setChartPrefs, setFillFocus, positionsPanels, fillOnChart, ladderPress, pricePick, armedTool, chartControllers, chartView, setChartView, controllersChanged, covered, drawingsChanged, layersOpen, liveShapes, setLiveShapes, magnet, mobile, openChartPicker, ready, setArmedTool, setControllersChanged, setDrawingsChanged, setLayersOpen, setMobileMenu, setOverlay, setShownPattern, setShownTrades, setStudyEditing, sharedRail, shownPattern, type ShownPattern, shownTrades, type ShownTrades, smoothZoom, studyEditing } from '../app/ui';
 import { Brand } from '../components/Brand';
 import { drawFavs, DrawingRail, favsOnChart, toolName, TOOLS } from './DrawingRail';
 import { call, debugClient, heardAt, holdChart, lastPrice, releaseChart, send } from '../engine/client';
@@ -2054,10 +2054,9 @@ function ChartPanelMount(props: ChartPanelProps & { lost: () => void }) {
           bar.scrollLeft += e.deltaY;
         }}
       >
-        {/* On a phone this row is the whole top of the app, so it carries the
-            menu the rest of the workspace waits behind. */}
+        {/* The shared menu sits above the first chart, including when the lower chart has focus. */}
         <Show when={mobile() && !props.lower}>
-          <button class="iconbtn burger" aria-label={tl('Menu')} onClick={() => setMobileMenu(true)}>
+          <button class="iconbtn burger" aria-label={tl('Menu')} onPointerDown={(e) => e.stopPropagation()} onClick={() => setMobileMenu(true)}>
             <Icon name="menu" size={17} />
           </button>
           <Show when={!props.training}>
@@ -2148,7 +2147,7 @@ function ChartPanelMount(props: ChartPanelProps & { lost: () => void }) {
           </button>
         </Show>
         <span class="sep" />
-        <button class="tb" aria-label={tl('Add an indicator')} data-tip="Add an indicator" onClick={() => setOverlay({ kind: 'indicators', panelId: id })}>
+        <button class="tb" aria-label={tl('Add an indicator')} data-tip="Add an indicator" onClick={() => openChartPicker(id)}>
           <Icon name="indicators" size={13} />
           <span class="tb-word">{tl('Indicators')}</span>
           <Show when={studyCount() > 0}>
@@ -2156,6 +2155,9 @@ function ChartPanelMount(props: ChartPanelProps & { lost: () => void }) {
           </Show>
         </button>
         <Show when={!props.training}>
+          <button class="tb tb-views" onClick={() => openChartPicker(id, true)}>
+            {tl('Views')}
+          </button>
           <button
             class="tb replay-btn"
             classList={{ on: replayOpen() }}
@@ -3113,7 +3115,7 @@ function ChartPanelMount(props: ChartPanelProps & { lost: () => void }) {
                 <button
                   onClick={() => {
                     setMenu(null);
-                    setOverlay({ kind: 'indicators', panelId: id });
+                    openChartPicker(id);
                   }}
                 >
                   {tl('Add indicator…')}

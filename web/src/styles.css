@@ -390,8 +390,11 @@ button:has(> svg) > span, .venue-name, .sig-score .div { text-box: trim-both cap
 .ind > button { flex: none; display: inline-flex; align-items: center; }
 .ind .star { padding: 3px; color: var(--dim); }
 /* The picker's one action row: as wide as the list, its words where the rows' names begin. */
-.ind.velo-view { width: 100%; padding-left: 29px; text-align: left; border-bottom: 1px solid var(--border); }
-.ind.velo-view .ind-hint { color: var(--dim); overflow: hidden; text-overflow: ellipsis; }
+.chart-view-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 16px; padding: 14px; }
+.chart-view-row p { margin: 4px 0 0; color: var(--muted); line-height: 1.4; }
+.dialog.chart-views > header .title { display: block; }
+.chart-views > footer { padding: 8px 14px; color: var(--muted); }
+@media (pointer: coarse) { .chart-view-row .dbtn, .dialog.chart-views > header .x { min-height: 44px; } }
 .ind.cur .star { color: var(--muted); }
 .ind .star:hover, .ind .star.on { color: var(--warn); }
 .ind .iname { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--text); font-size: .75rem; }
@@ -1053,6 +1056,7 @@ table.venues tr.off td { color: var(--dim); }
    keeps beside it open over it from the menu in the chart's toolbar, and the
    page itself never scrolls — the chart owns every touch inside it. */
 .workspace.mobile { display: flex; padding: 0; overflow: hidden; }
+.workspace.mobile .tb-views { display: none; }
 .workspace.mobile > .panelbody { flex: 1; min-width: 0; }
 .mempty { display: flex; flex: 1; flex-direction: column; align-items: center; justify-content: center; gap: 12px; color: var(--dim); font-size: .75rem; }
 .mempty .tb { padding: 8px 14px; border: 1px solid var(--border); color: var(--text); }

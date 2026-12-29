@@ -7,7 +7,7 @@ import { readJson, readPref, writePref } from '../lib/prefs';
 
 export type Overlay =
   | { kind: 'symbol'; panelId: string | null; initial: string; /** Where in a watchlist to add it. */ at?: number; /** The exchange the search opens on: a trading account's. */ exchange?: string; /** Perpetuals only at first. */ perp?: boolean; title?: string; /** Where the pick goes in place of a panel: an order's leg. */ pick?(market: string): void }
-  | { kind: 'indicators'; panelId: string }
+  | { kind: 'chartPicker'; panelId: string; views?: true }
   | { kind: 'tpoSettings'; panelId: string }
   | { kind: 'palette' }
   | { kind: 'settings' }
@@ -16,6 +16,8 @@ export type Overlay =
   | { kind: 'note'; initial?: string; save(label: string): void };
 
 export const [overlay, setOverlay] = createSignal<Overlay | null>(null);
+
+export const openChartPicker = (panelId: string, views?: true): void => void setOverlay({ kind: 'chartPicker', panelId, views });
 
 /** Dialogs whose code is made ready once the page has come up and gone quiet, each in an idle moment of its
  *  own, so the first open draws at once (their files are prefetched: preload.ts). */
