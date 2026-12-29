@@ -16,11 +16,12 @@
  * theme. Imported app modules would be split off into chunks the app then loads
  * on every visit.
  */
-import type { Calls, ChartStatus, FromWorker, StudyMeta, ToWorker } from '../engine/protocol';
+import type { Calls, ChartStatus, FromWorker, Legend, StudyMeta, ToWorker } from '../engine/protocol';
 import shown from '../../../crates/frost-script/sources/showcase.json';
 import './community.css';
 import { errorText } from '../lib/error-text';
 import { keepTouch } from '../lib/glass';
+import type { LinesOver, Told } from './lines';
 import { paint, sizeOf, still } from './still';
 
 interface Preview {
@@ -133,6 +134,7 @@ interface Slot {
   status(v: ChartStatus): void;
   studies(list: StudyMeta[]): void;
   cursor(value: string): void;
+  legend(value: Legend): void;
 }
 interface HeldChart {
   readonly id: string;
@@ -171,10 +173,11 @@ function heard(e: MessageEvent<FromWorker>): void {
     for (const p of pending.values()) p.reject(new Error(m.message));
     pending.clear();
     for (const s of slots.values()) s.status({ loading: false, error: m.message } as ChartStatus);
-  } else if (m.t === 'status' || m.t === 'studies' || m.t === 'cursor') {
+  } else if (m.t === 'status' || m.t === 'studies' || m.t === 'cursor' || m.t === 'legend') {
     const s = slots.get(m.id);
     if (m.t === 'status') s?.status(m.value);
     else if (m.t === 'studies') s?.studies(m.value);
+    else if (m.t === 'legend') s?.legend(m.value);
     else s?.cursor(m.value);
   }
 }
@@ -205,9 +208,10 @@ function releaseChart(chart: HeldChart): void {
 /**
  * A chart of the script on its preview, made in the worker: `ready` once its bars
  * are in and the script has drawn, or fails with why. `flat` draws it in 2D, as a
- * picture needs no GPU of its own.
+ * picture needs no GPU of its own. What the engine says of it is kept in `told`,
+ * for lines drawn over it.
  */
-function chartOf(s: Full, size: { width: number; height: number }, dpr: number, flat: boolean, box?: HTMLElement): { chart: HeldChart; ready: Promise<void>; studyId: string } {
+function chartOf(s: Full, size: { width: number; height: number }, dpr: number, flat: boolean, box?: HTMLElement, told?: Told): { chart: HeldChart; ready: Promise<void>; studyId: string } {
   const p = s.preview ?? DEFAULT_PREVIEW;
   const studyId = [`fx-${s.id}`, ...p.inputs].join(':');
   let loaded = false;
@@ -225,8 +229,18 @@ function chartOf(s: Full, size: { width: number; height: number }, dpr: number, 
   const chart = holdChart({
     cursor: (value) => {
       if (box) box.style.cursor = value;
+      if (told) told.cursor = value;
+    },
+    legend: (value) => {
+      if (!told) return;
+      told.legend = value;
+      told.change();
     },
     studies: (list: StudyMeta[]) => {
+      if (told) {
+        told.group = list.find((m) => m.id === studyId)?.group ?? null;
+        told.change();
+      }
       if (list.some((m) => m.id === studyId)) {
         drawn = true;
         check();
@@ -285,7 +299,26 @@ async function picture(card: HTMLElement, s: Listed): Promise<void> {
     return;
   }
   stills.delete(card);
-  drawHere(card, s);
+  if (await compares(s)) again(card, s);
+  else drawHere(card, s);
+}
+
+/** Whether a script draws other coins as lines: the engine draws none of them, so a card of one made here would lack them. */
+const compares = (s: Listed): Promise<boolean> => script(s.id).then((full) => full.source.includes('compare('), () => false);
+
+/** A card whose coins' closes the server is still reading, as when it has just started, is asked for again after so many ms each time. */
+const AGAIN_MS = [5_000, 10_000, 20_000, 40_000, 60_000, 60_000];
+const tries = new Map<HTMLElement, number>();
+function again(card: HTMLElement, s: Listed): void {
+  const wait = card.querySelector('.wait');
+  const n = tries.get(card) ?? 0;
+  const ms = AGAIN_MS[n];
+  // Resized, and the server no longer has it: the one there stays.
+  if (!wait) return;
+  wait.textContent = ms === undefined ? 'Its coins did not load. Open it to see them live.' : 'Loading its coins…';
+  if (ms === undefined) return;
+  tries.set(card, n + 1);
+  setTimeout(() => (card.isConnected ? void picture(card, s) : seen.observe(card)), ms);
 }
 
 /** Drawings are made for one size: at another, those on screen are asked for again, and the rest as they come to it. */
@@ -534,9 +567,19 @@ async function open(id: string): Promise<void> {
   describe(s);
   $('o-source').textContent = s.source;
   const r = box.getBoundingClientRect();
-  const { chart, ready } = chartOf(s, { width: r.width || 800, height: r.height || 400 }, devicePixelRatio, false, box);
-  live = { chart, stop: steer(chart) };
-  ready.then(
+  const told: Told = { legend: null, group: null, cursor: '', change: () => {} };
+  const { chart, ready, studyId } = chartOf(s, { width: r.width || 800, height: r.height || 400 }, devicePixelRatio, false, box, told);
+  // Other coins as lines are drawn over the chart by a worker of their own, loaded for the scripts that have some.
+  let lines: LinesOver | null = null;
+  const p = s.preview ?? DEFAULT_PREVIEW;
+  const drawn = !s.source.includes('compare(') ? null : import('./lines').then((m) => {
+    if (mine !== opened) return;
+    lines = m.linesOver({ id: chart.id, key: studyId, box, under: chart.feed, source: s.source, ...p, told, send });
+    return lines.ready;
+  });
+  const unsteer = steer(chart);
+  live = { chart, stop: () => (lines?.stop(), unsteer()) };
+  Promise.all([ready, drawn]).then(
     () => {
       if (mine !== opened) return;
       uncover();

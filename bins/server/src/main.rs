@@ -62,6 +62,7 @@ mod rule_watch;
 mod research;
 mod session;
 mod showcase;
+mod spaghetti;
 mod signals;
 mod snapshots;
 mod span;

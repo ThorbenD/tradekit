@@ -993,7 +993,10 @@ engine worker → port: where the chart stands ┘   (compare(…) read by Frost
   length, or other settings, fit the lines again.
 - **Rust** works out the base of each line, the range, the scale's figures,
   which lines are named and where so that no name lies on another, and the line
-  under the pointer.
+  under the pointer. On a scale of their own 0 % is always written, where every
+  line began: the names part round it, coins that are up above it and coins that
+  are down under it, so a side with little room names fewer and the other more.
+  Lines that fit their pane leave room for one name on each side.
 - **History** comes from the tradoor server (`bins/server/src/closes.rs`), which
   reads each bar length from Binance once for everyone, when someone first asks,
   and a bar at a time after. Each browser asking for itself would be 150 requests
@@ -1001,6 +1004,18 @@ engine worker → port: where the chart stands ┘   (compare(…) read by Frost
   server does not keep are asked of their exchange, four at a time.
 - **The figure at the pointer** is the page's, laid over the engine's own, which
   counts in the empty pane's scale.
+- **On the Community page** a card's lines are worked out by the server
+  (`bins/server/src/spaghetti.rs`, the same `crates/spaghetti-wasm`) from the
+  closes it already keeps, and sent with the rest of the card as heights in
+  tenths of a pixel, never as a picture; `web/src/community/still.ts` draws
+  them. The page's rules for what is drawn, named and coloured are written twice,
+  in Rust and in `lib/spaghetti.ts`: both are held to
+  `web/src/lib/spaghetti-cases.json` by their tests. Scripts that compare are
+  drawn last in a round, so they keep no other card waiting; one whose coins are
+  still being read (a month of 1h bars takes minutes after a start) comes with a
+  later round. The chart a card opens runs this same worker
+  (`web/src/community/lines.ts`), with the scale and the names from
+  `lib/spaghetti-scale.ts`, which the app's own layer uses too.
 
 ## Why these choices
 

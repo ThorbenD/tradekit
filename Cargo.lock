@@ -2994,6 +2994,7 @@ dependencies = [
  "tradoor-frost-script-wasm",
  "tradoor-limits",
  "tradoor-render",
+ "tradoor-spaghetti-wasm",
  "tradoor-store",
  "tradoor-venues",
  "zip",

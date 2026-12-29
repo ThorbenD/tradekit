@@ -21,7 +21,8 @@ import { tl, tlf } from '../lib/i18n';
 import { Icon } from '../lib/icons';
 import { venueLabel } from '../lib/markets';
 import { watchPixels } from '../lib/pixel-size';
-import { coinName, cssOf, inCommon, MAX_OWN, percent, quoteName, readOwn, writeOwn, type SpaghettiOwn } from '../lib/spaghetti';
+import { coinName, cssOf, inCommon, MAX_OWN, quoteName, readOwn, writeOwn, type SpaghettiOwn } from '../lib/spaghetti';
+import { percent, placeOf, steerScale } from '../lib/spaghetti-scale';
 import { CHART_THEME } from '../lib/theme';
 import { passOn } from '../lib/view-chain';
 import type { ChartPanelState } from '../workspace/model';
@@ -38,15 +39,6 @@ const post = (m: SpaghettiIn, transfer: Transferable[] = []): void => {
   worker.postMessage(m, transfer);
 };
 
-/** The time axis under the panes, as the engine draws it. */
-const TIME_AXIS = 22;
-/** Either side of a pane's edge, the engine's: a press there moves the edge. */
-const EDGE = 4;
-/** How far a pixel's drag of the scale, and a wheel's, takes its range: as on the chart's own (render chart.rs). */
-const DRAGGED = 0.004;
-const WHEELED = 0.002;
-/** A wheel's step from here up is a mouse's notch, glided with Smooth zoom on. */
-const NOTCH = 40;
 /** How long a page out of sight goes on reading prices: a tab looked away from and back costs nothing. */
 const LINGER_MS = 60_000;
 
@@ -101,11 +93,8 @@ export function Spaghetti(props: SpaghettiProps) {
       return props.scripts.flatMap((s) => {
         const study = props.studies.find((x) => x.id === s.id);
         if (!s.source.includes('compare(') || !study || study.hidden || shut.includes(study.group)) return [];
-        const pane = stack.find((p) => p.group === study.group);
-        if (!pane && study.group !== 'price') return [];
-        const top = Math.round(pane?.top ?? 0);
-        const next = stack.filter((p) => !p.over && Math.round(p.top) > top + 1).map((p) => Math.round(p.top));
-        return [{ key: s.id, source: s.source, inputs: s.inputs, top, bottom: Math.min(size().height - TIME_AXIS, ...next), apart: study.group !== 'price' && !pane?.over }];
+        const place = placeOf(stack, study.group, size().height);
+        return place ? [{ key: s.id, source: s.source, inputs: s.inputs, ...place }] : [];
       });
     },
     [],
@@ -142,87 +131,23 @@ export function Spaghetti(props: SpaghettiProps) {
       if (document.visibilityState === 'visible') setAway(false);
       else timer = setTimeout(() => setAway(true), LINGER_MS) as unknown as number;
     };
-    // The lines' own scale is dragged, wheeled and fitted here: the engine's under it is an empty pane's, and hears
-    // none of it. Their pane is the engine's to pan; on a scale set by hand its lines go up and down with the press.
-    const paneAt = (e: MouseEvent) => {
-      const axis = props.legend?.axisX ?? 0;
-      // A press held is the box's, and the double-click it ends in; anything else in the box is a button or a menu.
-      if (axis <= 0 || (e.target !== props.box && (e.target as Element).tagName !== 'CANVAS')) return null;
-      const r = props.box.getBoundingClientRect();
-      const [x, y] = [e.clientX - r.left, e.clientY - r.top];
-      const pane = panes().find((p) => p.apart && y > p.top + EDGE && y < p.bottom - EDGE);
-      return pane ? { key: pane.key, scale: props.panel.axisLeft ? x < r.width - axis : x >= axis } : null;
-    };
-    const stretch = (key: string, by: number) => post({ t: 'stretch', id, key, by });
-    let held: { key: string; scale: boolean; pointer: number; y: number } | null = null;
-    const press = (e: PointerEvent) => {
-      // A press of the same pointer while one is held: its lift was never heard, and this is a new one.
-      const at = e.button === 0 && (!held || held.pointer === e.pointerId) ? paneAt(e) : null;
-      if (!at) return;
-      held = { ...at, pointer: e.pointerId, y: e.clientY };
-      if (!at.scale) return;
-      e.stopPropagation();
-      // A menu left open closes on it all the same (lib/dismiss).
-      dispatchEvent(new PointerEvent('pointerdown', e));
-      setMouse(null);
-      try {
-        props.box.setPointerCapture(e.pointerId);
-      } catch {
-        // Already lifted.
-      }
-    };
-    const drag = (e: PointerEvent) => {
-      if (held?.pointer !== e.pointerId) return;
-      if (held.scale) e.stopPropagation();
-      // A pan begins some pixels on from the press, and takes in all of them then, as the chart's own does.
-      else if (props.cursor !== 'grabbing') return;
-      const down = e.clientY - held.y;
-      held.y = e.clientY;
-      if (down === 0) return;
-      if (held.scale) stretch(held.key, Math.exp(down * DRAGGED));
-      else post({ t: 'slide', id, key: held.key, down });
-    };
-    const lift = (e: PointerEvent) => {
-      if (held?.pointer !== e.pointerId) return;
-      if (held.scale) e.stopPropagation();
-      held = null;
-    };
-    const fit = (e: MouseEvent) => {
-      const at = paneAt(e);
-      if (!at?.scale) return;
-      e.stopPropagation();
-      stretch(at.key, 0);
-    };
-    const glide = { key: '', left: 0, frame: 0, at: 0 };
-    const step = (now: number) => {
-      const part = Math.abs(glide.left) < 1 ? glide.left : glide.left * glideShare(glide.at ? now - glide.at : FRAME_MS);
-      glide.left -= part;
-      glide.at = now;
-      stretch(glide.key, Math.exp(part * WHEELED));
-      if (glide.left !== 0) glide.frame = requestAnimationFrame(step);
-      else glide.frame = glide.at = 0;
-    };
-    const wheel = (e: WheelEvent) => {
-      const at = paneAt(e);
-      if (!at?.scale || e.deltaY === 0) return;
-      e.preventDefault();
-      e.stopPropagation();
-      const down = e.deltaY * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? props.box.clientHeight : 1);
-      if (!smoothZoom() || (Math.abs(down) < NOTCH && glide.frame === 0)) return stretch(at.key, Math.exp(down * WHEELED));
-      glide.left = (glide.key === at.key ? glide.left : 0) + down;
-      glide.key = at.key;
-      glide.frame ||= requestAnimationFrame(step);
-    };
-    // Heard on the way down to the chart's canvas, before the chart's own listeners.
-    const hears = [['pointerdown', press], ['pointermove', drag], ['pointerup', lift], ['pointercancel', lift], ['dblclick', fit], ['wheel', wheel]] as [string, EventListener][];
-    for (const [kind, hear] of hears) props.box.addEventListener(kind, hear, { capture: true, passive: false });
+    const unsteer = steerScale({
+      box: props.box,
+      axis: () => props.legend?.axisX ?? 0,
+      axisLeft: () => props.panel.axisLeft === true,
+      panes,
+      panning: () => props.cursor === 'grabbing',
+      glide: (ms) => (smoothZoom() ? glideShare(ms ?? FRAME_MS) : undefined),
+      held: () => setMouse(null),
+      stretch: (key, by) => post({ t: 'stretch', id, key, by }),
+      slide: (key, down) => post({ t: 'slide', id, key, down }),
+    });
     props.box.addEventListener('pointermove', move, { passive: true });
     props.box.addEventListener('pointerleave', leave);
     document.addEventListener('visibilitychange', seen);
     onCleanup(() => {
       clearTimeout(timer);
-      cancelAnimationFrame(glide.frame);
-      for (const [kind, hear] of hears) props.box.removeEventListener(kind, hear, true);
+      unsteer();
       unwatch();
       undo();
       props.box.removeEventListener('pointermove', move);
@@ -246,7 +171,7 @@ export function Spaghetti(props: SpaghettiProps) {
     post({
       t: 'set', id, market: marketOf(props.panel), timeframe: timeframeOf(props.panel), panes: panes(), own: own(), watchlist: watchlist(),
       ink: { bg, text: theme('text'), grid: theme('border'), font: getComputedStyle(canvas).getPropertyValue('--font') || 'monospace', light },
-      axisLeft: props.panel.axisLeft === true, shown: !props.paused && !away(), ...size(),
+      axisLeft: props.panel.axisLeft === true, corner: 28, shown: !props.paused && !away(), ...size(),
     });
   });
   createEffect(() => {

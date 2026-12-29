@@ -60,7 +60,8 @@ async function addIndicator(kind: string, target: ChartPanelState): Promise<void
     return;
   }
   const def = (await studyCatalog().catch(() => [])).find((d) => d.kind === kind);
-  if (!def) return;
+  // One of those kept as Frost Script, which the engine has no study of.
+  if (!def) return addScript(`tradoor.${kind}`, target);
   const studies = splitList(target.studies);
   if (!studies.some((x) => x.split(':')[0] === kind)) {
     if (studies.length >= MOST_STUDIES) {

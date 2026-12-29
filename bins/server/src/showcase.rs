@@ -32,6 +32,7 @@ use tradoor_venues::{coinbase, Exchange, MarketRef, Venue};
 
 use crate::api::{aside, ApiError, ApiResult, AppState};
 use crate::rule_watch;
+use crate::spaghetti::{Lines, Numbering, Table};
 
 /// How often every chart is drawn again.
 const EVERY: Duration = Duration::from_secs(30 * 60);
@@ -48,6 +49,11 @@ const MAX_BASE: usize = 6000;
 const ROUNDS: usize = 4;
 /// How long a read waits for room in this server's share of an exchange.
 const PATIENCE: Duration = Duration::from_secs(20);
+/// Bars of a coin a script compares, where they are read for it alone: as many as the kept closes are given out by.
+const COMPARED_BARS: usize = 500;
+/// Such coins at most, a script and a round of drawing: any more have no line on the card.
+const COMPARED_READ: usize = 24;
+const COMPARED_ROUND: usize = 240;
 /// Tradoor's own layers, left off: a card shows candles and the script.
 const LAYERS_OFF: &str = "ribbon,ema200,volume,liquidations";
 /// Where a script shared before previews were kept is drawn, and tradoor's own are.
@@ -79,7 +85,13 @@ struct Script {
 
 struct Held {
     updated: i64,
-    chart: Mutex<Chart>,
+    drawn: Mutex<Drawn>,
+}
+
+/// A script's chart, and the coins it compares as lines over it.
+struct Drawn {
+    chart: Chart,
+    lines: Option<Lines>,
 }
 
 #[derive(Default)]
@@ -106,7 +118,7 @@ impl Showcase {
         if let Ok(mut held) = self.held.write() {
             held.retain(|id, _| scripts.iter().any(|s| s.id == *id));
         }
-        let mut read = Reader { state, http, bars: HashMap::new() };
+        let mut read = Reader { state, http, bars: HashMap::new(), tables: HashMap::new(), compared: 0 };
         let (mut drawn, mut left) = (0, Vec::new());
         scripts.retain(|s| all || self.get(&s.id).is_none_or(|h| h.updated != s.updated));
         // Those that need no catalogue first: a server just started has yet to read it.
@@ -117,7 +129,7 @@ impl Showcase {
             match chart {
                 Ok(Some(chart)) => {
                     drawn += 1;
-                    held.insert(s.id, Arc::new(Held { updated: s.updated, chart: Mutex::new(chart) }));
+                    held.insert(s.id, Arc::new(Held { updated: s.updated, drawn: Mutex::new(chart) }));
                 }
                 Ok(None) => due.push_back((s, false)),
                 Err(e) => {
@@ -227,11 +239,13 @@ enum Ran {
     Wants(Vec<String>),
 }
 
-/// The script's chart, or nothing where it is to be drawn `alone`, without the catalogue, and needs it.
-async fn draw(read: &mut Reader<'_>, s: &Script, alone: bool) -> anyhow::Result<Option<Chart>> {
+/// The script's chart, or nothing where it is to be drawn `alone`, without the catalogue, and needs it: or the closes of
+/// many coins, which take a while to be read.
+async fn draw(read: &mut Reader<'_>, s: &Script, alone: bool) -> anyhow::Result<Option<Drawn>> {
     let tf = ChartTimeframe::parse(&s.timeframe).ok_or_else(|| anyhow!("{} is not a timeframe", s.timeframe))?;
     let market = MarketRef::parse(&s.market).ok_or_else(|| anyhow!("{} is not a market", s.market))?;
-    if alone && !named_as_here(market.venue) {
+    let compares = s.source.contains("compare(");
+    if alone && (compares || !named_as_here(market.venue)) {
         return Ok(None);
     }
     let bars = read.bars(&market, tf).await?;
@@ -243,7 +257,10 @@ async fn draw(read: &mut Reader<'_>, s: &Script, alone: bool) -> anyhow::Result<
         // the chart down takes the thread with it, and nothing else.
         let ran = tokio::task::spawn_blocking(move || std::thread::Builder::new().name("showcase".into()).stack_size(64 << 20).spawn(move || run(&script, tf, &given, &theirs, now_ms()))?.join().map_err(|_| anyhow!("it brought its thread down"))?).await??;
         let wants = match ran {
-            Ran::Drawn(chart) => return Ok(Some(*chart)),
+            Ran::Drawn(mut chart) => {
+                let lines = if compares { read.lines(s, tf, &mut chart).await? } else { None };
+                return Ok(Some(Drawn { chart: *chart, lines }));
+            }
             Ran::Wants(_) if alone => return Ok(None),
             Ran::Wants(wants) => wants,
         };
@@ -294,6 +311,10 @@ struct Reader<'a> {
     http: &'a reqwest::Client,
     /// None where it could not be read: not asked again this round.
     bars: HashMap<(String, String), Option<Arc<Vec<Candle>>>>,
+    /// Many coins' closes at a timeframe, some 500 bars back or as far as they are kept, for the scripts that compare them; None likewise.
+    tables: HashMap<(String, bool), Option<Table>>,
+    /// Coins read so far for one script's lines.
+    compared: usize,
 }
 
 impl Reader<'_> {
@@ -303,21 +324,54 @@ impl Reader<'_> {
         if let Some(got) = self.bars.get(&key) {
             return got.clone().ok_or_else(|| anyhow!("{market} was not read"));
         }
-        let got = self.read(market, tf).await.map(Arc::new);
+        let got = self.read(market, tf, BARS).await.map(Arc::new);
         self.bars.insert(key, got.as_ref().ok().cloned());
         got
     }
 
-    async fn read(&self, market: &MarketRef, tf: ChartTimeframe) -> anyhow::Result<Vec<Candle>> {
+    /// The lines of a script's `compare(…)`: from the closes kept for the Spaghetti Chart, and for a coin not among them
+    /// its own bars. None on a timeframe that has no such lines.
+    async fn lines(&mut self, s: &Script, tf: ChartTimeframe, chart: &mut Chart) -> anyhow::Result<Option<Lines>> {
+        let compares = tradoor_frost_script::describe_with(&s.source, &s.inputs).map_err(|e| anyhow!("{e}"))?.compares;
+        let Some(n) = Numbering::of(tf).filter(|_| !compares.is_empty()) else { return Ok(None) };
+        let now = now_ms();
+        let back = n.back(&compares, now);
+        let key = (s.timeframe.clone(), back > COMPARED_BARS - 10);
+        if !self.tables.contains_key(&key) {
+            let closes = self.state.closes.whole(n.interval, back).await;
+            self.tables.insert(key.clone(), closes.map(|c| Table::new(n, &c, &self.state.screener.last_prices(), now)));
+        }
+        let mut table = self.tables[&key].clone().ok_or_else(|| anyhow!("the coins it compares are still being read"))?;
+        let mut lacks = table.lacks(&compares, &s.market);
+        lacks.truncate(COMPARED_READ.min(COMPARED_ROUND - self.compared));
+        self.compared += lacks.len();
+        for name in &lacks {
+            // One that is not listed, or on an exchange not read here, has no line.
+            let Some(market) = MarketRef::parse(name) else { continue };
+            let held = self.bars.get(&(name.clone(), format!("{tf:?}"))).cloned().flatten();
+            match held {
+                Some(bars) => table.add(name.clone(), &bars),
+                None => match self.read(&market, tf, COMPARED_BARS).await {
+                    Ok(bars) => table.add(name.clone(), &bars),
+                    Err(e) => tracing::debug!(script = s.id, market = name, error = %e, "no line of it"),
+                },
+            }
+        }
+        let lines = Lines::new(&compares, &table, &s.market, chart, now);
+        self.tables.insert(key, Some(table));
+        Ok(Some(lines))
+    }
+
+    async fn read(&self, market: &MarketRef, tf: ChartTimeframe, most: usize) -> anyhow::Result<Vec<Candle>> {
         let base = base_for(market.venue, tf).ok_or_else(|| anyhow!("{market}'s history is not read here"))?;
         let native = if named_as_here(market.venue) { market.symbol.clone() } else { self.state.catalog.native_names(market.venue, std::slice::from_ref(&market.symbol)).await.remove(&market.symbol).unwrap_or_else(|| market.symbol.clone()) };
         let per = (tf.approx_ms() / base.ms().unwrap_or(tf.approx_ms()).max(1)).max(1) as usize;
-        let need = (BARS * per + per).min(MAX_BASE);
+        let need = (most * per + per).min(MAX_BASE);
         let read = if market.venue.exchange() == Exchange::Coinbase { self.coinbase(&native, base, need).await? } else { rule_watch::read_whole(self.http, market, &native, base, need, PATIENCE).await? };
         // Folded whole: the forming bar too.
         let mut bars = fold(&read, tf, i64::MAX);
-        if bars.len() > BARS {
-            bars.drain(..bars.len() - BARS);
+        if bars.len() > most {
+            bars.drain(..bars.len() - most);
         }
         let now = now_ms();
         if let Some(last) = bars.last_mut().filter(|c| tf.end(c.open_time) > now) {
@@ -687,14 +741,19 @@ pub async fn drawing(State(state): State<AppState>, Path(id): Path<String>, Quer
     }
     let held = state.showcase.get(&id).filter(|h| h.updated == p.v).ok_or_else(|| ApiError::not_found("not drawn here"))?;
     let body = aside(move || {
-        let mut chart = held.chart.lock().ok()?;
+        let mut drawn = held.drawn.lock().ok()?;
+        let Drawn { chart, lines } = &mut *drawn;
         chart.set_utc_offset(p.tz);
         let letter = chart.theme().font_px * p.cw;
         chart.set_char_width(letter);
         chart.resize(p.w as f32 / p.dpr, p.h as f32 / p.dpr, p.dpr);
         // As a chart opens, whatever size it was last asked at.
         chart.reset_view();
-        serde_json::to_vec(&still(chart.render(now_ms()))).ok()
+        let mut out = still(chart.render(now_ms()));
+        if let Some(over) = lines.as_mut().and_then(|l| l.over(chart, p.h as f32 / p.dpr, p.dpr)) {
+            out["lines"] = over;
+        }
+        serde_json::to_vec(&out).ok()
     })
     .await?
     .ok_or_else(|| ApiError::not_found("not drawn here"))?;

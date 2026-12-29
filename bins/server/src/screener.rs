@@ -367,6 +367,11 @@ impl Screener {
     /// Every Binance perpetual's last price by symbol, read every fifteen seconds while asked for.
     pub fn binance_prices(&self) -> HashMap<String, f64> {
         self.view();
+        self.last_prices()
+    }
+
+    /// The same as last read, a minute ago at most: asking for them this way reads them no more often.
+    pub fn last_prices(&self) -> HashMap<String, f64> {
         let snapshot = self.snapshot.read().expect("snapshot").clone();
         snapshot.rows.iter().filter_map(|r| Some((r.market.strip_prefix("binance-perp:")?.to_string(), r.last))).collect()
     }

@@ -25,7 +25,7 @@
 //! chart_new(field) -> id  chart_free(id)  chart_field(id, field)
 //! chart_lines(id, n, names)          n lines: row, red, green, blue (0 to 1), width, counted from, bold
 //! chart_back(id, r, g, b)            what a dimmed line fades into
-//! chart_view(id) -> 1 or 0           ten numbers: see chart.rs, `View::read`
+//! chart_view(id) -> 1 or 0           eleven numbers: see chart.rs, `View::read`
 //! chart_pointer(id, x, y)            not a number: none
 //! chart_stretch(id, by) -> 1 or 0    the scale's range `by` times what it was, 0 to fit the lines; whether by hand
 //! chart_slide(id, down)              its lines moved down as many pixels, where it is by hand
