@@ -13,7 +13,7 @@
  * adding one, naming, removing, and how their keys are kept.
  */
 import { chartPrefs, setChartPrefs } from '../app/ui';
-import { session } from '../lib/owner';
+import { authHeaders, session } from '../lib/owner';
 import { EXCHANGES, ExchangeLogo } from '../lib/exchanges';
 import { VenueLogo } from '../trade/venue-logo';
 import { Icon } from '../lib/icons';
@@ -946,7 +946,7 @@ const PLAIN: PlainKind[] = ['market', 'limit', 'stop'];
 function Funding(props: { venue: Venue; network: Network; coin: string }) {
   const [funding, setFunding] = createSignal<FundingNow | null>(null);
   const [now, setNow] = createSignal(Date.now());
-  const read = () => void fundingNow(props.venue, props.network, props.coin).then(setFunding);
+  const read = () => void fundingNow(props.venue, props.network, props.coin, authHeaders).then(setFunding);
   createEffect(on(() => [props.venue, props.network, props.coin], () => (setFunding(null), read())));
   let minute = Math.floor(Date.now() / 60_000);
   const timer = setInterval(() => {

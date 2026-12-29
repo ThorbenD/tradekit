@@ -38,7 +38,8 @@ const rateOf = (v: unknown): number => (v === undefined || v === null || v === '
 /** A coin's symbol there: with one ending where it is priced in USDT, another in USDC. */
 const named = (coin: string, usdt: string, usdc: string): string => baseOf(coin) + (isUsdc(coin) ? usdc : usdt);
 
-const READ: Record<Venue, ((coin: string, network: Network) => Promise<FundingNow>) | null> = {
+type Auth = () => Record<string, string>;
+const READ: Record<Venue, (coin: string, network: Network, auth: Auth) => Promise<FundingNow>> = {
   hyperliquid: async (coin, network) => {
     const [meta, ctxs] = (await json(`${HL[network]}/info`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ type: 'metaAndAssetCtxs' }) })) as [{ universe: { name: string }[] }, { funding?: string }[]];
     return { rate: rateOf(ctxs[meta.universe.findIndex((u) => u.name === coin)]?.funding), next: nextFunding(Date.now()) };
@@ -78,19 +79,23 @@ const READ: Record<Venue, ((coin: string, network: Network) => Promise<FundingNo
     const f = (await relayed(`https://fapi.bitunix.com/api/v1/futures/market/funding_rate?symbol=${named(coin, 'USDT', 'USDC')}`)).data;
     return { rate: rateOf(f?.fundingRate) / 100, next: Number(f?.nextFundingTime) };
   },
-  paper: null,
+  // Training settles at Binance's, as its server follows it: asked of the server first, which a network without Binance reaches too.
+  paper: async (coin, network, auth) => {
+    const q = (await json(`/api/training/watch/${coin}USDT`, { method: 'POST', headers: auth() }).catch(() => null))?.[`${coin}USDT`];
+    return q?.nextFunding > 0 ? { rate: rateOf(q.funding), next: q.nextFunding } : READ.binance(coin, network, auth);
+  },
 };
 
 const seen = new Map<string, { at: number; funding: FundingNow | null }>();
 
-/** A coin's funding now, or null where the exchange gives none. Kept a minute. */
-export async function fundingNow(venue: Venue, network: Network, coin: string): Promise<FundingNow | null> {
+/** A coin's funding now, or null where the exchange gives none. Kept a minute. `auth`: the reader's, for training's own server. */
+export async function fundingNow(venue: Venue, network: Network, coin: string, auth: Auth = () => ({})): Promise<FundingNow | null> {
   const key = `${venue}|${network}|${coin}`;
   const kept = seen.get(key);
   if (kept && Date.now() - kept.at < 60_000 && (!kept.funding || kept.funding.next > Date.now())) return kept.funding;
   let funding: FundingNow | null;
   try {
-    funding = (await READ[venue]?.(coin, network)) ?? null;
+    funding = await READ[venue](coin, network, auth);
   } catch {
     funding = kept?.funding ?? null;
   }

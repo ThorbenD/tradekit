@@ -279,10 +279,14 @@ export default function PositionsPanel(props: { panel: PositionsPanelState; extr
   // them. There the tabs scroll, and the account was squeezed to nothing beneath the kill switch, out of view.
   const tools = () => (
     <>
-      <Show when={trade.accounts().length && !training}>
+      <Show when={trade.accounts().length && (!training || mobile())}>
         <span class="num dim om-total" data-tip="What the accounts shown are worth together">
+          {/* Training's one account has no picker to stand beside: named here, and on a wider screen over the chart. */}
+          {training && `${tl('Equity')} `}
           {shown().some((a) => isRead(a.id)) ? usd(total()) : '—'}
         </span>
+      </Show>
+      <Show when={trade.accounts().length && !training}>
         <AccountPicker all value={chosen()} onPick={pick} />
       </Show>
       <Show when={killable()}>
@@ -336,7 +340,7 @@ export default function PositionsPanel(props: { panel: PositionsPanelState; extr
         <span class="spacer" />
         <Show when={!mobile()}>{tools()}</Show>
       </div>
-      <Show when={mobile() && ((trade.accounts().length > 0 && !training) || killable())}>
+      <Show when={mobile() && trade.accounts().length > 0}>
         <div class="om-posbar">{tools()}</div>
       </Show>
       <Show when={trade.ready() || (training && trade.accounts().length > 0)} fallback={<Opening />}>
