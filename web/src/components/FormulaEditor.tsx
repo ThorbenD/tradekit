@@ -238,7 +238,7 @@ export function FormulaEditor(props: { id?: string; seed?: { name: string; sourc
           <section class="fx-main">
             <Show when={!canWrite()}>
               <div class="fx-banner">
-                <span>{tl('Sign in with Telegram to write and keep Frost Scripts. Until then, read the examples and the built-ins\' sources.')}</span>
+                <span>{tl('Sign in to write and keep Frost Scripts. Until then, read the examples and the built-ins\' sources.')}</span>
                 <button
                   class="dbtn"
                   onClick={() => {
@@ -289,7 +289,7 @@ export function FormulaEditor(props: { id?: string; seed?: { name: string; sourc
                   fallback={
                     <div class="fx-claim">
                       <span>
-                        {tl('Shared scripts go under your')} <b>{tl('username')}</b>{tl(', in place of your Telegram name. You can change it later in Settings.')}
+                        {tl('Shared scripts go under your')} <b>{tl('username')}</b>{tl('. You can change it later in Settings.')}
                       </span>
                       <UsernameClaim button="dbtn" />
                     </div>

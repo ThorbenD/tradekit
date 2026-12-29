@@ -1,0 +1,101 @@
+// HTF Levels: the previous day's and week's high and low, and the day's, week's and month's opens
+// The levels a day or swing trade is measured against, from the chart's own bars:
+// each drawn from where its period began to a few bars past the newest, with its
+// name at the right. Only the current ones, so the chart stays quiet. UTC days,
+// weeks from Monday.
+
+input showPD = true "Previous day high and low"
+input showPW = true "Previous week high and low"
+input showDO = true "Daily open"
+input showWO = true "Weekly open"
+input showMO = true "Monthly open"
+input showLabels = true "Names"
+input showPrice = false "Price in the names"
+input dayColor = #9598a1 "Day colour"
+input weekColor = #fffcbc "Week colour"
+input monthColor = #08d48c "Month colour"
+input lineStyle = "Dashed" from "Solid", "Dotted", "Dashed" "Line style"
+
+style = lineStyle == "Solid" ? solid : lineStyle == "Dotted" ? dotted : dashed
+ahead = 5
+
+newDay = changed(dayofmonth)
+newWeek = changed(week)
+newMonth = changed(month)
+
+// ---- The ranges: this period's running high and low, the last period's kept when the next opens.
+state dHigh = na
+state dLow = na
+state pdh = na
+state pdl = na
+state dStart = na
+state dOpen = na
+state wHigh = na
+state wLow = na
+state pwh = na
+state pwl = na
+state wStart = na
+state wOpen = na
+state mStart = na
+state mOpen = na
+
+if newDay {
+  pdh = dHigh
+  pdl = dLow
+  dHigh = high
+  dLow = low
+  dStart = bar
+  dOpen = open
+} else {
+  dHigh = isna(dHigh) ? high : max(dHigh, high)
+  dLow = isna(dLow) ? low : min(dLow, low)
+}
+if newWeek {
+  pwh = wHigh
+  pwl = wLow
+  wHigh = high
+  wLow = low
+  wStart = bar
+  wOpen = open
+} else {
+  wHigh = isna(wHigh) ? high : max(wHigh, high)
+  wLow = isna(wLow) ? low : min(wLow, low)
+}
+if newMonth {
+  mStart = bar
+  mOpen = open
+}
+
+// ---- Drawn anew on each bar: a line from its period's start to a little past the newest bar, its name at the end.
+fn named(tag, level) {
+  return showPrice ? tag + " " + str(level, decimals) : tag
+}
+fn level(from, y, tag, colour) {
+  if not isna(y) and not isna(from) {
+    line(from, y, bar + ahead, y, color = colour, width = 1, style = style)
+    if showLabels {
+      label(bar + ahead, y, named(tag, y), color = na, textcolor = colour, place = right, size = 1, box = false)
+    }
+  }
+  return 0
+}
+
+if islast {
+  if showPD {
+    level(dStart, pdh, "PDH", dayColor)
+    level(dStart, pdl, "PDL", dayColor)
+  }
+  if showDO {
+    level(dStart, dOpen, "DO", dayColor)
+  }
+  if showPW {
+    level(wStart, pwh, "PWH", weekColor)
+    level(wStart, pwl, "PWL", weekColor)
+  }
+  if showWO {
+    level(wStart, wOpen, "WO", weekColor)
+  }
+  if showMO {
+    level(mStart, mOpen, "MO", monthColor)
+  }
+}

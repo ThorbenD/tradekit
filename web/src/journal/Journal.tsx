@@ -4,7 +4,7 @@
  * bins/server/src/journal.rs). Three tabs, as rsalianto's journal has them:
  * the dashboard of what the trades add up to, their history — each opened to
  * set its strategy and notes or close it by hand — and the weekly review. It
- * is kept for an account: until the browser signs in with Telegram, it shows
+ * is kept for an account: until the browser signs in, it shows
  * how, and nothing is written down.
  */
 import { batch, createMemo, createSignal, For, type JSX, Match, onCleanup, onMount, Show, Switch } from 'solid-js';
@@ -273,11 +273,11 @@ export function Journal() {
   );
 }
 
-/** Before the journal opens, signing in: it is kept for a Telegram account. */
+/** Before the journal opens, signing in: it is kept for a signed-in account. */
 function SignInFirst(props: { onSignedIn(): void }) {
   return (
     <div class="jr-gate">
-      <h2>{tl('Sign in with Telegram to keep a journal')}</h2>
+      <h2>{tl('Sign in to keep a journal')}</h2>
       <p class="muted">
         {tl('Once you are signed in, every Long or Short position you draw on a chart lands here, and price decides how it went — open at the entry, then the target or the stop. The journal is kept with your account, so it follows you to any device you sign in on.')}
       </p>

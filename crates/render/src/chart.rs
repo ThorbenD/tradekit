@@ -7,7 +7,7 @@ use tradoor_core::indicators::Series;
 use tradoor_core::format::{format_billions, format_compact, format_countdown, format_price, format_turnover, price_precision};
 use tradoor_core::live::LiveBar;
 use tradoor_core::indicators::profile::{shares, value_area, value_area_by_rows};
-use tradoor_core::indicators::session_volume::{session_profiles, sessions, standing, SessionProfile, Standing};
+use tradoor_core::indicators::session_volume::{naked_pocs, session_profiles, sessions, standing, SessionProfile, Standing};
 use tradoor_core::indicators::bar_delta;
 use tradoor_core::studies::{anchor_period, compute_study_with, idle_study, open_interest_live, parse_studies, ComputedStudy, Group, LineStyle, LineType, Pattern, StudyFill, StudyInputs, StudyKind, StudySpec, Tone, source_price, FROM_EDGE, RIGHT_EDGE};
 use tradoor_core::time::DAY;
@@ -3100,8 +3100,10 @@ impl Chart {
             let (row_h, margin) = (size * 1.6, 8.0);
             let (tw, th) = (widths.iter().sum::<f32>(), rows as f32 * row_h);
             let plot = pane.plot;
+            // Bottom left of the price pane is the mark's: the table stands to its right.
+            let mark = mark_at(plot, self.table_top().unwrap_or(plot.bottom())).filter(|_| down == 2 && plot == self.panes[0].plot).map_or(0.0, |_| 12.0 + MARK - margin + 6.0);
             let left = match across {
-                0 => plot.x + margin,
+                0 => plot.x + margin + mark,
                 1 => plot.x + (plot.w - tw) / 2.0,
                 _ => plot.right() - tw - margin,
             };
@@ -4202,6 +4204,21 @@ impl Chart {
             }
             if let Some(c) = point {
                 f.hline(x0, x1, y(p.poc_price()), 2.0, c);
+            }
+        }
+        // Naked POCs: each finished session's point of control that price has not been back to, run on
+        // until the bar that reaches it, or to the edge, named while it is still open.
+        if let Some(c) = point.filter(|_| param(12, 0.0) == 1.0 && !self.styles.of(id, "naked").off) {
+            let c = self.styles.of(id, "naked").color.unwrap_or(c);
+            for n in naked_pocs(&self.session_profiles, &self.candles) {
+                let (x0, x1) = (self.x_of_time(n.from), n.to.map_or(pane.plot.w, |t| self.x_of_time(t)));
+                if x1 < 0.0 || x0 > pane.plot.w {
+                    continue;
+                }
+                f.dashed_line(x0.max(0.0), y(n.price), x1, y(n.price), 1.0, c, 4.0, 3.0);
+                if names && n.to.is_none() {
+                    f.text(pane.plot.w - 4.0, y(n.price) - 3.0, "nPOC", c, Align::Right, Baseline::Bottom, size, None, Some(pane.plot));
+                }
             }
         }
         let Some(before) = &self.prior_session else { return };
@@ -7373,6 +7390,18 @@ mod tests {
         let said: Vec<f32> = frame.texts.iter().filter(|t| t.text == "Hi").map(|t| t.y).collect();
         let own = c.panes.iter().find(|p| p.group == Group::Formula(0)).expect("its own pane");
         assert!(said.len() == 1 && said[0] < own.plot.y, "once, over the candles: {said:?}");
+    }
+
+    #[test]
+    fn a_price_table_bottom_left_stands_clear_of_the_mark() {
+        let mut c = chart();
+        c.set_formula("fx-t", "T", "pane\t0\nprice-table\t2\t0\ncell\t0\t0\t0\t0\tHi\n", &[], false);
+        let x = |c: &mut Chart| c.render(1_800_000_000_000).texts.iter().find(|t| t.text == "Hi").map(|t| t.x).expect("drawn");
+        let price = c.panes[0].plot;
+        assert!(x(&mut c) > price.x + 12.0 + MARK, "right of the mark");
+        // Elsewhere the mark is not in the way: the corner as it was.
+        c.set_formula("fx-t", "T", "pane\t0\nprice-table\t0\t0\ncell\t0\t0\t0\t0\tHi\n", &[], false);
+        assert!(x(&mut c) < price.x + 20.0, "top left keeps its place");
     }
 
     #[test]

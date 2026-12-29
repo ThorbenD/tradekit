@@ -89,7 +89,7 @@ https://github.com/user-attachments/assets/b2c01779-4422-43ef-a779-b952d131a8eb
 - Panes that move, fold and maximize, the price scale on either side, a watermark, grid and candle colours of your own
 - Drawings belong to the market and show on every chart and timeframe of it
 - Watchlists, 24 themes, a US economic calendar
-- Signed in with Telegram or Discord, the same workspace on every device
+- The same workspace on every device after signing in with Telegram, Discord or [Pocket ID on a configured server](deploy/pi/auth/README.md)
 - tradoor messenger: one public room for everyone on the site, with how many are online
 - Thirteen languages, chosen in Settings: English, Spanish, French, Portuguese, Russian, Turkish, Chinese, Japanese, Korean, Thai, Vietnamese, Indonesian and Malay
 
@@ -328,6 +328,13 @@ To run it manually, open **Actions → GitHub Release → Run workflow**, select
 - **Days already filed keep their steps.** The 16-day minute backfill is marked done on a running install and does not run again, so days recorded before this release keep their 8-hour steps where the server was away. The hour level (400 days) stays on settled rates.
 - **Layouts.** A chart panel may now carry `studyPanes` (studies moved to another pane or onto the candles) and a sixth field in each study style for its scale. Both are optional: layouts saved before this release load unchanged.
 
+**What to know for `v0.15.0.4`**
+
+- **Market boards.** The Day and Swing boards include Market State, separate spot and perpetual CVD, and higher-timeframe levels. The Swing board also shows BTC quarterly futures basis and DVOL. Server-backed panes load older data as the chart reaches it.
+- **History catch-up.** Failed metric history fills retry with backoff and release the archive between attempts. Live recording can continue during those waits.
+- **Pocket ID.** Follow the [Pi account migration instructions](deploy/pi/auth/README.md#tradoor-konto-mit-pocket-id-aktivieren). Link and verify the existing account before disabling new Telegram logins. Existing sessions and Telegram notifications remain available.
+- **Rollback.** Account migration V72 changes the PostgreSQL schema. A return to `v0.15.0.3` requires the updater's pre-deploy database snapshot. The updater preserves the newer database separately, but only HD heatmap blocks are merged into the restored snapshot automatically.
+
 For a manual-only release cycle, set the repository Actions variable `RELEASE_ON_PUSH` to `false` before updating a release branch.
 
 Keys: `a–z` symbol · `← →` timeframe · `/` or `Ctrl K` commands · `?` help · `Esc` cancel · `Delete` remove a drawing.
@@ -504,7 +511,7 @@ Every push runs the Rust tests, the WASM build, the web app's type check, build 
 
 <br>
 
-Each browser makes a random id (Settings → Advanced) that its drawings, layout, watchlists, indicators and alerts are kept under. Sign in with Telegram or Discord to carry them to other devices.
+Each browser makes a random id (Settings → Advanced) that its drawings, layout, watchlists, indicators and alerts are kept under. Sign in to your Tradoor account to carry them to other devices.
 
 ```sh
 docker compose exec server tradoor-server adopt <your-browser-id>   # claim drawings saved before ids existed

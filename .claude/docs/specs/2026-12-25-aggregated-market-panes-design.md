@@ -274,6 +274,11 @@ Client (mobile first):
 - Requests sized to the chart: step = largest server step ≤ bar, only the bars the chart holds
   (existing `served.ts` logic); hidden or off-screen panes neither fetch top-ups nor compute
   (existing rule for studies extended to served kinds).
+- One request on load means one while the chart's history comes in chunks (2026-12-28, plan
+  `2026-12-28-served-pane-history.md`): a served pane asks back as far as the history is loading,
+  and later only for the steps before those it holds (scrolled back, or a script deepening the
+  series); a new step starts over. OI re-reads the resulting range to calibrate venue joins together.
+  An older request for an endpoint with coarse archive rows includes the end of the UTC day at the seam.
 - Volume pane: every extra market is a kline series plus a stream. Budget on a mid-range
   phone (Chrome remote profile, 4× CPU throttle): adding all five panes costs ≤ 10 % more
   frame time, ≤ 30 MB more JS heap, ≤ 15 requests on first load. Phase 1 measures the

@@ -45,6 +45,8 @@ pub struct AppState {
     pub volume: Option<Arc<crate::volume::Recorder>>,
     /// Velo's premium and funding per venue; with open interest only.
     pub perp_metrics: Option<Arc<crate::perp_metrics::Recorder>>,
+    /// Spot and perpetual taker delta per minute, from the flow minutes.
+    pub cvd: Option<Arc<crate::cvd::Recorder>>,
     /// Recorded metrics kept for good in files.
     pub archive: Arc<crate::archive::Archive>,
     pub long_short: Option<Arc<crate::long_short::Recorder>>,
@@ -52,6 +54,8 @@ pub struct AppState {
     pub flow: Option<Arc<flow::Flow>>,
     /// Absent when no Telegram bot token was given.
     pub telegram: Option<Arc<telegram::Telegram>>,
+    /// The opt-in identity supplied by the Pocket ID reverse proxy.
+    pub pocket_id: Option<Arc<crate::pocket_id::Proxy>>,
     /// Absent unless all four Discord keys were given.
     pub discord: Option<Arc<discord::Discord>>,
     /// Absent only when its key could not be read or made.
@@ -207,6 +211,7 @@ pub fn router(state: AppState, data_dir: PathBuf, web_dir: Option<PathBuf>) -> R
         .route("/account", get(account::status))
         .route("/account/signin", axum::routing::post(account::sign_in))
         .route("/account/local", axum::routing::post(crate::local::sign_in))
+        .route("/account/pocket-id", axum::routing::post(crate::pocket_id::sign_in))
         .route("/account/signin/{code}", get(account::collected))
         .route("/account/session", delete(account::sign_out).post(account::adopt))
         .route("/account/sessions", delete(account::sign_out_everywhere))
@@ -240,6 +245,9 @@ pub fn router(state: AppState, data_dir: PathBuf, web_dir: Option<PathBuf>) -> R
         .route("/screener", get(crate::screener::rows))
         .route("/funding", get(crate::funding::candles))
         .route("/volume", get(crate::volume::candles))
+        .route("/cvd", get(crate::cvd::candles))
+        .route("/dvol", get(crate::vol_index::candles))
+        .route("/basis", get(crate::basis::candles))
         .route("/premium", get(crate::perp_metrics::premium))
         .route("/funding-venues", get(crate::perp_metrics::funding))
         .route("/liquidation-history", get(liquidations::history))

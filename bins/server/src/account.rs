@@ -1,11 +1,8 @@
-//! Accounts: a Telegram user, and the browser id everything of theirs is kept
-//! under. Every row — drawings, layouts, watchlists, alerts — stays keyed by
-//! that id; an account is how a browser that lost it (history cleared, another
-//! device) gets back to it: Sign in with Telegram in Settings, say yes in the
-//! bot's chat, and the browser holds a session of the account (see `session`)
-//! — never the account's id itself, which alone opens nothing.
+//! Accounts keep drawings, layouts, watchlists and alerts under their owner ID.
+//! A browser signs in with one of the account's keys and receives a session (see
+//! `session`). An account's ID alone opens nothing.
 //!
-//! The browser mints a one-use code and opens the bot with it. The bot asks the
+//! For Telegram, the browser mints a one-use code and opens the bot with it. The bot asks the
 //! Telegram user who opened the link to confirm — a link someone else sent must
 //! not sign their browser in as you — and on yes the code holds the account's
 //! id until the browser that minted it collects it, once. A user's first sign-in
@@ -87,7 +84,7 @@ pub async fn confirm(pool: &deadpool_postgres::Pool, code: &str, user: i64, chat
         let held: Option<String> = tx.query_opt("SELECT owner FROM account WHERE provider = 'telegram' AND subject = $1", &[&subject]).await?.map(|r| r.get(0));
         let outcome = match held {
             Some(other) if other != asker => {
-                let offer = offer(&tx, session_hash.as_deref().unwrap_or_default(), &asker, &other).await?;
+                let offer = offer(&tx, session_hash.as_deref().unwrap_or_default(), &asker, &other, "telegram").await?;
                 json!({ "state": "elsewhere", "offer": offer })
             }
             held => {
@@ -135,13 +132,13 @@ pub async fn confirm(pool: &deadpool_postgres::Pool, code: &str, user: i64, chat
 /// An offer to join the account a session is signed in to with another one,
 /// whose key the same person just proved: good for fifteen minutes, for that
 /// session alone.
-pub async fn offer(client: &impl deadpool_postgres::GenericClient, session_hash: &str, this_owner: &str, other_owner: &str) -> anyhow::Result<String> {
+pub async fn offer(client: &impl deadpool_postgres::GenericClient, session_hash: &str, this_owner: &str, other_owner: &str, provider: &str) -> anyhow::Result<String> {
     let token = format!("{}{}", telegram::fresh_code(), telegram::fresh_code());
     client.execute("DELETE FROM account_merge_offer WHERE created_at < $1", &[&(now_ms() - OFFER_GOOD_FOR)]).await?;
     client
         .execute(
-            "INSERT INTO account_merge_offer (token, session_hash, this_owner, other_owner, created_at) VALUES ($1, $2, $3, $4, $5)",
-            &[&token, &session_hash, &this_owner, &other_owner, &now_ms()],
+            "INSERT INTO account_merge_offer (token, session_hash, this_owner, other_owner, created_at, provider) VALUES ($1, $2, $3, $4, $5, $6)",
+            &[&token, &session_hash, &this_owner, &other_owner, &now_ms(), &provider],
         )
         .await?;
     Ok(token)
@@ -190,7 +187,7 @@ async fn collect(pool: &deadpool_postgres::Pool, code: &str, asker: &str) -> Api
 
 /// `GET /api/account`: whether signing in is on offer here, and the account
 /// this browser's id belongs to, if any.
-pub async fn status(State(state): State<AppState>, headers: HeaderMap) -> ApiResult<Json<Value>> {
+pub async fn status(State(state): State<AppState>, headers: HeaderMap) -> ApiResult<Response> {
     let owner = owner(&headers)?;
     let client = state.pool.get().await?;
     let keys = client.query("SELECT provider, name, since FROM account WHERE owner = $1 ORDER BY since", &[&owner]).await?;
@@ -207,10 +204,12 @@ pub async fn status(State(state): State<AppState>, headers: HeaderMap) -> ApiRes
         && username.as_deref().is_some_and(|u| {
             keys.iter().any(|k| k.get::<_, String>(0) == "telegram" && k.get::<_, Option<String>>(1).is_some_and(|t| crate::username::as_telegram(u, &t)))
         });
-    Ok(Json(json!({
-        "telegram": state.telegram.is_some(),
+    let pocket_id = crate::pocket_id::available(state.pocket_id.as_deref(), &client, &headers).await?;
+    Ok(([(axum::http::header::CACHE_CONTROL, "no-store")], Json(json!({
+        "telegram": telegram::account_login(state.telegram.as_deref()),
         "bot": state.telegram.as_ref().and_then(|t| t.bot()),
         "discord": state.discord.is_some(),
+        "pocketId": pocket_id,
         // Local mode: the server's own account, and whether other devices need its password.
         "local": state.local.as_ref().map(|l| json!({ "password": l.has_password() })),
         // Every exchange of the order system is the admin's alone for now; the page offers the others Bitget alone.
@@ -227,7 +226,7 @@ pub async fn status(State(state): State<AppState>, headers: HeaderMap) -> ApiRes
             "via": via,
             "keys": keys.iter().map(|k| json!({ "provider": k.get::<_, String>(0), "name": k.get::<_, Option<String>>(1), "since": k.get::<_, i64>(2) })).collect::<Vec<_>>(),
         })),
-    })))
+    }))).into_response())
 }
 
 /// The name a browser's trading keys are kept under for an account: the same
@@ -270,6 +269,9 @@ pub async fn trade_key(State(state): State<AppState>, headers: HeaderMap) -> Api
 pub async fn sign_in(State(state): State<AppState>, headers: HeaderMap, body: Option<Json<Value>>) -> ApiResult<Json<Value>> {
     let owner = owner(&headers)?;
     let telegram = state.telegram.as_ref().ok_or_else(|| ApiError(axum::http::StatusCode::SERVICE_UNAVAILABLE, "this server has no Telegram bot set up".into()))?;
+    if !telegram::account_login(Some(telegram)) {
+        return Err(ApiError::forbidden("Telegram is enabled for notifications only"));
+    }
     let bot = telegram.bot().ok_or_else(|| ApiError(axum::http::StatusCode::SERVICE_UNAVAILABLE, "the bot has not answered yet — try again in a moment".into()))?;
     let body = body.map_or(Value::Null, |Json(b)| b);
     let (offset, zone) = telegram::clock(&body);
@@ -286,6 +288,9 @@ pub async fn sign_in(State(state): State<AppState>, headers: HeaderMap, body: Op
 /// the chat, then `done` with a session of the account for this browser —
 /// once — or `gone`.
 pub async fn collected(State(state): State<AppState>, headers: HeaderMap, Path(code): Path<String>) -> ApiResult<Response> {
+    if !telegram::account_login(state.telegram.as_deref()) {
+        return Err(ApiError::forbidden("Telegram sign-in is disabled"));
+    }
     let owner = owner(&headers)?;
     Ok(Json(match collect(&state.pool, &code, &owner).await? {
         Collected::Waiting => json!({ "state": "waiting" }),
@@ -363,19 +368,19 @@ async fn holdings(client: &deadpool_postgres::Object, owner: &str) -> anyhow::Re
 }
 
 /// An offer this browser's session may act on, or a refusal.
-async fn offered(client: &deadpool_postgres::Object, headers: &HeaderMap, token: &str) -> ApiResult<(String, String)> {
+async fn offered(client: &deadpool_postgres::Object, headers: &HeaderMap, token: &str) -> ApiResult<(String, String, String)> {
     let key = session_hash(headers).ok_or_else(|| ApiError::forbidden("sign in first"))?;
     let row = client
-        .query_opt("SELECT this_owner, other_owner FROM account_merge_offer WHERE token = $1 AND session_hash = $2 AND created_at > $3", &[&token, &key, &(now_ms() - OFFER_GOOD_FOR)])
+        .query_opt("SELECT this_owner, other_owner, provider FROM account_merge_offer WHERE token = $1 AND session_hash = $2 AND created_at > $3 AND provider IS NOT NULL", &[&token, &key, &(now_ms() - OFFER_GOOD_FOR)])
         .await?
         .ok_or_else(|| ApiError(axum::http::StatusCode::GONE, "this offer has expired: link again to be asked again".into()))?;
-    Ok((row.get(0), row.get(1)))
+    Ok((row.get(0), row.get(1), row.get(2)))
 }
 
 /// `GET /api/account/merge/{offer}`: the two accounts, side by side.
 pub async fn merge_offer(State(state): State<AppState>, headers: HeaderMap, Path(token): Path<String>) -> ApiResult<Json<Value>> {
     let client = state.pool.get().await?;
-    let (this, other) = offered(&client, &headers, &token).await?;
+    let (this, other, _) = offered(&client, &headers, &token).await?;
     Ok(Json(json!({ "this": holdings(&client, &this).await?, "other": holdings(&client, &other).await? })))
 }
 
@@ -386,7 +391,12 @@ pub async fn merge_offer(State(state): State<AppState>, headers: HeaderMap, Path
 /// it is signed out. Keeping the other one signs this browser in to it.
 pub async fn merge(State(state): State<AppState>, headers: HeaderMap, Path(token): Path<String>, Json(body): Json<Value>) -> ApiResult<Response> {
     let mut client = state.pool.get().await?;
-    let (this, other) = offered(&client, &headers, &token).await?;
+    let (this, other, via) = offered(&client, &headers, &token).await?;
+    match via.as_str() {
+        "telegram" if !telegram::account_login(state.telegram.as_deref()) => return Err(ApiError::forbidden("Telegram sign-in is disabled")),
+        "pocket-id" if state.pocket_id.is_none() => return Err(ApiError::forbidden("Pocket ID sign-in is disabled")),
+        _ => {}
+    }
     let (keep, drop) = match body["keep"].as_str() {
         Some("this") => (this.clone(), other.clone()),
         Some("other") => (other.clone(), this.clone()),
@@ -425,8 +435,7 @@ pub async fn merge(State(state): State<AppState>, headers: HeaderMap, Path(token
     // This browser was signed in to the one not kept: it gets a session of the kept one.
     if keep == other {
         let agent = headers.get(axum::http::header::USER_AGENT).and_then(|v| v.to_str().ok());
-        let via = body["via"].as_str().filter(|v| ["telegram", "discord"].contains(v)).unwrap_or("telegram");
-        let session = state.sessions.open(&keep, via, None, agent).await.map_err(|e| {
+        let session = state.sessions.open(&keep, &via, None, agent).await.map_err(|e| {
             tracing::error!(error = %e, "opening a session after joining");
             ApiError(axum::http::StatusCode::SERVICE_UNAVAILABLE, "joined: sign in again to open it here".into())
         })?;
@@ -444,12 +453,23 @@ pub async fn unlink(State(state): State<AppState>, headers: HeaderMap, Path(prov
     if provider == "local" {
         return Err(ApiError::bad_request("the server's own way in cannot be unlinked"));
     }
-    let client = state.pool.get().await?;
-    let keys: i64 = client.query_one("SELECT count(*) FROM account WHERE owner = $1", &[&owner]).await?.get(0);
-    if keys <= 1 {
+    let mut client = state.pool.get().await?;
+    let tx = client.transaction().await?;
+    // Lock the keys together so parallel removal requests cannot both leave the account without a login.
+    let keys = tx.query("SELECT provider FROM account WHERE owner = $1 ORDER BY provider, subject FOR UPDATE", &[&owner]).await?;
+    if !keys.iter().any(|key| {
+        let kept: &str = key.get(0);
+        kept != provider && match kept {
+            "telegram" => telegram::account_login(state.telegram.as_deref()),
+            "discord" => state.discord.is_some(),
+            "pocket-id" => state.pocket_id.is_some(),
+            "local" => state.local.is_some(),
+            _ => false,
+        }
+    }) {
         return Err(ApiError::bad_request("this is the only way into the account: link another before removing it"));
     }
-    let gone = client.query("DELETE FROM account WHERE owner = $1 AND provider = $2 RETURNING subject", &[&owner, &provider]).await?;
+    let gone = tx.query("DELETE FROM account WHERE owner = $1 AND provider = $2 RETURNING subject", &[&owner, &provider]).await?;
     if gone.is_empty() {
         return Err(ApiError::bad_request(format!("{provider} is not linked to this account")));
     }
@@ -457,12 +477,13 @@ pub async fn unlink(State(state): State<AppState>, headers: HeaderMap, Path(prov
         for row in &gone {
             let Ok(id) = row.get::<_, String>(0).parse::<i64>() else { continue };
             match provider.as_str() {
-                "telegram" => client.execute("DELETE FROM telegram_chat WHERE owner = $1 AND chat_id = $2", &[&owner, &id]).await?,
-                "discord" => client.execute("DELETE FROM discord_user WHERE owner = $1 AND user_id = $2", &[&owner, &id]).await?,
+                "telegram" => tx.execute("DELETE FROM telegram_chat WHERE owner = $1 AND chat_id = $2", &[&owner, &id]).await?,
+                "discord" => tx.execute("DELETE FROM discord_user WHERE owner = $1 AND user_id = $2", &[&owner, &id]).await?,
                 _ => 0,
             };
         }
     }
+    tx.commit().await?;
     let ended = state.sessions.close_via(&owner, &provider).await.map_err(|e| {
         tracing::error!(error = %e, "closing an unlinked key's sessions");
         ApiError(axum::http::StatusCode::SERVICE_UNAVAILABLE, "unlinked, but its browsers could not all be signed out: sign out everywhere".into())
@@ -470,7 +491,11 @@ pub async fn unlink(State(state): State<AppState>, headers: HeaderMap, Path(prov
     tracing::info!(owner = crate::api::short_owner(&owner), %provider, ended, "key unlinked");
     if let Some(notify) = &state.notify {
         let now = now_ms();
-        let name = if provider == "discord" { "Discord" } else { "Telegram" };
+        let name = match provider.as_str() {
+            "discord" => "Discord",
+            "pocket-id" => "Pocket ID",
+            _ => "Telegram",
+        };
         notify.send_to_owner(&owner, |offset| format!("{name} was unlinked from your Tradoor Terminal account — {}.\nNot you? Sign out everywhere in Settings → Account.", telegram::stamp(now, offset))).await;
     }
     Ok(Json(json!({ "unlinked": provider, "signedOut": ended })))

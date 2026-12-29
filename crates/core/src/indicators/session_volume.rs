@@ -164,6 +164,28 @@ pub enum Standing {
 
 /// `closes`: the closed candles' closes since the day began, oldest first; none without any.
 /// A close on an edge counts as inside.
+/// A session's POC that price has not traded at since the session ended: from the session's end
+/// to the bar that first reached it, or `None` while none has.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct NakedPoc {
+    pub price: f64,
+    pub from: i64,
+    pub to: Option<i64>,
+}
+
+/// Each finished session's POC and the first bar after the session whose range holds it.
+pub fn naked_pocs(profiles: &[SessionProfile], bars: &[Candle]) -> Vec<NakedPoc> {
+    profiles
+        .iter()
+        .filter(|p| p.complete)
+        .map(|p| {
+            let price = p.poc_price();
+            let after = &bars[bars.partition_point(|c| c.open_time < p.end)..];
+            NakedPoc { price, from: p.end, to: after.iter().find(|c| c.low <= price && price <= c.high).map(|c| c.open_time) }
+        })
+        .collect()
+}
+
 pub fn standing(closes: &[f64], val: f64, vah: f64) -> Option<Standing> {
     let last = *closes.last()?;
     Some(if last > vah {
@@ -181,6 +203,24 @@ pub fn standing(closes: &[f64], val: f64, vah: f64) -> Option<Standing> {
 mod tests {
     use super::*;
     use crate::time::utc;
+
+    fn profile(start: i64, end: i64, poc_price: f64) -> SessionProfile {
+        SessionProfile { start, end, low: poc_price - 0.5, step: 1.0, buy: vec![1.0], sell: vec![0.0], poc: 0, area: (0, 0), complete: true }
+    }
+
+    #[test]
+    fn naked_poc_runs_until_touched() {
+        const H: i64 = 3_600_000;
+        let bar = |t: i64, low: f64, high: f64| Candle { open_time: t * H, open: low, high, low, close: high, volume: 1.0, quote_volume: None, taker_buy: None };
+        // Three sessions of four bars: the first's POC (100) is never revisited, the second's (110) is traded through on the third session's second bar.
+        let bars: Vec<Candle> = (0..12).map(|i| match i { 9 => bar(i, 108.0, 112.0), _ if i < 4 => bar(i, 99.0, 101.0), _ if i < 8 => bar(i, 109.0, 111.0), _ => bar(i, 113.0, 115.0) }).collect();
+        let profiles = [profile(0, 4 * H, 100.0), profile(4 * H, 8 * H, 110.0), SessionProfile { complete: false, ..profile(8 * H, 12 * H, 114.0) }];
+        let got = naked_pocs(&profiles, &bars);
+        assert_eq!(got, vec![NakedPoc { price: 100.0, from: 4 * H, to: None }, NakedPoc { price: 110.0, from: 8 * H, to: Some(9 * H) }], "the running session has no POC to leave yet");
+        // Touched by the high exactly, it ends there too.
+        let touched = naked_pocs(&profiles[..1], &[bar(4, 98.0, 100.0)]);
+        assert_eq!(touched[0].to, Some(4 * H));
+    }
 
     fn minute(time: i64, low: f64, high: f64, volume: f64, buy: f64) -> Candle {
         Candle { open_time: time, open: low, high, low, close: high, volume, quote_volume: None, taker_buy: Some(buy) }

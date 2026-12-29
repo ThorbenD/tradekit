@@ -467,7 +467,7 @@ impl Recorder {
     /// every coin's minutes of the days not yet filed (the ones the server was away
     /// for among them) into the table, so today's chart is whole and no such day is
     /// filed with a hole; then, once per level, the hours and minutes before into the files.
-    async fn fill(self: Arc<Self>, holding: archive::Holding) {
+    async fn fill(self: Arc<Self>, holding: archive::Holding<'_>) {
         let coins: Vec<Coin> = self.coins.iter().filter_map(|c| Coin::parse(c)).collect();
         // A coin some exchange broke off is caught up again a little later, then let go.
         let mut left = coins.clone();

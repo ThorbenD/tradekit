@@ -1,6 +1,7 @@
 /// <reference lib="deno.ns" />
 import { assertEquals } from 'jsr:@std/assert@1';
-import { coinOf, merge, oiVenues, OI_ALL, OI_EXPLICIT, stepFor } from './open-interest.ts';
+import { coinOf, oiVenues, OI_ALL, OI_EXPLICIT } from './open-interest.ts';
+import { OpenInterestFeed, stepFor } from './served.ts';
 
 Deno.test('the study, its venues, the coin and the step', () => {
   assertEquals(oiVenues('ema:50,oi:5:1:0'), 5);
@@ -12,8 +13,43 @@ Deno.test('the study, its venues, the coin and the step', () => {
   assertEquals([stepFor(60_000), stepFor(900_000), stepFor(14_400_000), stepFor(86_400_000)], [60_000, 900_000, 3_600_000, 86_400_000]);
 });
 
-Deno.test('a top-up replaces the steps from its first on', () => {
-  const r = (time: number[]) => ({ time, open: time, high: time, low: time, close: time });
-  assertEquals(merge(r([1, 2, 3]), r([3, 4])).time, [1, 2, 3, 4]);
-  assertEquals(merge(r([1, 2]), r([])).time, [1, 2]);
+Deno.test('open interest asks once while the chart’s history comes in and recalibrates when extended', async () => {
+  const asked: string[] = [];
+  const real = globalThis.fetch;
+  globalThis.fetch = ((input: string | URL | Request) => {
+    const href = String(input);
+    asked.push(href);
+    const q = new URLSearchParams(href.slice(href.indexOf('?')));
+    const step = Number(q.get('step'));
+    const time: number[] = [];
+    for (let t = Math.floor(Number(q.get('from')) / step) * step; t < Number(q.get('to') ?? Date.now()); t += step) time.push(t);
+    return Promise.resolve(new Response(JSON.stringify({ time, open: time, high: time, low: time, close: time })));
+  }) as typeof fetch;
+  let held: number[] = [];
+  const feed = new OpenInterestFeed(([time]) => (held = [...time]));
+  const Q = 900_000;
+  const settle = () => new Promise((r) => setTimeout(r, 0));
+  try {
+    const last = Math.floor(Date.now() / Q) * Q;
+    const reach = last - 5_999 * Q;
+    // The chart's first bar moving back as its history comes in, the reach it loads to known from the start.
+    for (const first of [last - 599 * Q, last - 2_099 * Q, last - 5_999 * Q]) {
+      feed.follow('BTC', Q, Math.min(first, reach), 255);
+      await settle();
+    }
+    assertEquals(asked.length, 1, 'one request on load');
+    feed.follow('BTC', Q, reach - 1_000 * Q, 255);
+    await settle();
+    const q = new URLSearchParams(asked[1]!.split('?')[1]);
+    assertEquals([asked.length, q.get('from'), q.get('to')], [2, String(reach - 1_000 * Q), null]);
+    assertEquals([held.length, held[0], held[1]! - held[0]!], [7_000, reach - 1_000 * Q, Q]);
+  } finally {
+    feed.stop();
+    globalThis.fetch = real;
+  }
+});
+
+Deno.test('a hidden open interest study fetches nothing: its venues read as none', () => {
+  assertEquals(oiVenues('rsi:14,oi:33023', new Set(['oi:33023'])), null);
+  assertEquals(oiVenues('oi:33023', new Set(['ribbon'])), 255);
 });

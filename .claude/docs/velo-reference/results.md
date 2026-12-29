@@ -201,3 +201,29 @@ Only the last two fit both readings. Hyperliquid's +0.00125 %/h is what moves tr
 - Bybit stays one-sided, and funding stays weighted by one-sided OI with Hyperliquid in (spec §5.6c).
 - Velo's lower funding and higher OI are known deviations, not defects.
 - OI, with Bybit's two sides put back for the comparison, is within 0.1 % of Velo.
+
+## Client cost on a phone (Task 1.4, spec §5.7a) — measured 2026-12-28
+
+Setup:
+- Build: `ThorbenD/market-boards` e4ce912, wasm built with rustc 1.95, production build (`vite build`, `vite preview`).
+- Server: local `tradoor-server --release` from the same commit, its own Postgres, coins BTC only. It had been running about 30 min.
+  - Open interest held its full history (29 days).
+  - Volume, premium and funding per venue held minutes since 00:00 UTC only: 66 of the chart's 15m steps. Their hourly history was backfilled.
+  - So the served answers are smaller than on a server with 16 days of minutes; the request count does not change with depth.
+- Browser: headless Chromium 1260, phone 390×844 at 3×, touch, mobile UA, 4× CPU throttle via CDP.
+- Every chart BTCUSDT 15m, without the panes and with the five Velo panes: `oi` VELO8, `velovolume`, `velofunding`, `velopremium`, `veloliquidations`.
+- Per run: reload, count every request for 25 s, then 10 s of frames, then the page's JS heap after a forced GC. Three runs each, alternated; the runs agreed within 0.02 ms and 0.1 MB.
+- Local preview, not the Pi.
+
+| | Without panes | With the five panes | Change | Budget §5.7a |
+|---|---|---|---|---|
+| First-load requests | 209 | 217–218 | +8 to +9 | ≤ 15: **met** |
+| of them served history | 0 | 6 (OI, funding, premium, liquidations, volume perps and spot) | +6 | one each: **met** |
+| Frame avg / p95 | 16.63 / 16.8 ms | 16.63 / 16.7–16.8 ms | +0 % | ≤ +10 %: **met** |
+| JS heap (page) | 10.9 MB | 11.1–11.2 MB | +0.3 MB | ≤ +30 MB: **met** |
+
+- The other requests that come with the panes are the frost script wasm and a second `/api/catalog`.
+- `velovolume` keeps the budget: its two served series are two requests, no kline series and no stream of its own. Nothing to ask Thorben.
+- Not measured:
+  - The heap of the engine workers, where the steps are folded. CDP did not reach the dedicated workers from Playwright.
+  - The Pi page. Its API needs a sign-in, and it cannot be throttled from here without changing it.

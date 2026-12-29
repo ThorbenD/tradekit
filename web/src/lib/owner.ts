@@ -3,7 +3,7 @@
  * random bits made on first use and kept, sent with every request, so its
  * drawings and layouts are its alone — another browser, or a private window,
  * starts empty; knowing the id is what makes them its, and pasting it in
- * Settings carries them by hand. Signed in with Telegram: a session of the
+ * Settings carries them by hand. Signed in: a session of the
  * account instead, a token of this browser's own that signing out ends. An
  * account's id alone opens nothing (bins/server session).
  *

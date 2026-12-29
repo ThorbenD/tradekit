@@ -10,7 +10,7 @@
  * with indicators and drawings as anywhere and the run's closed trades marked
  * on it; the ticket beside it; the positions and the run's statistics under
  * it. The DOM, closed at first, opens beside the chart and trades too.
- * Kept for an account: until the browser signs in with Telegram, it shows how.
+ * Kept for an account: until the browser signs in, it shows how.
  */
 import { createEffect, createMemo, createRoot, createSignal, For, onCleanup, onMount, Show } from 'solid-js';
 import { lazy } from '../lib/lazy';
@@ -388,7 +388,7 @@ export function Training(props: { chart: typeof ChartPanel }) {
           fallback={
             <div class="jr-body">
               <div class="jr-gate">
-                <h2>{tl('Sign in with Telegram to train')}</h2>
+                <h2>{tl('Sign in to train')}</h2>
                 <p class="muted">
                   {tl("Training trades any of Binance's USDT perpetuals at their live prices, with 100,000 USDT to start and up to 100x, on tradoor's own order system: market, limit and stop orders, TWAP, chase and scale, a take profit and stop loss, liquidation, fees and funding as Binance has them. Every trade is kept with your account, to look back on.")}
                 </p>

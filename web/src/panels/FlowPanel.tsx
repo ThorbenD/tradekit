@@ -117,7 +117,7 @@ export function FlowPanel(props: { panel: FlowPanelState }) {
   /** The `+`: the box to name a coin, or what stands in the way of one. */
   const add = () => {
     if (!state()?.signedIn) {
-      toast({ tone: 'info', title: 'Sign in to follow more coins', body: 'BTC and ETH are here for everyone. Sign in with Telegram in Settings to follow up to seven coins of your own.', action: () => setOverlay({ kind: 'settings' }) });
+      toast({ tone: 'info', title: 'Sign in to follow more coins', body: 'BTC and ETH are here for everyone. Sign in under Settings → Account to follow up to seven coins of your own.', action: () => setOverlay({ kind: 'settings' }) });
       return;
     }
     if (mine() >= room()) {
@@ -308,7 +308,7 @@ export function FlowPanel(props: { panel: FlowPanelState }) {
             fallback={
               <button
                 class="iconbtn"
-                data-tip={state()?.signedIn ? tlf('Follow another coin\'s flow · {0} of {1}', mine(), room()) : 'Follow another coin: sign in with Telegram first'}
+                data-tip={state()?.signedIn ? tlf('Follow another coin\'s flow · {0} of {1}', mine(), room()) : 'Sign in to follow another coin'}
                 onClick={add}
               >
                 <Icon name="plus" size={13} />

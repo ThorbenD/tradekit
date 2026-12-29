@@ -413,7 +413,7 @@ export function AlertsPanel(props: { panel: AlertsPanelState }) {
               <input placeholder={tl('Optional')} maxLength={280} value={f().message} onInput={(e) => setForm({ ...f(), message: e.currentTarget.value })} />
             </label>
             <Show when={f().id === null && !alertState.account}>
-              <div class="rl-note rl-page">{tl('Alerts are kept for an account: sign in with Telegram or Discord to make one.')}</div>
+              <div class="rl-note rl-page">{tl('Sign in to your Tradoor account to keep alerts.')}</div>
               <AccountCard onSignedIn={() => void loadAlerts()} />
             </Show>
             <div class="al-form-actions">

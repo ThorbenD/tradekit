@@ -10,7 +10,7 @@ import { listing } from '../lib/catalog-wire';
 import { parseMarket, ratioLegs } from '../lib/markets';
 import { nativeOf } from '../lib/native';
 import { resolveOther } from '../lib/other-markets';
-import { isServed, serve, servedCoin, type Served } from './served';
+import { readServed, Served, servedCoin } from './served';
 import { emptyCols, openSeries, type CandleSeries, type Cols, type Series } from './history';
 import { lacksUtcOf, marketInterval } from './intervals';
 import type { OtherBars } from './formula';
@@ -75,14 +75,14 @@ export class OtherMarkets {
     }
   }
 
-  /** Every market held, its bars at `time`: six columns each, NaN where it had no bar. */
-  columns(time: Float64Array): OtherBars {
+  /** Every market held, its bars at `time`: six columns each, NaN where it had no bar. What the server records is asked back to `reach` (see Served). */
+  columns(time: Float64Array, reach = Infinity, until = Infinity): OtherBars {
     const n = time.length;
     const cols = new Float64Array(this.held.size * 6 * n).fill(Number.NaN);
     let at = 0;
     for (const h of this.held.values()) {
       if (h.served !== undefined) {
-        h.served?.columns(time, cols, at);
+        h.served?.columns(time, cols, at, reach, until);
         at += 6 * n;
         continue;
       }
@@ -108,18 +108,20 @@ export class OtherMarkets {
   }
 
   private async load(name: string, h: Held): Promise<void> {
+    const products = (await listing()).products;
     // What the server records, in place of a market: see served.ts.
-    if (isServed(name)) {
+    if (this.held.get(name) !== h) return;
+    const read = readServed(name);
+    if (read) {
       const own = parseMarket(ratioLegs(this.chart)?.[0] ?? this.chart);
-      const base = (await listing()).products.find((p) => p.market === `${own?.venue}:${own?.symbol}`)?.base;
-      const served = serve(name, own ? servedCoin(base, own.symbol) : null, () => this.host.due());
-      if (this.held.get(name) !== h) return served?.stop();
+      const coin = read.coin ?? (own ? servedCoin(products.find((p) => p.market === `${own.venue}:${own.symbol}`)?.base, own.symbol) : null);
+      const served = coin ? new Served(read.kind, coin, () => this.host.due(), read.venues, read.agg) : null;
       h.served = served;
       if (served) h.off.push(() => served.stop());
       this.host.due();
       return;
     }
-    const market = resolveOther(name, this.chart, (await listing()).products);
+    const market = resolveOther(name, this.chart, products);
     const ref = market && parseMarket(market);
     if (!ref) return;
     const host = this.host;

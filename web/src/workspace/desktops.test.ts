@@ -114,3 +114,48 @@ Deno.test('two tabs on one desktop: the layout follows, each keeps its own marke
   assertEquals(seen.panels[chart!]!.market, a.doc.panels[chart!]!.market);
   assertEquals(seen.links.green.market, a.doc.links.green.market);
 });
+
+Deno.test('a desktop whose stored entry holds no layout never opens as the first one under its name', () => {
+  const base = stored(defaultWorkspace());
+  const board = addDesktop(base, freshLayout(), 10)!;
+  const broken = structuredClone(base);
+  const entry = broken.desktops.find((d) => d.id === board)!;
+  delete entry.root;
+  delete entry.panels;
+  delete entry.theme;
+  const opened = unpack(broken, board);
+  assertEquals(opened.active, broken.desktops[0]!.id, 'the first desktop opens, under its own name');
+});
+
+Deno.test('a desktop neither copy holds a layout of is left out of the merge, not given the first one’s', () => {
+  const base = stored(defaultWorkspace());
+  const board = addDesktop(base, freshLayout(), 10)!;
+  const bare = (doc: WorkspaceDoc) => {
+    const copy = structuredClone(doc);
+    const entry = copy.desktops.find((d) => d.id === board)!;
+    delete entry.root;
+    delete entry.panels;
+    delete entry.theme;
+    return copy;
+  };
+  for (const m of [merge(bare(base), bare(base)), merge3(bare(base), bare(base), base)]) {
+    assertEquals(m.desktops.map((d) => d.id), base.desktops.map((d) => d.id).filter((id) => id !== board), 'only those with a layout');
+  }
+});
+
+Deno.test('a newer copy of a desktop holding no layout does not lose the older copy that holds one', () => {
+  const base = stored(defaultWorkspace());
+  const board = addDesktop(base, freshLayout(), 10)!;
+  const good = structuredClone(base);
+  const broken = structuredClone(base);
+  const entry = broken.desktops.find((d) => d.id === board)!;
+  delete entry.root;
+  delete entry.panels;
+  delete entry.theme;
+  entry.savedAt += 1000;
+  broken.savedAt = broken.desktopsAt = base.savedAt + 1000;
+  const layout = good.desktops.find((d) => d.id === board)!.root;
+  for (const m of [merge(good, broken), merge(broken, good), merge3(broken, good, null), merge3(good, broken, base)]) {
+    assertEquals(m.desktops.find((d) => d.id === board)?.root, layout, 'the copy with a layout stands');
+  }
+});

@@ -66,6 +66,10 @@ fn source(name: &str) -> &'static str {
         "supertrend" => include_str!("../sources/supertrend.frost"),
         "swingmap" => include_str!("../sources/swingmap.frost"),
         "keylevels" => include_str!("../sources/keylevels.frost"),
+        "htflevels" => include_str!("../sources/htflevels.frost"),
+        "marketstate" => include_str!("../sources/marketstate.frost"),
+        "cvdsplit" => include_str!("../sources/cvdsplit.frost"),
+        "volbasis" => include_str!("../sources/volbasis.frost"),
         "ribbon" => include_str!("../sources/ribbon.frost"),
         "ema200" => include_str!("../sources/ema200.frost"),
         "volume" => include_str!("../sources/volume.frost"),
@@ -880,6 +884,85 @@ fn velo_volume_draws_perp_and_spot_as_two_series() {
     assert_eq!(coins.title.as_deref(), Some("Velo · Aggregated Volume · Coin"));
 }
 
+const CVD_PERPS: &str = "cvd@,binance-usdt,bybit-usdt,okx-usdt,deribit-usd,hyperliquid-usd";
+const CVD_SPOTS: &str = "cvd@,binance-spot,coinbase-spot,bybit-spot,okx-spot";
+
+#[test]
+fn cvdsplit_wants_two_served_names() {
+    let k = columns(&shaped(&[100.0; 48]));
+    let bare = Bars { time: &k.time, open: &k.open, high: &k.high, low: &k.low, close: &k.close, volume: &k.volume, buy: &[], others: &[] };
+    let out = run(source("cvdsplit"), &[], &bare, 2).unwrap();
+    assert_eq!(out.wanted, [CVD_PERPS, CVD_SPOTS]);
+    assert_eq!(check(source("cvdsplit")).unwrap().scales, [(1, 1)], "spot on the left, perpetuals on the right");
+}
+
+#[test]
+fn volbasis_wants_dvol_and_front_basis() {
+    let k = columns(&shaped(&[100.0; 8]));
+    let bars = Bars { time: &k.time, open: &k.open, high: &k.high, low: &k.low, close: &k.close, volume: &k.volume, buy: &[], others: &[] };
+    let src = source("volbasis");
+    let out = run(src, &[], &bars, 2).unwrap();
+    assert_eq!(out.wanted, ["dvol", "basis~front"]);
+    assert_eq!(check(src).unwrap().scales, [(0, 1)], "DVOL is on the left axis");
+    let out = run_given("volbasis", &[], &bars, |name| {
+        let value = if name == "dvol" { 64.0 } else { -5.0 };
+        let mut close = vec![value; 8];
+        close[1] = f64::NAN;
+        std::array::from_fn(|_| close.clone())
+    });
+    assert_eq!(line(&out, "DVOL")[0], 64.0);
+    assert_eq!(line(&out, "Basis % p.a.")[0], -5.0);
+    assert!(line(&out, "DVOL")[1].is_nan() && line(&out, "Basis % p.a.")[1].is_nan());
+}
+
+#[test]
+fn volbasis_marks_historical_single_venue_samples_in_its_legend_and_colors() {
+    let k = columns(&shaped(&[100.0; 6]));
+    let bars = Bars { time: &k.time, open: &k.open, high: &k.high, low: &k.low, close: &k.close, volume: &k.volume, buy: &[], others: &[] };
+    let out = run_given("volbasis", &[], &bars, |_| {
+        let mut cols = std::array::from_fn(|_| vec![5.0; 6]);
+        cols[2] = vec![1.0, 2.0, 0.0, 1.0, 2.0, 0.0];
+        cols[3][3..].fill(-5.0);
+        cols
+    });
+    let basis = out.plots.iter().find(|p| p.title == "Basis % p.a.").unwrap();
+    let colors = basis.colors.as_ref().unwrap();
+    assert!(out.title.as_deref().is_some_and(|s| s.contains("Historisch · Einzelbörse")));
+    assert_eq!(colors[0], colors[1]);
+    assert_eq!(colors[3], colors[4]);
+    assert!((colors[0] & 255) < (colors[2] & 255));
+    assert!((colors[3] & 255) < (colors[5] & 255));
+}
+
+#[test]
+fn bars_before_recording_are_na_not_zero() {
+    // 48 hourly bars from a UTC midnight: the server's record begins at bar 10, a delta of 1 a bar on the perps, -2 on spot.
+    let c = shaped(&[100.0; 48]);
+    let k = columns(&c);
+    let bare = Bars { time: &k.time, open: &k.open, high: &k.high, low: &k.low, close: &k.close, volume: &k.volume, buy: &[], others: &[] };
+    let given = |m: &str| {
+        let v: Vec<f64> = (0..48).map(|i| if i < 10 { f64::NAN } else if m.contains("spot") { -2.0 } else { 1.0 }).collect();
+        [v.clone(), v.clone(), v.clone(), v.clone(), v, vec![f64::NAN; 48]]
+    };
+    // Reset None: one sum from the record's start.
+    let mut none = vec![1.0; 9];
+    none.push(0.0);
+    let out = run_given("cvdsplit", &none, &bare, given);
+    let perp = line(&out, "Perp CVD");
+    assert!(perp[..10].iter().all(|v| v.is_nan()), "before the record: no figure, not 0");
+    assert_eq!((perp[10], perp[11], perp[47]), (1.0, 2.0, 38.0));
+    assert_eq!(line(&out, "Spot CVD")[47], -76.0);
+    // Reset per session (UTC day): the second day starts from its own first bar.
+    let mut session = vec![1.0; 9];
+    session.push(1.0);
+    let day = run_given("cvdsplit", &session, &bare, given);
+    let day0 = (c[0].open_time / 86_400_000 + 1) * 86_400_000;
+    let first = c.iter().position(|b| b.open_time >= day0).unwrap();
+    assert_eq!(line(&day, "Perp CVD")[first], 1.0, "a new day starts again");
+    let since = out.labels.iter().find(|l| l.text.starts_with("since ")).expect("the record's start named");
+    assert_eq!((since.x, since.y), (10.0, 1.0), "where the line begins, on its first figure");
+}
+
 #[test]
 fn velo_volume_overlays_its_two_lines_on_two_scales() {
     // As on Velo: perpetuals in yellow on the pane's own right scale, spot in grey on the left.
@@ -1304,4 +1387,264 @@ fn profile_is_the_charts_own_volume_profile() {
     fails("x = profile(100, 0)", 1, "rows is from 1 to 500");
     fails("if close > open {\n  x = profile(100, 24)\n}", 2, "runs on every bar");
     fails("a, b = profile(100, 24)", 1, "three names");
+}
+
+#[test]
+fn htf_levels_carry_the_previous_day_and_week() {
+    let c = candles();
+    let out = run_source("htflevels", &[], &c);
+    const DAY: i64 = 24 * HOUR;
+    // The UTC day and the Monday-to-Sunday week each bar falls in (1970-01-01 was a Thursday).
+    let day = |t: i64| t.div_euclid(DAY);
+    let week = |t: i64| (t + 3 * DAY).div_euclid(7 * DAY);
+    let last = c.last().unwrap().open_time;
+    let range = |of: &dyn Fn(i64) -> i64, key: i64| {
+        let bars: Vec<&Candle> = c.iter().filter(|k| of(k.open_time) == key).collect();
+        (bars.iter().map(|k| k.high).fold(f64::MIN, f64::max), bars.iter().map(|k| k.low).fold(f64::MAX, f64::min), bars[0].open)
+    };
+    let (pdh, pdl, _) = range(&day, day(last) - 1);
+    let (pwh, pwl, _) = range(&week, week(last) - 1);
+    let (_, _, d_open) = range(&day, day(last));
+    let (_, _, w_open) = range(&week, week(last));
+    let at = |tag: &str| out.labels.iter().find(|l| l.text.starts_with(tag)).unwrap_or_else(|| panic!("no {tag}")).y;
+    assert_eq!([at("PDH"), at("PDL"), at("PWH"), at("PWL"), at("DO"), at("WO")], [pdh, pdl, pwh, pwl, d_open, w_open]);
+    for y in [pdh, pdl, pwh, pwl, d_open, w_open] {
+        assert!(out.lines.iter().any(|l| l.y1 == y && l.y2 == y), "a line at {y}");
+    }
+    // Ticked off, a level is not drawn.
+    let none = run_source("htflevels", &[0.0, 1.0, 1.0, 1.0, 1.0], &c);
+    assert!(none.labels.iter().all(|l| !l.text.starts_with("PD")));
+}
+
+/// Hourly bars closing at `close`, each a little either side, from a Monday.
+fn shaped(close: &[f64]) -> Vec<Candle> {
+    let start = 1_798_934_400_000 - 3 * 24 * HOUR;
+    close.iter().enumerate().map(|(i, &c)| Candle { open_time: start + i as i64 * HOUR, open: c, high: c * 1.001, low: c * 0.999, close: c, volume: 100.0, quote_volume: None, taker_buy: None }).collect()
+}
+
+/// The strip's words, row by row, on the Swing board (the chart's own trend) unless `inputs` say otherwise.
+fn state_words(c: &[Candle], inputs: &[f64], others: &[Other]) -> (Vec<String>, Vec<String>) {
+    let k = columns(c);
+    let bars = Bars { time: &k.time, open: &k.open, high: &k.high, low: &k.low, close: &k.close, volume: &k.volume, buy: &[], others };
+    let out = run_frames(source("marketstate"), inputs, &bars, &Frames::NONE, 2).unwrap_or_else(|e| panic!("{e}"));
+    let t = out.table.expect("a table");
+    let row = |r: u8| { let mut cells: Vec<_> = t.cells.iter().filter(|c| c.row == r).collect(); cells.sort_by_key(|c| c.col); cells.iter().map(|c| c.text.clone()).collect::<Vec<_>>() };
+    (row(0), row(1))
+}
+
+const SWING: [f64; 1] = [1.0];
+
+#[test]
+fn vol_rise_flag_after_ten_percent_in_five_days() {
+    let mut daily = shaped(&[100.0; 205]);
+    let start = daily[0].open_time;
+    for (i, candle) in daily.iter_mut().enumerate() {
+        candle.open_time = start + i as i64 * 24 * HOUR;
+    }
+    let regime = |bars: &[Candle], inputs: &[f64], earlier, latest| {
+        let mut dvol = vec![40.0; bars.len()];
+        dvol[bars.len() - 6] = earlier;
+        dvol[bars.len() - 1] = latest;
+        let served = [Other { market: "dvol", open: &dvol, high: &dvol, low: &dvol, close: &dvol, volume: &[], buy: &[] }];
+        state_words(bars, inputs, &served).0[0].clone()
+    };
+    assert!(regime(&daily, &SWING, 50.0, 55.01).ends_with("· Vol ↑"));
+    assert!(!regime(&daily, &SWING, 50.0, 55.0).contains("Vol ↑"));
+    assert!(!regime(&daily, &SWING, 20.4, 22.44).contains("Vol ↑"));
+    assert!(!regime(&daily, &SWING, f64::NAN, 61.0).contains("Vol ↑"));
+    assert!(!regime(&daily, &SWING, 0.0, 61.0).contains("Vol ↑"));
+    assert!(!regime(&daily, &[], 50.0, 61.0).contains("Vol ↑"));
+    daily.pop();
+    daily.last_mut().unwrap().open_time += 24 * HOUR;
+    assert!(!regime(&daily, &SWING, 50.0, 61.0).contains("Vol ↑"));
+}
+
+#[test]
+fn regime_trend_up_needs_the_ema_and_the_supertrend() {
+    let rising: Vec<f64> = (0..400).map(|i| 100.0 + i as f64 * 0.5).collect();
+    assert_eq!(state_words(&shaped(&rising), &SWING, &[]).0[0], "Trend ↑");
+    // Long above the EMA, then a sharp fall the Supertrend follows while the close stays above the EMA.
+    let mut turned = rising.clone();
+    turned.extend((0..30).map(|i| 300.0 - i as f64 * 0.5));
+    let (words, _) = state_words(&shaped(&turned), &SWING, &[]);
+    assert!(words[0].starts_with("Range"), "{words:?}");
+}
+
+#[test]
+fn squeeze_when_bollinger_inside_keltner() {
+    let flat: Vec<f64> = (0..400).map(|i| 100.0 + if i % 2 == 0 { 0.01 } else { -0.01 }).collect();
+    assert!(state_words(&shaped(&flat), &SWING, &[]).0[0].ends_with("· Squeeze"));
+}
+
+#[test]
+fn zone_against_the_prior_value_area() {
+    // A fortnight round 100, then this week's bars well above last week's value area.
+    let mut c: Vec<f64> = (0..14 * 24).map(|i| 100.0 + ((i % 7) as f64 - 3.0) * 0.2).collect();
+    c.extend((0..30).map(|_| 110.0));
+    assert_eq!(state_words(&shaped(&c), &SWING, &[]).0[1], "Above value");
+}
+
+/// The strip's drawn zone lines: each named line's level.
+/// The strip's value-area names and prices; each checked to stand on a line from the current
+/// period's first bar (`start`) to the plot's right edge, and named there.
+fn zone_lines(c: &[Candle], inputs: &[f64], start: f64) -> Vec<(String, f64)> {
+    use tradoor_core::studies::RIGHT_EDGE;
+    let k = columns(c);
+    let bars = Bars { time: &k.time, open: &k.open, high: &k.high, low: &k.low, close: &k.close, volume: &k.volume, buy: &[], others: &[] };
+    let out = run_frames(source("marketstate"), inputs, &bars, &Frames::NONE, 2).unwrap_or_else(|e| panic!("{e}"));
+    let named: Vec<_> = out.labels.iter().filter(|l| l.text.contains("VA·1σ")).collect();
+    let mut got: Vec<(String, f64)> = named.iter().map(|l| (l.text.clone(), l.y)).collect();
+    for l in &named {
+        assert_eq!(l.x, start, "named at the period's start");
+        assert!(out.lines.iter().any(|g| g.y1 == l.y && g.y2 == l.y && (g.x1, g.x2) == (start, RIGHT_EDGE)), "a line from the start to the right edge under {}", l.text);
+    }
+    got.sort_by(|a, b| a.0.cmp(&b.0));
+    got
+}
+
+#[test]
+fn zone_word_and_its_drawn_lines_are_the_same_numbers() {
+    let mut c: Vec<f64> = (0..14 * 24).map(|i| 100.0 + ((i % 7) as f64 - 3.0) * 0.2).collect();
+    c.extend((0..30).map(|_| 100.0));
+    let candles = shaped(&c);
+    // The current week's and day's first bars, by the candles' UTC times (shaped bars are hourly).
+    let day = |t: i64| t.div_euclid(86_400_000);
+    let monday = |t: i64| (day(t) + 3).div_euclid(7);
+    let last = candles.last().unwrap().open_time;
+    let week_start = candles.iter().position(|b| monday(b.open_time) == monday(last)).unwrap() as f64;
+    let day_start = candles.iter().position(|b| day(b.open_time) == day(last)).unwrap() as f64;
+    let lines = zone_lines(&candles, &SWING, week_start);
+    assert_eq!(lines.iter().map(|l| l.0.as_str()).collect::<Vec<_>>(), ["State · pw VA·1σ H", "State · pw VA·1σ L"], "named as the strip's, apart from VWAP Levels' pwVAH");
+    let (high, low) = (lines[0].1, lines[1].1);
+    assert!(high > low);
+    let at = |close: f64| {
+        let mut d = c.clone();
+        *d.last_mut().unwrap() = close;
+        state_words(&shaped(&d), &SWING, &[]).0[1].clone()
+    };
+    assert_eq!(at(high + 0.01), "Above value");
+    assert_eq!(at(high - 0.01), "In value");
+    assert_eq!(at(low - 0.01), "Below value");
+    // The Day board's: the prior day's, its word on the same numbers.
+    let day_lines = zone_lines(&candles, &[0.0], day_start);
+    assert_eq!(day_lines.iter().map(|l| l.0.as_str()).collect::<Vec<_>>(), ["State · pd VA·1σ H", "State · pd VA·1σ L"]);
+    let (dh, dl) = (day_lines[0].1, day_lines[1].1);
+    let on_day = |close: f64| {
+        let mut d = c.clone();
+        *d.last_mut().unwrap() = close;
+        state_words(&shaped(&d), &[0.0], &[]).0[1].clone()
+    };
+    assert_eq!((on_day(dh + 0.01), on_day((dh + dl) / 2.0), on_day(dl - 0.01)), ("Above value".into(), "In value".into(), "Below value".into()));
+}
+
+#[test]
+fn timing_dash_when_the_dot_is_stale() {
+    let rising: Vec<f64> = (0..400).map(|i| 100.0 + i as f64 * 0.5).collect();
+    assert_eq!(state_words(&shaped(&rising), &SWING, &[]).0[2], "—");
+}
+
+#[test]
+fn timing_counts_closed_bars_only() {
+    // A wave: dots come and go; the forming bar's dot is never one, so no length ends on "0 bars".
+    let wave: Vec<f64> = (0..520).map(|i| 100.0 + 10.0 * (i as f64 / 9.0).sin()).collect();
+    let mut seen = 0;
+    for n in 300..520 {
+        let word = state_words(&shaped(&wave[..n]), &SWING, &[]).0[2].clone();
+        assert!(!word.ends_with(" 0 bars"), "{n}: {word}");
+        seen += usize::from(word != "—");
+    }
+    assert!(seen > 0, "the wave makes dots");
+}
+
+const VENUES: &str = ",binance-usdt,bybit-usdt,okx-usdt,deribit-usd,hyperliquid-usd,binance-usd,bybit-usd,okx-usd";
+
+#[test]
+fn driver_unknown_without_served_data_and_leverage_led_when_oi_rises() {
+    let flat: Vec<f64> = (0..400).map(|i| 100.0 + i as f64 * 0.01).collect();
+    let c = shaped(&flat);
+    assert_eq!(state_words(&c, &SWING, &[]).0[3], "—");
+    let oi: Vec<f64> = (0..c.len()).map(|i| 1000.0 * (1.0 + 0.01 * i as f64)).collect();
+    let nan = vec![f64::NAN; c.len()];
+    let name = format!("oi@{VENUES}");
+    let served = [Other { market: &name, open: &oi, high: &oi, low: &oi, close: &oi, volume: &nan, buy: &nan }];
+    let (words, details) = state_words(&c, &SWING, &served);
+    assert!(words[3].starts_with("Leverage-led"), "{words:?}");
+    assert!(details[3].starts_with("OI +"), "{details:?}");
+}
+
+/// The strip's Driver word over a rise, with open interest and spot and perpetual CVD per bar as given.
+fn driver_with(oi_step: f64, perp: f64, spot: f64) -> String {
+    let rising: Vec<f64> = (0..400).map(|i| 100.0 + i as f64 * 0.1).collect();
+    let c = shaped(&rising);
+    let n = c.len();
+    let oi: Vec<f64> = (0..n).map(|i| 1000.0 * (1.0 + oi_step * i as f64)).collect();
+    let (p, sp, nan) = (vec![perp; n], vec![spot; n], vec![f64::NAN; n]);
+    let oi_name = format!("oi@{VENUES}");
+    let served = [
+        Other { market: &oi_name, open: &oi, high: &oi, low: &oi, close: &oi, volume: &nan, buy: &nan },
+        Other { market: CVD_PERPS, open: &nan, high: &nan, low: &p, close: &p, volume: &p, buy: &nan },
+        Other { market: CVD_SPOTS, open: &nan, high: &nan, low: &sp, close: &sp, volume: &sp, buy: &nan },
+    ];
+    state_words(&c, &SWING, &served).0[3].clone()
+}
+
+#[test]
+fn driver_spot_led_when_spot_cvd_leads_with_price() {
+    assert!(driver_with(0.0, 1_000.0, 5_000.0).starts_with("Spot-led"), "spot buying with the rise, more than the perps");
+    assert!(driver_with(0.0, 1_000.0, -5_000.0).starts_with("Mixed"), "spot selling into a rise does not lead it");
+    assert!(driver_with(0.01, 9_000.0, 1_000.0).starts_with("Leverage-led"), "open interest up and the perps ahead");
+    assert!(driver_with(0.01, 1_000.0, 9_000.0).starts_with("Spot-led"), "open interest up, but spot ahead");
+}
+
+#[test]
+fn driver_only_compares_paired_cvd_bars() {
+    let c = shaped(&(0..32).map(|i| 100.0 + f64::from(i)).collect::<Vec<_>>());
+    let mut perp = [f64::NAN; 32];
+    let mut spot = perp;
+    perp[29] = 10.0;
+    spot[29] = 1.0;
+    spot[30] = 100.0;
+    let gaps = [f64::NAN; 32];
+    let oi = [1_000.0; 32];
+    let oi_name = format!("oi@{VENUES}");
+    let served = [
+        Other { market: &oi_name, open: &oi, high: &oi, low: &oi, close: &oi, volume: &gaps, buy: &gaps },
+        Other { market: CVD_PERPS, open: &gaps, high: &gaps, low: &perp, close: &perp, volume: &perp, buy: &gaps },
+        Other { market: CVD_SPOTS, open: &gaps, high: &gaps, low: &spot, close: &spot, volume: &spot, buy: &gaps },
+    ];
+    assert_eq!(state_words(&c, &SWING, &served).0[3], "Mixed");
+}
+
+#[test]
+fn marketstate_wants_only_what_the_boards_panes_read() {
+    let k = columns(&candles());
+    let bars = Bars { time: &k.time, open: &k.open, high: &k.high, low: &k.low, close: &k.close, volume: &k.volume, buy: &[], others: &[] };
+    let wanted = |src: &str, inputs: &[f64]| run_frames(src, inputs, &bars, &Frames::NONE, 2).unwrap().wanted;
+    let mut day = wanted(source("marketstate"), &[]);
+    day.sort();
+    // The Day board's panes: funding 1h close OI-weighted, premium % average; open interest as the pane's own feed shares it.
+    // And spot and perpetual CVD under the CVD Split pane's names.
+    let mut panes = [wanted(source("velofunding"), &[]), wanted(source("velopremium"), &[]), vec![format!("oi@{VENUES}")], wanted(source("cvdsplit"), &[])].concat();
+    panes.sort();
+    assert_eq!(day, panes);
+    // The Swing board's daily chart has no premium pane: none read; funding under the 8 h average pane's name.
+    let mut swing = wanted(source("marketstate"), &SWING);
+    swing.sort();
+    let mut swing_panes = [wanted(source("velofunding"), &[1.0; 10]), vec![format!("oi@{VENUES}")], wanted(source("cvdsplit"), &[])].concat();
+    swing_panes.sort();
+    let mut vol = wanted(source("volbasis"), &[]);
+    vol.retain(|name| name == "dvol");
+    assert_eq!(vol, ["dvol"], "the strip shares the pane's DVOL feed");
+    swing_panes.extend(vol);
+    swing_panes.sort();
+    assert_eq!(swing, swing_panes);
+}
+
+#[test]
+fn marketstate_compiles() {
+    let c = candles();
+    let k = columns(&c);
+    let bars = Bars { time: &k.time, open: &k.open, high: &k.high, low: &k.low, close: &k.close, volume: &k.volume, buy: &[], others: &[] };
+    let out = run_frames(source("marketstate"), &[1.0], &bars, &Frames::NONE, 2).unwrap_or_else(|e| panic!("{e}"));
+    assert!(out.table.is_some());
 }

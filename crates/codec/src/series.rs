@@ -1,4 +1,4 @@
-//! Metric series (TDS1): rows at a fixed step, each a few numeric columns, for
+//! Metric series (TDS1/TDS2): rows at a fixed step, each a few numeric columns, for
 //! the history the server records beside candles — liquidations, the long/short
 //! ratio, open interest, funding. A column's values are integers × 10^-scale; a
 //! row may leave any column out. See docs/format.md for the byte layout.
@@ -7,6 +7,10 @@ use crate::partition::CodecError;
 use crate::varint::{put_u, Reader};
 
 pub const SERIES_MAGIC: &[u8; 4] = b"TDS1";
+const LOSSLESS_MAGIC: &[u8; 4] = b"TDS2";
+/// In TDS2, this scale denotes a column of little-endian IEEE 754 doubles.
+/// The rest of the header, time axis and fixed-point columns are as in TDS1.
+pub const LOSSLESS: u8 = u8::MAX;
 
 /// Rows oldest first; `cols[c][r]` is column c of row r, NaN where left out.
 #[derive(Debug, Clone, PartialEq)]
@@ -55,7 +59,11 @@ impl Series {
             return Err(CodecError::Misaligned(self.step));
         }
         let mut out = Vec::with_capacity(32 + self.len() * (1 + self.cols.len() * 2));
-        out.extend_from_slice(SERIES_MAGIC);
+        out.extend_from_slice(if self.scales.contains(&LOSSLESS) {
+            LOSSLESS_MAGIC
+        } else {
+            SERIES_MAGIC
+        });
         out.extend_from_slice(&(self.step as u32).to_le_bytes());
         out.push(self.scales.len() as u8);
         out.extend_from_slice(&self.scales);
@@ -75,6 +83,12 @@ impl Series {
             }
         }
         for (col, &scale) in self.cols.iter().zip(&self.scales) {
+            if scale == LOSSLESS {
+                for &v in col {
+                    out.extend_from_slice(&v.to_le_bytes());
+                }
+                continue;
+            }
             let p = pow10(scale);
             let mut last = 0i64;
             for &v in col {
@@ -97,16 +111,22 @@ impl Series {
     }
 
     pub fn decode(bytes: &[u8]) -> Result<Self, CodecError> {
+        Self::decode_bounded(bytes, 50_000_000, u8::MAX as usize)
+    }
+
+    fn decode_bounded(bytes: &[u8], max_rows: usize, max_cols: usize) -> Result<Self, CodecError> {
         let mut r = Reader::new(bytes);
-        if r.take(4) != Some(SERIES_MAGIC.as_slice()) {
-            return Err(CodecError::BadMagic);
-        }
+        let lossless = match r.take(4) {
+            Some(magic) if magic == SERIES_MAGIC => false,
+            Some(magic) if magic == LOSSLESS_MAGIC => true,
+            _ => return Err(CodecError::BadMagic),
+        };
         let step = r.take(4).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]])).ok_or(CodecError::Truncated)? as i64;
         let n_cols = r.u8().ok_or(CodecError::Truncated)? as usize;
         let scales = r.take(n_cols).ok_or(CodecError::Truncated)?.to_vec();
         let count = r.u32_le().ok_or(CodecError::Truncated)? as usize;
         let first = r.i64_le().ok_or(CodecError::Truncated)?;
-        if step <= 0 || count > 50_000_000 {
+        if step <= 0 || count > max_rows || n_cols > max_cols {
             return Err(CodecError::Truncated);
         }
         let mut time = Vec::with_capacity(count);
@@ -114,11 +134,28 @@ impl Series {
             time.push(first);
         }
         for i in 1..count {
-            let d = r.u().ok_or(CodecError::Truncated)? as i64;
-            time.push(time[i - 1] + d * step);
+            let d = i64::try_from(r.u().ok_or(CodecError::Truncated)?)
+                .map_err(|_| CodecError::Truncated)?;
+            let t = d
+                .checked_mul(step)
+                .and_then(|gap| time[i - 1].checked_add(gap))
+                .ok_or(CodecError::Truncated)?;
+            if d == 0 {
+                return Err(CodecError::NotAscending(t));
+            }
+            time.push(t);
         }
         let mut cols = Vec::with_capacity(n_cols);
         for &scale in &scales {
+            if lossless && scale == LOSSLESS {
+                let mut col = Vec::with_capacity(count);
+                for _ in 0..count {
+                    let bits = r.i64_le().ok_or(CodecError::Truncated)? as u64;
+                    col.push(f64::from_bits(bits));
+                }
+                cols.push(col);
+                continue;
+            }
             let p = pow10(scale);
             let mut col = Vec::with_capacity(count);
             let mut last = 0i64;
@@ -196,6 +233,31 @@ impl Series {
     pub fn decode_gz(bytes: &[u8]) -> Result<Self, CodecError> {
         Self::decode(&crate::partition::gunzip(bytes)?)
     }
+
+    /// Decode one gzip member with bounds on both the inflated bytes and the
+    /// dimensions advertised by its header.
+    #[cfg(feature = "gzip")]
+    pub fn decode_gz_bounded(
+        input: impl std::io::Read,
+        max_rows: usize,
+        max_cols: u8,
+    ) -> Result<Self, CodecError> {
+        use std::io::Read;
+        let cols = usize::from(max_cols);
+        // A time gap and each column value take at most ten bytes per row.
+        let limit = 21usize
+            .saturating_add(cols)
+            .saturating_add(max_rows.saturating_mul(10 * (1 + cols)));
+        let mut bytes = Vec::new();
+        flate2::read::GzDecoder::new(input)
+            .take((limit as u64).saturating_add(1))
+            .read_to_end(&mut bytes)
+            .map_err(|_| CodecError::Truncated)?;
+        if bytes.len() > limit {
+            return Err(CodecError::TrailingBytes);
+        }
+        Self::decode_bounded(&bytes, max_rows, cols)
+    }
 }
 
 #[cfg(test)]
@@ -221,6 +283,27 @@ mod tests {
         assert!(same(&s, &back), "{back:?}");
         let empty = Series::empty(3_600_000, &[2]);
         assert!(same(&empty, &Series::decode(&empty.encode().unwrap()).unwrap()));
+    }
+
+    #[cfg(feature = "gzip")]
+    #[test]
+    fn lossless_columns_preserve_float_bits_and_respect_decode_bounds() {
+        let mut original = Series::empty(60_000, &[LOSSLESS, 2]);
+        original.push(60_000, &[123456789.12345679, 10.25]);
+        original.push(120_000, &[f64::NAN, 1.0]);
+        original.push(240_000, &[0.000000000000123, 1.5]);
+        let gz = original.encode_gz().unwrap();
+        let decoded = Series::decode_gz_bounded(gz.as_slice(), 3, 2).unwrap();
+        assert_eq!(decoded.time, original.time);
+        assert!(
+            decoded.cols[0]
+                .iter()
+                .zip(&original.cols[0])
+                .all(|(got, expected)| got.to_bits() == expected.to_bits())
+        );
+        assert_eq!(decoded.cols[1], original.cols[1]);
+        assert!(Series::decode_gz_bounded(gz.as_slice(), 2, 2).is_err());
+        assert!(Series::decode_gz_bounded(gz.as_slice(), 3, 1).is_err());
     }
 
     #[test]

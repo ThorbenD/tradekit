@@ -747,7 +747,7 @@ function CodeEditor(props: TesterProps) {
         <a class="linkbtn" href="/doc.html#strategies" target="_blank" rel="noopener">
           {tl('Strategy words ↗')}
         </a>
-        <button class="dbtn" disabled={!canWrite() || !props.state.code} data-tip={canWrite() ? 'Save it to your scripts, in the script editor' : 'Sign in with Telegram to save scripts'} onClick={() => setEditing({ seed: { name: 'My strategy', source: props.state.code } })}>
+        <button class="dbtn" disabled={!canWrite() || !props.state.code} data-tip={canWrite() ? 'Save it to your scripts, in the script editor' : 'Sign in to save scripts'} onClick={() => setEditing({ seed: { name: 'My strategy', source: props.state.code } })}>
           {tl('Save as a script')}
         </button>
       </div>

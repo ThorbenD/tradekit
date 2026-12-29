@@ -28,7 +28,7 @@ interface State {
   log: AlertLog[];
   loaded: boolean;
   error: string | null;
-  /** Signed in with Telegram or Discord: only an account makes alerts. */
+  /** Creating alerts requires a signed-in account. */
   account: boolean;
 }
 

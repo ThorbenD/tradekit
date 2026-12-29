@@ -113,7 +113,7 @@ export default function TradingSettings() {
                     </For>
                   </div>
                   <Show when={!session() && !import.meta.env.DEV}>
-                    <p class="dim">{tl('Sign in with Telegram to add a trading account.')}</p>
+                    <p class="dim">{tl('Sign in to add a trading account.')}</p>
                   </Show>
                   <button class="tb" onClick={() => setAdding(null)}>
                     ← {tl('Back')}

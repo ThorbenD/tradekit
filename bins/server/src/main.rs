@@ -51,10 +51,14 @@ mod archive;
 mod funding;
 mod funding_check;
 mod volume;
+mod cvd;
+mod vol_index;
+mod basis;
 mod perp_metrics;
 mod predicted;
 mod history_import;
 mod presence;
+mod pocket_id;
 mod push;
 mod scripts;
 mod username;
@@ -110,6 +114,15 @@ struct Cli {
     /// Without it the Telegram section of Settings says it is not set up.
     #[arg(long, env = "TRADOOR_TELEGRAM_TOKEN", default_value = "", hide_env_values = true)]
     telegram_token: String,
+    /// Allow Telegram to open accounts as well as deliver notifications.
+    #[arg(long, env = "TRADOOR_TELEGRAM_LOGIN", action = clap::ArgAction::Set, default_value_t = true, value_parser = clap::builder::BoolishValueParser::new())]
+    telegram_login: bool,
+    /// Issuer of the Pocket ID identities asserted by the site's auth proxy.
+    #[arg(long, env = "TRADOOR_POCKET_ID_ISSUER", default_value = "")]
+    pocket_id_issuer: String,
+    /// Random 64-hex-character key shared with the Pocket ID reverse proxy.
+    #[arg(long, env = "TRADOOR_POCKET_ID_PROXY_KEY", default_value = "", hide_env_values = true)]
+    pocket_id_proxy_key: String,
     /// A Discord bot (discord.com/developers): its token, the application's
     /// client id and secret, and the server readers are added to so the bot may
     /// write to them. Without all four the Discord section says it is not set up.
@@ -195,6 +208,21 @@ const REQUEST_STATEMENT_MS: u64 = 20_000;
 /// Connections for the recorders and watchers working in the background.
 const WORK_CONNECTIONS: usize = 12;
 
+#[cfg(test)]
+async fn test_database() -> Option<deadpool_postgres::Pool> {
+    static MIGRATED: tokio::sync::OnceCell<()> = tokio::sync::OnceCell::const_new();
+    let Some(url) = std::env::var("TRADOOR_TEST_DATABASE_URL").ok().filter(|url| !url.is_empty()) else {
+        assert!(std::env::var_os("CI").is_none(), "CI requires TRADOOR_TEST_DATABASE_URL for the database tests");
+        eprintln!("TRADOOR_TEST_DATABASE_URL is not set: database test skipped");
+        return None;
+    };
+    MIGRATED.get_or_init(|| async {
+        let mut db = Db::connect(&url).await.expect("the test database");
+        db.migrate().await.expect("the migrations");
+    }).await;
+    Some(pool(&url, 8, None).expect("test database pool"))
+}
+
 /// A pool of `size` connections to Postgres. Whoever asks for one waits ten
 /// seconds at most and then fails, as a statement does past `statement_ms`: the
 /// defaults were two connections a core and no limit on either, and with three
@@ -225,6 +253,8 @@ async fn main() -> anyhow::Result<()> {
     // This process's share of every exchange's allowance: see tradoor_limits.
     tradoor_limits::init(tradoor_limits::Role::Server);
     let cli = Cli::parse();
+    let pocket_id = pocket_id::Proxy::new(&cli.pocket_id_issuer, &cli.pocket_id_proxy_key)?.map(Arc::new);
+    anyhow::ensure!(!cli.local_mode || pocket_id.is_none(), "Pocket ID and TRADOOR_LOCAL_MODE are separate account modes");
     match &cli.command {
         Some(Command::ImportHistory(ImportStep::Fetch { coins, out })) => return history_import::fetch(coins, out).await,
         Some(Command::ImportHistory(ImportStep::Merge { from })) => return history_import::merge(from, &cli.data_dir),
@@ -287,6 +317,9 @@ async fn main() -> anyhow::Result<()> {
             // makes it; they hold their days open until caught up, so they start first.
             let volume = if coins.is_empty() { None } else { Some(volume::Recorder::start(work.clone(), coins.clone(), archive.clone(), &doh).await?) };
             let perp_metrics = if coins.is_empty() { None } else { Some(perp_metrics::Recorder::start(work.clone(), coins.clone(), archive.clone(), &doh).await?) };
+            let cvd = Some(cvd::Recorder::start(work.clone(), archive.clone()));
+            vol_index::start(work.clone(), archive.clone(), &doh)?;
+            basis::start(work.clone(), archive.clone(), &doh)?;
             archive::start(work.clone(), archive.clone());
             let long_short = match &open_interest {
                 Some(oi) => Some(long_short::Recorder::start(work.clone(), oi.clone(), archive.clone(), &doh)?),
@@ -310,7 +343,7 @@ async fn main() -> anyhow::Result<()> {
             } else {
                 None
             };
-            let telegram = if token.is_empty() { None } else { Some(telegram::Telegram::start(pool.clone(), token, &doh, sessions.clone())?) };
+            let telegram = if token.is_empty() { None } else { Some(telegram::Telegram::start(pool.clone(), token, &doh, sessions.clone(), cli.telegram_login)?) };
             let discord_keys = [&cli.discord_token, &cli.discord_client_id, &cli.discord_client_secret, &cli.discord_guild_id].map(|k| k.trim().to_string());
             let discord = if discord_keys.iter().any(|k| k.is_empty()) {
                 None
@@ -370,10 +403,12 @@ async fn main() -> anyhow::Result<()> {
                 funding,
                 volume,
                 perp_metrics,
+                cvd,
                 archive,
                 long_short,
                 flow,
                 telegram,
+                pocket_id,
                 discord,
                 push,
                 notify,

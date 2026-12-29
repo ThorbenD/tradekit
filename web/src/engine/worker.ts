@@ -22,7 +22,8 @@ import type { CallName, Calls, ChartEvent, ChartStatus, DailyBars, FormulaRun, F
 import type { ViewKind } from '../lib/chart-view';
 import { followLiquidations } from '../lib/liquidation-feed';
 import { serverTicker } from '../lib/liquidation-venues';
-import { coinOf, oiVenues, OpenInterestFeed } from './open-interest';
+import { coinOf, oiVenues } from './open-interest';
+import { OpenInterestFeed } from './served';
 import { liqQuery } from './liq-levels';
 import { StreamHub, type KlineMsg, type SocketState, type StreamListener, type StreamMsg } from './streams';
 import { onWake } from './reach';
@@ -186,9 +187,9 @@ const taped = (s: CandleSeries | null): boolean => s?.source === 'trades' || s?.
 const wasmTf = (tf: string): string => (tradeBars(tf) ? '1s' : tf);
 const info = (tf: string): TfInfo => ({ ...(timeframe_info(wasmTf(tf)) as unknown as TfInfo), timeframe: tf });
 const bar_start = (tf: string, t: number): number => (tradeBars(tf) ? t : wasmBarStart(tf, t));
-type Col = Float64Array;
-const fold_candles = (tf: string, time: Col, open: Col, high: Col, low: Col, close: Col, volume: Col, buy: Col, now: number): object =>
-  tradeBars(tf) ? { time, open, high, low, close, volume, buy } : wasmFold(tf, time, open, high, low, close, volume, buy, now);
+function foldCandles(tf: string, { time, open, high, low, close, volume, buy }: Cols): Cols {
+  return tradeBars(tf) ? { time, open, high, low, close, volume, buy } : wasmFold(tf, time, open, high, low, close, volume, buy, Date.now()) as unknown as Cols;
+}
 type LiveFeedEngine = WasmFeed;
 const newFeed = (tf: string): LiveFeedEngine => new WasmFeed(wasmTf(tf));
 
@@ -243,7 +244,7 @@ async function openChartSeries(market: string, tf: TfInfo): Promise<CandleSeries
   }
   if (!legs) return openSeries(market, tf.base, tf.interval);
   const [a, b] = await Promise.all(legs.map((leg) => openSeries(leg, tf.base, tf.interval)));
-  const fold = (c: Cols) => fold_candles(tf.timeframe, c.time, c.open, c.high, c.low, c.close, c.volume, c.buy, Date.now()) as unknown as Cols;
+  const fold = (c: Cols) => foldCandles(tf.timeframe, c);
   // Loaded only here: a chart of one market never pays for it.
   const { RatioSeries } = await import('./ratio');
   return new RatioSeries([a!, b!], tf.timeframe, fold, (leg, bars) => baseBars(leg, tf, bars));
@@ -389,7 +390,8 @@ class Slot {
   /** The formula ids its drawing goes under now. */
   private strategyIds: string[] = [];
   private readonly openInterest = new OpenInterestFeed((steps) => {
-    this.engine.set_open_interest(steps.time, steps.open, steps.high, steps.low, steps.close);
+    if (this.freed) return;
+    this.engine.set_open_interest(...steps);
     this.metaDirty = true;
   });
   /** The liquidation levels study's request, and its timer: the server works the ladder out once a minute. */
@@ -525,6 +527,8 @@ class Slot {
     this.engine.set_hidden(value);
     this.hiddenLayers = new Set(value.split(','));
     this.runFormulas();
+    // Open interest hidden, or its pane folded away, fetches nothing until it shows again.
+    this.syncOpenInterest();
   }
 
   /** The formulas worth running: those shown, and a hidden one the engine has nothing of yet. */
@@ -601,7 +605,7 @@ class Slot {
     const live = b !== null && (n === 0 || b.time > closed.time[n - 1]!);
     const bars = live ? withBar(closed, b) : closed;
     const start = performance.now();
-    const others = this.others?.held.size ? this.others.columns(bars.time) : null;
+    const others = this.others?.held.size ? this.others.columns(bars.time, this.reachBack(), this.replayAt ?? Infinity) : null;
     const frames = { chart: this.timeframe, now: this.replayAt ?? Date.now(), forming: true, series: this.frames?.series(bars, this.replayAt) ?? [] };
     const minutes = this.inside?.series();
     if (minutes) frames.series.push(minutes);
@@ -654,7 +658,7 @@ class Slot {
           const usual = Math.ceil((CHART_BARS * info(this.timeframe).barMs) / tf.barMs) + WARMUP;
           return series.ensure(baseBars(series, tf, series === this.series ? Math.min(bars, usual) : bars));
         },
-        fold: (timeframe, c) => fold_candles(timeframe, c.time, c.open, c.high, c.low, c.close, c.volume, c.buy, Date.now()) as unknown as Cols,
+        fold: foldCandles,
         combiner,
         due: () => gen === this.gen && this.formulasDue(),
       });
@@ -687,7 +691,7 @@ class Slot {
         interval: tf.interval,
         live: tf.live,
         group: tf.group,
-        fold: (c) => fold_candles(tf.timeframe, c.time, c.open, c.high, c.low, c.close, c.volume, c.buy, Date.now()) as unknown as Cols,
+        fold: (c) => foldCandles(tf.timeframe, c),
         // The chart's own market read by a script (CVD Aggregated's Binance on a Binance chart) is
         // the chart's own series: deepened to the chart's bars, it gave the chart more, which
         // asked for more again, to the whole history (60,000 1h bars, each run over all of them).
@@ -774,6 +778,18 @@ class Slot {
     if (need > this.reached) void series.ensure((this.reached = need)).catch(() => undefined);
   }
 
+  /**
+   * The oldest bar the history is loading to: open interest and the served kinds ask that far back at once,
+   * not again with each chunk of it that comes in (one request a pane on load). Infinity where it does not say.
+   */
+  private reachBack(): number {
+    const s = this.series;
+    const t = s?.cols.time;
+    if (!s?.aim || !t?.length || s.exhausted) return Infinity;
+    // A bar over: the bars the history ends with move on while it loads.
+    return t[t.length - 1]! - s.aim * intervalMs(s.interval);
+  }
+
   /** Open interest follows the chart's market, bars and the study's venues. */
   private syncOpenInterest(): void {
     const market = parseMarket(this.market);
@@ -789,7 +805,7 @@ class Slot {
     } catch {
       barMs = 0;
     }
-    this.openInterest.follow(ref ? coinOf(ref.symbol) : '', barMs, first, ref && barMs > 0 ? oiVenues(this.studies) : null);
+    this.openInterest.follow(ref ? coinOf(ref.symbol) : '', barMs, Math.min(first, this.reachBack()), ref && barMs > 0 ? oiVenues(this.studies, this.hiddenLayers) : null);
     const url = liqQuery(this.studies, ref?.symbol ?? '');
     if (url === this.liqUrl) return;
     this.liqUrl = url;
@@ -817,7 +833,6 @@ class Slot {
     clearTimeout(this.viewTimer);
     clearTimeout(this.priceTimer);
     this.watchLiquidations([]);
-    this.openInterest.stop();
     clearInterval(this.liqTimer);
     this.levels?.stop();
     this.minutes?.stop();
@@ -917,6 +932,7 @@ class Slot {
 
   private detach(): void {
     this.gen += 1;
+    this.openInterest.stop();
     this.others?.keep(new Set());
     this.others = null;
     this.frames?.keep(new Set());
@@ -1059,7 +1075,7 @@ class Slot {
       this.rest = rest;
     }
     const c = this.tail(series);
-    const folded = fold_candles(this.timeframe, c.time, c.open, c.high, c.low, c.close, c.volume, c.buy, Date.now()) as unknown as Cols;
+    const folded = foldCandles(this.timeframe, c);
     const last = folded.time.length > 0 ? folded.time[folded.time.length - 1]! : Number.NEGATIVE_INFINITY;
     this.foldedLast = last;
     // A ratio has no exchange's tick to keep to: its decimals come from its own
@@ -1376,16 +1392,12 @@ class Slot {
   }
 
   private pushLive(): void {
-    if (this.replayAt !== null) {
-      const r = this.replayBar();
-      if (r) this.engine.set_live(r.time, r.open, r.high, r.low, r.close, r.volume);
-      else this.engine.clear_live();
-      this.liveBar = r;
-    } else {
-      const b = this.live;
-      if (b && b.time > this.lastClosedTime()) this.engine.set_live(b.time, b.open, b.high, b.low, b.close, b.volume);
-      this.liveBar = b && b.time > this.lastClosedTime() ? b : null;
-    }
+    const replay = this.replayAt !== null;
+    const live = this.live;
+    const bar = replay ? this.replayBar() : live && live.time > this.lastClosedTime() ? live : null;
+    if (bar) this.engine.set_live(bar.time, bar.open, bar.high, bar.low, bar.close, bar.volume);
+    else if (replay) this.engine.clear_live();
+    this.liveBar = bar;
     this.formulasDue();
   }
 
@@ -1665,8 +1677,7 @@ async function valuesCall({ market, timeframe, basis, profile = true, bars: want
   const spec = profile ? (profile_spec(wasmTf(timeframe)) as ProfileSpec | null) : null;
   let src: Awaited<ReturnType<typeof hold>> | null = null;
   try {
-    const c = chart.series.cols;
-    const bars = fold_candles(timeframe, c.time, c.open, c.high, c.low, c.close, c.volume, c.buy, Date.now()) as unknown as Cols;
+    const bars = foldCandles(timeframe, chart.series.cols);
     let s = emptyCols();
     if (spec) {
       // Enough source bars to cover the prior session of the last bar, and the view.
@@ -1686,8 +1697,7 @@ async function valuesCall({ market, timeframe, basis, profile = true, bars: want
 async function dailyCall({ market, days }: Calls['daily']['args']): Promise<DailyBars> {
   const held = await hold(market, '1d', Math.max(1, Math.min(CHART_BARS, days)));
   try {
-    const c = held.series.cols;
-    const bars = lastBars(fold_candles('1d', c.time, c.open, c.high, c.low, c.close, c.volume, c.buy, Date.now()) as unknown as Cols, days);
+    const bars = lastBars(foldCandles('1d', held.series.cols), days);
     return { time: [...bars.time], open: [...bars.open], high: [...bars.high], low: [...bars.low], close: [...bars.close], precision: precisionOf(bars) };
   } finally {
     held.release();
@@ -1727,8 +1737,7 @@ const calls: Handlers = {
   marketBars: async ({ market, timeframe, bars }) => {
     const held = await hold(market, timeframe, bars);
     try {
-      const c = held.series.cols;
-      const k = lastBars(fold_candles(timeframe, c.time, c.open, c.high, c.low, c.close, c.volume, c.buy, Date.now()) as unknown as Cols, bars);
+      const k = lastBars(foldCandles(timeframe, held.series.cols), bars);
       return { ...copyBars(k), barMs: held.tf.barMs, decimals: precisionOf(k) };
     } finally {
       held.release();
@@ -1745,15 +1754,8 @@ const calls: Handlers = {
  */
 async function prefetchCall({ market, timeframe }: Calls['prefetch']['args']): Promise<null> {
   try {
-    const tf = info(timeframe);
-    const series = await openChartSeries(market, tf);
-    // Held while it loads, so it is not evicted before the chart arrives.
-    const release = series.subscribe(() => {});
-    try {
-      await series.ensure(baseBars(series, tf, CHART_BARS));
-    } finally {
-      release();
-    }
+    const held = await hold(market, timeframe, CHART_BARS);
+    held.release();
   } catch {
     // The chart will say what went wrong when it is really asked for.
   }

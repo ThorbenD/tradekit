@@ -19,6 +19,10 @@ import aggregatedvolume from '../../../crates/frost-script/sources/aggregatedvol
 import velovolume from '../../../crates/frost-script/sources/velovolume.frost?raw';
 import velofunding from '../../../crates/frost-script/sources/velofunding.frost?raw';
 import velopremium from '../../../crates/frost-script/sources/velopremium.frost?raw';
+import htflevels from '../../../crates/frost-script/sources/htflevels.frost?raw';
+import marketstate from '../../../crates/frost-script/sources/marketstate.frost?raw';
+import cvdsplit from '../../../crates/frost-script/sources/cvdsplit.frost?raw';
+import volbasis from '../../../crates/frost-script/sources/volbasis.frost?raw';
 import veloliquidations from '../../../crates/frost-script/sources/veloliquidations.frost?raw';
 import wavetrendmtf from '../../../crates/frost-script/sources/wavetrendmtf.frost?raw';
 import coinbasepremium from '../../../crates/frost-script/sources/coinbasepremium.frost?raw';
@@ -103,6 +107,30 @@ export const BUILT_IN: Record<string, { name: string; about: string; keywords: s
     where: 'own pane',
     about: 'Velo’s Aggregated Funding: the running funding rate on Velo’s eight perpetuals, weighted by open interest or all alike, in percent per hour, eight hours, a day or a year, each bar’s close or average. Kept per venue by the tradoor server and put together there; a bar missing a venue that lists the coin is drawn faint. Only for the coins the server is set to record (TRADOOR_OPEN_INTEREST): empty for others. A Frost Script: close("funding@binance-usdt,okx-usd~oi").',
     keywords: 'velo aggregated funding rate perpetual open interest weighted oi 1h 8h hourly yearly longs shorts pay exchanges frost script',
+  },
+  'tradoor.htflevels': {
+    name: 'HTF Levels',
+    where: 'on price',
+    about: 'The previous day’s and week’s high and low, and the day’s, week’s and month’s opens: only the current ones, each from where its period began, named at the right. UTC days, weeks from Monday. A Frost Script.',
+    keywords: 'htf previous day week high low pdh pdl pwh pwl daily weekly monthly open key levels frost script',
+  },
+  'tradoor.cvdsplit': {
+    name: 'CVD Split',
+    where: 'own pane',
+    about: 'Spot and perpetual cumulative volume delta as two lines: what the takers bought less what they sold, in dollars, on Velo’s five linear perpetuals and on Binance, Coinbase, Bybit and OKX spot, added up from a reset (none, each UTC day or each week). Spot leading with price says the move is paid for, perpetuals leading that it is leverage. Kept by the tradoor server a minute at a time from the trades it counts for the Flow panel: empty before it began, the start named. Only for the coins the server is set to record (TRADOOR_OPEN_INTEREST). A Frost Script: volume("cvd@binance-spot,okx-spot").',
+    keywords: 'cvd cumulative volume delta spot perp perpetual split taker buy sell aggression flow velo binance coinbase bybit okx frost script',
+  },
+  'tradoor.marketstate': {
+    name: 'Market State',
+    where: 'on price',
+    about: 'Four words on the market: the trend (daily EMA and Supertrend) and a squeeze, where price stands against the last value area, the last WaveTrend dot, and whether spot or leverage leads (spot and perpetual CVD and open interest) and whether funding and premium say the trade is crowded. Our rules, not tested for profit; every threshold is a setting. Reads only what the board’s panes read. A Frost Script.',
+    keywords: 'market state regime trend range squeeze zone value area timing wavetrend driver leverage crowded funding premium open interest board frost script',
+  },
+  'tradoor.volbasis': {
+    name: 'DVOL · Basis',
+    where: 'own pane',
+    about: 'Deribit DVOL (BTC and ETH) on the left. BTC front-quarter basis in percent per year on the right, weighted by the venues’ USD open interest. History uses OKX mark closes or Binance futures closes.',
+    keywords: 'dvol implied volatility annualised quarterly futures basis deribit binance okx',
   },
   'tradoor.velopremium': {
     name: 'Velo · Aggregated Premium',
@@ -190,7 +218,7 @@ export const BUILT_IN: Record<string, { name: string; about: string; keywords: s
   },
 };
 
-export const SCRIPTS: Record<string, string> = { 'tradoor.cvdaggregated': cvdaggregated, 'tradoor.wavetrendmtf': wavetrendmtf, 'tradoor.aggregatedvolume': aggregatedvolume, 'tradoor.velovolume': velovolume, 'tradoor.velofunding': velofunding, 'tradoor.velopremium': velopremium, 'tradoor.veloliquidations': veloliquidations, 'tradoor.aggregatedliquidations': aggregatedliquidations, 'tradoor.aggregatedfunding': aggregatedfunding, 'tradoor.longshortratio': longshortratio, 'tradoor.coinbasepremium': coinbasepremium, 'tradoor.fedspread': fedspread, 'tradoor.flowmarks': flowmarks, 'tradoor.fvg': fvg, 'tradoor.anchorlevels': anchorlevels, 'tradoor.pvsra': pvsra, 'tradoor.obv': obv, 'tradoor.emacross': emacross, 'tradoor.smacross': smacross };
+export const SCRIPTS: Record<string, string> = { 'tradoor.cvdaggregated': cvdaggregated, 'tradoor.wavetrendmtf': wavetrendmtf, 'tradoor.aggregatedvolume': aggregatedvolume, 'tradoor.velovolume': velovolume, 'tradoor.velofunding': velofunding, 'tradoor.velopremium': velopremium, 'tradoor.htflevels': htflevels, 'tradoor.marketstate': marketstate, 'tradoor.cvdsplit': cvdsplit, 'tradoor.volbasis': volbasis, 'tradoor.veloliquidations': veloliquidations, 'tradoor.aggregatedliquidations': aggregatedliquidations, 'tradoor.aggregatedfunding': aggregatedfunding, 'tradoor.longshortratio': longshortratio, 'tradoor.coinbasepremium': coinbasepremium, 'tradoor.fedspread': fedspread, 'tradoor.flowmarks': flowmarks, 'tradoor.fvg': fvg, 'tradoor.anchorlevels': anchorlevels, 'tradoor.pvsra': pvsra, 'tradoor.obv': obv, 'tradoor.emacross': emacross, 'tradoor.smacross': smacross };
 
 /** One of them, as the Community gives a script; not found, as it says so. */
 export function builtIn(id: string): CommunityScript & { source: string } {

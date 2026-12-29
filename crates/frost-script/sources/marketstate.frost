@@ -1,0 +1,180 @@
+// Market State: regime, zone, timing and driver in one line
+// Four words on the state of the market: the trend and whether it is squeezed,
+// where price stands against the last period's value area, the last WaveTrend
+// dot, and what drives the move (open interest, funding, premium). Our rules,
+// not tested for profit; every threshold is an input. It reads only what the
+// board's panes read, so a word is never without a pane behind it.
+
+input mode = "Day" from "Day", "Swing" "Board" hint "Day: the 15m chart, its trend read from the daily and 4h bars, the prior day's value area, a 4 hour window. Swing: the daily chart, the prior week's, a 3 day window."
+input style = "Standard" from "Standard", "Mobile" "View" hint "Mobile: two short lines without the details."
+input corner = "bottom left" from "bottom left", "bottom right", "top left", "top right" "Corner"
+
+input emaLen = 200 min 2 max 500 "Trend: daily EMA"
+input stLen = 10 min 1 max 100 "Trend: Supertrend length"
+input stMult = 3 min 0.5 max 10 step 0.1 "Trend: Supertrend multiplier"
+input bbLen = 20 min 2 max 200 "Squeeze: length"
+input bbMult = 2 min 0.5 max 5 step 0.1 "Squeeze: Bollinger deviations"
+input kcMult = 1.5 min 0.5 max 5 step 0.1 "Squeeze: Keltner ATRs"
+input squeezePct = 20 min 1 max 50 "Squeeze: width in the lowest %" hint "The Bollinger width in the lowest share of the bars below counts as a squeeze too."
+input squeezeBars = 120 min 20 max 1000 "Squeeze: over bars"
+input oiRise = 1 min 0.1 max 20 step 0.1 "Leverage-led: OI rise, %" hint "Over the window: 4 hours on the Day board, 3 days on the Swing board."
+input fundPct = 10 min 1 max 49 "Crowded: funding in outer %" hint "Funding in the top or bottom share of the last 30 days."
+input premLimit = 0.05 min 0.001 max 1 step 0.001 "Crowded: premium beyond ±%"
+input windowBars = 16 min 1 max 1000 "Driver: window, bars" hint "4 hours of 15m bars on the Day board, 3 days on the Swing board."
+input fundBars = 2880 min 10 max 5000 "Crowded: funding over bars" hint "30 days: 2880 bars of 15m, 30 of 1D."
+input wtFresh = 10 min 1 max 100 "Timing: dot at most bars old"
+input showZone = true "Zone: draw its value area" hint "The prior day's (Day) or week's (Swing) VWAP one deviation either side, the lines the Zone word is measured against."
+input volRise = 10 min 1 max 100 step 0.1 "Swing: DVOL rise over 5 days, %"
+
+title("Market State · " + mode)
+dayBoard = mode == "Day"
+ok = #26a69a
+bad = #ef5350
+quiet = #9598a1
+back = #000000b3
+
+// ---- Regime: the daily EMA and the Supertrend, both pointing the same way.
+fn dailyEma() {
+  return ema(close, emaLen)
+}
+
+fn trendDir() {
+  state lo = na
+  state hi = na
+  state dir = 1
+  a = atr(stLen)
+  pl = lo
+  ph = hi
+  lo = isna(pl) or close[1] < pl ? hl2 - stMult * a : max(hl2 - stMult * a, pl)
+  hi = isna(ph) or close[1] > ph ? hl2 + stMult * a : min(hl2 + stMult * a, ph)
+  dir = dir < 0 and close > ph ? 1 : dir > 0 and close < pl ? -1 : dir
+  return dir
+}
+
+// The Day board reads them off the daily and 4h bars; on the Swing board's daily chart they are its own.
+htfEma = timeframe(mode == "Day" ? "1d" : "", dailyEma())
+htfDir = timeframe(mode == "Day" ? "4h" : "", trendDir())
+ownDir = trendDir()
+trendEma = dayBoard ? htfEma : dailyEma()
+dir = dayBoard ? htfDir : ownDir
+regime = isna(trendEma) or isna(dir) ? na : close > trendEma and dir > 0 ? 1 : close < trendEma and dir < 0 ? -1 : 0
+
+mid = sma(close, bbLen)
+dev = stdev(close, bbLen)
+range = atr(bbLen)
+width = 2 * bbMult * dev
+inside = mid + bbMult * dev < mid + kcMult * range and mid - bbMult * dev > mid - kcMult * range
+squeeze = inside or percentrank(width, squeezeBars) <= squeezePct
+// The same series and timeframe as the DVOL pane. Require five elapsed days at both observations.
+dvol = close(dayBoard ? "" : "dvol")
+days5 = 432000000
+backBars = round(days5 / interval)
+dvolBefore = dvol[backBars]
+// DVOL is served in hundredths and the setting steps in tenths of a percent.
+volUp = time - time[backBars] == days5 and dvolBefore > 0 and round(dvol * 100) * 1000 > round(dvolBefore * 100) * (1000 + round(volRise * 10))
+
+// ---- Zone: the last day's (Day) or week's (Swing) VWAP value area, one deviation either side.
+newPeriod = dayBoard ? changed(dayofmonth) : changed(week)
+state pv = 0
+state pvv = 0
+state vol = 0
+state vah = na
+state val = na
+if newPeriod and vol > 0 {
+  m = pv / vol
+  sd = sqrt(max(0, pvv / vol - m * m))
+  vah = m + sd
+  val = m - sd
+}
+state zStart = na
+if newPeriod {
+  zStart = bar
+  pv = 0
+  pvv = 0
+  vol = 0
+}
+pv = pv + hlc3 * volume
+pvv = pvv + hlc3 * hlc3 * volume
+vol = vol + volume
+zone = isna(vah) ? na : close > vah ? 1 : close < val ? -1 : 0
+
+// ---- Timing: the last WaveTrend dot on this chart, as WaveTrend MTF draws it.
+esa = ema(hlc3, 9)
+d = ema(abs(hlc3 - esa), 9)
+wt = ema(d > 0 ? (hlc3 - esa) / (0.015 * d) : 0, 12)
+sig = sma(wt, 3)
+dot = crossover(wt, sig) and sig <= -53 ? 1 : crossunder(wt, sig) and sig >= 53 ? -1 : 0
+// Counted from the last closed bar: a dot on the forming one may still go.
+closedDot = dot[1]
+dotAge = barssince(closedDot != 0) + 1
+dotSide = valuewhen(closedDot != 0, closedDot)
+
+// ---- Driver: open interest, funding and premium, under the names the board's panes read them by.
+venues = ",binance-usdt,bybit-usdt,okx-usdt,deribit-usd,hyperliquid-usd,binance-usd,bybit-usd,okx-usd"
+oi = close("oi@" + venues)
+funding = dayBoard ? close("funding@" + venues + "~oi") : volume("funding@" + venues + "~oi")
+// The Swing board's daily chart has no premium pane: nothing read for it there.
+premium = volume(mode == "Day" ? "premium@" + venues + "~avg" : "")
+oiMove = (oi / oi[windowBars] - 1) * 100
+fundRank = percentrank(funding, fundBars)
+crowdLong = fundRank >= 100 - fundPct or premium > premLimit
+crowdShort = fundRank <= fundPct or premium < -premLimit
+// Spot and perpetual taker delta over the window, read as the board's CVD Split pane reads them. Without
+// a CVD figure in the window (a coin or a time the server did not keep), the Driver goes by open interest alone.
+perpDelta = volume("cvd@,binance-usdt,bybit-usdt,okx-usdt,deribit-usd,hyperliquid-usd")
+spotDelta = volume("cvd@,binance-spot,coinbase-spot,bybit-spot,okx-spot")
+paired = not isna(perpDelta) and not isna(spotDelta)
+cvdKept = sum(paired ? 1 : 0, windowBars) > 0
+dPerp = sum(paired ? perpDelta : 0, windowBars)
+dSpot = sum(paired ? spotDelta : 0, windowBars)
+dPrice = close - close[windowBars]
+withPrice = dPrice != 0 and dSpot * dPrice > 0
+oiRose = not isna(oiMove) and oiMove >= oiRise
+spotLed = cvdKept and withPrice and abs(dSpot) >= abs(dPerp)
+leverageLed = oiRose and (not cvdKept or abs(dPerp) > abs(dSpot))
+driver = isna(oiMove) and not cvdKept ? na : spotLed ? 1 : leverageLed ? 2 : 0
+
+// ---- The words, once a bar.
+regimeWord = (isna(regime) ? "—" : (regime > 0 ? "Trend ↑" : regime < 0 ? "Trend ↓" : "Range") + (squeeze ? " · Squeeze" : "")) + (volUp ? " · Vol ↑" : "")
+regimeInk = isna(regime) ? quiet : regime > 0 ? ok : regime < 0 ? bad : quiet
+zoneWord = isna(zone) ? "—" : zone > 0 ? "Above value" : zone < 0 ? "Below value" : "In value"
+zoneInk = isna(zone) ? quiet : zone > 0 ? ok : zone < 0 ? bad : quiet
+fresh = not isna(dotAge) and dotAge <= wtFresh
+timingWord = fresh ? (dotSide > 0 ? "WT long " : "WT short ") + str(dotAge) + (dotAge == 1 ? " bar" : " bars") : "—"
+timingInk = fresh ? (dotSide > 0 ? ok : bad) : quiet
+driverWord = isna(driver) ? "—" : (driver == 1 ? "Spot-led" : driver == 2 ? "Leverage-led" : "Mixed") + (crowdLong ? " · Crowded long" : crowdShort ? " · Crowded short" : "")
+driverInk = isna(driver) ? quiet : crowdLong ? bad : crowdShort ? ok : quiet
+
+atrPct = atr(14) / close * 100
+rsi14 = rsi(close, 14)
+
+// The value area the Zone word reads, drawn faint from this period's start, named there (the right edge is
+// the profiles' and VWAP Levels'), and apart from VWAP Levels' own.
+if islast and showZone and not isna(vah) and not isna(zStart) {
+  // Named as this strip's, and set above the high and below the low: VWAP Levels names its own
+  // week's levels on them, left of the same start.
+  zoneTag = "State · " + (dayBoard ? "pd" : "pw") + " VA·1σ "
+  line(zStart, vah, rightedge, vah, color = #9598a199, width = 1, style = dotted)
+  line(zStart, val, rightedge, val, color = #9598a199, width = 1, style = dotted)
+  label(zStart, vah, zoneTag + "H", color = na, textcolor = #9598a1, place = above, size = 1, box = false)
+  label(zStart, val, zoneTag + "L", color = na, textcolor = #9598a1, place = below, size = 1, box = false)
+}
+
+table(corner, on_price = true, size = normal)
+if islast {
+  if style == "Mobile" {
+    cell(0, 0, regimeWord, regimeInk, back)
+    cell(1, 0, zoneWord, zoneInk, back)
+    cell(0, 1, timingWord, timingInk, back)
+    cell(1, 1, driverWord, driverInk, back)
+  } else {
+    cell(0, 0, regimeWord, regimeInk, back)
+    cell(1, 0, zoneWord, zoneInk, back)
+    cell(2, 0, timingWord, timingInk, back)
+    cell(3, 0, driverWord, driverInk, back)
+    cell(0, 1, "ATR " + str(atrPct, 2) + " %", quiet, back)
+    cell(1, 1, isna(vah) ? "" : "VA " + str(val, decimals) + "–" + str(vah, decimals), quiet, back)
+    cell(2, 1, "RSI " + str(rsi14, 0), quiet, back)
+    cell(3, 1, isna(oiMove) ? "OI —" : "OI " + (oiMove >= 0 ? "+" : "") + str(oiMove, 2) + " %", quiet, back)
+  }
+}

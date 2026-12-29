@@ -6,9 +6,17 @@
 //! History from before the recording (a one-time backfill) sits in the hour
 //! and day files too, under what was recorded.
 
-use std::path::{Path, PathBuf};
+use std::{
+    collections::hash_map::RandomState,
+    hash::BuildHasher,
+    path::{Path, PathBuf},
+    time::Duration,
+};
 
 use tradoor_codec::Series;
+
+mod cvd;
+pub(crate) use cvd::close_cvd;
 
 pub const MINUTE: i64 = 60_000;
 pub const HOUR: i64 = 3_600_000;
@@ -20,6 +28,7 @@ pub enum Fold {
     Sum,
     Mean,
     Last,
+    Ohlc,
 }
 
 pub struct Kind {
@@ -40,12 +49,19 @@ pub const FUNDING: Kind = Kind { name: "funding", step: HOUR, scales: &[6], fold
 pub const OPEN_INTEREST: Kind = Kind { name: "open-interest", step: HOUR, scales: &[4; 15], fold: Fold::Last };
 /// Coins then dollars traded on each of `volume::Market::ALL`, summed.
 pub const VOLUME: Kind = Kind { name: "volume", step: MINUTE, scales: &crate::volume::SCALES, fold: Fold::Sum };
+/// Deribit's implied-volatility index, as candles.
+pub const DVOL: Kind = Kind { name: "dvol", step: MINUTE, scales: &[2; 4], fold: Fold::Ohlc };
+/// Quarterly futures' OI-weighted annualised basis, venue count and historical source.
+pub const BASIS: Kind = Kind { name: "basis", step: MINUTE, scales: &[4, 0, 0], fold: Fold::Last };
 /// Longs' and shorts' coins and dollars on each of Velo's eight perpetuals (`liquidations::VENUE_IDS`), summed.
 pub const LIQUIDATIONS_VENUE: Kind = Kind { name: "liquidations-venue", step: MINUTE, scales: &crate::liquidations::VENUE_SCALES, fold: Fold::Sum };
 /// Each of Velo's eight perpetuals' premium (percent) and funding (percent an hour), the minute's average.
 pub const PERP_AVG: Kind = Kind { name: "perp-avg", step: MINUTE, scales: &crate::perp_metrics::AVG_SCALES, fold: Fold::Mean };
 /// The same as the minute ended, and each one's index price.
 pub const PERP_LAST: Kind = Kind { name: "perp-last", step: MINUTE, scales: &crate::perp_metrics::LAST_SCALES, fold: Fold::Last };
+/// Takers' dollars bought and sold on each of `cvd::MARKETS`, by minute.
+/// CVD folds the original minutes for each query's market selection.
+pub const CVD: Kind = Kind { name: "cvd", step: MINUTE, scales: &crate::cvd::SCALES, fold: Fold::Sum };
 
 pub fn step_name(step: i64) -> String {
     match step {
@@ -56,7 +72,7 @@ pub fn step_name(step: i64) -> String {
 }
 
 /// Days from 1970-01-01 to a civil date, and back (Howard Hinnant's algorithm).
-fn civil(days: i64) -> (i64, i64, i64) {
+pub(crate) fn civil(days: i64) -> (i64, i64, i64) {
     let z = days + 719_468;
     let era = z.div_euclid(146_097);
     let doe = z - era * 146_097;
@@ -68,7 +84,7 @@ fn civil(days: i64) -> (i64, i64, i64) {
     (yoe + era * 400 + i64::from(m <= 2), m, d)
 }
 
-fn days_from_civil(y: i64, m: i64, d: i64) -> i64 {
+pub(crate) fn days_from_civil(y: i64, m: i64, d: i64) -> i64 {
     let y = if m <= 2 { y - 1 } else { y };
     let era = y.div_euclid(400);
     let yoe = y - era * 400;
@@ -109,6 +125,12 @@ pub fn fold(rows: &Series, step: i64, how: Fold) -> Series {
                 }
                 acc[c] = match how {
                     Fold::Last => v,
+                    Fold::Ohlc => match c {
+                        0 if acc[c].is_finite() => acc[c],
+                        1 => acc[c].max(v),
+                        2 => acc[c].min(v),
+                        _ => v,
+                    },
                     _ if acc[c].is_finite() => acc[c] + v,
                     _ => v,
                 };
@@ -132,17 +154,28 @@ pub struct Archive {
     root: PathBuf,
     /// Kinds whose recorder has not yet caught up the days it was away for:
     /// none of their days is closed until it has (a restart past midnight).
-    held: std::sync::Mutex<std::collections::HashSet<&'static str>>,
+    history: std::sync::Mutex<std::collections::HashMap<&'static str, HistoryState>>,
     released: tokio::sync::Notify,
+    /// DVOL and basis repairs can resume after the closer has advanced their cutoff.
+    history_write: tokio::sync::Mutex<()>,
+    /// Readers choose the cutoff and take a DB snapshot under a read guard.
+    /// CVD publishes its new cutoff under a write guard before deleting rows.
+    pub(crate) cvd_publication: tokio::sync::RwLock<()>,
+}
+
+#[derive(Default)]
+struct HistoryState {
+    holds: usize,
+    revision: i64,
 }
 
 /// Kinds held by a recorder still catching up, released when this is dropped.
-pub struct Holding {
+pub struct Holding<'a> {
     archive: std::sync::Arc<Archive>,
-    kinds: &'static [&'static Kind],
+    kinds: &'a [&'static Kind],
 }
 
-impl Drop for Holding {
+impl Drop for Holding<'_> {
     fn drop(&mut self) {
         for kind in self.kinds {
             self.archive.release(kind);
@@ -154,40 +187,212 @@ impl Drop for Holding {
 /// HISTORY_WAIT apart, before its days close with what was read.
 pub const CATCH_UP_ROUNDS: usize = 3;
 
-/// One history read at a time across the fork's recorders (volume, perp
-/// metrics): their catch-ups and backfills take turns, never run side by side.
+/// One history read at a time across the fork's recorders: their catch-ups and
+/// backfills take turns, never run side by side.
 pub static HISTORY_LANE: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 /// History reads start this long after the server, once open interest's backfill
 /// (which weighs funding) has had its head start, as funding.rs waits.
-pub const HISTORY_WAIT: std::time::Duration = std::time::Duration::from_secs(120);
+pub const HISTORY_WAIT: Duration = Duration::from_secs(120);
+const ARCHIVE_INTERVAL: Duration = Duration::from_secs(3_600);
+const HISTORY_ATTEMPTS: u32 = 4;
+
+pub(crate) async fn maintain_history<F>(
+    archive: &std::sync::Arc<Archive>,
+    kind: &'static Kind,
+    coin: &str,
+    mut fill: impl FnMut() -> F,
+) where
+    F: Future<Output = anyhow::Result<()>>,
+{
+    tokio::time::sleep(HISTORY_WAIT).await;
+    while !fill_history(archive, kind, coin, &mut fill).await {
+        tokio::time::sleep(ARCHIVE_INTERVAL).await;
+    }
+}
+
+async fn fill_history<F>(
+    archive: &std::sync::Arc<Archive>,
+    kind: &'static Kind,
+    coin: &str,
+    mut fill: impl FnMut() -> F,
+) -> bool
+where
+    F: Future<Output = anyhow::Result<()>>,
+{
+    for attempt in 1..=HISTORY_ATTEMPTS {
+        let result = {
+            let _lane = HISTORY_LANE.lock().await;
+            archive.repair_history(kind, fill()).await
+        };
+        match result {
+            Ok(()) => return true,
+            Err(error) if attempt == HISTORY_ATTEMPTS => {
+                tracing::warn!(kind = kind.name, coin, attempt, %error, retry_secs = ARCHIVE_INTERVAL.as_secs(),
+                    "metric history attempts exhausted; deferring to the next hourly run");
+            }
+            Err(error) => {
+                let base = HISTORY_WAIT.as_secs() * 2_u64.pow(attempt - 1);
+                let jitter = RandomState::new().hash_one(()) % (base / 4 + 1);
+                let retry_secs = base + jitter;
+                tracing::warn!(kind = kind.name, coin, attempt, %error, retry_secs, "retrying metric history");
+                tokio::time::sleep(Duration::from_secs(retry_secs)).await;
+            }
+        }
+    }
+    false
+}
+
+// Paused clocks in separate runtimes can advance while another test owns HISTORY_LANE.
+#[cfg(test)]
+static HISTORY_TESTS: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+#[cfg(test)]
+#[tokio::test(start_paused = true)]
+async fn history_recovers_from_a_failed_pass_in_the_same_process() {
+    let _serial = HISTORY_TESTS.lock().unwrap_or_else(|e| e.into_inner());
+    let archive = std::sync::Arc::new(Archive::new(Path::new("unused")));
+    let attempts = std::cell::Cell::new(0);
+    let attempts = &attempts;
+    let filled = fill_history(&archive, &DVOL, "BTC", || async move {
+        attempts.set(attempts.get() + 1);
+        anyhow::ensure!(attempts.get() > 1, "upstream temporarily unavailable");
+        Ok(())
+    })
+    .await;
+    assert!(filled);
+    assert_eq!(attempts.get(), 2);
+}
+
+#[cfg(test)]
+#[tokio::test(start_paused = true)]
+async fn history_ends_a_failed_round_after_exponential_delays() {
+    use std::cell::RefCell;
+    use tokio::time::{Instant, timeout};
+
+    let _serial = HISTORY_TESTS.lock().unwrap_or_else(|e| e.into_inner());
+    let archive = std::sync::Arc::new(Archive::new(Path::new("unused")));
+    let attempts = RefCell::new(Vec::new());
+    let attempts = &attempts;
+    let filled = timeout(
+        Duration::from_secs(18 * 60),
+        fill_history(&archive, &DVOL, "BTC", || async move {
+            attempts.borrow_mut().push(Instant::now());
+            anyhow::bail!("upstream unavailable");
+        }),
+    )
+    .await
+    .expect("a permanently failing round must return");
+
+    assert!(!filled);
+    let attempts = attempts.borrow();
+    assert_eq!(attempts.len(), 4);
+    for (pair, base) in attempts.windows(2).zip([120, 240, 480]) {
+        let delay = pair[1] - pair[0];
+        assert!(
+            (Duration::from_secs(base)..=Duration::from_secs(base * 5 / 4)).contains(&delay),
+            "delay was {delay:?}"
+        );
+    }
+}
+
+#[cfg(test)]
+#[tokio::test(start_paused = true)]
+async fn history_allows_closure_during_backoff_and_resumes_next_hour() {
+    use std::cell::Cell;
+    use tokio::{
+        sync::Notify,
+        time::{Instant, timeout},
+    };
+
+    let _serial = HISTORY_TESTS.lock().unwrap_or_else(|e| e.into_inner());
+    let archive = &std::sync::Arc::new(Archive::new(Path::new("unused")));
+    let attempts = &Cell::new(0);
+    let attempted = &Notify::new();
+    let fill = maintain_history(archive, &DVOL, "BTC", || async move {
+        assert!(archive.is_held(&DVOL));
+        assert!(archive.history_write.try_lock().is_err());
+        attempts.set(attempts.get() + 1);
+        attempted.notify_one();
+        anyhow::ensure!(attempts.get() == 5, "upstream unavailable");
+        Ok(())
+    });
+    let check = async {
+        for _ in 0..4 {
+            attempted.notified().await;
+            assert!(!archive.is_held(&DVOL));
+            assert!(archive.history_write.try_lock().is_ok());
+        }
+        let deferred = Instant::now();
+        attempted.notified().await;
+        assert_eq!(deferred.elapsed(), Duration::from_secs(3_600));
+    };
+    timeout(Duration::from_secs(90 * 60), async { tokio::join!(fill, check) })
+        .await
+        .expect("the next scheduled round must repair the transient failure");
+    assert_eq!(attempts.get(), 5);
+    assert!(!archive.is_held(&DVOL));
+}
 
 impl Archive {
     pub fn new(data_dir: &Path) -> Self {
-        Self { root: data_dir.join("metrics"), held: Default::default(), released: tokio::sync::Notify::new() }
+        Self {
+            root: data_dir.join("metrics"),
+            history: Default::default(),
+            released: tokio::sync::Notify::new(),
+            history_write: Default::default(),
+            cvd_publication: Default::default(),
+        }
     }
 
     /// No day of `kind` is closed until [`Archive::release`]: its recorder is still catching up.
     pub fn hold(&self, kind: &Kind) {
-        self.held.lock().unwrap_or_else(|e| e.into_inner()).insert(kind.name);
+        self.history.lock().unwrap_or_else(|e| e.into_inner()).entry(kind.name).or_default().holds += 1;
     }
 
     /// Caught up: `kind`'s days may close, at once rather than at the next hour.
     pub fn release(&self, kind: &Kind) {
-        self.held.lock().unwrap_or_else(|e| e.into_inner()).remove(kind.name);
-        self.released.notify_one();
+        let mut history = self.history.lock().unwrap_or_else(|e| e.into_inner());
+        let state = history.entry(kind.name).or_default();
+        state.holds = state.holds.saturating_sub(1);
+        if state.holds == 0 {
+            state.revision = crate::liquidations::now_ms().max(state.revision + 1);
+            self.released.notify_one();
+        }
     }
 
     pub fn is_held(&self, kind: &Kind) -> bool {
-        self.held.lock().unwrap_or_else(|e| e.into_inner()).contains(kind.name)
+        self.history.lock().unwrap_or_else(|e| e.into_inner()).get(kind.name).is_some_and(|s| s.holds > 0)
+    }
+
+    /// Sample before reading rows so a response never announces data it did not read yet.
+    pub fn history_revision(&self, kind: &Kind) -> i64 {
+        self.history.lock().unwrap_or_else(|e| e.into_inner()).get(kind.name).map_or(0, |s| s.revision)
     }
 
     /// [`Archive::hold`] for as long as the guard lives: released when it is dropped,
     /// so a fill that ends early or panics never leaves its kinds' days open for good.
-    pub fn hold_while(self: &std::sync::Arc<Self>, kinds: &'static [&'static Kind]) -> Holding {
+    pub fn hold_while<'a>(self: &std::sync::Arc<Self>, kinds: &'a [&'static Kind]) -> Holding<'a> {
         for kind in kinds {
             self.hold(kind);
         }
         Holding { archive: self.clone(), kinds }
+    }
+
+    pub(crate) async fn repair_history(
+        self: &std::sync::Arc<Self>,
+        kind: &'static Kind,
+        repair: impl Future<Output = anyhow::Result<()>>,
+    ) -> anyhow::Result<()> {
+        let kinds = [kind];
+        let holding;
+        let result = {
+            let _write = self.history_write.lock().await;
+            holding = self.hold_while(&kinds);
+            repair.await
+        };
+        // Wake the closer after the write lock has been released.
+        drop(holding);
+        result
     }
 
     fn dir(&self, kind: &Kind, coin: &str, step: i64) -> PathBuf {
@@ -315,8 +520,20 @@ impl Archive {
             return Ok(());
         }
         self.put(kind, coin, step, rows, false)?;
+        // A recovered minute can change any of a kept candle's OHLC values.
+        // Fold the complete days from their merged source rows in that case.
+        let rebuild = kind.fold == Fold::Ohlc && step == MINUTE;
+        let merged;
+        let rows = if rebuild {
+            let (_, from, _) = period(step, rows.time[0]);
+            let (_, _, to) = period(step, *rows.time.last().expect("nonempty series"));
+            merged = self.read_level(kind, coin, step, from, to);
+            &merged
+        } else {
+            rows
+        };
         for level in Self::levels(kind).into_iter().filter(|&l| l > step) {
-            self.put(kind, coin, level, &fold(rows, level, kind.fold), false)?;
+            self.put(kind, coin, level, &fold(rows, level, kind.fold), rebuild)?;
         }
         Ok(())
     }
@@ -343,6 +560,28 @@ impl Archive {
             }
         }
         out
+    }
+
+    /// Full buckets use the archived rollup. A partial end uses only finer
+    /// observations wholly within the range. Fold a file period at a time.
+    pub fn read_buckets(&self, kind: &Kind, coin: &str, step: i64, from: i64, to: i64) -> Series {
+        let mut out = Series::empty(step, kind.scales);
+        let mut start = from;
+        for level in Self::levels(kind).into_iter().rev().filter(|&level| level <= step) {
+            let until = to - to.rem_euclid(level);
+            while start < until {
+                let (name, _, end) = period(level, start);
+                let stop = end.min(until);
+                if let Some(rows) = Self::read_file(&self.path(kind, coin, level, &name)) {
+                    let rows = fold(&rows.slice(start, stop), step, kind.fold);
+                    for i in 0..rows.len() {
+                        out.push(rows.time[i], &rows.row(i));
+                    }
+                }
+                start = stop;
+            }
+        }
+        fold(&out, step, kind.fold)
     }
 
     /// The kept rows from `from` to `to`, for reading in steps of `want`: the
@@ -394,7 +633,7 @@ pub struct Source {
     pub drop: Option<&'static str>,
 }
 
-pub const SOURCES: [Source; 8] = [
+pub const SOURCES: &[Source] = &[
     Source {
         kind: &LIQUIDATIONS,
         day: "SELECT coin, time, long_qty, short_qty, long_usd, short_usd FROM liquidation_minute WHERE time >= $1 AND time < $2 ORDER BY coin, time",
@@ -420,6 +659,8 @@ pub const SOURCES: [Source; 8] = [
         drop: None,
     },
     Source { kind: &VOLUME, day: crate::volume::DAY_QUERY, venues: false, drop: Some("volume_minute") },
+    Source { kind: &DVOL, day: crate::vol_index::DAY_QUERY, venues: false, drop: Some("dvol_minute") },
+    Source { kind: &BASIS, day: crate::basis::DAY_QUERY, venues: false, drop: Some("basis_minute") },
     Source { kind: &LIQUIDATIONS_VENUE, day: crate::liquidations::VENUE_DAY_QUERY, venues: false, drop: Some("liquidation_venue_minute") },
     // Both kinds come from one table: perp_metrics.rs drops its rows once both have the day.
     Source { kind: &PERP_AVG, day: crate::perp_metrics::DAY_QUERY_AVG, venues: false, drop: None },
@@ -430,7 +671,9 @@ pub const SOURCES: [Source; 8] = [
 /// migrations (spec §5.7b): all of them, so a day is never closed against a missing one.
 pub async fn create_fork_tables(pool: &deadpool_postgres::Pool) -> anyhow::Result<()> {
     let client = pool.get().await?;
-    for table in [crate::volume::TABLE, crate::perp_metrics::TABLE, crate::liquidations::VENUE_TABLE] {
+    client.batch_execute(crate::vol_index::TABLE).await?;
+    client.batch_execute(crate::basis::TABLE).await?;
+    for table in [crate::volume::TABLE, crate::perp_metrics::TABLE, crate::liquidations::VENUE_TABLE, crate::cvd::TABLE] {
         client.batch_execute(table).await?;
     }
     Ok(())
@@ -442,16 +685,19 @@ const SETTLE_MS: i64 = 20 * MINUTE;
 /// Each kind's days, once closed, into the files, oldest first; checked hourly.
 pub fn start(pool: deadpool_postgres::Pool, archive: std::sync::Arc<Archive>) {
     tokio::spawn(async move {
-        let mut every = tokio::time::interval(std::time::Duration::from_secs(3_600));
+        let mut every = tokio::time::interval(ARCHIVE_INTERVAL);
         loop {
             tokio::select! {
                 _ = every.tick() => {}
                 _ = archive.released.notified() => {}
             }
-            for source in &SOURCES {
+            for source in SOURCES {
                 if let Err(e) = close(&pool, &archive, source).await {
                     tracing::error!(kind = source.kind.name, error = %e, "closing days into the metric files");
                 }
+            }
+            if let Err(e) = close_cvd(&pool, &archive, crate::liquidations::now_ms()).await {
+                tracing::error!(error = %e, "closing CVD days into the metric files");
             }
             if let Err(e) = file_old_open_interest(&pool, &archive).await {
                 tracing::error!(error = %e, "filing old open interest");
@@ -496,6 +742,13 @@ async fn file_old_open_interest(pool: &deadpool_postgres::Pool, archive: &Archiv
 
 async fn close(pool: &deadpool_postgres::Pool, archive: &Archive, source: &Source) -> anyhow::Result<()> {
     let kind = source.kind;
+    // Keep the cutoff stable until the day's files, marker and DB deletion agree.
+    let _history_write = if kind.name == DVOL.name || kind.name == BASIS.name {
+        let Ok(write) = archive.history_write.try_lock() else { return Ok(()) };
+        Some(write)
+    } else {
+        None
+    };
     if archive.is_held(kind) {
         return Ok(());
     }
