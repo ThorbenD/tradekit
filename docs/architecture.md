@@ -76,12 +76,12 @@ row.
    exchange's logo, side and size. The Liquidations panel keeps a tape of the
    same streams for the page — switching tabs keeps it, a reload does not — with
    each exchange's connection beside it.
-6. For a few tickers (`TRADOOR_LIQUIDATIONS`, BTCUSDT, ETHUSDT and SOLUSDT by
+6. For a few tickers (`TRADOOR_LIQUIDATIONS`, BTC, ETH, SOL, HYPE and XAU by
    default) the server holds its own socket to every perpetual exchange, writes
    each hit to the `liquidation` table in one-second batches and deletes rows
    older than 24 hours every minute. `GET /api/liquidations/{ticker}` sums the
    last 1H, 4H, 12H and 24H across exchanges and returns the latest hits, which
-   seed the panel's tape. A day of three tickers is at most a few hundred
+   seed the panel's tape. A day of them is at most a few hundred
    thousand rows, on a crash day. Two exchanges need more than their stream
    (`Sieve` in `crates/venues/src/feed.rs`): HTX tells of each liquidation twice,
    once on each side, and the two are made one; OKX's stream has at most one a

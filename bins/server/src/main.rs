@@ -102,7 +102,7 @@ struct Cli {
     binance_spot_rest: String,
     /// Tickers whose liquidations are kept for 24 hours, gathered from every
     /// perpetual exchange. An empty list turns the collection off.
-    #[arg(long, env = "TRADOOR_LIQUIDATIONS", default_value = "BTCUSDT,ETHUSDT,SOLUSDT,XAUUSDT", value_delimiter = ',')]
+    #[arg(long, env = "TRADOOR_LIQUIDATIONS", default_value = "BTCUSDT,ETHUSDT,SOLUSDT,HYPEUSDT,XAUUSDT", value_delimiter = ',')]
     liquidations: Vec<String>,
     /// Coins whose open interest is recorded from the start; a chart asking for
     /// another adds it. An empty list turns the recording off.
