@@ -24,6 +24,5 @@ market = (measure == "Coins" ? "liquidations@" : "liquidations-usd@") + (binance
 all = volume(market)
 net = delta(market)
 
-// No colour named: above zero in the theme's up colour, below in its down colour.
-histogram(view != "Longs" ? (all + net) / 2 : na, "Shorts")
-histogram(view != "Shorts" ? -(all - net) / 2 : na, "Longs")
+histogram(view != "Longs" ? (all + net) / 2 : na, "Shorts", #fa5000)
+histogram(view != "Shorts" ? -(all - net) / 2 : na, "Longs", #00c805)

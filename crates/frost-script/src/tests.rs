@@ -1063,6 +1063,7 @@ fn velo_premium_reads_selected_venues() {
     let steps = |_: &str| [vec![8.0; n], vec![f64::NAN; n], vec![f64::NAN; n], (0..n).map(|i| i as f64).collect(), vec![0.0; n], vec![f64::NAN; n]];
     let smooth = run_given("velopremium", &ma, &bare, steps);
     assert_eq!(line(&smooth, "Premium")[3], 2.0, "(1 + 2 + 3) / 3");
+    assert_eq!(smooth.plots[0].kind, PlotKind::Histogram);
 }
 
 #[test]
