@@ -69,7 +69,8 @@ dialog.open-script::backdrop { background: rgb(0 0 0 / 0.7); }
 .open-script h2 { margin: 0; font-size: 1rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .open-script .by { color: var(--dim); font-size: .75rem; }
 .open-script .tabs { display: flex; gap: 4px; }
-.open-script .tabs button { padding: 4px 12px; border: 1px solid var(--border); background: none; color: var(--muted); cursor: pointer; }
+.open-script .tabs button { display: inline-flex; align-items: center; justify-content: center; height: 30px; padding: 0 12px; border: 1px solid var(--border); background: none; color: var(--muted); cursor: pointer; }
+.open-script .tabs span { text-box: trim-both cap alphabetic; }
 .open-script .tabs button.on { border-color: var(--text); background: var(--text); color: var(--bg); }
 .open-script .x { padding: 2px 6px; border: 0; background: none; color: var(--dim); font-size: .6875rem; cursor: pointer; }
 .open-script .x:hover { color: var(--text); }
@@ -108,4 +109,11 @@ dialog.open-script::backdrop { background: rgb(0 0 0 / 0.7); }
   .open-script .head { flex-wrap: wrap; }
   .open-script .foot { flex-direction: column; }
   .chart-pane, .source { height: 52vh; }
+}
+/* A phone: the name in full beside the close, and the two tabs a row of their own under it. */
+@media (max-width: 560px) {
+  .open-script .head { gap: 10px 16px; }
+  .open-script h2 { white-space: normal; overflow-wrap: anywhere; }
+  .open-script .tabs { order: 1; width: 100%; }
+  .open-script .tabs button { flex: 1; }
 }

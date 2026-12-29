@@ -87,7 +87,7 @@ export async function followLink(): Promise<void> {
   const target = targetChart();
   if (!target) return;
   if (script && /^[a-z0-9]{6,16}$|^tradoor\.[a-z]{1,30}$/.test(script)) await addScript(script, target);
-  if (indicator && /^[a-z0-9]{2,16}$/.test(indicator)) await addIndicator(indicator, target);
+  if (indicator && /^[a-z0-9]{2,30}$/.test(indicator)) await addIndicator(indicator, target);
   if (id || touched) {
     try {
       const state = await api.signals();

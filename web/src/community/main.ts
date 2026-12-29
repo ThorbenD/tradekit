@@ -630,7 +630,8 @@ const start = (shared: Listed[]) => {
   listed = [...shared, ...OWN];
   show();
   const id = location.hash.slice(1);
-  if (/^[a-z0-9]{6,16}$/.test(id)) void open(id);
+  // Tradoor's own are named after what they are, however long that is.
+  if (/^[a-z0-9]{6,16}$/.test(id) || OWN.some((s) => s.id === id)) void open(id);
 };
 read<{ scripts: Listed[] }>('/api/community').then(
   (r) => start(r.scripts),
