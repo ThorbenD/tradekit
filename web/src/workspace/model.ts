@@ -12,6 +12,7 @@
 import { DEFAULT_MARKET, isChartMarket, VENUES, type Venue } from '../lib/markets';
 import { readStyles, type StudyStyles } from '../lib/study-style';
 import { parseView } from '../lib/chart-view';
+import { lastSet } from '../lib/prefs';
 import { FLAGS, isSection, readCols, SECTION_NAME_MAX, sectionName, type WlCol } from '../lib/watchlist';
 
 const isSectionItem = (v: unknown): v is string => typeof v === 'string' && isSection(v) && v.length > 1 && v.length <= SECTION_NAME_MAX + 1;
@@ -505,7 +506,7 @@ export function newPanel(type: PanelType, from?: Partial<Pick<PanelBase, 'link' 
     case 'liquidations':
       return { ...base, type, minUsd: 0 };
     case 'liqmap':
-      return { ...base, type, window: '1d', span: 10, lev: 63, off: [] };
+      return { window: '1d', span: 10, lev: 63, off: [], ...lastSet(type), ...base, type };
     case 'screener':
       return { ...base, type, sort: 'vol', asc: false, abs: false, off: [] };
     case 'flow':
@@ -515,7 +516,7 @@ export function newPanel(type: PanelType, from?: Partial<Pick<PanelBase, 'link' 
     case 'alerts':
       return { ...base, type, tab: 'alerts', sort: 'newest' };
     case 'book':
-      return { ...base, type, view: 'basic', sets: {} };
+      return { view: 'basic', sets: {}, ...lastSet(type), ...base, type };
     case 'dom':
       return { ...base, type, ticks: 0, minUsd: 0, unit: 'usd', hidden: '', resetTrades: 0, resetProfile: 0 };
     case 'tape':

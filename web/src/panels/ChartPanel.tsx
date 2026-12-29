@@ -39,7 +39,7 @@ import { useDismiss } from '../lib/dismiss';
 import { decimalsOf, formatPrice, marketPrice, mostDecimals } from '../lib/format';
 import type { LastPrice } from '../lib/last-price';
 import { Icon, type IconName } from '../lib/icons';
-import { readJson, readPref, writePref } from '../lib/prefs';
+import { lastSet, readJson, readPref, writePref } from '../lib/prefs';
 import { parseView, VIEW_FIELD, VIEW_KINDS, viewDefaultKey, type ViewKind } from '../lib/chart-view';
 import { alertLines } from '../lib/alert-lines';
 import { scaleAs, scaleFlags, scaleOf } from '../lib/price-scale';
@@ -2374,7 +2374,7 @@ function ChartPanelMount(props: ChartPanelProps & { lost: () => void }) {
         </button>
 {/* Gone on a footprint or TPO chart, whose cells and profiles the heatmap would only crowd. */}
         <Show when={!tpoShown() && !footprintOn()}>
-                <button class="tb heat-btn" classList={{ on: heatOn() }} onPointerDown={(e) => e.stopPropagation()} onClick={() => (heatOn() ? setHeatMenu((v) => !v) : patchPanel(id, { heat: true }))}>
+                <button class="tb heat-btn" classList={{ on: heatOn() }} onPointerDown={(e) => e.stopPropagation()} onClick={() => (heatOn() ? setHeatMenu((v) => !v) : patchPanel(id, { ...(!props.panel.heatSettings && lastSet('heat')), heat: true }))}>
           <Icon name="flame" size={13} />
           <span class="tb-word">{tl('Heatmap')}</span>
         </button>

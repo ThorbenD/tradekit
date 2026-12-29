@@ -18,6 +18,7 @@ import { ExchangeLogo, exchangeOfVenue } from '../lib/exchanges';
 import { formatPrice, formatTurnover, priceDecimals } from '../lib/format';
 import { byExchange, cumulative, LEV_ALL, LEV_CHOICES, LIQ_LEVERAGE, liqCoin, markAt, niceTicks, priceRow, priceTicks, rowsFor, type Stack } from '../lib/liq-map';
 import { keepTouch } from '../lib/glass';
+import { keepLast } from '../lib/keep-last';
 import { symbolOf } from '../lib/markets';
 import { formatAlertTime, formatDateTime, formatFileTime, timeZone, zoneLabel } from '../lib/timezone';
 import { LIQMAP_SPANS, LIQMAP_WINDOWS, type LiqMapPanelState } from '../workspace/model';
@@ -53,6 +54,8 @@ export function LiqMapPanel(props: { panel: LiqMapPanelState }) {
   // Behind a maximized panel, or under the journal or training, the owl rests.
   const paused = () => covered() || behindMaximized(id);
   const heated = () => props.panel.heat === true && !isIndex();
+  const set = ({ window, span, lev, off, heat, top, focus }: Partial<LiqMapPanelState>) => ({ window, span, lev, off, heat, top, focus });
+  keepLast('liqmap', () => set(props.panel), set({ window: '1d', span: 10, lev: 63, off: [] }));
   const [error, setError] = createSignal<string | null>(null);
   const [rows, setRows] = createSignal(200);
   const [hover, setHover] = createSignal<{ row: number; x: number; y: number; touch?: boolean } | null>(null);
