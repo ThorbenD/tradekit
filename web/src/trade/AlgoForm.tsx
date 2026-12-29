@@ -8,6 +8,7 @@
  */
 import { createEffect, createSignal, For, onCleanup, Show, type Accessor } from 'solid-js';
 import { setDraft } from './chart-live';
+import { pickPrice } from '../app/ui';
 import { toast } from '../lib/toasts';
 import { runAlgo, stopAlgo, trade } from './client';
 import { coins, price } from './format';
@@ -29,10 +30,13 @@ type ChaseMode = 'join' | 'aggressive' | 'back' | 'maintain' | 'trail';
 
 const num = (s: string, d = 0) => (Number.isFinite(Number(s)) && s.trim() !== '' ? Number(s) : d);
 
+/** What makes a price's field take a click on a chart or an order book (app/ui `pickPrice`). */
+type Pick = ReturnType<typeof pickPrice>;
+
 /** A slider's range: whole steps of `step` from `min` to `max`, on a log scale for a wide one (minutes). */
 type Slide = { min: number; max: number; step: number; log?: boolean };
 
-function Field(props: { label: string; tip?: string; value: string; set: (v: string) => void; unit?: string; placeholder?: string; slide?: Slide }) {
+function Field(props: { label: string; tip?: string; value: string; set: (v: string) => void; unit?: string; placeholder?: string; slide?: Slide; pick?: Pick }) {
   const value = () => num(props.value);
   const fit = (v: number, r: Slide) => Math.min(r.max, Math.max(r.min, Math.round(v / r.step) * r.step));
   const toPos = (v: number, r: Slide) => Math.min(1, Math.max(0, r.log ? Math.log(Math.max(v, r.min) / r.min) / Math.log(r.max / r.min) : (v - r.min) / (r.max - r.min)));
@@ -45,7 +49,7 @@ function Field(props: { label: string; tip?: string; value: string; set: (v: str
         when={props.slide}
         fallback={
           <>
-            <input class="om-input num" inputmode="decimal" placeholder={tl(props.placeholder)} value={props.value} onInput={(e) => props.set(e.currentTarget.value)} />
+            <input class="om-input num" inputmode="decimal" placeholder={tl(props.placeholder)} value={props.value} onInput={(e) => props.set(e.currentTarget.value)} {...props.pick} />
             <Show when={props.unit}>
               <span class="dim">{tl(props.unit)}</span>
             </Show>
@@ -75,7 +79,7 @@ function Field(props: { label: string; tip?: string; value: string; set: (v: str
   );
 }
 
-export function AlgoForm(props: { kind: AlgoKind; account: string; coin: string; size: Accessor<number>; reduce: Accessor<boolean>; book: Accessor<{ bid: number; ask: number } | undefined>; watching: boolean; locked: boolean; szDecimals: number; wrap?: (spec: AlgoSpec) => AlgoSpec | string | null }) {
+export function AlgoForm(props: { kind: AlgoKind; account: string; coin: string; pick: (set: (v: string) => void) => Pick; size: Accessor<number>; reduce: Accessor<boolean>; book: Accessor<{ bid: number; ask: number } | undefined>; watching: boolean; locked: boolean; szDecimals: number; wrap?: (spec: AlgoSpec) => AlgoSpec | string | null }) {
   // Chase
   const [mode, setMode] = createSignal<ChaseMode>('join');
   const [back, setBack] = createSignal('1');
@@ -244,8 +248,8 @@ export function AlgoForm(props: { kind: AlgoKind; account: string; coin: string;
         </label>
         <Show when={boundsOn()}>
           <div class="om-two">
-            <Field label="Low" value={low()} set={setLow} placeholder={price(props.book()?.bid)} />
-            <Field label="High" value={high()} set={setHigh} placeholder={price(props.book()?.ask)} />
+            <Field label="Low" value={low()} set={setLow} pick={props.pick(setLow)} tip="Type it, or click a price on the chart or the order book" placeholder={price(props.book()?.bid)} />
+            <Field label="High" value={high()} set={setHigh} pick={props.pick(setHigh)} tip="Type it, or click a price on the chart or the order book" placeholder={price(props.book()?.ask)} />
           </div>
           <label class="om-field">
             <span>{tl('Outside')}</span>
@@ -262,8 +266,8 @@ export function AlgoForm(props: { kind: AlgoKind; account: string; coin: string;
       </Show>
       <Show when={props.kind === 'scale'}>
         <div class="om-two">
-          <Field label="From" value={from()} set={setFrom} placeholder={price(props.book()?.bid)} />
-          <Field label="To" value={to()} set={setTo} />
+          <Field label="From" value={from()} set={setFrom} pick={props.pick(setFrom)} tip="Type it, or click a price on the chart or the order book" placeholder={price(props.book()?.bid)} />
+          <Field label="To" value={to()} set={setTo} pick={props.pick(setTo)} tip="Type it, or click a price on the chart or the order book" />
         </div>
         <For each={[true, false]}>
           {(buy) => (

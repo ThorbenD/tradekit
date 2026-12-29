@@ -27,6 +27,8 @@ export type BookIn =
   /** `every`: milliseconds between readings; `aging`: something on it changes with the clock alone. */
   | { t: 'set'; id: string; numbers: number[]; places: number[]; colors: Float64Array; font: BookFont; every: number; aging: boolean }
   | { t: 'pointer'; id: string; x: number; y: number }
+  /** The price there, asked: answered with its `press`. */
+  | { t: 'price'; id: string; x: number; y: number; press: number }
   | { t: 'scroll'; id: string; rows: number }
   | { t: 'centre'; id: string }
   | { t: 'focus'; id: string; market: number }
@@ -46,7 +48,7 @@ export interface BookSaid {
   /** The best ask less the best bid, of the panel's own market; 0, not known. */
   spread: number;
 }
-export type BookOut = { t: 'said'; id: string; said: BookSaid } | { t: 'failed' };
+export type BookOut = { t: 'said'; id: string; said: BookSaid } | { t: 'price'; id: string; press: number; price: number } | { t: 'failed' };
 
 interface Rust {
   memory: WebAssembly.Memory;
@@ -76,6 +78,7 @@ interface Rust {
   view_scroll(id: number, rows: number): void;
   view_centre(id: number): void;
   view_pointer(id: number, x: number, y: number): void;
+  view_price(id: number, x: number, y: number): number;
   view_focus(id: number, market: number): void;
 }
 
@@ -363,6 +366,10 @@ class Panel {
     this.again();
   }
 
+  priceAt(px: number, py: number): number {
+    return x.view_price(this.view, px * this.size.dpr, py * this.size.dpr);
+  }
+
   focus(market: number): void {
     x.view_focus(this.view, market);
     this.again();
@@ -491,6 +498,7 @@ self.onmessage = async (e: MessageEvent<BookIn>) => {
   else if (m.t === 'size') p.resize(m);
   else if (m.t === 'set') p.settings(m);
   else if (m.t === 'pointer') p.pointer(m.x, m.y);
+  else if (m.t === 'price') say({ t: 'price', id: m.id, press: m.press, price: p.priceAt(m.x, m.y) });
   else if (m.t === 'scroll') p.scroll(m.rows);
   else if (m.t === 'centre') p.centre();
   else if (m.t === 'focus') p.focus(m.market);

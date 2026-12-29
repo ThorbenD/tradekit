@@ -43,7 +43,7 @@ import { countdown, fundingNow, type FundingNow } from '../trade/funding-now';
 import { Slider } from '../trade/Slider';
 import { orderLiq } from '../trade/liq';
 import { baseOf, freeFor, isSpot, isUsdc, netName, PAPER_ID, spotOn, SPOT_QUOTE, VENUE_INFO, VENUE_NAME, type AccountRef, type Network, type Venue, type AlgoSpec, type Kind, type OrderRequest } from '../trade/protocol';
-import { chartFor, elsewhere, productFor, tickerOf } from '../trade/names';
+import { chartFor, elsewhere, pricesOf, productFor, tickerOf } from '../trade/names';
 import { Opening } from '../trade/Opening';
 import type { GuideKind } from '../trade/OrderGuide';
 import '../trade/trade.css';
@@ -295,8 +295,11 @@ function Ticket(props: { panel: TradePanelState; account: AccountRef; market: st
   const pickBasket = () => (setAlgo(null), setBasket(true), setScaler(false), writePref(algoKey, JSON.stringify('basket')));
   const pickScaler = () => (setAlgo(null), setBasket(false), setScaler(true), writePref(algoKey, JSON.stringify('scaler')));
   const info = () => (coin() ? known()?.get(coin()!) : undefined);
-  /** A price clicked on the chart, to the decimals the coin takes. */
-  const picked = (set: (v: string) => void) => pickPrice((p) => set(inFull(Number(p.toFixed(info()?.pxDecimals ?? 4)))));
+  const fixPx = (p: number) => inFull(Number(p.toFixed(info()?.pxDecimals ?? 4)));
+  /** An order book of this coin's gives it prices as a chart does. */
+  const fits = (market: string) => !!coin() && pricesOf(market, coin()!, known());
+  /** A price clicked on the chart or an order book, to the decimals the coin takes. */
+  const picked = (set: (v: string) => void) => pickPrice((p) => set(fixPx(p)), fits);
   const dec = () => info()?.szDecimals ?? 4;
   /** Spot's ticks are finer than the six digits prices show in, and its best bid and ask read as one: to the tick here. */
   const quoted = (v: number | undefined) => (spot() && v ? formatPrice(v, info()?.pxDecimals) : price(v));
@@ -454,7 +457,6 @@ function Ticket(props: { panel: TradePanelState; account: AccountRef; market: st
 
   // What the ticket would place, previewed on the coin's chart while it is filled in: its entry,
   // and its take profit and stop with what each makes or loses. A line dragged moves its field.
-  const fixPx = (p: number) => inFull(Number(p.toFixed(info()?.pxDecimals ?? 4)));
   createEffect(() => {
     const c = coin();
     const lines: DraftLine[] = [];
@@ -494,7 +496,7 @@ function Ticket(props: { panel: TradePanelState; account: AccountRef; market: st
   });
   onCleanup(() => setDraft(`ticket:${props.panel.id}`, null));
 
-  // On the Limit and Stop tabs a click on a chart sets the price (a drag still pans): no field to
+  // On the Limit and Stop tabs a click on a chart or an order book sets the price (a drag still pans): no field to
   // focus first. A TP or SL field focused takes the next click instead, then this comes back.
   const chartPick = { set: (p: number) => (kind() === 'stop' ? setTrigger : setLimitPx)(fixPx(p)), clear: () => {
       const [value, set] = kind() === 'stop' ? [trigger(), setTrigger] : [limitPx(), setLimitPx];
@@ -502,6 +504,7 @@ function Ticket(props: { panel: TradePanelState; account: AccountRef; market: st
       set('');
       return true;
     },
+    fits,
     sticky: true,
   };
   createEffect(() => {
@@ -511,6 +514,9 @@ function Ticket(props: { panel: TradePanelState; account: AccountRef; market: st
     else if (!wants && now === chartPick) setPricePick(null);
   });
   onCleanup(() => pricePick() === chartPick && setPricePick(null));
+  // Another tab, or TP / SL off: the field chosen before takes no more clicks. Safari moves no focus to a button or a tick
+  // pressed, which is what lets go of it elsewhere.
+  createEffect(on([kind, algo, basket, scaler, exitsOn], () => pricePick()?.at && setPricePick(null), { defer: true }));
 
   const send = async (buy: boolean) => {
     const c = coin();
@@ -692,11 +698,11 @@ function Ticket(props: { panel: TradePanelState; account: AccountRef; market: st
             </Portal>
           )}
         </Show>
-        <Show when={!basket() && !scaler()} fallback={scaler() ? <Scaler account={a()} coin={coin()!} info={info()} book={book} watching={watching()} locked={locked()} /> : <Basket account={a()} coin={coin()!} />}>
+        <Show when={!basket() && !scaler()} fallback={scaler() ? <Scaler account={a()} coin={coin()!} info={info()} book={book} fits={fits} watching={watching()} locked={locked()} /> : <Basket account={a()} coin={coin()!} />}>
         <Show when={!algo() && kind() === 'stop'}>
           <label class="om-field">
             <span>{tlx('order', 'Trigger')}</span>
-            <input class="om-input num" inputmode="decimal" placeholder={price(mid())} value={trigger()} onInput={(e) => setTrigger(e.currentTarget.value)} {...picked(setTrigger)} data-tip="Type it, or click the chart for a price" />
+            <input class="om-input num" inputmode="decimal" placeholder={price(mid())} value={trigger()} onInput={(e) => setTrigger(e.currentTarget.value)} {...picked(setTrigger)} data-tip="Type it, or click a price on the chart or the order book" />
           </label>
           <label class="om-check">
             <input type="checkbox" checked={stopLimit()} onChange={(e) => setStopLimit(e.currentTarget.checked)} /> {tl('A limit once triggered')}
@@ -705,7 +711,7 @@ function Ticket(props: { panel: TradePanelState; account: AccountRef; market: st
         <Show when={!algo() && (kind() === 'limit' || (kind() === 'stop' && stopLimit()))}>
           <label class="om-field">
             <span>{tl('Price')}</span>
-            <input class="om-input num" inputmode="decimal" placeholder={tl('Price')} value={limitPx()} onInput={(e) => setLimitPx(e.currentTarget.value)} {...picked(setLimitPx)} data-tip="Type it, or click the chart for a price" />
+            <input class="om-input num" inputmode="decimal" placeholder={tl('Price')} value={limitPx()} onInput={(e) => setLimitPx(e.currentTarget.value)} {...picked(setLimitPx)} data-tip="Type it, or click a price on the chart or the order book" />
             <button class="tb" data-tip="The middle of the book" onClick={() => mid() > 0 && setLimitPx(inFull(Number(mid().toPrecision(6))))}>
               {tl('Mid')}
             </button>
@@ -835,11 +841,11 @@ function Ticket(props: { panel: TradePanelState; account: AccountRef; market: st
         </Show>
         <Show when={!algo() && exitsOn() && !reduce()}>
           <div class="om-exits">
-            <label class="om-field">
+            <label class="om-field" data-tip="Type it, or click a price on the chart or the order book">
               <span class="bull">TP</span>
               <input class="om-input num" inputmode="decimal" placeholder={tl('Take profit')} value={tp()} onInput={(e) => setTp(e.currentTarget.value)} {...picked(setTp)} />
             </label>
-            <label class="om-field">
+            <label class="om-field" data-tip="Type it, or click a price on the chart or the order book">
               <span class="bear">SL</span>
               <input class="om-input num" inputmode="decimal" placeholder={tl('Stop loss')} value={sl()} onInput={(e) => setSl(e.currentTarget.value)} {...picked(setSl)} />
             </label>
@@ -860,7 +866,7 @@ function Ticket(props: { panel: TradePanelState; account: AccountRef; market: st
             </div>
           }
         >
-          {(k) => <AlgoForm kind={k()} account={a().id} coin={coin()!} size={size} reduce={reduce} book={book} watching={watching()} locked={locked()} szDecimals={dec()} wrap={(spec) => held({ coin: spec.coin, buy: spec.buy, size: spec.size, reduceOnly: spec.reduceOnly }, { kind: 'algo', spec: spec as Exclude<AlgoSpec, { kind: 'when' }> })} />}
+          {(k) => <AlgoForm kind={k()} account={a().id} coin={coin()!} pick={picked} size={size} reduce={reduce} book={book} watching={watching()} locked={locked()} szDecimals={dec()} wrap={(spec) => held({ coin: spec.coin, buy: spec.buy, size: spec.size, reduceOnly: spec.reduceOnly }, { kind: 'algo', spec: spec as Exclude<AlgoSpec, { kind: 'when' }> })} />}
         </Show>
         </Show>
         <Show when={watching()}>

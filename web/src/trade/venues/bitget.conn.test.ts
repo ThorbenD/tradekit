@@ -254,6 +254,17 @@ test('an order is cancelled and moved on the socket; a TP / SL over REST, as Bit
   ]);
 });
 
+test('a line dragged lets go between two steps: what is held of the order is the price that was sent', async () => {
+  const { c, rest } = conn();
+  c.onMessage(push('position', [{ symbol: 'BTCUSDT', posSide: 'short', size: '0.01', avgPrice: '49057.1', marginMode: 'crossed' }], 'snapshot'));
+  c.onMessage(push('strategy-order', [{ symbol: 'BTCUSDT', orderId: '888', posSide: 'short', status: 'live', tpslMode: 'full', takeProfit: '44000', stopLoss: '49000' }]));
+  const tp = () => c.state.orders.find((o: any) => o.kind === 'Take Profit Market');
+  await c.move(tp(), 43_871.656_432_270_51);
+  assertEquals([rest.filter((r) => r.method === 'POST').at(-1)!.params.takeProfit, tp().trigger], ['43871.7', 43_871.7]);
+  await c.exits('BTC', 43_543.512_345_6, null);
+  assertEquals([rest.filter((r) => r.method === 'POST').at(-1)!.params.takeProfit, tp().trigger], ['43543.5', 43_543.5]);
+});
+
 test("a position's TP / SL: the whole one placed, then changed where it is; a part of it beside", async () => {
   const { c, rest } = conn();
   c.onMessage(push('position', [{ symbol: 'BTCUSDT', posSide: 'long', size: '0.01', avgPrice: '45000', marginMode: 'crossed' }], 'snapshot'));

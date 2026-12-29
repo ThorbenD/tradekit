@@ -19,6 +19,7 @@ import { BOOK_TICKS, bookNumbers, bookSettings, bookStep, bookText, bookView, st
 import { ExchangeLogo, exchangeOfVenue } from '../lib/exchanges';
 import { formatPrice } from '../lib/format';
 import { colormap } from '../lib/heatmap';
+import { pricePick } from '../app/ui';
 import { tl, tlf } from '../lib/i18n';
 import { Icon } from '../lib/icons';
 import { keepLast } from '../lib/keep-last';
@@ -46,12 +47,15 @@ const VIEW_TIP: Record<BookView, string> = {
 
 let worker: Worker | null = null;
 const listeners = new Map<string, (said: BookSaid | null) => void>();
+/** Who asked for the price of a row, by panel. */
+const priced = new Map<string, (press: number, price: number) => void>();
 
 function post(m: BookIn, transfer: Transferable[] = []): void {
   if (!worker) {
     worker = new Worker(new URL('../engine/book-worker.ts', import.meta.url), { type: 'module', name: 'tradoor-order-book' });
     worker.onmessage = (e: MessageEvent<BookOut>) => {
       if (e.data.t === 'said') listeners.get(e.data.id)?.(e.data.said);
+      else if (e.data.t === 'price') priced.get(e.data.id)?.(e.data.press, e.data.price);
       else for (const tell of listeners.values()) tell(null);
     };
   }
@@ -186,9 +190,15 @@ export function BookPanel(props: { panel: BookPanelState }) {
       post({ t: 'set', id, numbers: bookNumbers(s, step(), money() === '$'), places: placeNumbers(shown), colors: look().colors, font: { family: look().family, px: text() }, every: s.every, aging });
     });
     createEffect(() => post({ t: 'focus', id, market: pinned() }));
+    priced.set(id, (n, price) => {
+      if (press?.n !== n) return;
+      press.price = price;
+      fill();
+    });
     onCleanup(() => {
       unwatch();
       listeners.delete(id);
+      priced.delete(id);
       post({ t: 'drop', id });
     });
   });
@@ -218,9 +228,33 @@ export function BookPanel(props: { panel: BookPanelState }) {
     const at = BOOK_TICKS.findIndex((m) => m >= ticks);
     change({ group: BOOK_TICKS[Math.max(0, Math.min(BOOK_TICKS.length - 1, (at < 0 ? BOOK_TICKS.length - 1 : at) + by))] });
   };
+  /** The price field a click here fills, as one on a chart does (app/ui `pricePick`): only one for this coin, in these units. */
+  const takes = () => {
+    const pick = pricePick();
+    return pick?.fits?.(market()) ? pick : null;
+  };
+  /** A row pressed for its price: the one it had then, as the rows may have moved before the button is let go. */
+  let press: { n: number; id: number; x: number; y: number; pick: NonNullable<ReturnType<typeof takes>>; price?: number; up?: boolean } | null = null;
+  let presses = 0;
+  const fill = () => {
+    if (!press?.up || press.price === undefined) return;
+    const { pick, price } = press;
+    press = null;
+    if (price > 0 && pricePick() === pick) pick.set(price);
+  };
+  const pressed = (e: PointerEvent) => {
+    press = null;
+    const pick = takes();
+    if (!pick || !e.isPrimary || e.button !== 0) return;
+    const r = host.getBoundingClientRect();
+    press = { n: ++presses, id: e.pointerId, x: e.clientX, y: e.clientY, pick };
+    post({ t: 'price', id, x: e.clientX - r.left, y: e.clientY - r.top, press: press.n });
+  };
   /** A finger moves the rows; sideways it is the page's, to go to the next panel. */
   let finger: { id: number; y: number } | null = null;
   const point = (e: PointerEvent) => {
+    // Dragged, it is no click: a finger's is never as still as a mouse's.
+    if (press && e.pointerId === press.id && Math.hypot(e.clientX - press.x, e.clientY - press.y) > (e.pointerType === 'touch' ? 10 : 4)) press = null;
     if (finger && e.pointerId === finger.id) {
       post({ t: 'scroll', id, rows: (e.clientY - finger.y) / settings().row });
       finger.y = e.clientY;
@@ -332,18 +366,25 @@ export function BookPanel(props: { panel: BookPanelState }) {
       </div>
       <div
         class="flowcanvas"
+        classList={{ picking: !!takes(), 'price-picking': !!takes() && !takes()!.sticky }}
         ref={(el) => {
           host = el;
           // Heard as one that may be refused: the wheel is the rows', not the page's.
           el.addEventListener('wheel', wheel, { passive: false });
         }}
         onPointerDown={(e) => {
+          pressed(e);
           if (e.pointerType !== 'touch' || !e.isPrimary) return;
           finger = { id: e.pointerId, y: e.clientY };
         }}
+        // The field keeps the cursor: the price there, it can be typed over.
+        onMouseDown={(e) => takes() && e.preventDefault()}
         onPointerMove={point}
-        onPointerUp={() => (finger = null)}
-        onPointerCancel={() => (finger = null)}
+        onPointerUp={(e) => {
+          finger = null;
+          if (press?.id === e.pointerId) (press.up = true), fill();
+        }}
+        onPointerCancel={() => (finger = press = null)}
         onPointerLeave={leave}
         onDblClick={centre}
       >

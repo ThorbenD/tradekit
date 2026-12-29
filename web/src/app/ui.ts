@@ -2,7 +2,7 @@
 // Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
 
 /** Page-wide UI state that is not part of the saved workspace. */
-import { createSignal } from 'solid-js';
+import { createEffect, createRoot, createSignal } from 'solid-js';
 import type { DrawingPoint, MagnetMode } from '../engine/protocol';
 import type { ChartKind, Drawing } from '../lib/api';
 import type { SnapAct } from '../lib/capture';
@@ -77,8 +77,11 @@ export interface ChartController {
  * another field takes it), a click on a chart fills it with the price there
  * instead of panning. `pickPrice` wires a field to it. A sticky one (the
  * Scaler's chart clicks) stays until it is turned off or Esc is pressed.
+ * An order book gives its prices too, of a market the field says it is for
+ * (`fits`): another coin's are never a price for this one. `at`: the field,
+ * marked while it waits (`data-pick="on"`): the click takes the cursor out of it.
  */
-export const [pricePick, setPricePick] = createSignal<{ set(price: number): void; sticky?: boolean; ladder?: boolean; hover?(price: number | null): void; clear?(): boolean } | null>(null);
+export const [pricePick, setPricePick] = createSignal<{ set(price: number): void; fits?(market: string): boolean; at?: HTMLElement; sticky?: boolean; ladder?: boolean; hover?(price: number | null): void; clear?(): boolean } | null>(null);
 
 /** The press on a chart lays out a ladder (the Scale tab's drag), or drags a preview's line, which the page moves
  *  and not the engine: the order system's lines keep going to the chart under it, so what is drawn follows the
@@ -86,9 +89,9 @@ export const [pricePick, setPricePick] = createSignal<{ set(price: number): void
 export const ladderPress = { on: false };
 
 /** Props for an <input> whose price a chart click can fill: `{...pickPrice(setX)}`. */
-export const pickPrice = (set: (price: number) => void) => ({
+export const pickPrice = (set: (price: number) => void, fits?: (market: string) => boolean) => ({
   'data-pick': '',
-  onFocus: () => setPricePick({ set }),
+  onFocus: (e: FocusEvent) => setPricePick({ set, fits, at: e.currentTarget as HTMLElement }),
 });
 
 // Another field taken leaves the chart to its own clicks again; a click on a chart takes no focus.
@@ -97,6 +100,11 @@ if (typeof document !== 'undefined') {
     if (pricePick() && !pricePick()!.sticky && !(e.target instanceof HTMLElement && e.target.hasAttribute('data-pick'))) setPricePick(null);
   });
   document.addEventListener('keydown', (e) => e.key === 'Escape' && pricePick() && setPricePick(null));
+  createRoot(() => createEffect<HTMLElement | undefined>((was) => {
+    const now = pricePick()?.at;
+    if (now !== was) was?.setAttribute('data-pick', ''), now?.setAttribute('data-pick', 'on');
+    return now;
+  }));
 }
 
 /** The section Settings opens on: the last one, or the one asked for (a Trade panel asks for trading). */

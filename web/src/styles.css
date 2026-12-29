@@ -1163,7 +1163,7 @@ table.venues tr.off td { color: var(--dim); }
 .share-pick button:hover, .share-pick button.all { background: var(--c); color: var(--chart-bg, var(--surface)); }
 .share-pick:hover button.all:not(:hover) { background: transparent; color: var(--c); }
 .live-ghost.sl span { background: var(--bear); }
-.canvasbox.price-picking { outline: 1px dashed color-mix(in oklab, var(--primary) 60%, transparent); outline-offset: -1px; }
+.canvasbox.price-picking, .flowcanvas.price-picking { outline: 1px dashed color-mix(in oklab, var(--primary) 60%, transparent); outline-offset: -1px; }
 
 /* ------------------------------------------------------------ phones
    One chart and nothing else (Layout's MobileShell): the panels a wide screen

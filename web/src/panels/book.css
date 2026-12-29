@@ -30,6 +30,7 @@
   .book .toolbar .book-unit, .book .toolbar .dom-opt { display: none; }
 }
 .book .flowcanvas { touch-action: pan-x; }
+.book .flowcanvas.picking { cursor: pointer; }
 .book-none { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; padding: 16px; background: var(--surface); color: var(--dim); font-size: .75rem; text-align: center; }
 .book-guide { position: absolute; z-index: 6; inset: 27px 0 auto 0; display: flex; flex-direction: column; max-height: calc(100% - 27px); border-bottom: 1px solid var(--border); background: var(--surface); box-shadow: 0 12px 28px #0008; font-size: .75rem; outline: 0; }
 .book-guide > header { display: flex; align-items: center; flex: none; height: 30px; padding-left: 12px; border-bottom: 1px solid var(--border); font-weight: 700; }
