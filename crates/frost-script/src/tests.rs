@@ -888,6 +888,32 @@ const CVD_PERPS: &str = "cvd@,binance-usdt,bybit-usdt,okx-usdt,deribit-usd,hyper
 const CVD_SPOTS: &str = "cvd@,binance-spot,coinbase-spot,bybit-spot,okx-spot";
 
 #[test]
+fn velo_cumulative_delta_uses_recorded_venues_and_continues_across_monday() {
+    let k = columns(&shaped(&[100.0; 5]));
+    // Sunday 22:00 through Monday 02:00 UTC.
+    let time = [94.0, 95.0, 96.0, 97.0, 98.0].map(|hour| hour * 3_600_000.0);
+    let bare = Bars { time: &time, open: &k.open, high: &k.high, low: &k.low, close: &k.close, volume: &k.volume, buy: &[], others: &[] };
+    let inputs = [1.0; 14]; // Measure Coins has no effect on recorded USD delta.
+    let first = run(source("velovolume"), &inputs, &bare, 2).unwrap();
+    assert_eq!(first.wanted, [CVD_PERPS, CVD_SPOTS]);
+    let out = run_given("velovolume", &inputs, &bare, |m| {
+        let delta = if m == CVD_PERPS {
+            [f64::NAN, 4.0, -6.0, f64::NAN, 1.0]
+        } else {
+            assert_eq!(m, CVD_SPOTS);
+            [f64::NAN, f64::NAN, -2.0, 3.0, -1.0]
+        };
+        std::array::from_fn(|_| delta.to_vec())
+    });
+    assert_eq!(out.title.as_deref(), Some("Velo · Cumulative Delta · USD"));
+    assert_eq!(out.scales, [(1, 1)]);
+    assert!(line(&out, "Volume")[0].is_nan());
+    assert!(line(&out, "Spot Volume")[..2].iter().all(|v| v.is_nan()));
+    assert_eq!(line(&out, "Volume")[1..], [4.0, -2.0, -2.0, -1.0]);
+    assert_eq!(line(&out, "Spot Volume")[2..], [-2.0, 1.0, 0.0]);
+}
+
+#[test]
 fn cvdsplit_wants_two_served_names() {
     let k = columns(&shaped(&[100.0; 48]));
     let bare = Bars { time: &k.time, open: &k.open, high: &k.high, low: &k.low, close: &k.close, volume: &k.volume, buy: &[], others: &[] };
@@ -1063,6 +1089,7 @@ fn velo_premium_reads_selected_venues() {
     let steps = |_: &str| [vec![8.0; n], vec![f64::NAN; n], vec![f64::NAN; n], (0..n).map(|i| i as f64).collect(), vec![0.0; n], vec![f64::NAN; n]];
     let smooth = run_given("velopremium", &ma, &bare, steps);
     assert_eq!(line(&smooth, "Premium")[3], 2.0, "(1 + 2 + 3) / 3");
+    assert_eq!(smooth.plots[0].kind, PlotKind::Histogram);
 }
 
 #[test]

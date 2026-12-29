@@ -27,4 +27,4 @@ name = (measure == "%" ? "premium@" : "premium-usd@") + (binance ? ",binance-usd
 
 raw = view == "Close" ? close(name) : volume(name)
 premium = ma > 1 ? sum(raw, ma) / ma : raw
-plot(premium, "Premium", open(name) < high(name) ? alpha(#ab47bc, 0.35) : #ab47bc)
+histogram(premium, "Premium", open(name) < high(name) ? alpha(#fa5000, 0.35) : #fa5000)

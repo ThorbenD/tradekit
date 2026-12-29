@@ -28,5 +28,5 @@ hours = scaled == "1 Hour" ? 1 : scaled == "8 Hours" ? 8 : scaled == "24 Hours" 
 
 // The server keeps percent an hour: its close the rate where the bar closed, its volume the bar's average.
 rate = (view == "Close" ? close(name) : volume(name)) * hours
-shade = rate >= 0 ? #26a69a : #ef5350
+shade = rate >= 0 ? #4caf50 : #f23645
 histogram(rate, "Funding", open(name) < high(name) ? alpha(shade, 0.35) : shade)

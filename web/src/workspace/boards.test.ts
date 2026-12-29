@@ -89,7 +89,8 @@ Deno.test('every board reads back whole, every panel placed', () => {
 
 Deno.test('velo view adds the five panes once, in order, and the visible-range profile', () => {
   const kinds = (s: string) => s.split(',').filter(Boolean).map((t) => t.split(':')[0]);
-  assertEquals(veloView('rsi:14'), `rsi:14,fx-tradoor.velovolume,oi:${VELO8_OI},fx-tradoor.velofunding,fx-tradoor.velopremium,fx-tradoor.veloliquidations,vpvr`);
+  assertEquals(veloView('rsi:14'), `rsi:14,fx-tradoor.velovolume:1:1:1:1:1:1:1:1:1:1:1:1:0:1,oi:${VELO8_OI},fx-tradoor.velofunding,fx-tradoor.velopremium,fx-tradoor.veloliquidations,vpvr`);
+  assertEquals(veloView('fx-tradoor.velovolume').split(',')[0], 'fx-tradoor.velovolume', 'keeps the existing volume mode');
   assertEquals(kinds(veloView('oi:255,vpvr:800:70:24,fx-tradoor.velofunding:1:1')), ['oi', 'vpvr', 'fx-tradoor.velofunding', 'fx-tradoor.velovolume', 'fx-tradoor.velopremium', 'fx-tradoor.veloliquidations'], 'none twice: those there stay as they are');
   assertEquals(veloView(Array.from({ length: 10 }, (_, i) => `ema:${i + 2}`).join(',')).split(',').length, 12, 'never past a chart’s twelve');
   assertEquals(MOST_STUDIES, 12);

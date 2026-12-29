@@ -672,6 +672,7 @@ pub struct Chart {
     studies: Vec<ComputedStudy>,
     /// The reader's formulas, worked out by the page's formula module and drawn as studies are.
     formulas: Vec<ComputedStudy>,
+    formula_order: String,
     hidden: Hidden,
     log_scale: bool,
     /// The price pane upside down.
@@ -803,6 +804,7 @@ impl Chart {
             liq_levels: LiqLadder::default(),
             studies: Vec::new(),
             formulas: Vec::new(),
+            formula_order: String::new(),
             hidden: Hidden::default(),
             log_scale: false,
             invert_scale: false,
@@ -1174,6 +1176,7 @@ impl Chart {
         use tradoor_core::studies::{ArtBox, ArtCell, ArtDrawing, ArtLabel, ArtLine, FormulaArt, MAX_DRAWING_POINTS, StudyLine, StudyMarker, FORMULA_FILLS, FORMULA_LINES, FORMULA_MARKS};
         let n = self.candles.len() + usize::from(live);
         let place = self.formulas.iter().position(|s| s.id == id).unwrap_or(self.formulas.len());
+        let order = self.formula_order.split(',').position(|name| name == id);
         let mut study = ComputedStudy {
             id: id.to_string(),
             kind: StudyKind::Formula,
@@ -1211,7 +1214,7 @@ impl Chart {
         for row in meta.lines() {
             let f: Vec<&str> = row.split('\t').collect();
             match f.as_slice() {
-                ["pane", own] => study.group = if *own == "1" { Group::Formula((place % 8) as u8) } else { Group::Price },
+                ["pane", own] => study.group = if *own == "1" { Group::Formula((order.unwrap_or(place) % 8) as u8) } else { Group::Price },
                 ["plot", kind, color, width, style, offset, per_bar, title] => {
                     let Some(series) = take(n) else { return };
                     let series = series.to_vec();
@@ -1381,16 +1384,32 @@ impl Chart {
         if place < self.formulas.len() {
             self.formulas[place] = study;
         } else if self.formulas.len() < 8 {
-            self.formulas.push(study);
+            let next = order.and_then(|i| {
+                self.formula_order.split(',').skip(i + 1).find_map(|name| {
+                    self.formulas.iter().position(|s| s.id == name)
+                })
+            });
+            self.formulas.insert(next.unwrap_or(place), study);
         }
         self.touch();
     }
 
-    /// The formulas still on the chart, by id: the rest are let go.
+    /// The chart's formula order, including new ids before their first calculation.
     pub fn keep_formulas(&mut self, ids: &str) {
         let before = self.formulas.len();
-        self.formulas.retain(|s| ids.split(',').any(|id| id == s.id));
-        if self.formulas.len() != before {
+        let mut kept = 0;
+        for (slot, id) in ids.split(',').enumerate() {
+            let Some(i) = self.formulas[kept..].iter().position(|s| s.id == id) else { continue };
+            self.formulas.swap(kept, kept + i);
+            if matches!(self.formulas[kept].group, Group::Formula(_)) {
+                self.formulas[kept].group = Group::Formula((slot % 8) as u8);
+            }
+            kept += 1;
+        }
+        self.formulas.truncate(kept);
+        if self.formula_order != ids || kept != before {
+            self.formula_order.clear();
+            self.formula_order.push_str(ids);
             self.touch();
         }
     }
@@ -7240,6 +7259,21 @@ mod tests {
         assert_eq!(c.formulas[1].stats, vec![("Error", "line 3: ema(value, length)".to_string())]);
         c.keep_formulas("fx-bad");
         assert!(c.formulas.iter().all(|s| s.id != "fx-abc:14"));
+    }
+
+    #[test]
+    fn changing_formula_inputs_keeps_the_pane_in_place() {
+        let mut c = chart();
+        let meta = "pane\t1\nplot\tline\t-\t15\t0\t0\t0\tValue\n";
+        let values = vec![1.0; c.candles().len()];
+        c.keep_formulas("fx-volume:1,fx-funding");
+        c.set_formula("fx-volume:1", "CVD", meta, &values, false);
+        c.set_formula("fx-funding", "Funding", meta, &values, false);
+
+        c.keep_formulas("fx-volume:0,fx-funding");
+        c.set_formula("fx-volume:0", "Volume", meta, &values, false);
+        let order: Vec<_> = c.studies_meta().into_iter().map(|s| (s.id, s.group)).collect();
+        assert_eq!(order, [("fx-volume:0".into(), "fx0"), ("fx-funding".into(), "fx1")]);
     }
 
     /// A line the script's pane draws on the candles, between the last twenty bars at `price`.
