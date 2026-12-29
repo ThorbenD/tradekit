@@ -226,7 +226,7 @@ export function MobileShell() {
   const turned = () => setSide(sideMedia.matches);
   sideMedia.addEventListener('change', turned);
   onCleanup(() => sideMedia.removeEventListener('change', turned));
-  const { share, folded, sliding, toggle, grip, pullable, shell, shellStyle, sheetStyle } = createSheet({ key: 'phoneDockShare', sideKey: 'phoneDockSide', side });
+  const { share, folded, sliding, held, toggle, grip, pullable, shell, shellStyle, sheetStyle } = createSheet({ key: 'phoneDockShare', sideKey: 'phoneDockSide', side });
   // The order system loads with the sheet, not with the phone's page.
   const [client, setClient] = createSignal<typeof import('../trade/client') | null>(null);
   createEffect(() => docked() && !client() && void import('../trade/client').then((m) => setClient(() => m)));
@@ -293,7 +293,7 @@ export function MobileShell() {
                 return (
                   <>
                     <Show when={i() === 1}>
-                      <div class="mdivide" role="separator" aria-orientation="horizontal" aria-valuenow={Math.round(split() * 100)} aria-label={tl('Drag to resize')} onPointerDown={divide}>
+                      <div class="mdivide" classList={{ held: dividing() }} role="separator" aria-orientation="horizontal" aria-valuenow={Math.round(split() * 100)} aria-label={tl('Drag to resize')} onPointerDown={divide}>
                         <i />
                       </div>
                     </Show>
@@ -341,7 +341,7 @@ export function MobileShell() {
         {(panel) => (
           <section
             class="mdock"
-            classList={{ folded: folded() }}
+            classList={{ folded: folded(), held: held() }}
             style={sheetStyle()}
           >
             {/* On its side the grip is the sheet's left edge, and the tabs are tapped, not dragged. */}

@@ -3,15 +3,14 @@
 
 /**
  * The sheet under a phone's chart, with the order ticket and the positions: dragged by its head (or pulled down by
- * its content at its top) to any size, the chart above it following the finger frame by frame; let go, it stays
- * where it is, or takes a usual size near one, or folds to its tabs. On a phone on its side it stands beside the
- * chart. The phone's workspace and Training both have one.
+ * its content at its top) to any size, the chart above it following the finger frame by frame, and holding in the
+ * middle as the split screen's divider does; let go, it stays where it is, or folds to its tabs. On a phone on its
+ * side it stands beside the chart. The phone's workspace and Training both have one.
  */
 import { batch, createEffect, createSignal, on, onCleanup } from 'solid-js';
 import { readPref, writePref } from '../lib/prefs';
+import { holdMiddle } from './halves';
 
-/** Where the sheet settles, open: a third (the ticket's price and its buttons), half, nearly all. */
-const SHARES = [0.34, 0.5, 0.86];
 /** The most the sheet is dragged to. */
 const MAX_SHARE = 0.9;
 /** Folded: only its handle and tabs show, the chart all but whole; a tap on a tab or the handle opens it. */
@@ -20,24 +19,22 @@ const FOLDED = 0;
 const FOLD_PX = 58;
 /** A drag let go downward faster than this, px/ms, folds the sheet; slower, it stays where it was let go. */
 const FLICK = 1.2;
-/** Let go this near a usual size (a share), it takes it; a share of the screen. */
-const SNAP = 0.03;
 /** Let go this near its folded size, it folds: a share of the screen. */
 const FOLD_NEAR = 0.06;
 /** The glide to a stop after it is let go, ms. */
 const GLIDE_MS = 160;
 /** How far a press on the tabs moves before it is the sheet's drag rather than a tap, px. */
 const SLOP = 8;
+/** How far the sheet goes for a finger moved so far: from a standstill where the drag begins, under the finger again some 40 px on. */
+const followed = (by: number): number => Math.sign(by) * Math.max(0, Math.min(Math.abs(by), (Math.abs(by) - SLOP) * 1.2));
 /** A phone on its side: the sheet stands beside the chart, a share of the width, not under it. */
 export const SIDE_QUERY = '(orientation: landscape) and (max-height: 500px)';
-const SIDE_SHARES = [0.42, 0.5, 0.6];
 const MAX_SIDE = 0.66;
 /** Folded beside the chart: its edge alone, a strip to tap or drag open, px. */
 const FOLD_SIDE_PX = 22;
 
 export function createSheet(o: { /** Where its size is kept, upright and on its side. */ key: string; sideKey: string; side: () => boolean; /** Whether there is a sheet at all: a wider screen lays the same panels out in a grid. */ on?: () => boolean }) {
   const { side } = o;
-  const shares = () => (side() ? SIDE_SHARES : SHARES);
   const prefKey = () => (side() ? o.sideKey : o.key);
   // Any size it was left at, within what a drag can give; else half.
   const stored = () => ((v) => (v === FOLDED || (v >= 0.15 && v <= (side() ? MAX_SIDE : MAX_SHARE)) ? v : 0.5))(Number(readPref(prefKey()) || 0.5));
@@ -55,6 +52,8 @@ export function createSheet(o: { /** Where its size is kept, upright and on its 
   // While dragged the sheet slides (a transform, its own content not laid out again) and the chart ends where the
   // sheet starts, on every frame: the shell is padded by the sheet's size. No gap between the two, at any speed.
   const [sliding, setSliding] = createSignal<{ share: number; shell: number; settling?: boolean } | null>(null);
+  /** From the touch until it lets go, the handle in the accent. */
+  const [held, setHeld] = createSignal(false);
   let gliding = 0;
   onCleanup(() => cancelAnimationFrame(gliding));
   /** What the sheet covers while it slides, px. */
@@ -84,8 +83,8 @@ export function createSheet(o: { /** Where its size is kept, upright and on its 
   const along = (p: { clientX: number; clientY: number }) => (side() ? p.clientX : p.clientY);
   /**
    * A drag of the sheet from `from`: `move` follows it (past a few pixels it is a drag, and true), `end` lets it
-   * go where it is (near a usual size, that size; near the bottom or flicked down, folded); true if it was a drag. The handle's pointer
-   * and a finger pulling the content down both drive it.
+   * go where it is (near the bottom or flicked down, folded); true if it was a drag. The handle's pointer and a
+   * finger pulling the content down both drive it.
    */
   const begin = (from: number, t0: number, started?: () => void) => {
     const h = el.getBoundingClientRect();
@@ -94,9 +93,7 @@ export function createSheet(o: { /** Where its size is kept, upright and on its 
     const fold = foldPx() / size;
     const start = share() === FOLDED ? fold : share();
     let frame = 0, y = from, dragging = false;
-    // Held where the finger took it: the sheet moves as far as the finger does, its edge never jumping to it.
-    let held = from;
-    const at = (y: number) => Math.min(across ? MAX_SIDE : MAX_SHARE, Math.max(fold, start + (held - y) / size));
+    const at = (y: number) => holdMiddle(Math.min(across ? MAX_SIDE : MAX_SHARE, Math.max(fold, start + followed(from - y) / size)));
     // The last tenth of a second of moves, for the speed it is let go at: one move alone jitters on a phone.
     let trail = [{ y: from, t: t0 }], speed = 0;
     return {
@@ -108,7 +105,7 @@ export function createSheet(o: { /** Where its size is kept, upright and on its 
         if (!dragging) {
           if (Math.abs(y - from) < SLOP) return false;
           dragging = true;
-          held = y;
+          setHeld(true);
           started?.();
           setSliding({ share: start, shell: size });
         }
@@ -117,15 +114,14 @@ export function createSheet(o: { /** Where its size is kept, upright and on its 
       },
       end(): boolean {
         cancelAnimationFrame(frame);
+        setHeld(false);
         if (!dragging) return false;
         const now = at(y);
         setSliding((s) => s && { ...s, share: now });
-        // Where the finger let it go: the split follows the finger, not a few set sizes it jumped between. Near a
-        // usual size it takes that; near the bottom, or flicked down hard, it folds. (Down is a positive speed;
-        // on its side the sheet is at the right, so a drag to the right is the fold's way.)
-        const snap = shares().find((v) => Math.abs(v - now) < SNAP);
+        // Where the finger let it go, the middle found on the way: near the bottom, or flicked down hard, it folds.
+        // (Down is a positive speed; on its side the sheet is at the right, so a drag to the right is the fold's way.)
         if (speed > FLICK || now < fold + FOLD_NEAR) settle(FOLDED);
-        else settle(snap ?? Math.round(now * 1000) / 1000);
+        else settle(Math.round(now * 1000) / 1000);
         return true;
       },
     };
@@ -143,6 +139,8 @@ export function createSheet(o: { /** Where its size is kept, upright and on its 
   const grip = (e: PointerEvent) => {
     if (e.button !== 0 || sliding()) return;
     const el = e.currentTarget as HTMLElement;
+    // On the handle itself at once; on a tab, once it is a drag.
+    setHeld(e.target instanceof Element && !!e.target.closest('.mdock-grip'));
     const d = begin(along(e), e.timeStamp, () => {
       try {
         el.setPointerCapture(e.pointerId);
@@ -211,5 +209,5 @@ export function createSheet(o: { /** Where its size is kept, upright and on its 
         : share() === FOLDED
           ? { [dim]: `${foldPx()}px` }
           : { [dim]: `${share() * 100}%` })(side() ? 'width' : 'height', side() ? MAX_SIDE : MAX_SHARE);
-  return { share, folded, sliding, toggle, grip, pullable, shell, shellStyle, sheetStyle };
+  return { share, folded, sliding, held, toggle, grip, pullable, shell, shellStyle, sheetStyle };
 }

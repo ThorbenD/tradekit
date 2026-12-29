@@ -442,7 +442,7 @@ export function Training(props: { chart: typeof ChartPanel }) {
               </div>
             </Show>
             {/* A wider screen lays the ticket and the lists in the grid (the sheet is display: contents there). */}
-            <section class="tr-sheet" classList={{ mdock: phone(), folded: phone() && sheet.folded() }} style={phone() ? sheet.sheetStyle() : undefined}>
+            <section class="tr-sheet" classList={{ mdock: phone(), folded: phone() && sheet.folded(), held: sheet.held() }} style={phone() ? sheet.sheetStyle() : undefined}>
               <Show when={phone()}>
                 {/* On its side the grip is the sheet's left edge, and the tabs are tapped, not dragged. */}
                 <Show when={side()}>

@@ -54,11 +54,14 @@ export function follows(now: Tickers, was: Tickers | null | undefined): 'chart' 
 /** The least a half is dragged to, px: its toolbar and a few rows. */
 const LEAST = 96;
 
+/** A share dragged near the middle holds there while the finger is about it: half and half, found without looking. */
+export const holdMiddle = (share: number): number => (Math.abs(share - 0.5) < 0.02 ? 0.5 : share);
+
 /** The top half's share of a stack this tall, held to what leaves both of them usable, and to the middle when near it. */
 export function shareAt(y: number, height: number): number {
   const least = Math.min(0.4, LEAST / Math.max(1, height));
   const share = Math.min(1 - least, Math.max(least, y / Math.max(1, height)));
-  return Math.abs(share - 0.5) < 0.02 ? 0.5 : Math.round(share * 1000) / 1000;
+  return Math.round(holdMiddle(share) * 1000) / 1000;
 }
 
 /** The share kept, or half and half. */

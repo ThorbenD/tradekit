@@ -1203,8 +1203,10 @@ table.venues tr.off td { color: var(--dim); }
 /* The handle and the tabs under it drag the sheet: a thumb finds the whole strip, not a 16 px line. */
 .mdock-head { display: flex; flex: none; flex-direction: column; touch-action: none; user-select: none; -webkit-user-select: none; }
 .mdock-grip { display: flex; flex: 0 0 12px; align-items: center; justify-content: center; width: 100%; padding: 0; background: none; cursor: ns-resize; -webkit-tap-highlight-color: transparent; }
-.mdock-grip i { width: 40px; height: 4px; border-radius: 2px; background: var(--muted); opacity: .55; }
-.mdock-grip:active i { opacity: 1; }
+/* The mark a thumb drags by, the sheet's and the split screen's alike: in the accent from the touch until it lets go.
+   The divider keeps its :active too: Chrome gives a finger to the nearest thing with one, else to a button beside it. */
+.mdock-grip i, .mdivide i { width: 40px; height: 4px; border-radius: 2px; background: var(--muted); opacity: .55; transition: background-color .25s, opacity .25s; }
+.mdock.held .mdock-grip i, .mdivide.held i, .mdivide:active i { background: var(--primary); opacity: 1; transition: none; }
 .mdock.folded > .panelbody { display: none; }
 .mdock-tabs { display: flex; flex: 0 0 28px; align-items: stretch; padding-right: 2px; border-bottom: 1px solid var(--border); user-select: none; -webkit-user-select: none; }
 .mdock-tabs [role='tab'] { display: inline-flex; align-items: center; gap: 6px; padding: 0 14px; color: var(--muted); font-size: .75rem; font-weight: 600; }
@@ -1259,8 +1261,6 @@ table.venues tr.off td { color: var(--dim); }
 /* The divider: a thin bar, taken by a thumb from a little over it. */
 .mdivide { position: relative; z-index: 5; display: flex; flex: 0 0 10px; align-items: center; justify-content: center; border-top: 1px solid var(--border); border-bottom: 1px solid var(--border); background: var(--surface); cursor: ns-resize; touch-action: none; -webkit-tap-highlight-color: transparent; }
 .mdivide::before { content: ''; position: absolute; inset: -9px 0 -3px; }
-.mdivide i { width: 40px; height: 3px; border-radius: 2px; background: var(--muted); opacity: .55; }
-.mdivide:active i { background: var(--primary); opacity: 1; }
 .mpick > button, .mpick-grid button { display: flex; align-items: center; gap: 8px; min-width: 0; min-height: 44px; padding: 8px 16px; text-align: left; color: var(--text); font-size: .8125rem; }
 .mpick button.cur { background: var(--surface-3); color: var(--primary); }
 .mpick .grow { flex: 1; min-width: 0; line-height: 1.35; }

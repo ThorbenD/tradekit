@@ -2,7 +2,7 @@
 // Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
 
 import { assertEquals } from 'jsr:@std/assert@1';
-import { follows, halvesOf, keptShare, pickHalf, shareAt, type Halves } from './halves.ts';
+import { follows, halvesOf, holdMiddle, keptShare, pickHalf, shareAt, type Halves } from './halves.ts';
 import type { PanelType } from './model.ts';
 
 const panels = (...list: [string, PanelType][]) => Object.fromEntries(list.map(([id, type]) => [id, { id, type }]));
@@ -61,6 +61,11 @@ Deno.test('the panel goes to the chart’s ticker, the chart only to one just pi
   assertEquals(follows(at('ETH', 'BTC'), at('BTC', 'BTC')), 'panel');
   assertEquals(follows(at('BTC', 'ETH'), at('BTC', 'BTC')), 'chart');
   assertEquals(follows(at('BTC', 'ETH', 'dom'), at('BTC', 'BTC')), 'panel', 'another panel put there');
+});
+
+Deno.test('a drag holds in the middle, and only there', () => {
+  assertEquals([0.481, 0.5, 0.519].map(holdMiddle), [0.5, 0.5, 0.5]);
+  assertEquals([0.08, 0.34, 0.479, 0.521, 0.86].map(holdMiddle), [0.08, 0.34, 0.479, 0.521, 0.86]);
 });
 
 Deno.test('the divider leaves both halves usable and settles in the middle', () => {
