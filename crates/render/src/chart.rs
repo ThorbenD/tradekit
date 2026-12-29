@@ -1364,7 +1364,10 @@ impl Chart {
         for row in meta.lines() {
             let f: Vec<&str> = row.split('\t').collect();
             match f.as_slice() {
-                ["pane", own] => study.group = if *own == "1" { Group::Formula((place % 8) as u8) } else { Group::Price },
+                ["pane", at] => {
+                    study.group = if *at == "1" { Group::Formula((place % 8) as u8) } else { Group::Price };
+                    art.behind = *at == "2";
+                }
                 ["plot", kind, color, width, style, offset, per_bar, title] => {
                     let Some(series) = take(n) else { return };
                     let colors = if *per_bar == "1" {
@@ -3667,7 +3670,7 @@ impl Chart {
         let mut lines = Vec::new();
         for (index, study) in self.visible_studies() {
             let Some(pane) = self.panes.iter().find(|p| p.group == self.pane_group(study)) else { continue };
-            f.behind(self.styles.number(&study.id, "behind", 0.0) == 1.0);
+            f.behind(self.styles.number(&study.id, "behind", f64::from(u8::from(study.art.as_ref().is_some_and(|a| a.behind)))) == 1.0);
             f.clip(Some(pane.plot));
             if study.kind == StudyKind::Cvd {
                 let zero = self.styles.of(&study.id, "zero");
@@ -7514,7 +7517,8 @@ mod tests {
         let mut c = chart();
         let n = c.candles().len();
         let meta = "pane\t0\ndrawing\ttext\t1\t0\t0\t0\tSWEEP\t\ntable\t2\t0\ncell\t0\t0\t0\t0\tWins 60%\n";
-        c.set_formula("fx-sweep:1", "Sweeps", meta, &[(n - 20) as f64, c.candles()[n - 20].close], false);
+        let values = [(n - 20) as f64, c.candles()[n - 20].close];
+        c.set_formula("fx-sweep:1", "Sweeps", meta, &values, false);
         let behind = |c: &mut Chart| {
             let f = c.render_base(1_800_000_000_000);
             assert!(f.texts.iter().any(|t| t.text == "Wins 60%" && !t.back), "its table is read over the candles");
@@ -7526,6 +7530,12 @@ mod tests {
         assert!(!c.frame().cut.is_empty());
         c.set_styles("");
         assert!(!behind(&mut c), "and back");
+
+        // `behind()` in the script itself, and its reader's word over it.
+        c.set_formula("fx-sweep:1", "Sweeps", &meta.replace("pane\t0", "pane\t2"), &values, false);
+        assert!(behind(&mut c));
+        c.set_styles("fx-sweep:1/behind=0");
+        assert!(!behind(&mut c), "over the candles, as the reader has it");
     }
 
     #[test]

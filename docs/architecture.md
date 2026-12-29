@@ -105,13 +105,13 @@ row.
    same bars again, and the studies are then not worked out again. Trades
    move the forming bar once a frame, however many arrive in it.
    A drawing sent to the back (`behind` in its style), or an indicator set
-   behind the candles (`{id}/behind`), is marked as it is painted and its
-   batches are put right before the candles' once a frame (`Frame::settle`).
-   The words are on a canvas over the shapes, so where a candle crosses one
-   sent to the back it is wiped out of the word (`Frame::cut`). Clicks go by
-   where a drawing is, not by what is over it; its handles and a script's
-   table stay over the candles. A chart with nothing at the back does none of
-   this.
+   behind the candles (`{id}/behind`, or `behind()` in its script), is marked
+   as it is painted and its batches are put right before the candles' once a
+   frame (`Frame::settle`). The words are on a canvas over the shapes, so
+   where a candle crosses one sent to the back it is wiped out of the word
+   (`Frame::cut`). Clicks go by where a drawing is, not by what is over it;
+   its handles and a script's table stay over the candles. A chart with
+   nothing at the back does none of this.
 8. Panning near the oldest bar held emits `needHistory`; the series loads the
    next older partition, or pages REST back, and every chart on it refolds.
    A chart of 15 minutes or shorter keeps an open world: it folds and holds

@@ -308,7 +308,7 @@ const CONSTS: [(&str, f64); 13] = [
 const ALERT_COLOUR: u32 = 0xff98_00ff;
 
 /// What a script draws along the bars, at its top level.
-const DRAWS: [&str; 12] = ["plot", "candles", "ohlc", "histogram", "hline", "fill", "mark", "alert", "background", "barcolor", "overlay", "title"];
+const DRAWS: [&str; 13] = ["plot", "candles", "ohlc", "histogram", "hline", "fill", "mark", "alert", "background", "barcolor", "overlay", "behind", "title"];
 /// Shapes it keeps and moves, anywhere.
 const SHAPES: [&str; 23] = [
     "line", "label", "box", "drawing", "delete", "set_x1", "set_y1", "set_x2", "set_y2", "set_xy1", "set_xy2", "set_x", "set_y", "set_xy", "set_text", "set_color", "set_textcolor", "set_width", "get_x1", "get_y1", "get_x2", "get_y2",
@@ -588,6 +588,8 @@ pub struct Program {
     pub draws: bool,
     /// `overlay(height, gap)`: drawn in the candle pane along its foot, this share of it tall, the candles kept the other share above it.
     pub overlay: Option<(f64, f64)>,
+    /// `behind()`: on the price chart, the candles are drawn over all of it.
+    pub behind: bool,
     /// `title(text)`: its name in the legend, from its settings — `CVD · Spot · USD`.
     /// Which of its texts holds it.
     pub title: Option<usize>,
@@ -1656,6 +1658,11 @@ impl<'a> Compiler<'a> {
                     return Err(Error::at(node.at, "overlay(…) once a script"));
                 }
                 self.program.own_pane = true;
+                Ok(None)
+            }
+            "behind" => {
+                self.bind(node.at, name, &[], args, named)?;
+                self.program.behind = true;
                 Ok(None)
             }
             _ => {

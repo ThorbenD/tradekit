@@ -220,6 +220,8 @@ alert(condition, "Text")         alert() and alertcondition(): told on a closed
 background(color)                               bgcolor; opaque is shaded
 barcolor(color)                                 barcolor
 pane own                                        overlay=false
+behind()                                        behind_chart=true: once, the whole script
+                                                under the candles; without it, over them
 Each plot, histogram and hline needs its own title (40 characters). At most
 32 lines, 16 fills, 16 marks, 4 backgrounds. plot(x, "T", color=na) draws
 nothing and keeps the values, as display=display.none.

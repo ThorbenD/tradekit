@@ -12,7 +12,7 @@
 //! follow in the values, in the same order:
 //!
 //! ```text
-//! pane    1
+//! pane    1                                       0 over the candles, 1 in a pane of its own, 2 behind the candles
 //! plot    line  4278190335  15  0  0  0  RSI    kind, colour, width in tenths, style, offset, coloured a bar each, title
 //!                                                 + a value a bar, then a colour a bar where it is coloured so
 //! candles 0     1    0  0  Shifted              bars (ohlc), body coloured, wicks, borders, title
@@ -122,6 +122,11 @@ fn row(t: &mut String, head: &str, fields: &[&dyn std::fmt::Display]) {
     t.push('\n');
 }
 
+/// Where it is drawn: 0 over the candles, 1 in a pane of its own, 2 behind the candles.
+fn pane(own: bool, behind: bool) -> u8 {
+    if own { 1 } else { 2 * u8::from(behind) }
+}
+
 fn error(e: &Error) -> String {
     let mut t = String::new();
     row(&mut t, "error", &[&e.line, &e.col, &clean(&e.message)]);
@@ -166,7 +171,7 @@ unsafe fn numbers<'a>(ptr: *const f64, len: usize) -> &'a [f64] {
 /// server's too, for the Community's cards: bins/server showcase).
 pub fn drawing(out: &Output, n: usize) -> (String, Vec<f64>) {
     let mut t = String::new();
-    row(&mut t, "pane", &[&u8::from(out.own_pane)]);
+    row(&mut t, "pane", &[&pane(out.own_pane, out.behind)]);
     let mut values = Vec::with_capacity((out.plots.len() + out.marks.len()) * n);
     for p in &out.plots {
         row(&mut t, "plot", &[&kind(p.kind), &colour(p.color), &tenths(p.width), &style(p.style), &p.offset, &u8::from(p.colors.is_some()), &clean(&p.title)]);
@@ -400,7 +405,7 @@ pub unsafe extern "C" fn fx_describe(src: *const u8, src_len: usize) -> u32 {
     let (text, ok) = match describe(src) {
         Ok(d) => {
             let mut t = String::new();
-            row(&mut t, "pane", &[&u8::from(d.own_pane)]);
+            row(&mut t, "pane", &[&pane(d.own_pane, d.behind)]);
             // Written by tradoor's own printer: the standard one weighs some 20 kB of wasm.
             let num = tradoor_core::format::plain;
             let opt = |v: Option<f64>| v.map_or(String::new(), num);

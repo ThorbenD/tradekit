@@ -688,6 +688,17 @@ fn cum_starts_again_where_its_condition_holds_and_waits_for_a_value() {
 }
 
 #[test]
+fn a_script_can_ask_to_stand_behind_the_candles() {
+    let src = "behind()\nplot(close, \"C\")";
+    assert!(check(src).unwrap().behind && describe(src).unwrap().behind);
+    assert!(!check("plot(close, \"C\")").unwrap().behind);
+    // The word is new: a script that has a value of that name goes on as it was.
+    assert!(!check("behind = close < open\nplot(behind ? close : na, \"C\")").unwrap().behind);
+    fails("behind(1)\nplot(close, \"C\")", 1, "behind");
+    fails("if close > open {\n  behind()\n}\nplot(close, \"C\")", 2, "top level");
+}
+
+#[test]
 fn an_overlay_lies_along_the_candles_foot_or_a_setting_sends_it_to_its_own_pane() {
     let src = "input place = \"Under\" from \"Under\", \"Own pane\" \"Place\"\noverlay(place == \"Own pane\" ? na : 30, 5)\nplot(close, \"C\")";
     let under = check(src).unwrap();

@@ -137,6 +137,8 @@ export function StudySettings(props: { panel: ChartPanelState; target: string; m
   const numbers = createMemo((): readonly NumberInput[] => layer?.inputs ?? studyNumbers(kind, group()));
   /** Drawn on the price pane by the engine's studies, it can go under the candles (volume and the ribbon are already). */
   const overCandles = () => !layer && kind !== 'flow' && (group() ?? 'price') === 'price' && plotKeys().length > 0;
+  /** Where it stands until its reader says: behind them where its script asks for it. */
+  const under = () => Number(def()?.behind ?? false);
   const hasInputs = () => numbers().length > 0 || (def()?.params.length ?? 0) > 0;
   const plots = createMemo((): readonly StylePlot[] => layer?.plots ?? withValueRows(current(), studyPlots(current(), props.meta(current())?.lines ?? [], group())));
   /** Keyed by plot, not by the row built from each new reading: a row made anew would shut the colour palette open on it. */
@@ -493,10 +495,10 @@ export function StudySettings(props: { panel: ChartPanelState; target: string; m
                 </For>
                 <Show when={overCandles()}>
                   <SettingRow label="Visual order" tip="Behind the candles, its lines and labels no longer cover them">
-                    <select class="dinput fit" aria-label={tl('Visual order')} onChange={(e) => patch({ studyStyles: withNumber(styles(), current(), 'behind', Number(e.currentTarget.value), 0) })}>
+                    <select class="dinput fit" aria-label={tl('Visual order')} onChange={(e) => patch({ studyStyles: withNumber(styles(), current(), 'behind', Number(e.currentTarget.value), under()) })}>
                       <For each={['Over the candles', 'Behind the candles']}>
                         {(name, i) => (
-                          <option value={i()} selected={numberOf(styles(), current(), 'behind', 0) === i()}>
+                          <option value={i()} selected={numberOf(styles(), current(), 'behind', under()) === i()}>
                             {tl(name)}
                           </option>
                         )}

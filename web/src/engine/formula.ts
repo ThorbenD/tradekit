@@ -187,11 +187,11 @@ export function describeFormula(x: Exports, src: string): FormulaDescription {
   const result = using(x, src, (sp, sl) => ({ ok: x.fx_describe(sp, sl) === 1, t: text(x) }));
   if ('message' in result) return { ok: false, ...result };
   if (!result.ok) return { ok: false, ...parseError(result.t) };
-  const d: FormulaDescription & { ok: true } = { ok: true, ownPane: false, inputs: [], plots: [], marks: [], draws: false, strategy: false };
+  const d: FormulaDescription & { ok: true } = { ok: true, ownPane: false, behind: false, inputs: [], plots: [], marks: [], draws: false, strategy: false };
   const kinds = new Set(['number', 'bool', 'colour', 'choice', 'time']);
   for (const row of result.t.split('\n')) {
     const f = row.split('\t');
-    if (f[0] === 'pane') d.ownPane = f[1] === '1';
+    if (f[0] === 'pane') (d.ownPane = f[1] === '1'), (d.behind = f[1] === '2');
     else if (f[0] === 'input') {
       const num = (s?: string) => (s === undefined || s === '' ? undefined : Number(s));
       const kind = (kinds.has(f[7] ?? '') ? f[7] : 'number') as FormulaInput['kind'];

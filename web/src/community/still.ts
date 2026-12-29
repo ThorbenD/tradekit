@@ -16,6 +16,8 @@ export interface Still {
   clips: [x: number, y: number, w: number, h: number][];
   /** Runs of one colour: the clip they are drawn within (-1: none), the colour, the path. */
   shapes: [clip: number, color: string, path: string][];
+  /** Words that stand behind the candles: drawn after this many of the shapes, the first this many of the texts. */
+  back?: [shapes: number, texts: number];
   texts: [clip: number, x: number, y: number, text: string, color: string, align: CanvasTextAlign, baseline: CanvasTextBaseline, size: number, bold: 0 | 1, box: string | 0, soft: 0 | 1][];
 }
 
@@ -48,12 +50,12 @@ export function paint(canvas: HTMLCanvasElement, s: Still): void {
     }
     clip = next;
   };
-  for (const [at, color, path] of s.shapes) {
+  const fill = ([at, color, path]: Still['shapes'][number]) => {
     within(at);
     ctx.fillStyle = color;
     ctx.fill(new Path2D(path));
-  }
-  for (const t of s.texts) {
+  };
+  const write = (t: Still['texts'][number]) => {
     const [at, x, y, text, color, align, baseline, size, bold, box, soft] = t;
     within(at);
     ctx.font = `${bold ? 'bold ' : ''}${size}px ${FONT}`;
@@ -70,7 +72,12 @@ export function paint(canvas: HTMLCanvasElement, s: Still): void {
     }
     ctx.fillStyle = color;
     ctx.fillText(text, x, y);
-  }
+  };
+  const [under, words] = s.back ?? [0, 0];
+  s.shapes.slice(0, under).forEach(fill);
+  s.texts.slice(0, words).forEach(write);
+  s.shapes.slice(under).forEach(fill);
+  s.texts.slice(words).forEach(write);
   within(-1);
 }
 

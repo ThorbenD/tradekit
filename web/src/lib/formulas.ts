@@ -204,7 +204,7 @@ export async function formulaDefinition(kind: string): Promise<StudyDefinition |
     }
   };
   const params = d.ok ? d.inputs.map((i) => ({ name: i.name, default: i.default, min: range(i)[0], max: range(i)[1], step: i.kind === 'number' ? i.step : 1, kind: i.kind, options: i.options })) : [];
-  return { kind, short: f.name, group: d.ok && d.ownPane ? 'formula' : 'price', params };
+  return { kind, short: f.name, group: d.ok && d.ownPane ? 'formula' : 'price', params, behind: d.ok && d.behind };
 }
 
 /** Its settings' labels, as the formula writes them. */

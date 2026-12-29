@@ -90,6 +90,8 @@ export interface StudyDefinition {
   short: string;
   group: string;
   params: StudyParam[];
+  /** A script that asks to stand behind the candles, with `behind()`. */
+  behind?: boolean;
 }
 
 export interface DrawingPoint {
@@ -208,7 +210,7 @@ export interface FormulaInput {
 
 /** A formula checked (crates/frost-script): what it offers and draws, or its first mistake, by line and column. */
 export type FormulaDescription =
-  | { ok: true; ownPane: boolean; inputs: FormulaInput[]; plots: { kind: string; color: number | null; title: string }[]; marks: string[]; draws: boolean; strategy: boolean }
+  | { ok: true; ownPane: boolean; behind: boolean; inputs: FormulaInput[]; plots: { kind: string; color: number | null; title: string }[]; marks: string[]; draws: boolean; strategy: boolean }
   | { ok: false; line: number; col: number; message: string };
 
 /** What of a strategy is drawn on the chart: its trades' arrows, their words, the lines from entry to exit, and its own plots. */

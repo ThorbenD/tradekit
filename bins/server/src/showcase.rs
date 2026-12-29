@@ -588,7 +588,8 @@ fn hex(c: Color) -> String {
 
 /// The frame as the page fills it in (web/src/community/still.ts), in the screen's pixels: `clips` the
 /// rectangles drawn within, `shapes` runs of one colour as `[clip or -1, colour, path]`, and `texts` as
-/// `[clip or -1, x, y, text, colour, align, baseline, size, bold, box colour or 0, soft box]`.
+/// `[clip or -1, x, y, text, colour, align, baseline, size, bold, box colour or 0, soft box]`. Where words stand
+/// behind the candles, `back` is how many shapes are drawn before them, and how many of the texts, the first, they are.
 pub fn still(frame: &Frame) -> Value {
     let dpr = frame.dpr;
     let round = |v: f32| (f64::from(v * dpr) * 10.0).round() / 10.0;
@@ -601,7 +602,10 @@ pub fn still(frame: &Frame) -> Value {
         }) as i64
     };
     let mut shapes: Vec<(i64, [u8; 4], String)> = Vec::new();
-    for b in frame.batches.iter().filter(|b| b.count > 0) {
+    // What is at the back comes right before the candles, its last batch marked so.
+    let front = frame.batches.iter().rposition(|b| b.back).map_or(0, |i| i + 1);
+    let mut under = 0;
+    for (i, b) in frame.batches.iter().enumerate().filter(|(_, b)| b.count > 0) {
         let clip = clip_of(b.clip);
         let point = |v: usize| (frame.positions[v * 2], frame.positions[v * 2 + 1]);
         let (mut v, end) = (b.first as usize, (b.first + b.count) as usize);
@@ -611,7 +615,7 @@ pub fn still(frame: &Frame) -> Value {
             let [p0, p1, p2] = [point(v), point(v + 1), point(v + 2)];
             // Two that share an edge and lie either side of it are one four-sided shape: a bar, or a piece of a line.
             let quad = (v + 6 <= end && frame.colors[v + 3] == c && point(v + 3) == p1 && point(v + 5) == p2).then(|| point(v + 4)).filter(|p3| turn(p0, p1, p2) * turn(p1, *p3, p2) > 0.0);
-            if shapes.last().is_none_or(|(at, had, _)| *at != clip || *had != c) {
+            if shapes.len() == under || shapes.last().is_none_or(|(at, had, _)| *at != clip || *had != c) {
                 shapes.push((clip, c, String::new()));
             }
             let path = &mut shapes.last_mut().expect("just pushed").2;
@@ -621,10 +625,16 @@ pub fn still(frame: &Frame) -> Value {
             }
             v += if quad.is_some() { 6 } else { 3 };
         }
+        if i < front {
+            under = shapes.len();
+        }
     }
+    let words = frame.texts.iter().filter(|t| t.back).count();
     let texts: Vec<Value> = frame
         .texts
         .iter()
+        .filter(|t| t.back)
+        .chain(frame.texts.iter().filter(|t| !t.back))
         .map(|t| {
             let align = match t.align {
                 Align::Left => "left",
@@ -639,7 +649,7 @@ pub fn still(frame: &Frame) -> Value {
             json!([clip_of(t.clip), (t.x * dpr).round() as i64, (t.y * dpr).round() as i64, t.text, hex(t.color), align, baseline, round(t.size), u8::from(t.bold), t.background.map_or(json!(0), |b| json!(hex(b))), u8::from(t.soft)])
         })
         .collect();
-    json!({
+    let mut out = json!({
         "w": (frame.width * dpr).round() as i64,
         "h": (frame.height * dpr).round() as i64,
         "dpr": frame.dpr,
@@ -647,7 +657,11 @@ pub fn still(frame: &Frame) -> Value {
         "clips": clips.iter().map(|c| [round(c.x), round(c.y), round(c.w), round(c.h)]).collect::<Vec<_>>(),
         "shapes": shapes.iter().map(|(clip, [r, g, b, a], path)| json!([clip, hex(Color { r: *r, g: *g, b: *b, a: *a }), path])).collect::<Vec<_>>(),
         "texts": texts,
-    })
+    });
+    if words > 0 {
+        out["back"] = json!([under, words]);
+    }
+    out
 }
 
 #[derive(Deserialize)]
@@ -769,6 +783,28 @@ mod tests {
         assert_eq!(v["shapes"][0][1], "#ff000080");
         assert_eq!(paths[1..], ["M10 0L0 10V0Z", "M0 0H10L0 10.3Z"]);
         assert_eq!((&v["clips"], &v["shapes"][2][0]), (&json!([[1.0, 2.0, 3.0, 4.0]]), &json!(0)));
+    }
+
+    #[test]
+    fn words_behind_the_candles_come_first_with_the_shapes_they_stand_on() {
+        let b = bars(300);
+        let now = b.last().unwrap().open_time + 1;
+        let shown = |src: &str| match run(&script(src), tf(), &b, &[], now).unwrap() {
+            Ran::Drawn(mut chart) => {
+                chart.resize(400.0, 300.0, 1.0);
+                still(chart.render(now))
+            }
+            Ran::Wants(_) => unreachable!("its own market alone"),
+        };
+        let label = "plot(close, \"C\")\nif islast { label(bar - 9, close, \"HERE\", color = red) }";
+        let over = shown(label);
+        assert!(over.get("back").is_none(), "none at the back: as before");
+        let back = shown(&format!("behind()\n{label}"));
+        let (under, words) = (back["back"][0].as_u64().unwrap() as usize, back["back"][1].as_u64().unwrap());
+        assert!(words >= 1 && back["texts"][0][3] == "HERE");
+        let count = |v: &Value| v["shapes"].as_array().unwrap().len();
+        assert!(under > 0 && under < count(&back), "the candles come after");
+        assert_eq!(back["texts"].as_array().unwrap().len(), over["texts"].as_array().unwrap().len());
     }
 
     #[test]

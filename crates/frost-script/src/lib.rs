@@ -367,6 +367,8 @@ pub struct Output {
     pub read: Vec<String>,
     /// Drawn in the candle pane along its foot: its height and the gap above it, in percent of the pane.
     pub overlay: Option<(f64, f64)>,
+    /// The candles are drawn over it, where it is on the price chart.
+    pub behind: bool,
     /// Its name in the legend, where it gives one.
     pub title: Option<String>,
     /// Its `alert(…)` calls, in order.
@@ -377,6 +379,8 @@ pub struct Output {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Description {
     pub own_pane: bool,
+    /// The candles are drawn over it, unless its reader has it otherwise.
+    pub behind: bool,
     pub inputs: Vec<InputSpec>,
     pub plots: Vec<(String, PlotKind, Option<u32>)>,
     pub marks: Vec<String>,
@@ -400,6 +404,7 @@ pub fn describe(src: &str) -> Result<Description, Error> {
     let p = program(src, &[])?;
     Ok(Description {
         own_pane: p.own_pane,
+        behind: p.behind,
         plots: p.plots.iter().map(|s| (s.title.clone(), s.kind, s.color)).collect(),
         marks: p.marks.iter().map(|m| m.text.clone()).collect(),
         draws: p.draws,

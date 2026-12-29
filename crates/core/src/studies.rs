@@ -555,6 +555,8 @@ pub struct FormulaArt {
     pub cells: Vec<ArtCell>,
     /// `overlay(height, gap)`: drawn in the candle pane along its foot, this share of it tall, the candles kept the gap above.
     pub overlay: Option<(f32, f32)>,
+    /// `behind()`: the candles are drawn over it, unless its reader has it otherwise.
+    pub behind: bool,
     /// The study's own candles drawn as bars: `ohlc(…)`.
     pub ohlc: bool,
     /// Its own candles' colours a bar each, where the script gives them (0 none): body, wick, border.
