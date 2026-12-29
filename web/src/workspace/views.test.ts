@@ -1,5 +1,6 @@
 import { assert, assertEquals } from 'jsr:@std/assert';
-import { merge3, pack, unpack } from './desktops.ts';
+import { pack, unpack } from './desktops.ts';
+import { merge3 } from './desktop-merge.ts';
 import { defaultWorkspace, validate } from './model.ts';
 import { CHART_VIEWS, viewPatch } from './views.ts';
 

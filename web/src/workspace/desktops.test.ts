@@ -1,7 +1,8 @@
 /// <reference lib="deno.ns" />
 import { assert, assertEquals } from 'jsr:@std/assert@1';
 import { addDesktop, freshLayout, removeDesktop } from './desktop-edits.ts';
-import { aheadOf, keepMarkets, merge, merge3, moveTo, pack, sameDoc, unpack } from './desktops.ts';
+import { moveTo, pack, unpack } from './desktops.ts';
+import { aheadOf, keepMarkets, merge, merge3, sameDoc } from './desktop-merge.ts';
 import { defaultWorkspace, MAX_DESKTOPS, validate, type WorkspaceDoc } from './model.ts';
 
 const stored = (doc: WorkspaceDoc): WorkspaceDoc => validate(JSON.parse(JSON.stringify(doc)))!;
@@ -102,6 +103,34 @@ Deno.test('a later timeframe change from a stale client keeps the saved Velo stu
   assertEquals(merged.studies, velo);
   assertEquals(merged.timeframe, '15m');
   assertEquals(merged.paneWeights, savedChart.paneWeights);
+});
+
+Deno.test('concurrent study edits keep the winning chart layout together', () => {
+  const base = stored(defaultWorkspace());
+  const chartOf = (doc: WorkspaceDoc) => Object.values(doc.panels).find((p) => p.type === 'chart')!;
+  const preset = structuredClone(base);
+  const stale = structuredClone(base);
+  Object.assign(chartOf(preset), {
+    studies: 'oi:33023,vpvr',
+    studyPanes: 'oi:33023=price',
+    paneWeights: 'price:3,oi:1',
+    studyStyles: { 'oi:33023:0:0/up': '#ffffff,,' },
+    hidden: 'volume,liquidations',
+    removed: 'volume,liquidations',
+    paneShut: 'oi',
+    paneMax: 'price',
+    phoneFold: 'oi',
+    legendShut: true,
+    pctApart: true,
+    footprint: true,
+    heat: true,
+    line: true,
+    tpo: '1d',
+  });
+  preset.savedAt = preset.desktops[0]!.savedAt = 20;
+  chartOf(stale).studies += ',ema:50';
+  stale.savedAt = stale.desktops[0]!.savedAt = 30;
+  assertEquals(chartOf(merge3(stale, preset, base)), chartOf(stale));
 });
 
 Deno.test('ten at most; the last one and the one on screen stay', () => {

@@ -47,6 +47,7 @@ export function viewPatch(view: ChartView) {
     paneMax: undefined,
     phoneFold: '',
     legendShut: false,
+    pctApart: false,
     footprint: false,
     heat: false,
     line: false,

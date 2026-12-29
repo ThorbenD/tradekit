@@ -1,17 +1,15 @@
 import { For } from 'solid-js';
 import { setStudyEditing, studyEditing } from '../app/ui';
 import { tl, tlf } from '../lib/i18n';
-import { setPhoneFold } from '../workspace/phone-fold';
-import { activeDesktop, patchPanel } from '../workspace/store';
-import { CHART_VIEWS, viewPatch } from '../workspace/views';
+import { applyChartView } from '../workspace/view-actions';
+import { CHART_VIEWS } from '../workspace/views';
 import { Dialog } from './Dialog';
 
 export default function ChartViews(props: { panelId: string; onClose(): void }) {
   const apply = (view: (typeof CHART_VIEWS)[number]) => {
     const id = props.panelId;
     if (studyEditing()?.panelId === id) setStudyEditing(null);
-    setPhoneFold(activeDesktop(), id, '');
-    patchPanel(id, viewPatch(view));
+    applyChartView(id, view, tlf('{0} applied', tl(view.label)));
     props.onClose();
   };
   return (
