@@ -23,7 +23,7 @@ use tokio::sync::{broadcast, mpsc};
 use tokio::time::{sleep, sleep_until, Instant};
 use tokio_tungstenite::tungstenite::Message;
 
-use tradoor_venues::feed::{LiquidationFeed, Lookup, LIQUIDATION_FEEDS};
+use tradoor_venues::feed::{LiquidationFeed, LiquidationList, Lookup, Sieve, LIQUIDATION_FEEDS};
 pub use tradoor_venues::feed::{coin_of, now_ms, Hit};
 
 use crate::api::{ApiError, ApiResult, AppState};
@@ -41,6 +41,12 @@ const STEPS: [i64; 6] = [60_000, 300_000, 900_000, 1_800_000, 3_600_000, DAY_MS]
 const MAX_BUCKETS: i64 = 20_000;
 /// Rows the panel's tape opens with.
 const RECENT_ROWS: i64 = 200;
+/// Pages read back at most when an exchange's list is caught up with, a hundred each on OKX.
+const LIST_PAGES: usize = 5;
+/// How far behind the last reading of a list the next one reaches: rows may come in out of order.
+const LIST_BACK_MS: i64 = 60_000;
+/// How often hits that wait for their other half are looked at (`Sieve::due`).
+const DUE: Duration = Duration::from_millis(500);
 /// Hits waiting to be written before the writer stops waiting for the second.
 const BATCH: usize = 500;
 
@@ -97,6 +103,11 @@ impl Collector {
         self.states.lock().map(|s| s.clone()).unwrap_or_default()
     }
 
+    /// The followed ticker a hit's symbol is, by its spelling or by its coin.
+    fn ticker(&self, symbol: &str) -> Option<&String> {
+        self.tickers.iter().find(|t| *t == symbol || coin_of(t) == symbol)
+    }
+
     /// The client for the lookups some exchanges need.
     pub(crate) fn http(&self) -> Option<&reqwest::Client> {
         self.http.as_ref()
@@ -127,9 +138,10 @@ type Tx = mpsc::Sender<(String, Hit)>;
 /// Keeps one exchange connected for as long as the writer is there to take hits.
 async fn follow(venue: &'static LiquidationFeed, url: String, collector: Arc<Collector>, tx: Tx) {
     let mut attempt = 0;
+    let mut sieve = Sieve::new(venue, collector.started);
     while !tx.is_closed() {
         collector.set(venue.id, "connecting", None);
-        let result = session(venue, &url, &collector, &tx).await;
+        let result = session(venue, &url, &collector, &tx, &mut sieve).await;
         let error = match result {
             Ok(true) => {
                 attempt = 0;
@@ -147,7 +159,7 @@ async fn follow(venue: &'static LiquidationFeed, url: String, collector: Arc<Col
 
 /// One connection. `Ok(true)` when the exchange ended it and it is worth
 /// reconnecting; `Ok(false)` when the writer has gone and so should we.
-async fn session(venue: &LiquidationFeed, url: &str, collector: &Collector, tx: &Tx) -> anyhow::Result<bool> {
+async fn session(venue: &LiquidationFeed, url: &str, collector: &Collector, tx: &Tx, sieve: &mut Sieve) -> anyhow::Result<bool> {
     let connect = collector.connect_ws(url);
     let lookup = prepare(venue, collector).await?;
     let mut ws = tokio::time::timeout(Duration::from_secs(15), connect).await.map_err(|_| anyhow::anyhow!("connecting timed out"))??;
@@ -158,6 +170,12 @@ async fn session(venue: &LiquidationFeed, url: &str, collector: &Collector, tx: 
 
     let mut heard = Instant::now();
     let mut ping = venue.ping.map(|(_, every)| tokio::time::interval(every));
+    let mut due = venue.twice.then(|| tokio::time::interval(DUE));
+    let mut ask = venue.list.map(|list| tokio::time::interval(list.every));
+    // The list being read now, one reading at a time, and the last read whole.
+    let mut reading: Option<std::pin::Pin<Box<dyn Future<Output = anyhow::Result<Vec<Vec<Hit>>>> + Send + '_>>> = None;
+    let (mut asked, mut read) = (0, collector.started);
+    let mut refused = false;
     loop {
         tokio::select! {
             frame = ws.next() => {
@@ -175,13 +193,42 @@ async fn session(venue: &LiquidationFeed, url: &str, collector: &Collector, tx: 
                 if let Some(answer) = (venue.reply)(&text) {
                     ws.send(Message::text(answer)).await?;
                 }
-                for hit in (venue.parse)(&text, &lookup) {
-                    // Spelled as asked for, or by coin where one feed carries every market.
-                    let Some(ticker) = collector.tickers.iter().find(|t| **t == hit.symbol || coin_of(t) == hit.symbol) else { continue };
-                    let _ = collector.live.send((ticker.clone(), hit.clone()));
-                    if tx.send((ticker.clone(), hit)).await.is_err() {
-                        return Ok(false);
+                // Spelled as asked for, or by coin where one feed carries every market.
+                let hits = (venue.parse)(&text, &lookup).into_iter().filter(|h| collector.ticker(&h.symbol).is_some()).collect();
+                if !pass(sieve.take(hits, now_ms()), collector, tx).await {
+                    return Ok(false);
+                }
+            }
+            () = tick(&mut due) => {
+                if !pass(sieve.due(now_ms()), collector, tx).await {
+                    return Ok(false);
+                }
+            }
+            () = tick(&mut ask), if reading.is_none() => {
+                if let (Some(list), Some(http)) = (&venue.list, &collector.http) {
+                    asked = now_ms();
+                    // Older than that counts nowhere.
+                    let from = (read - LIST_BACK_MS).max(asked - LATE_MS);
+                    reading = Some(Box::pin(listed(list, http, &collector.tickers, &lookup, from)));
+                }
+            }
+            pages = async { reading.as_mut().expect("polled only while there is one").await }, if reading.is_some() => {
+                reading = None;
+                match pages {
+                    Ok(pages) => {
+                        (read, refused) = (asked, false);
+                        for page in pages {
+                            if !pass(sieve.take(page, now_ms()), collector, tx).await {
+                                return Ok(false);
+                            }
+                        }
                     }
+                    // The stream goes on, and the next reading reaches back to the last whole one.
+                    Err(e) if !refused => {
+                        refused = true;
+                        tracing::warn!(venue = venue.id, error = %e, "liquidation list not read");
+                    }
+                    Err(_) => {}
                 }
             }
             () = tick(&mut ping) => {
@@ -194,6 +241,37 @@ async fn session(venue: &LiquidationFeed, url: &str, collector: &Collector, tx: 
             }
         }
     }
+}
+
+/// Hands hits to the live feed and the writer; false when the writer has gone.
+async fn pass(hits: Vec<Hit>, collector: &Collector, tx: &Tx) -> bool {
+    for hit in hits {
+        let Some(ticker) = collector.ticker(&hit.symbol) else { continue };
+        let _ = collector.live.send((ticker.clone(), hit.clone()));
+        if tx.send((ticker.clone(), hit)).await.is_err() {
+            return false;
+        }
+    }
+    true
+}
+
+/// An exchange's own list for every followed coin, back to `from`: page by page, each
+/// starting at the last stamp of the one before, whose rows may be cut between the two.
+async fn listed(list: &LiquidationList, http: &reqwest::Client, tickers: &[String], lookup: &Lookup, from: i64) -> anyhow::Result<Vec<Vec<Hit>>> {
+    let mut out = Vec::new();
+    for ticker in tickers {
+        let mut before = None;
+        for _ in 0..LIST_PAGES {
+            let Some(url) = (list.url)(coin_of(ticker), before, lookup) else { break };
+            let answer: Value = serde_json::from_str(&http.get(url).send_limited().await?.error_for_status()?.text().await?)?;
+            let page = (list.read)(&answer, lookup);
+            let oldest = page.iter().map(|h| h.time).min().filter(|t| page.len() >= list.page && *t > from);
+            out.push(page);
+            let Some(oldest) = oldest else { break };
+            before = Some(oldest + 1);
+        }
+    }
+    Ok(out)
 }
 
 /// Contract sizes and market numbers, fetched before subscribing — fresh on
@@ -667,6 +745,91 @@ mod tests {
 
     }
 
+    fn collector(venue: &'static str, http: Option<reqwest::Client>) -> Collector {
+        Collector {
+            tickers: vec!["BTCUSDT".into()],
+            started: now_ms() - 60_000,
+            states: Mutex::new(vec![VenueState { venue, state: "connecting", since: 0, error: None }]),
+            doh: None,
+            http,
+            live: broadcast::channel(8).0,
+            answers: Default::default(),
+        }
+    }
+
+    /// An exchange that says `frames` once subscribed to and hangs up `stay` later.
+    async fn exchange(frames: Vec<String>, stay: Duration) -> String {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("ws://{}", listener.local_addr().unwrap());
+        tokio::spawn(async move {
+            let mut ws = tokio_tungstenite::accept_async(listener.accept().await.unwrap().0).await.unwrap();
+            ws.next().await.unwrap().unwrap();
+            for frame in frames {
+                ws.send(Message::text(frame)).await.unwrap();
+            }
+            sleep(stay).await;
+            ws.close(None).await.unwrap();
+        });
+        url
+    }
+
+    /// HTX tells of each liquidation twice: one hit of the two, by its later stamp,
+    /// and one whose other half never came after a wait.
+    #[tokio::test]
+    async fn a_liquidation_told_twice_counts_once() {
+        let venue = LiquidationFeed { gzip: false, ..**LIQUIDATION_FEEDS.iter().find(|f| f.id == "htx-perp").unwrap() };
+        let frame = |time: i64, side: &str, amount: f64| format!(r#"{{"op":"notify","topic":"public.BTC-USDT.liquidation_orders","data":[{{"direction":"{side}","amount":{amount},"price":100.0,"created_at":{time}}}]}}"#);
+        let url = exchange(vec![frame(5_000, "sell", 1.0), frame(5_004, "buy", 1.0), frame(6_000, "buy", 2.0)], Duration::from_millis(1_800)).await;
+        let (tx, mut rx) = mpsc::channel(8);
+        assert!(session(&venue, &url, &collector("htx-perp", None), &tx, &mut Sieve::new(&venue, 0)).await.unwrap());
+        let mut got = || rx.try_recv().ok().map(|(_, h)| (h.time, h.qty, h.long));
+        assert_eq!([got(), got(), got()], [Some((5_004, 1.0, false)), Some((6_000, 2.0, false)), None]);
+    }
+
+    /// OKX's list, read beside its stream over and over: what the stream left out
+    /// comes from it, and each is passed on once.
+    #[tokio::test]
+    async fn a_list_brings_what_the_stream_left_out() {
+        static AT: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+        fn read(v: &Value, _: &Lookup) -> Vec<Hit> {
+            v.as_array().into_iter().flatten().map(|t| Hit { venue: "okx-perp", symbol: "BTC".into(), time: t.as_i64().unwrap(), price: 100.0, qty: 1.0, long: true }).collect()
+        }
+        let now = now_ms();
+        let rest = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        AT.set(format!("http://{}", rest.local_addr().unwrap())).unwrap();
+        let asked = Arc::new(Mutex::new(Vec::new()));
+        let seen = asked.clone();
+        tokio::spawn(async move {
+            use tokio::io::{AsyncReadExt, AsyncWriteExt};
+            loop {
+                let mut socket = rest.accept().await.unwrap().0;
+                let mut head = vec![0; 4096];
+                let n = socket.read(&mut head).await.unwrap();
+                let first = String::from_utf8_lossy(&head[..n]).lines().next().unwrap().to_string();
+                // A page is two rows: the newest two, then those to the asked stamp.
+                let body = if first.contains("before") { json!([now - 2_000, now - 3_000]) } else { json!([now - 1_000, now - 2_000]) }.to_string();
+                seen.lock().unwrap().push(first);
+                socket.write_all(format!("HTTP/1.1 200 OK\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}", body.len()).as_bytes()).await.unwrap();
+            }
+        });
+        let list = LiquidationList { url: |coin, before, _| Some(format!("{}/{coin}{}", AT.get().unwrap(), before.map(|t| format!("?before={t}")).unwrap_or_default())), read, page: 2, every: Duration::from_millis(200) };
+        let venue = LiquidationFeed { list: Some(list), prepare: None, ..LiquidationFeed::new("okx-perp", "", |_, _| vec!["hello".into()], |text, lookup| read(&serde_json::from_str(text).unwrap(), lookup)) };
+        let url = exchange(vec![format!("[{}]", now - 2_000)], Duration::from_millis(900)).await;
+        let http = reqwest::Client::builder().no_proxy().build().unwrap();
+        let (tx, mut rx) = mpsc::channel(64);
+        assert!(session(&venue, &url, &collector("okx-perp", Some(http)), &tx, &mut Sieve::new(&venue, now - 60_000)).await.unwrap());
+        let mut times = Vec::new();
+        while let Ok((ticker, hit)) = rx.try_recv() {
+            assert_eq!((ticker.as_str(), hit.qty), ("BTCUSDT", 1.0));
+            times.push(now - hit.time);
+        }
+        times.sort_unstable();
+        assert_eq!(times, [1_000, 2_000, 3_000]);
+        let asked = asked.lock().unwrap();
+        assert_eq!(asked[1], format!("GET /BTC?before={} HTTP/1.1", now - 1_999), "back from the last stamp of a full page");
+        assert!(asked.len() >= 6, "read again and again: {}", asked.len());
+    }
+
     /// A whole session against a stand-in exchange: it subscribes, passes on a
     /// hit for a followed ticker, ignores one for another, and reports the
     /// exchange closing the socket.
@@ -685,17 +848,9 @@ mod tests {
             subscribe.to_string()
         });
 
-        let collector = Collector {
-            tickers: vec!["BTCUSDT".into()],
-            started: now_ms(),
-            states: Mutex::new(vec![VenueState { venue: "binance-perp", state: "connecting", since: 0, error: None }]),
-            doh: None,
-            http: None,
-            live: broadcast::channel(8).0,
-            answers: Default::default(),
-        };
+        let collector = collector("binance-perp", None);
         let (tx, mut rx) = mpsc::channel(8);
-        let reconnect = session(LIQUIDATION_FEEDS[0], &url, &collector, &tx).await.unwrap();
+        let reconnect = session(LIQUIDATION_FEEDS[0], &url, &collector, &tx, &mut Sieve::new(LIQUIDATION_FEEDS[0], 0)).await.unwrap();
 
         assert!(reconnect, "the exchange closed it, so it is worth reconnecting");
         assert_eq!(exchange.await.unwrap(), r#"{"id":1,"method":"SUBSCRIBE","params":["btcusdt@forceOrder"]}"#);

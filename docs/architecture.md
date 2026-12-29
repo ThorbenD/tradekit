@@ -82,7 +82,11 @@ row.
    older than 24 hours every minute. `GET /api/liquidations/{ticker}` sums the
    last 1H, 4H, 12H and 24H across exchanges and returns the latest hits, which
    seed the panel's tape. A day of three tickers is at most a few hundred
-   thousand rows, on a crash day.
+   thousand rows, on a crash day. Two exchanges need more than their stream
+   (`Sieve` in `crates/venues/src/feed.rs`): HTX tells of each liquidation twice,
+   once on each side, and the two are made one; OKX's stream has at most one a
+   second of each contract, so its own list is read every ten seconds as well,
+   and each liquidation counts once.
 7. `ChartEngine` (tradoor-render) turns candles, studies, drawings and the view
    into a `Frame`: one vertex buffer of triangles in draw order with clip
    batches, and a list of text commands. The worker uploads it in two buffer

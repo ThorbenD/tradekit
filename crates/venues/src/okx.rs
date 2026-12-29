@@ -179,22 +179,33 @@ mod liquidations {
 
     use serde_json::{json, Value};
 
-    use crate::feed::{Hit, Lookup, LiquidationFeed, Prepare, secs, number, int, value, hit};
+    use crate::feed::{Hit, Lookup, LiquidationFeed, LiquidationList, Prepare, secs, number, int, value, hit};
 
-    pub const LIQUIDATIONS: LiquidationFeed = LiquidationFeed { ping: Some((|| "ping".into(), secs(25))), silence: secs(90), prepare: Some(Prepare { url: "https://www.okx.com/api/v5/public/instruments?instType=SWAP", read: |v, lookup| lookup.sizes = contract_sizes(v) }), ..LiquidationFeed::new("okx-perp", "wss://ws.okx.com/ws/v5/public", subscribe, parse) };
+    pub const LIQUIDATIONS: LiquidationFeed = LiquidationFeed { ping: Some((|| "ping".into(), secs(25))), silence: secs(90), prepare: Some(Prepare { url: "https://www.okx.com/api/v5/public/instruments?instType=SWAP", read: |v, lookup| lookup.sizes = contract_sizes(v) }), list: Some(LIST), ..LiquidationFeed::new("okx-perp", "wss://ws.okx.com/ws/v5/public", subscribe, parse) };
 
     /// OKX and Bitget send every market's liquidations on one channel.
     fn subscribe(_: &[String], _: &Lookup) -> Vec<String> {
         vec![json!({ "op": "subscribe", "args": [{ "channel": "liquidation-orders", "instType": "SWAP" }] }).to_string()]
     }
 
-    /// OKX's `liquidation-orders`: every swap, sizes in contracts. A `sell` closes
-    /// a long; `bkPx` is the bankruptcy price. Only USDT swaps, named by coin.
+    /// OKX's `liquidation-orders`: every swap, but at most one a second of each.
     pub fn parse(text: &str, lookup: &Lookup) -> Vec<Hit> {
         let v = value(text);
-        if v["arg"]["channel"] != "liquidation-orders" {
-            return Vec::new();
-        }
+        if v["arg"]["channel"] != "liquidation-orders" { Vec::new() } else { rows(&v, lookup) }
+    }
+
+    /// Its list has most of what the stream leaves out, and now and then lacks one the stream had.
+    const LIST: LiquidationList = LiquidationList { url: list, read: rows, page: 100, every: secs(10) };
+
+    fn list(coin: &str, before: Option<i64>, lookup: &Lookup) -> Option<String> {
+        lookup.sizes.get(&format!("{coin}-USDT-SWAP"))?;
+        let page = before.map(|t| format!("&after={t}")).unwrap_or_default();
+        Some(format!("https://www.okx.com/api/v5/public/liquidation-orders?instType=SWAP&uly={coin}-USDT&state=filled&limit=100{page}"))
+    }
+
+    /// The rows of either, sizes in contracts. A `sell` closes a long; `bkPx` is the
+    /// bankruptcy price. Only USDT swaps, named by coin.
+    fn rows(v: &Value, lookup: &Lookup) -> Vec<Hit> {
         let mut out = Vec::new();
         for pair in v["data"].as_array().into_iter().flatten() {
             let Some(inst) = pair["instId"].as_str() else { continue };

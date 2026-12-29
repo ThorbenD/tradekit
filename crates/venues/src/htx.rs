@@ -137,7 +137,7 @@ mod liquidations {
 
     use crate::feed::{Hit, Lookup, LiquidationFeed, secs, number, int, value, hit, coin_of};
 
-    pub const LIQUIDATIONS: LiquidationFeed = LiquidationFeed { reply, silence: secs(60), gzip: true, ..LiquidationFeed::new("htx-perp", "wss://api.hbdm.com/linear-swap-notification", subscribe, parse) };
+    pub const LIQUIDATIONS: LiquidationFeed = LiquidationFeed { reply, silence: secs(60), gzip: true, twice: true, ..LiquidationFeed::new("htx-perp", "wss://api.hbdm.com/linear-swap-notification", subscribe, parse) };
 
     fn subscribe(tickers: &[String], _: &Lookup) -> Vec<String> {
         tickers.iter().map(|t| json!({ "op": "sub", "topic": format!("public.{}-USDT.liquidation_orders", coin_of(t)) }).to_string()).collect()
@@ -149,7 +149,8 @@ mod liquidations {
         (v["op"] == "ping").then(|| json!({ "op": "pong", "ts": v["ts"] }).to_string())
     }
 
-    /// HTX's liquidation notification: `amount` in coins, a `sell` closes a long.
+    /// HTX's liquidation notification: `amount` in coins, a `sell` closes a long. Each
+    /// one comes twice, as `Pairs` says, and nothing in the message tells which is which.
     pub fn parse(text: &str, _: &Lookup) -> Vec<Hit> {
         let v = value(text);
         let Some(coin) = v["topic"].as_str().and_then(|t| t.strip_prefix("public.")).and_then(|t| t.strip_suffix("-USDT.liquidation_orders")) else { return Vec::new() };
