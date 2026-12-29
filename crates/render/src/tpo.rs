@@ -36,7 +36,7 @@ const MAX_GAP: f32 = 2.0;
 const OUTSIDE_COLUMNS: f64 = 0.001;
 /// How dark a block's first bracket is next to its last, by what the block is.
 const DIM_OUTSIDE: f32 = 0.3;
-const DIM_VALUE: f32 = 0.6;
+const DIM_VALUE: f32 = 0.35;
 const DIM_POC: f32 = 0.72;
 /// A bracket's letter: A to Z, then a to z, then over again.
 const LETTERS: &str = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
