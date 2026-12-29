@@ -11,7 +11,7 @@ import { identity } from '../lib/owner';
 import { readJson, readPref, writePref } from '../lib/prefs';
 import { panelTimeframe, tabsOf, validate, type ChartPanelState, type LinkColor, type Panel, type SyncState, type WorkspaceDoc } from './model';
 import { firstWorkspace } from './first';
-import { aheadOf, keepMarkets, merge, merge3, moveTo, pack, sameDoc, unpack } from './desktops';
+import { aheadOf, keepMarkets, merge3, moveTo, pack, sameDoc, unpack } from './desktops';
 import { allTimeframes } from '../lib/timeframes';
 
 const LOCAL_KEY = 'workspace';
@@ -364,7 +364,7 @@ function open(next: WorkspaceDoc, keep = false): void {
 /** The server's copy merged with ours; true when ours added to it, and so is still to save. */
 function adopt(server: WorkspaceDoc, keep = false): boolean {
   const merged = merge3(packed(), server, base);
-  base = server;
+  base = structuredClone(server);
   open(merged, keep);
   saveLocal();
   return !sameDoc(merged, server);
@@ -379,7 +379,7 @@ async function saveServer(): Promise<void> {
   setSaveState('saving');
   try {
     for (let attempt = 0; attempt < 2; attempt += 1) {
-      const sent = packed();
+      const sent = structuredClone(packed());
       const res = await api.saveWorkspace(SERVER_ID, { name: doc.name, doc: sent, version: serverVersion });
       serverVersion = res.version;
       if (!res.conflict) {
@@ -464,5 +464,6 @@ addEventListener('storage', (ev: Event) => {
   } catch {
     return;
   }
-  if (theirs && aheadOf(theirs, packed())) open(merge(packed(), theirs), true);
+  const ours = packed();
+  if (theirs && aheadOf(theirs, ours)) open(merge3(ours, theirs, base), true);
 });

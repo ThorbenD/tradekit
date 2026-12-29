@@ -13,7 +13,7 @@
  * first's are the top-level ones too. In the page ("unpacked"), the one on
  * screen's live in `root`, `panels` and `theme`, and its entry holds none.
  */
-import type { Desktop, LinkColor, WorkspaceDoc } from './model';
+import type { Desktop, LinkColor, Panel, WorkspaceDoc } from './model';
 
 /** What each desktop has of its own; the rest of the workspace they share. */
 type Own = Pick<WorkspaceDoc, 'root' | 'panels' | 'theme'>;
@@ -60,8 +60,8 @@ const stable = (v: unknown): string =>
 export const sameDoc = (a: unknown, b: unknown): boolean => stable(a) === stable(b);
 
 /** One part of two copies, against the copy both began from: the side that changed it, or the newer when both did. */
-function pick<T>(ours: T, theirs: T, base: T | undefined, oursNewer: boolean): T {
-  if (base !== undefined) {
+function pick<T>(ours: T, theirs: T, base: T | undefined, oursNewer: boolean, known = base !== undefined): T {
+  if (known) {
     if (sameDoc(ours, base)) return theirs;
     if (sameDoc(theirs, base)) return ours;
   }
@@ -69,6 +69,13 @@ function pick<T>(ours: T, theirs: T, base: T | undefined, oursNewer: boolean): T
 }
 
 const OWN_KEYS = new Set(['root', 'panels', 'theme', 'desktops', 'savedAt', 'desktopsAt']);
+
+function mergePanel(ours: Panel, theirs: Panel, base: Panel | undefined, newer: boolean): Panel {
+  if (base?.type !== 'chart' || ours.type !== 'chart' || theirs.type !== 'chart') return pick(ours, theirs, base, newer);
+  // A stale ticker or timeframe change must not restore the old indicators on the same chart.
+  const keys = new Set([...Object.keys(ours), ...Object.keys(theirs)] as (keyof typeof ours)[]);
+  return Object.fromEntries(Array.from(keys, (k) => [k, pick(ours[k], theirs[k], base[k], newer, true)])) as unknown as Panel;
+}
 
 /**
  * Two copies as one, against `base`, the last copy this page and the server
@@ -100,7 +107,7 @@ export function merge3(ours: WorkspaceDoc, theirs: WorkspaceDoc, base: Workspace
     // The panels the chosen layout holds, each from the side that changed it.
     const from = root === od.root ? od : td;
     const panels = Object.fromEntries(
-      Object.keys(from.panels).map((id) => [id, pick(od.panels[id] ?? td.panels[id]!, td.panels[id] ?? od.panels[id]!, bb?.panels[id], dNewer)]),
+      Object.keys(from.panels).map((id) => [id, mergePanel(od.panels[id] ?? td.panels[id]!, td.panels[id] ?? od.panels[id]!, bb?.panels[id], dNewer)]),
     );
     return { id: d.id, name: d.name, savedAt: Math.max(od.savedAt, td.savedAt), root, panels, theme: pick(od.theme, td.theme, bb?.theme, dNewer) };
   }).filter(kept);

@@ -79,6 +79,31 @@ Deno.test('two PCs on one desktop: a watchlist symbol from one survives a market
   assert(sameDoc(merge3(base, a, base), a));
 });
 
+Deno.test('a later timeframe change from a stale client keeps the saved Velo studies', () => {
+  const base = stored(defaultWorkspace());
+  const desktop = addDesktop(base, freshLayout(), 10)!;
+  const id = Object.keys(base.desktops.at(-1)!.panels!)[0]!;
+  const velo = 'fx-tradoor.velovolume,oi:33023,fx-tradoor.velofunding,fx-tradoor.velopremium,fx-tradoor.veloliquidations,vpvr';
+  const saved = structuredClone(base);
+  const local = structuredClone(base);
+  const savedDesk = saved.desktops.at(-1)!;
+  const localDesk = local.desktops.at(-1)!;
+  const savedChart = savedDesk.panels![id]!;
+  const localChart = localDesk.panels![id]!;
+  assert(savedChart.type === 'chart' && localChart.type === 'chart');
+  savedChart.studies = velo;
+  savedChart.paneWeights = 'price:3,fx0:1,oi:1,fx1:1,fx2:1,fx3:1';
+  saved.savedAt = savedDesk.savedAt = 20;
+  localChart.timeframe = '15m';
+  local.savedAt = localDesk.savedAt = 30;
+
+  const merged = unpack(merge3(local, saved, base), desktop).doc.panels[id]!;
+  assert(merged.type === 'chart');
+  assertEquals(merged.studies, velo);
+  assertEquals(merged.timeframe, '15m');
+  assertEquals(merged.paneWeights, savedChart.paneWeights);
+});
+
 Deno.test('ten at most; the last one and the one on screen stay', () => {
   const { doc, active } = unpack(defaultWorkspace(), null);
   while (addDesktop(doc, freshLayout(), 1));

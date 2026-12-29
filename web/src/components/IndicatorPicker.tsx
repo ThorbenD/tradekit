@@ -7,19 +7,19 @@
  * settings. A study's identity is its parameters, so another of the same takes
  * other ones.
  */
-import { MOST_STUDIES, veloLeftOut, veloView } from '../workspace/boards';
+import { MOST_STUDIES, veloLeftOut, veloPaneWeights, veloView } from '../workspace/boards';
 import { createEffect, createMemo, createResource, createSignal, For, onMount, Show } from 'solid-js';
 import { setOverlay, setStudyEditing } from '../app/ui';
 import { studyCatalog } from '../engine/client';
 import { api, errorText } from '../lib/api';
 import { favourites, loadFavourites, toggleFavourite } from '../lib/favourites';
-import { community, communityError, formulaDefinition, formulas, isFormulaKind, isOurs, kindOf, loadCommunity, setEditing } from '../lib/formulas';
+import { community, communityError, formulaDefinition, formulaRuns, formulas, isFormulaKind, isOurs, kindOf, loadCommunity, setEditing } from '../lib/formulas';
 import { Icon } from '../lib/icons';
 import { session } from '../lib/owner';
 import { readPref, writePref } from '../lib/prefs';
 import { anotherId, CATEGORIES, entries, instanceLabel, savedDefault, searchEntries, startingStyles, startingValues, studyId, type Entry } from '../lib/study-schema';
 import { BUILT_IN, builtIn } from '../lib/formula-sources';
-import { splitList, withLayer, type StudyStyles } from '../lib/study-style';
+import { replaceStudy, splitList, withLayer, type StudyStyles } from '../lib/study-style';
 import { toast } from '../lib/toasts';
 import type { ChartPanelState } from '../workspace/model';
 import { doc, patchPanel } from '../workspace/store';
@@ -188,8 +188,26 @@ export function IndicatorPicker(props: { panel: ChartPanelState; onClose(): void
   const full = () => toast({ tone: 'warn', title: tlf('A chart holds {0} indicators', MOST_STUDIES), body: 'Remove one from the chart’s legend first.' });
   /** Velo's panes at once; one left out for room, the toast one indicator past the limit has. */
   const addVeloView = () => {
-    const now = active().join(',');
-    patchPanel(props.panel.id, { studies: veloView(now) });
+    const now = props.panel.studies;
+    const before = active();
+    const studies = veloView(now);
+    const next = studies.split(',');
+    const changed = before.findIndex((id, i) => id !== next[i]);
+    const style: Partial<ChartPanelState> = changed < 0 ? {} : replaceStudy(props.panel, before[changed]!, next[changed]!);
+    const paneWeights = veloPaneWeights(studies, formulaRuns(studies).map((f) => f.id), props.panel.paneWeights);
+    const studyStyles = { ...(style.studyStyles ?? props.panel.studyStyles) };
+    for (const id of next.slice(before.length)) {
+      if (id.startsWith('oi:')) {
+        studyStyles[`${id}/up`] = '#ffffff,,';
+        studyStyles[`${id}/down`] = '#d1d4dc,,';
+      }
+      if (id.startsWith('vpvr:')) {
+        studyStyles[`${id}/value`] = '#5b9cf680,,';
+        studyStyles[`${id}/profile`] = '#2962ff30,,';
+        studyStyles[`${id}/va`] = ',,1';
+      }
+    }
+    patchPanel(props.panel.id, { ...style, studies, paneWeights, studyStyles });
     if (veloLeftOut(now)) full();
     props.onClose();
   };
