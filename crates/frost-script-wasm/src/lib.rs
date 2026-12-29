@@ -67,12 +67,21 @@ pub const TRADE: usize = 17;
 /// A text on one field of a line: no tab, line break or other control character
 /// of a script's can end the field, or the line, or split a list of choices.
 fn clean(s: &str) -> String {
-    s.chars().map(|c| if c.is_control() { ' ' } else { c }).collect()
+    tidy(s, ' ')
 }
 
 /// A text that keeps its line breaks, as ␟, and no other control character.
 fn multiline(s: &str) -> String {
-    s.chars().map(|c| if c == '\n' { '\u{1f}' } else if c.is_control() { ' ' } else { c }).collect()
+    tidy(s, '\u{1f}')
+}
+
+fn tidy(s: &str, line_break: char) -> String {
+    s.chars().map(|c| if c == '\n' { line_break } else if c.is_control() { ' ' } else { c }).collect()
+}
+
+/// A colour a bar, among the numbers.
+fn paint(values: &mut Vec<f64>, colours: &[u32]) {
+    values.extend(colours.iter().map(|c| f64::from(*c)));
 }
 
 fn colour(c: Option<u32>) -> String {
@@ -177,7 +186,7 @@ pub fn drawing(out: &Output, n: usize) -> (String, Vec<f64>) {
         row(&mut t, "plot", &[&kind(p.kind), &colour(p.color), &tenths(p.width), &style(p.style), &p.offset, &u8::from(p.colors.is_some()), &clean(&p.title)]);
         values.extend_from_slice(&p.values);
         if let Some(c) = &p.colors {
-            values.extend(c.iter().map(|c| f64::from(*c)));
+            paint(&mut values, c);
         }
     }
     if let Some(k) = &out.candles {
@@ -187,7 +196,7 @@ pub fn drawing(out: &Output, n: usize) -> (String, Vec<f64>) {
             values.extend(k.bars.iter().map(|b| b[j]));
         }
         for c in k.paint.iter().flatten() {
-            values.extend(c.iter().map(|c| f64::from(*c)));
+            paint(&mut values, c);
         }
     }
     for f in &out.fills {
@@ -199,27 +208,36 @@ pub fn drawing(out: &Output, n: usize) -> (String, Vec<f64>) {
     }
     for b in &out.backgrounds {
         t += "bg\n";
-        values.extend(b.iter().map(|c| f64::from(*c)));
+        paint(&mut values, b);
     }
     if let Some(b) = &out.bar_colors {
         t += "bars\n";
-        values.extend(b.iter().map(|c| f64::from(*c)));
+        paint(&mut values, b);
     }
-    for l in &out.lines {
-        row(&mut t, "line", &[&l.color, &tenths(l.width), &l.style, &l.extend]);
-        values.extend([l.x1, l.y1, l.x2, l.y2]);
-    }
-    for l in &out.labels {
-        row(&mut t, "label", &[&l.color, &l.text_color, &l.place, &l.size, &u8::from(l.plain), &multiline(&l.text)]);
-        values.extend([l.x, l.y]);
-    }
-    for b in &out.boxes {
-        row(&mut t, "box", &[&b.fill, &b.border, &tenths(b.width)]);
-        values.extend([b.x1, b.y1, b.x2, b.y2]);
-    }
-    for d in &out.drawings {
-        row(&mut t, "drawing", &[&DRAWING_KINDS[usize::from(d.kind)].0, &d.points.len(), &d.color, &tenths(d.width), &d.style, &multiline(&d.text), &clean(&d.options)]);
-        values.extend(d.points.iter().flat_map(|(x, y)| [*x, *y]));
+    // Those on the other side of the candles than their script come first, a row after them to say so.
+    let under = out.behind && !out.own_pane;
+    for other in [true, false] {
+        let here = |behind: Option<bool>| (behind == Some(!under)) == other;
+        let from = t.len();
+        for l in out.lines.iter().filter(|l| here(l.behind)) {
+            row(&mut t, "line", &[&l.color, &tenths(l.width), &l.style, &l.extend]);
+            values.extend([l.x1, l.y1, l.x2, l.y2]);
+        }
+        for l in out.labels.iter().filter(|l| here(l.behind)) {
+            row(&mut t, "label", &[&l.color, &l.text_color, &l.place, &l.size, &u8::from(l.plain), &multiline(&l.text)]);
+            values.extend([l.x, l.y]);
+        }
+        for b in out.boxes.iter().filter(|b| here(b.behind)) {
+            row(&mut t, "box", &[&b.fill, &b.border, &tenths(b.width)]);
+            values.extend([b.x1, b.y1, b.x2, b.y2]);
+        }
+        for d in out.drawings.iter().filter(|d| here(d.behind)) {
+            row(&mut t, "drawing", &[&DRAWING_KINDS[usize::from(d.kind)].0, &d.points.len(), &d.color, &tenths(d.width), &d.style, &multiline(&d.text), &clean(&d.options)]);
+            values.extend(d.points.iter().flat_map(|(x, y)| [*x, *y]));
+        }
+        if other && t.len() > from {
+            t += "other\n";
+        }
     }
     if let Some(table) = &out.table {
         row(&mut t, "table", &[&table.down, &table.across]);

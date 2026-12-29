@@ -804,6 +804,18 @@ mod tests {
         assert!(words >= 1 && back["texts"][0][3] == "HERE");
         let count = |v: &Value| v["shapes"].as_array().unwrap().len();
         assert!(under > 0 && under < count(&back), "the candles come after");
+        // One of two alone, whichever is written first, and the other way round.
+        let two = |script: &str, first: &str, second: &str| {
+            let src = format!("{script}plot(close, \"C\")\nif islast {{\n  label(bar - 9, close, \"HERE\"{first})\n  label(bar - 20, close, \"THERE\"{second})\n}}");
+            let card = shown(&src);
+            let words = card["back"][1].as_u64().unwrap_or(0) as usize;
+            card["texts"].as_array().unwrap()[..words].iter().filter_map(|t| t[3].as_str()).filter(|t| t.ends_with("HERE")).map(str::to_string).collect::<Vec<_>>()
+        };
+        assert_eq!(two("", "", ", behind = true"), ["THERE"]);
+        assert_eq!(two("", ", behind = true", ""), ["HERE"]);
+        assert_eq!(two("behind()\n", ", behind = false", ""), ["THERE"]);
+        assert_eq!(two("behind()\n", ", behind = true", ""), ["HERE", "THERE"]);
+        assert_eq!(two("", ", behind = false", ""), [""; 0], "over them already");
         assert_eq!(back["texts"].as_array().unwrap().len(), over["texts"].as_array().unwrap().len());
     }
 

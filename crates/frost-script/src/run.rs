@@ -30,6 +30,11 @@ fn truth(v: f64) -> bool {
     v != 0.0 && !v.is_nan()
 }
 
+/// A shape's own `behind`: na where it goes with its script.
+fn side(v: f64) -> Option<bool> {
+    (!v.is_nan()).then_some(v != 0.0)
+}
+
 fn flag(b: bool) -> f64 {
     if b { 1.0 } else { 0.0 }
 }
@@ -589,12 +594,34 @@ fn extreme(w: &mut Window, a: f64, max: bool) -> (f64, u64) {
 /// The shapes a script keeps: each a serial number, the oldest let go past its kind's limit.
 #[derive(Default)]
 struct Shapes {
-    lines: VecDeque<(u64, LineArt)>,
-    labels: VecDeque<(u64, LabelArt)>,
-    boxes: VecDeque<(u64, BoxArt)>,
+    /// Lines, labels and boxes.
+    lists: [VecDeque<(u64, Kept)>; 3],
     /// Few, so a plain list: the oldest taken from its front.
     drawings: Vec<(u64, DrawingArt)>,
     next: u64,
+}
+
+/// A line, a label or a box while the script runs: one kind of thing, so that what changes them is written once.
+struct Kept {
+    /// x1, y1, x2, y2; a label's point is the first two.
+    at: [f64; 4],
+    /// A line's colour, a label's box, a box's fill.
+    color: u32,
+    /// A label's text, a box's border.
+    second: u32,
+    width: f32,
+    /// A line's style and how far on it goes, a label's place and size.
+    look: [u8; 2],
+    plain: bool,
+    behind: Option<bool>,
+    text: String,
+}
+
+impl Shapes {
+    /// Where a shape is in its list: 0 lines, 1 labels, 2 boxes.
+    fn find(&self, list: usize, serial: u64) -> Option<usize> {
+        self.lists[list].binary_search_by_key(&serial, |(s, _)| *s).ok()
+    }
 }
 
 /// A shape's id, as a script holds it: its serial and its kind (0 drawing, 1 line, 2 label, 3 box).
@@ -604,11 +631,6 @@ fn id(serial: u64, kind: u64) -> f64 {
 
 fn parts(id: f64) -> Option<(u64, u64)> {
     (id.is_finite() && id >= 0.0).then_some((id as u64 / 4, id as u64 % 4))
-}
-
-fn find<T>(list: &mut VecDeque<(u64, T)>, serial: u64) -> Option<&mut T> {
-    let i = list.binary_search_by_key(&serial, |(s, _)| *s).ok()?;
-    list.get_mut(i).map(|(_, t)| t)
 }
 
 /// What a run of lines did: carried on, or left a loop or a function.
@@ -860,14 +882,15 @@ pub fn run_with<'a>(p: &Program, bars: &'a Bars<'a>, decimals: u8, broker: Optio
     let fills = p.fills.iter().map(|(upper, lower, color)| Fill { upper: *upper, lower: *lower, color: *color }).collect();
     let reach = |x: f64| reach(x, n);
     let ok = |v: &[f64]| v.iter().all(|x| x.is_finite());
-    let lines = m.shapes.lines.into_iter().map(|(_, l)| l).filter(|l| ok(&[l.x1, l.y1, l.x2, l.y2])).map(|l| {
-        let (x1, x2) = span(l.x1, l.x2, n);
-        LineArt { x1, x2, ..l }
+    let [lines, labels, boxes] = m.shapes.lists.map(|list| list.into_iter().map(|(_, k)| k).filter(|k| ok(&k.at)));
+    let lines = lines.map(|Kept { at: [x1, y1, x2, y2], color, width, look: [style, extend], behind, .. }| {
+        let (x1, x2) = span(x1, x2, n);
+        LineArt { x1, y1, x2, y2, color, width, style, extend, behind }
     }).collect();
-    let labels = m.shapes.labels.into_iter().map(|(_, l)| l).filter(|l| ok(&[l.x, l.y])).map(|l| LabelArt { x: reach(l.x), ..l }).collect();
-    let boxes = m.shapes.boxes.into_iter().map(|(_, b)| b).filter(|b| ok(&[b.x1, b.y1, b.x2, b.y2])).map(|b| {
-        let (x1, x2) = span(b.x1, b.x2, n);
-        BoxArt { x1, x2, ..b }
+    let labels = labels.map(|Kept { at: [x, y, ..], color, second, look: [place, size], plain, behind, text, .. }| LabelArt { x: reach(x), y, text, color, text_color: second, place, size, plain, behind }).collect();
+    let boxes = boxes.map(|Kept { at: [x1, y1, x2, y2], color, second, width, behind, .. }| {
+        let (x1, x2) = span(x1, x2, n);
+        BoxArt { x1, y1, x2, y2, fill: color, border: second, width, behind }
     }).collect();
     let drawings = m.shapes.drawings.into_iter().map(|(_, d)| d).filter(|d| d.points.iter().all(|(x, y)| x.is_finite() && y.is_finite())).map(|d| {
         // Its points moved back together where they all reach too far, as a box's are.
@@ -1435,7 +1458,7 @@ impl Machine<'_> {
             Tx::Of(e) => {
                 let id = self.ex(e)?;
                 match parts(id) {
-                    Some((serial, 2)) => find(&mut self.shapes.labels, serial).map_or_else(|| self.empty.clone(), |l| Rc::from(l.text.as_str())),
+                    Some((serial, 2)) => self.shapes.find(1, serial).map_or_else(|| self.empty.clone(), |i| Rc::from(self.shapes.lists[1][i].1.text.as_str())),
                     _ => self.empty.clone(),
                 }
             }
@@ -1552,7 +1575,7 @@ impl Machine<'_> {
             };
             let points = v[5..].chunks(2).map(|xy| (xy[0], xy[1])).collect();
             let (words, options) = text.split_once('\u{1e}').unwrap_or(("", ""));
-            let d = DrawingArt { kind: v[0] as u8, points, text: words.to_string(), options: options.to_string(), color: colour(v[1]), width: if v[2] > 0.0 { v[2].within(0.5, 10.0) as f32 } else { 0.0 }, style: if v[3].is_finite() { v[3].round().within(0.0, 2.0) as u8 } else { 0 } };
+            let d = DrawingArt { kind: v[0] as u8, points, text: words.to_string(), options: options.to_string(), color: colour(v[1]), width: if v[2] > 0.0 { v[2].within(0.5, 10.0) as f32 } else { 0.0 }, style: if v[3].is_finite() { v[3].round().within(0.0, 2.0) as u8 } else { 0 }, behind: side(v[4]) };
             let s = &mut self.shapes;
             let serial = s.next;
             s.next += 1;
@@ -1562,7 +1585,7 @@ impl Machine<'_> {
             }
             return Ok(id(serial, 0));
         }
-        let mut v = [NA; 8];
+        let mut v = [NA; 9];
         for (slot, a) in v.iter_mut().zip(args) {
             *slot = self.ex(a)?;
         }
@@ -1573,36 +1596,30 @@ impl Machine<'_> {
         let s = &mut self.shapes;
         let width = |w: f64| if w.is_finite() { w.within(0.5, 10.0) as f32 } else { 1.0 };
         let small = |w: f64, top: f64| if w.is_finite() { w.round().within(0.0, top) as u8 } else { 0 };
-        match op {
-            ShapeOp::Line => {
-                let serial = s.next;
-                s.next += 1;
-                s.lines.push_back((serial, LineArt { x1: v[0], y1: v[1], x2: v[2], y2: v[3], color: colour(v[4]), width: width(v[5]), style: small(v[6], 2.0), extend: small(v[7], 3.0) }));
-                if s.lines.len() > MAX_LINES {
-                    s.lines.pop_front();
-                }
-                return Ok(id(serial, 1));
-            }
+        let made = match op {
+            ShapeOp::Line => Some((0, MAX_LINES, 0, v[5], [small(v[6], 2.0), small(v[7], 3.0)], v[8])),
+            // Its point is two numbers, not four: its colour comes two places earlier.
             ShapeOp::Label => {
-                let serial = s.next;
-                s.next += 1;
-                let text = text.map_or_else(String::new, |t| t.to_string());
-                s.labels.push_back((serial, LabelArt { x: v[0], y: v[1], text, color: colour(v[2]), text_color: colour(v[3]), place: small(v[4], 4.0), size: small(v[5], 3.0), plain: !truth(v[6]) }));
-                if s.labels.len() > MAX_LABELS {
-                    s.labels.pop_front();
-                }
-                return Ok(id(serial, 2));
+                let look = [small(v[4], 4.0), small(v[5], 3.0)];
+                v[4] = v[2];
+                Some((1, MAX_LABELS, colour(v[3]), NA, look, v[7]))
             }
-            ShapeOp::Box => {
-                let serial = s.next;
-                s.next += 1;
-                s.boxes.push_back((serial, BoxArt { x1: v[0], y1: v[1], x2: v[2], y2: v[3], fill: colour(v[4]), border: colour(v[5]), width: width(v[6]) }));
-                if s.boxes.len() > MAX_BOXES {
-                    s.boxes.pop_front();
-                }
-                return Ok(id(serial, 3));
+            ShapeOp::Box => Some((2, MAX_BOXES, colour(v[5]), v[6], [0; 2], v[7])),
+            _ => None,
+        };
+        if let Some((list, most, second, wide, look, behind)) = made {
+            let label = list == 1;
+            let at = if label { [v[0], v[1], 0.0, 0.0] } else { [v[0], v[1], v[2], v[3]] };
+            let text = text.map_or_else(String::new, |t| t.to_string());
+            let shape = Kept { at, color: colour(v[4]), second, width: width(wide), look, plain: label && !truth(v[6]), behind: side(behind), text };
+            let serial = s.next;
+            s.next += 1;
+            let kept = &mut s.lists[list];
+            kept.push_back((serial, shape));
+            if kept.len() > most {
+                kept.pop_front();
             }
-            _ => {}
+            return Ok(id(serial, list as u64 + 1));
         }
         // A shape already let go, or never one, is left alone: as Pine leaves it.
         let Some((serial, kind)) = parts(v[0]) else { return Ok(NA) };
@@ -1621,79 +1638,35 @@ impl Machine<'_> {
                 }
                 NA
             }
-            1 => {
+            _ => {
+                let list = kind as usize - 1;
+                let Some(i) = s.find(list, serial) else { return Ok(NA) };
                 if op == ShapeOp::Delete {
-                    if let Ok(i) = s.lines.binary_search_by_key(&serial, |(k, _)| *k) {
-                        s.lines.remove(i);
-                    }
+                    s.lists[list].remove(i);
                     return Ok(NA);
                 }
-                let Some(l) = find(&mut s.lines, serial) else { return Ok(NA) };
+                let k = &mut s.lists[list][i].1;
+                // A label has the one point, whichever is asked for; its second alone is not moved.
+                let (x2, y2) = if list == 1 { (0, 1) } else { (2, 3) };
                 match op {
-                    ShapeOp::SetX1 => l.x1 = a,
-                    ShapeOp::SetY1 => l.y1 = a,
-                    ShapeOp::SetX2 => l.x2 = a,
-                    ShapeOp::SetY2 => l.y2 = a,
-                    ShapeOp::SetXy1 => (l.x1, l.y1) = (a, b),
-                    ShapeOp::SetXy2 => (l.x2, l.y2) = (a, b),
-                    ShapeOp::SetColor => l.color = colour(a),
-                    ShapeOp::SetWidth => l.width = width(a),
-                    ShapeOp::GetX1 => return Ok(l.x1),
-                    ShapeOp::GetY1 => return Ok(l.y1),
-                    ShapeOp::GetX2 => return Ok(l.x2),
-                    ShapeOp::GetY2 => return Ok(l.y2),
+                    ShapeOp::SetX1 => k.at[0] = a,
+                    ShapeOp::SetY1 => k.at[1] = a,
+                    ShapeOp::SetX2 if list != 1 => k.at[2] = a,
+                    ShapeOp::SetY2 if list != 1 => k.at[3] = a,
+                    ShapeOp::SetXy1 => (k.at[0], k.at[1]) = (a, b),
+                    ShapeOp::SetXy2 => (k.at[x2], k.at[y2]) = (a, b),
+                    ShapeOp::SetText => k.text = text.map_or_else(String::new, |t| t.to_string()),
+                    ShapeOp::SetColor => k.color = colour(a),
+                    ShapeOp::SetTextColor => k.second = colour(a),
+                    ShapeOp::SetWidth => k.width = width(a),
+                    ShapeOp::GetX1 => return Ok(k.at[0]),
+                    ShapeOp::GetY1 => return Ok(k.at[1]),
+                    ShapeOp::GetX2 => return Ok(k.at[x2]),
+                    ShapeOp::GetY2 => return Ok(k.at[y2]),
                     _ => {}
                 }
                 NA
             }
-            2 => {
-                if op == ShapeOp::Delete {
-                    if let Ok(i) = s.labels.binary_search_by_key(&serial, |(k, _)| *k) {
-                        s.labels.remove(i);
-                    }
-                    return Ok(NA);
-                }
-                let Some(l) = find(&mut s.labels, serial) else { return Ok(NA) };
-                match op {
-                    ShapeOp::SetX1 => l.x = a,
-                    ShapeOp::SetY1 => l.y = a,
-                    ShapeOp::SetXy1 | ShapeOp::SetXy2 => (l.x, l.y) = (a, b),
-                    ShapeOp::SetText => l.text = text.map_or_else(String::new, |t| t.to_string()),
-                    ShapeOp::SetColor => l.color = colour(a),
-                    ShapeOp::SetTextColor => l.text_color = colour(a),
-                    ShapeOp::GetX1 | ShapeOp::GetX2 => return Ok(l.x),
-                    ShapeOp::GetY1 | ShapeOp::GetY2 => return Ok(l.y),
-                    _ => {}
-                }
-                NA
-            }
-            3 => {
-                if op == ShapeOp::Delete {
-                    if let Ok(i) = s.boxes.binary_search_by_key(&serial, |(k, _)| *k) {
-                        s.boxes.remove(i);
-                    }
-                    return Ok(NA);
-                }
-                let Some(bx) = find(&mut s.boxes, serial) else { return Ok(NA) };
-                match op {
-                    ShapeOp::SetX1 => bx.x1 = a,
-                    ShapeOp::SetY1 => bx.y1 = a,
-                    ShapeOp::SetX2 => bx.x2 = a,
-                    ShapeOp::SetY2 => bx.y2 = a,
-                    ShapeOp::SetXy1 => (bx.x1, bx.y1) = (a, b),
-                    ShapeOp::SetXy2 => (bx.x2, bx.y2) = (a, b),
-                    ShapeOp::SetColor => bx.fill = colour(a),
-                    ShapeOp::SetTextColor => bx.border = colour(a),
-                    ShapeOp::SetWidth => bx.width = width(a),
-                    ShapeOp::GetX1 => return Ok(bx.x1),
-                    ShapeOp::GetY1 => return Ok(bx.y1),
-                    ShapeOp::GetX2 => return Ok(bx.x2),
-                    ShapeOp::GetY2 => return Ok(bx.y2),
-                    _ => {}
-                }
-                NA
-            }
-            _ => NA,
         })
     }
 }

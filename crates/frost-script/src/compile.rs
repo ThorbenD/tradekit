@@ -2113,52 +2113,32 @@ impl<'a> Compiler<'a> {
         self.program.draws = true;
         let at = node.at;
         let op = match name {
-            "line" => {
-                let spec = ["x1", "y1", "x2", "y2", "color", "width", "style", "extend"];
-                let a = self.bind(at, name, &spec, args, named)?;
-                if a[..4].iter().any(Option::is_none) {
-                    return Err(Error::at(at, shape(name, &spec)));
-                }
-                let mut v = Vec::new();
-                for n in &a[..4] {
-                    v.push(self.num(n.unwrap_or(node), false)?);
-                }
-                v.push(self.opt_num(a[4], f64::from(BLUE))?);
-                v.push(self.opt_num(a[5], 1.0)?);
-                v.push(self.word(a[6], &LINE_STYLES, 0.0)?);
-                v.push(self.word(a[7], &EXTENDS, 0.0)?);
-                return Ok(Any::N(Ex::Shape(ShapeOp::Line, v, None, at)));
-            }
-            "label" => {
-                let spec = ["x", "y", "text", "color", "textcolor", "place", "size", "box"];
-                let a = self.bind(at, name, &spec, args, named)?;
-                let (Some(x), Some(y)) = (a[0], a[1]) else { return Err(Error::at(at, shape(name, &spec))) };
-                let mut v = vec![self.num(x, false)?, self.num(y, false)?];
-                let text = match a[2] {
-                    Some(t) => self.text(t, false)?,
-                    None => Tx::Lit(Rc::from("")),
+            "line" | "label" | "box" => {
+                // After its points and a label's text: the words each may be written as, and what it is where not given.
+                type Rest = &'static [(&'static [(&'static str, f64)], f64)];
+                const LINE: Rest = &[(&[], BLUE as f64), (&[], 1.0), (&LINE_STYLES, 0.0), (&EXTENDS, 0.0), (&YES_NO, f64::NAN)];
+                const LABEL: Rest = &[(&[], BLUE as f64), (&[], f64::NAN), (&PLACES, 0.0), (&SIZES, 1.0), (&YES_NO, 1.0), (&YES_NO, f64::NAN)];
+                const BOX: Rest = &[(&[], (BLUE & 0xffff_ff00 | 0x33) as f64), (&[], BLUE as f64), (&[], 1.0), (&YES_NO, f64::NAN)];
+                let (op, spec, rest): (_, &[&str], _) = match name {
+                    "line" => (ShapeOp::Line, &["x1", "y1", "x2", "y2", "color", "width", "style", "extend", "behind"], LINE),
+                    "label" => (ShapeOp::Label, &["x", "y", "text", "color", "textcolor", "place", "size", "box", "behind"], LABEL),
+                    _ => (ShapeOp::Box, &["x1", "y1", "x2", "y2", "color", "border", "width", "behind"], BOX),
                 };
-                v.push(self.opt_num(a[3], f64::from(BLUE))?);
-                v.push(self.opt_num(a[4], f64::NAN)?);
-                v.push(self.word(a[5], &PLACES, 0.0)?);
-                v.push(self.word(a[6], &SIZES, 1.0)?);
-                v.push(self.word(a[7], &YES_NO, 1.0)?);
-                return Ok(Any::N(Ex::Shape(ShapeOp::Label, v, Some(Box::new(text)), at)));
-            }
-            "box" => {
-                let spec = ["x1", "y1", "x2", "y2", "color", "border", "width"];
-                let a = self.bind(at, name, &spec, args, named)?;
-                if a[..4].iter().any(Option::is_none) {
-                    return Err(Error::at(at, shape(name, &spec)));
-                }
+                let a = self.bind(at, name, spec, args, named)?;
                 let mut v = Vec::new();
-                for n in &a[..4] {
-                    v.push(self.num(n.unwrap_or(node), false)?);
+                for n in &a[..if op == ShapeOp::Label { 2 } else { 4 }] {
+                    let Some(n) = n else { return Err(Error::at(at, shape(name, spec))) };
+                    v.push(self.num(n, false)?);
                 }
-                v.push(self.opt_num(a[4], f64::from(BLUE & 0xffff_ff00 | 0x33))?);
-                v.push(self.opt_num(a[5], f64::from(BLUE))?);
-                v.push(self.opt_num(a[6], 1.0)?);
-                return Ok(Any::N(Ex::Shape(ShapeOp::Box, v, None, at)));
+                let text = match a[2] {
+                    _ if op != ShapeOp::Label => None,
+                    Some(t) => Some(Box::new(self.text(t, false)?)),
+                    None => Some(Box::new(Tx::Lit(Rc::from("")))),
+                };
+                for (n, (words, otherwise)) in a[spec.len() - rest.len()..].iter().zip(rest) {
+                    v.push(if words.is_empty() { self.opt_num(*n, *otherwise)? } else { self.word(*n, words, *otherwise)? });
+                }
+                return Ok(Any::N(Ex::Shape(op, v, text, at)));
             }
             "drawing" => return self.drawing(node, args, named),
             "get_text" => {
@@ -2209,11 +2189,11 @@ impl<'a> Compiler<'a> {
         Ok(Any::N(Ex::Shape(op, v, None, at)))
     }
 
-    /// `drawing(kind, x1, y1, x2, y2, …, text, color, width, style, options)`: one of the chart's
+    /// `drawing(kind, x1, y1, x2, y2, …, text, color, width, style, options, behind)`: one of the chart's
     /// drawing tools, its kind written out and its points as many as the kind takes.
     fn drawing(&mut self, node: &Node, args: &[Node], named: &[(String, Node)]) -> Result<Any, Error> {
         let at = node.at;
-        let usage = "drawing(kind, x1, y1, x2, y2, …, text, color, width, style, options)";
+        let usage = "drawing(kind, x1, y1, x2, y2, …, text, color, width, style, options, behind)";
         let Some(Node { expr: Expr::Text(kind), .. }) = args.first() else { return Err(Error::at(at, format!("{usage}: its kind first, written out, as \"fib\""))) };
         let Some(index) = DRAWING_KINDS.iter().position(|(k, _)| k == kind) else {
             return Err(Error::at(args[0].at, format!("no drawing is called {kind}: the kinds are listed under Drawing tools in the docs")));
@@ -2225,8 +2205,8 @@ impl<'a> Compiler<'a> {
             let takes = if wants == 0 { format!("2 to {MAX_DRAWING_POINTS} points") } else if wants == 1 { "1 point: x, y".to_string() } else { format!("{wants} points, an x and a y each") };
             return Err(Error::at(at, format!("a {kind} drawing takes {takes}")));
         }
-        let spec = ["text", "color", "width", "style", "options"];
-        let mut a: [Option<&Node>; 5] = [None; 5];
+        let spec = ["text", "color", "width", "style", "options", "behind"];
+        let mut a: [Option<&Node>; 6] = [None; 6];
         for (key, value) in named {
             let key = if key == "colour" { "color" } else { key.as_str() };
             let Some(i) = spec.iter().position(|s| *s == key) else { return Err(Error::at(value.at, format!("drawing(…) has no {key}: {usage}"))) };
@@ -2235,7 +2215,7 @@ impl<'a> Compiler<'a> {
             }
             a[i] = Some(value);
         }
-        let mut v = vec![Ex::Num(index as f64), self.opt_num(a[1], 0.0)?, self.opt_num(a[2], 0.0)?, self.word(a[3], &LINE_STYLES, 0.0)?, Ex::Num((given / 2) as f64)];
+        let mut v = vec![Ex::Num(index as f64), self.opt_num(a[1], 0.0)?, self.opt_num(a[2], 0.0)?, self.word(a[3], &LINE_STYLES, 0.0)?, self.word(a[5], &YES_NO, f64::NAN)?];
         for n in &args[1..] {
             v.push(self.num(n, false)?);
         }

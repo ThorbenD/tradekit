@@ -557,6 +557,8 @@ pub struct FormulaArt {
     pub overlay: Option<(f32, f32)>,
     /// `behind()`: the candles are drawn over it, unless its reader has it otherwise.
     pub behind: bool,
+    /// How many of its boxes, lines, drawings and labels, the first ones, are on the other side of the candles.
+    pub other: [usize; 4],
     /// The study's own candles drawn as bars: `ohlc(…)`.
     pub ohlc: bool,
     /// Its own candles' colours a bar each, where the script gives them (0 none): body, wick, border.

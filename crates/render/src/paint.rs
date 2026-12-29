@@ -634,11 +634,11 @@ impl Frame {
     }
 
     pub fn stroke_rect(&mut self, x: f32, y: f32, w: f32, h: f32, width: f32, color: Color) {
-        let (l, r, t, b) = (x.min(x + w), x.max(x + w), y.min(y + h), y.max(y + h));
-        self.hline(l, r, t, width, color);
-        self.hline(l, r, b, width, color);
-        self.vline(l, t, b, width, color);
-        self.vline(r, t, b, width, color);
+        let (r, b) = (x + w, y + h);
+        self.hline(x, r, y, width, color);
+        self.hline(x, r, b, width, color);
+        self.vline(x, y, b, width, color);
+        self.vline(r, y, b, width, color);
     }
 
     #[allow(clippy::too_many_arguments)]

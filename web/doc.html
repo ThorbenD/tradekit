@@ -927,7 +927,7 @@ upper, lower = band(base, atr(14))</code></pre>
       <tr><td><code>ohlc(open, high, low, close, "Title", color)</code></td><td>The same as bars: a line from high to low, a tick left at the open and right at the close. One <code>candles</code> or <code>ohlc</code> a script.</td></tr>
       <tr><td><code>hline(value, "Title", color, width, style)</code></td><td>A level, dashed unless another style is named; gray unless another colour is.</td></tr>
       <tr><td><code>overlay(height, gap)</code></td><td>Draws the script in the candle pane, along its foot, on a scale of its own: <code>height</code> percent of the pane tall (10 to 80), the candles kept <code>gap</code> percent above it (0 to 50, 5 unless given). Several stack up from the foot. <code>na</code> for the height leaves it where <code>pane</code> says, so a setting can choose: <code>overlay(place == "Own pane" ? na : 30, 5)</code>.</td></tr>
-      <tr><td><code>behind()</code></td><td>Draws the whole script behind the candles, so its lines, labels and boxes no longer cover them; a table stays over them. Written once, at the top level. Whoever has the script on a chart can still choose: its settings, <b>Style</b>, <b>Visual order</b>. It changes nothing in a pane of its own, or with <code>overlay</code>.</td></tr>
+      <tr><td><code>behind()</code></td><td>Draws the whole script behind the candles, so its lines, labels and boxes no longer cover them; a table stays over them. Written once, at the top level. For one box or label alone, give it <code>behind = true</code> instead: see Lines, labels and boxes. Whoever has the script on a chart can still choose: its settings, <b>Style</b>, <b>Visual order</b>. It changes nothing in a pane of its own, or with <code>overlay</code>.</td></tr>
       <tr><td><code>title(text)</code></td><td>The script's name in the legend, in place of its name and number settings, written from texts and settings: <code>title("CVD · " + kind + " · " + unit)</code>.</td></tr>
       <tr><td><code>fill("Upper", "Lower", color)</code></td><td>Shades between two lines drawn above it, named by their titles.</td></tr>
       <tr><td><code>mark(condition, "Text", above or below, color)</code></td><td>A mark at the bar where the condition is true: below its low (green unless named) or above its high (red unless named). Text up to 12 characters, or none.</td></tr>
@@ -949,14 +949,22 @@ if not isna(ph) {
     <p>Shapes are drawn anywhere — in <code>if</code>, loops and functions — and stay until they are deleted. A shape's <b>x</b> is a bar's place (<code>bar</code>, <code>bar - 5</code>, <code>bar + 10</code> ahead of the newest), its <b>y</b> a price. Each is given back as a number to keep, move or delete it by.</p>
     <div class="scroll"><table>
       <tr><th>Write</th><th>Draws</th></tr>
-      <tr><td><code>line(x1, y1, x2, y2, color, width, style, extend)</code></td><td>A straight line. <code>style</code>: <code>solid dashed dotted</code>. <code>extend</code>: <code>none left right both</code>, on past its points.</td></tr>
-      <tr><td><code>label(x, y, text, color, textcolor, place, size, box)</code></td><td>A text at a point, in a box pointing at it. <code>place</code>: <code>above below left right center</code>; <code>size</code>: <code>tiny small normal large</code>; <code>box = false</code> draws the text alone. Its text may run over several lines.</td></tr>
-      <tr><td><code>box(x1, y1, x2, y2, color, border, width)</code></td><td>A rectangle, filled and outlined.</td></tr>
+      <tr><td><code>line(x1, y1, x2, y2, color, width, style, extend, behind)</code></td><td>A straight line. <code>style</code>: <code>solid dashed dotted</code>. <code>extend</code>: <code>none left right both</code>, on past its points.</td></tr>
+      <tr><td><code>label(x, y, text, color, textcolor, place, size, box, behind)</code></td><td>A text at a point, in a box pointing at it. <code>place</code>: <code>above below left right center</code>; <code>size</code>: <code>tiny small normal large</code>; <code>box = false</code> draws the text alone. Its text may run over several lines.</td></tr>
+      <tr><td><code>box(x1, y1, x2, y2, color, border, width, behind)</code></td><td>A rectangle, filled and outlined.</td></tr>
       <tr><td><code>delete(id)</code></td><td>Lets one go. <code>na</code>, or one already gone, is left alone.</td></tr>
       <tr><td><code>set_x1 set_y1 set_x2 set_y2</code> (id, v), <code>set_xy1 set_xy2</code> (id, x, y)</td><td>Moves one end. For a label, <code>set_x set_y set_xy</code>.</td></tr>
       <tr><td><code>set_text set_color set_textcolor set_width</code></td><td>Changes it.</td></tr>
       <tr><td><code>get_x1 get_y1 get_x2 get_y2</code> (id), <code>get_text(id)</code></td><td>Reads it back.</td></tr>
     </table></div>
+    <p><b>One behind the candles.</b> <code>behind = true</code> puts that one shape under the candles and leaves the rest of the script over them; every shape takes it, a <code>drawing</code> too. In a script with <code>behind()</code> it is the other way round: <code>behind = false</code> brings that one over them. Left out, a shape is where its script is. Plots, marks and shading have no such choice: they go with the script.</p>
+    <pre><code>top = highest(high, 20)
+low20 = lowest(low, 20)
+plot(top, "High of 20", green)
+if islast {
+  box(bar - 20, top, bar, low20, alpha(blue, 0.2), blue, behind = true)
+  label(bar, top, "Range", place = above)
+}</code></pre>
     <p>Up to 500 lines, 500 labels and 200 boxes: past these, the oldest goes as a new one is drawn. A shape reaches 500 bars past the bars at most; one placed further is moved back to there whole, as wide as it was.</p>
     <p><b>From the right edge.</b> <code>rightedge</code> is the plot's right edge as an x: <code>rightedge - 40</code> is forty bar widths in from it. The chart works it out as it draws, so a shape placed from it stays against the price axis as the chart is zoomed or moved. One end can be on a bar and the other on the edge: <code>line(bar, close, rightedge, close)</code> runs from the bar to the axis.</p>
 <pre><code>// A profile whose rows grow left from the price axis.
@@ -973,7 +981,7 @@ if islast {
   drawing("rect", bar - 30, hi, bar, lo, text = "Range", color = orange, options = "middle=1;fillOn=1;fill=#ff980022")
   drawing("text", bar + 3, close, text = "Last " + str(close, decimals))
 }</code></pre>
-    <p>Every tool on the drawing rail can be drawn by a script, with the same look and settings as one drawn by hand: <code>drawing(kind, x1, y1, x2, y2, …, text, color, width, style, options)</code>. Its kind comes first, written out in quotes; then its points, an <b>x</b> (a bar's place, or <code>rightedge - n</code>) and a <b>y</b> (a price) each, as many as the kind takes. A script's drawings cannot be selected, moved or saved: they are drawn again each time it runs.</p>
+    <p>Every tool on the drawing rail can be drawn by a script, with the same look and settings as one drawn by hand: <code>drawing(kind, x1, y1, x2, y2, …, text, color, width, style, options, behind)</code>. Its kind comes first, written out in quotes; then its points, an <b>x</b> (a bar's place, or <code>rightedge - n</code>) and a <b>y</b> (a price) each, as many as the kind takes. A script's drawings cannot be selected, moved or saved: they are drawn again each time it runs.</p>
     <div class="scroll"><table>
       <tr><th>Points</th><th>Kinds</th></tr>
       <tr><td>1</td><td><code>horizontal vertical cross ray text circle markup markdown pricelabel flag pin signpost comment avwap avprofile</code></td></tr>

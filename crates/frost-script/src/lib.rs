@@ -269,6 +269,8 @@ pub struct LineArt {
     pub style: u8,
     /// 0 its own length, 1 on to the left, 2 to the right, 3 both ways.
     pub extend: u8,
+    /// `behind`: under the candles or over them, whichever its script is; none, with its script.
+    pub behind: Option<bool>,
 }
 
 /// A text at a point.
@@ -287,6 +289,8 @@ pub struct LabelArt {
     pub size: u8,
     /// Text alone, no box.
     pub plain: bool,
+    /// `behind`: under the candles or over them, whichever its script is; none, with its script.
+    pub behind: Option<bool>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -298,6 +302,8 @@ pub struct BoxArt {
     pub fill: u32,
     pub border: u32,
     pub width: f32,
+    /// `behind`: under the candles or over them, whichever its script is; none, with its script.
+    pub behind: Option<bool>,
 }
 
 /// One of the chart's drawing tools: `drawing(kind, x1, y1, …)`.
@@ -316,6 +322,8 @@ pub struct DrawingArt {
     pub width: f32,
     /// 0 solid, 1 dashed, 2 dotted.
     pub style: u8,
+    /// `behind`: under the candles or over them, whichever its script is; none, with its script.
+    pub behind: Option<bool>,
 }
 
 #[derive(Clone, Debug, PartialEq)]

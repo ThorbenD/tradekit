@@ -1358,6 +1358,8 @@ impl Chart {
         };
         let int = |s: &str| whole::<u32>(s).unwrap_or(0);
         let small = |s: &str| whole::<u8>(s).unwrap_or(0);
+        // Tenths: a whole number, as no float is read in the engine.
+        let tenths = |s: &str| int(s) as f32 / 10.0;
         let colours = |xs: &[f64]| -> Vec<u32> { xs.iter().map(|v| if *v >= 0.0 && *v <= 4_294_967_295.0 { *v as u32 } else { 0 }).collect() };
         let text = |s: &str| s.chars().map(|c| if c == '\u{1f}' { '\n' } else { c }).collect::<String>();
         let mut marks = 0;
@@ -1401,8 +1403,7 @@ impl Chart {
                             _ => Pattern::Solid,
                         },
                         color: None,
-                        // Tenths: a whole number, as no float is read in the engine.
-                        width: int(width) as f32 / 10.0,
+                        width: tenths(width),
                         badge: style != 4,
                         rgba: whole(color),
                         bar_rgba: colors.map(|c| colours(&moved(c))),
@@ -1471,7 +1472,7 @@ impl Chart {
                 }
                 ["line", color, width, style, extend] => {
                     let Some(&[x1, y1, x2, y2]) = take(4) else { return };
-                    art.lines.push(ArtLine { x1, y1, x2, y2, color: int(color), width: int(width) as f32 / 10.0, style: small(style), extend: small(extend) });
+                    art.lines.push(ArtLine { x1, y1, x2, y2, color: int(color), width: tenths(width), style: small(style), extend: small(extend) });
                 }
                 ["label", color, text_color, place, size, plain, words] => {
                     let Some(&[x, y]) = take(2) else { return };
@@ -1479,14 +1480,15 @@ impl Chart {
                 }
                 ["box", fill, border, width] => {
                     let Some(&[x1, y1, x2, y2]) = take(4) else { return };
-                    art.boxes.push(ArtBox { x1, y1, x2, y2, fill: int(fill), border: int(border), width: int(width) as f32 / 10.0 });
+                    art.boxes.push(ArtBox { x1, y1, x2, y2, fill: int(fill), border: int(border), width: tenths(width) });
                 }
                 ["drawing", kind, count, color, width, style, words, options] => {
                     let count = (int(count) as usize).min(MAX_DRAWING_POINTS);
                     let Some(xy) = take(count * 2) else { return };
                     let points = xy.chunks(2).map(|p| (p[0], p[1])).collect();
-                    art.drawings.push(ArtDrawing { kind: (*kind).to_string(), points, text: text(words), options: (*options).to_string(), color: int(color), width: int(width) as f32 / 10.0, style: small(style) });
+                    art.drawings.push(ArtDrawing { kind: (*kind).to_string(), points, text: text(words), options: (*options).to_string(), color: int(color), width: tenths(width), style: small(style) });
                 }
+                ["other"] => art.other = [art.boxes.len(), art.lines.len(), art.drawings.len(), art.labels.len()],
                 ["table", down, across] => art.table = Some((small(down), small(across))),
                 ["overlay", height, gap] => art.overlay = Some((int(height).min(80) as f32 / 100.0, int(gap).min(50) as f32 / 100.0)),
                 ["cell", col, row, color, background, words] => art.cells.push(ArtCell { col: small(col), row: small(row), text: text(words), color: int(color), background: int(background) }),
@@ -3235,23 +3237,27 @@ impl Chart {
         Some(DrawingShape { label, style, ..DrawingShape::new(None, kind, points) })
     }
 
-    /// A script's shapes, in its pane: lines, boxes, then labels over them.
-    fn paint_art(&self, f: &mut Frame, pane: &PaneView, art: &tradoor_core::studies::FormulaArt) {
+    /// A script's shapes, in its pane: boxes, lines, then labels over them, `under` the candles or over them.
+    fn paint_art(&self, f: &mut Frame, pane: &PaneView, art: &tradoor_core::studies::FormulaArt, under: bool) {
+        let side = |kind: usize, i: usize| if i < art.other[kind] { !art.behind } else { under };
         let t = &self.theme;
         // A place counted from the right edge (`rightedge`) is worked out here, so it holds as the chart is zoomed.
         let x = |l: f64| if l > FROM_EDGE { (self.time.width - (RIGHT_EDGE - l) * self.time.bar_spacing) as f32 } else { self.time.x(l) as f32 };
         let y = |p: f64| pane.scale.y(p) as f32;
         let newest = self.candles.len() as f64 - 1.0;
-        for b in &art.boxes {
-            let (x0, x1, y0, y1) = (x(b.x1).min(x(b.x2)), x(b.x1).max(x(b.x2)), y(b.y1).min(y(b.y2)), y(b.y1).max(y(b.y2)));
+        for (i, b) in art.boxes.iter().enumerate() {
+            f.behind(side(0, i));
+            let (x1, x2, y1, y2) = (x(b.x1), x(b.x2), y(b.y1), y(b.y2));
+            let (left, top, w, h) = (x1.min(x2), y1.min(y2), (x2 - x1).abs(), (y2 - y1).abs());
             if b.fill != 0 {
-                f.rect(x0, y0, x1 - x0, y1 - y0, Color::rgba(b.fill));
+                f.rect(left, top, w, h, Color::rgba(b.fill));
             }
             if b.border != 0 {
-                f.stroke_rect(x0, y0, x1 - x0, y1 - y0, b.width, Color::rgba(b.border));
+                f.stroke_rect(left, top, w, h, b.width, Color::rgba(b.border));
             }
         }
-        for l in &art.lines {
+        for (i, l) in art.lines.iter().enumerate() {
+            f.behind(side(1, i));
             if l.color == 0 {
                 continue;
             }
@@ -3270,19 +3276,23 @@ impl Chart {
             }
             let color = Color::rgba(l.color);
             match l.style {
-                1 => f.dashed_line(a.0, a.1, b.0, b.1, l.width, color, 6.0, 4.0),
-                2 => f.dashed_line(a.0, a.1, b.0, b.1, l.width, color, l.width.max(1.5), 3.0),
+                1 | 2 => {
+                    let (on, off) = if l.style == 1 { (6.0, 4.0) } else { (l.width.max(1.5), 3.0) };
+                    f.dashed_line(a.0, a.1, b.0, b.1, l.width, color, on, off);
+                }
                 _ => f.line(a.0, a.1, b.0, b.1, l.width, color),
             }
         }
-        for d in &art.drawings {
+        for (i, d) in art.drawings.iter().enumerate() {
+            f.behind(side(2, i));
             if let Some(shape) = self.script_drawing(d, pane) {
                 if let Some(placed) = self.place(&shape, false) {
                     drawings::paint(f, &placed, placed.plot, t);
                 }
             }
         }
-        for l in &art.labels {
+        for (i, l) in art.labels.iter().enumerate() {
+            f.behind(side(3, i));
             let note = l.size > 3;
             let size = t.font_px * [0.8, 0.9, 1.0, 1.25][usize::from(l.size & 3)];
             let lines: Vec<&str> = l.text.split('\n').collect();
@@ -3316,10 +3326,14 @@ impl Chart {
                 f.rect(left, top, w, h, fill);
                 // A point from the box to its price.
                 match l.place {
-                    0 => f.triangle((px - 4.0, top + h), (px + 4.0, top + h), (px, py - 2.0), fill),
-                    1 => f.triangle((px - 4.0, top), (px + 4.0, top), (px, py + 2.0), fill),
-                    2 if !moved => f.triangle((left + w, py - 4.0), (left + w, py + 4.0), (px - 2.0, py), fill),
-                    3 if !moved => f.triangle((left, py - 4.0), (left, py + 4.0), (px + 2.0, py), fill),
+                    0 | 1 => {
+                        let (edge, tip) = if l.place == 0 { (top + h, py - 2.0) } else { (top, py + 2.0) };
+                        f.triangle((px - 4.0, edge), (px + 4.0, edge), (px, tip), fill);
+                    }
+                    2 | 3 if !moved => {
+                        let (edge, tip) = if l.place == 2 { (left + w, px - 2.0) } else { (left, px + 2.0) };
+                        f.triangle((edge, py - 4.0), (edge, py + 4.0), (tip, py), fill);
+                    }
                     _ => {}
                 }
             }
@@ -3670,7 +3684,8 @@ impl Chart {
         let mut lines = Vec::new();
         for (index, study) in self.visible_studies() {
             let Some(pane) = self.panes.iter().find(|p| p.group == self.pane_group(study)) else { continue };
-            f.behind(self.styles.number(&study.id, "behind", f64::from(u8::from(study.art.as_ref().is_some_and(|a| a.behind)))) == 1.0);
+            let under = self.styles.number(&study.id, "behind", f64::from(u8::from(study.art.as_ref().is_some_and(|a| a.behind)))) == 1.0;
+            f.behind(under);
             f.clip(Some(pane.plot));
             if study.kind == StudyKind::Cvd {
                 let zero = self.styles.of(&study.id, "zero");
@@ -3807,13 +3822,12 @@ impl Chart {
                 }
             }
             if let Some(art) = study.art.as_ref() {
-                self.paint_art(f, &pane, art);
-            }
-            // Its table is read over the candles, wherever the rest of it is.
-            f.behind(false);
-            if let Some(art) = study.art.as_ref() {
+                self.paint_art(f, &pane, art, under);
+                // Its table is read over the candles, wherever the rest of it is.
+                f.behind(false);
                 self.paint_table(f, &pane, art);
             }
+            f.behind(false);
         }
 
         // ---- flow marks: a minute that ran hard one way, where it traded
@@ -7536,6 +7550,28 @@ mod tests {
         assert!(behind(&mut c));
         c.set_styles("fx-sweep:1/behind=0");
         assert!(!behind(&mut c), "over the candles, as the reader has it");
+    }
+
+    #[test]
+    fn a_script_s_shape_can_be_on_the_other_side_of_the_candles_than_the_rest() {
+        let mut c = chart();
+        let n = c.candles().len();
+        let (x, y) = ((n - 20) as f64, c.candles()[n - 20].close);
+        let rows = "label\t0\t0\t4\t1\t1\tONE\nbox\t4278190335\t0\t10\nother\nlabel\t0\t0\t4\t1\t1\tREST\nbox\t65535\t0\t10\n";
+        let values = [x, y, x, y + 10.0, x + 5.0, y - 10.0, x, y, x, y + 10.0, x + 5.0, y - 10.0];
+        let mut sides = |pane: &str, styles: &str| {
+            c.set_formula("fx-one:1", "One", &format!("pane\t{pane}\n{rows}"), &values, false);
+            c.set_styles(styles);
+            let f = c.render_base(1_800_000_000_000);
+            let back = |word: &str| f.texts.iter().find(|t| t.text == word).expect("written").back;
+            (back("ONE"), back("REST"))
+        };
+        assert_eq!(sides("0", ""), (true, false), "one behind, the rest over");
+        assert_eq!(sides("2", ""), (false, true), "one over, the rest behind");
+        // The reader moves the rest: the one stays where its script has it.
+        assert_eq!(sides("0", "fx-one:1/behind=1"), (true, true));
+        assert_eq!(sides("2", "fx-one:1/behind=0"), (false, false));
+        assert_eq!(c.formulas[0].art.as_ref().unwrap().other, [1, 0, 0, 1]);
     }
 
     #[test]

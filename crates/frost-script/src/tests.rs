@@ -699,6 +699,28 @@ fn a_script_can_ask_to_stand_behind_the_candles() {
 }
 
 #[test]
+fn a_shape_can_stand_behind_the_candles_alone_or_over_them_alone() {
+    let out = check("up = close > open\nif bar == 5 {\n  box(1, 2, 3, 1, behind = true)\n  box(1, 2, 3, 1)\n  line(1, 1, 2, 2, behind = up)\n  label(1, 1, \"A\", behind = false)\n  drawing(\"rect\", 1, 2, 3, 1, behind = true)\n  line(1, 1, 2, 2, red, 2, dashed, right, true)\n}").unwrap();
+    assert_eq!(out.boxes.iter().map(|b| b.behind).collect::<Vec<_>>(), [Some(true), None], "the one asked, not the other");
+    let c = &candles()[5];
+    assert_eq!(out.lines[0].behind, Some(c.close > c.open), "worked out as the shape is made");
+    assert_eq!((out.lines[1].behind, out.lines[1].width, out.lines[1].style, out.lines[1].extend), (Some(true), 2.0, 1, 2), "in its place, unnamed");
+    assert_eq!((out.labels[0].behind, out.labels[0].plain), (Some(false), false));
+    assert_eq!(out.drawings[0].behind, Some(true));
+    assert!(!out.behind, "the script itself is over them");
+    fails("plot(close, \"C\", behind = true)", 1, "behind");
+}
+
+#[test]
+fn lines_labels_and_boxes_are_changed_and_read_as_they_were_made() {
+    let out = check("if bar == 5 {\n  l = line(1, 2, 3, 4)\n  set_xy2(l, 7, 8)\n  set_x1(l, get_x2(l) - 1)\n  set_width(l, 3)\n  n = label(1, 2, \"A\", red)\n  set_x2(n, 50)\n  set_xy(n, 4, 5)\n  set_text(n, get_text(n) + str(get_y2(n)))\n  b = box(1, 4, 3, 2)\n  set_y2(b, get_y2(l))\n  set_textcolor(b, red)\n  gone = box(1, 4, 3, 2)\n  delete(gone)\n}").unwrap();
+    let (l, n, b) = (&out.lines[0], &out.labels[0], &out.boxes[0]);
+    assert_eq!((l.x1, l.y1, l.x2, l.y2, l.width), (6.0, 2.0, 7.0, 8.0, 3.0));
+    assert_eq!((n.x, n.y, n.text.as_str()), (4.0, 5.0, "A5"), "a label has the one point");
+    assert_eq!((b.y1, b.y2, b.border, out.boxes.len()), (4.0, 8.0, n.color, 1));
+}
+
+#[test]
 fn an_overlay_lies_along_the_candles_foot_or_a_setting_sends_it_to_its_own_pane() {
     let src = "input place = \"Under\" from \"Under\", \"Own pane\" \"Place\"\noverlay(place == \"Own pane\" ? na : 30, 5)\nplot(close, \"C\")";
     let under = check(src).unwrap();
