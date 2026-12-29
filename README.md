@@ -26,6 +26,7 @@
 </p>
 
 <p align="center">
+  <a href="https://x.com/tradoorterminal"><img alt="Follow tradoor on X" src="https://img.shields.io/badge/-Follow-e7e9ea?style=for-the-badge&logo=x&logoColor=white&labelColor=070907" height="36"></a>
   <a href="https://discord.gg/zCaWsFpXq4"><img alt="Join the tradoor Discord" src="https://img.shields.io/badge/Discord-Join-5865F2?style=for-the-badge&logo=discord&logoColor=white&labelColor=070907" height="36"></a>
   <a href="https://t.me/tradoorterminal"><img alt="tradoor announcements on Telegram" src="https://img.shields.io/badge/Telegram-News-26A5E4?style=for-the-badge&logo=telegram&logoColor=white&labelColor=070907" height="36"></a>
   <a href="https://t.me/+atMVUetB5DE5Y2E1"><img alt="tradoor chat on Telegram" src="https://img.shields.io/badge/Telegram-Chat-26A5E4?style=for-the-badge&logo=telegram&logoColor=white&labelColor=070907" height="36"></a>
@@ -51,6 +52,7 @@
   <a href="#license">License</a> ·
   <a href="docs/architecture.md">Architecture</a> ·
   <a href="https://github.com/tradoor-terminal/tradoor/discussions">Discussions</a> ·
+  <a href="https://x.com/tradoorterminal">X</a> ·
   <a href="https://discord.gg/zCaWsFpXq4">Discord</a> ·
   <a href="https://t.me/tradoorterminal">Telegram</a>
 </p>
