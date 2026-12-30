@@ -31,6 +31,7 @@ mod heatmap;
 mod heatmap_history;
 mod footprint_history;
 mod footprint_lighter;
+mod sealed;
 mod seconds;
 mod screener;
 mod settled;

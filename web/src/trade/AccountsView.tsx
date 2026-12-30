@@ -483,7 +483,7 @@ function ApiKeyAccount(props: { venue: Venue; onNetwork?: (n: NetTag) => void; o
             <button class="om-primary om-oauth" disabled={waiting() || busy()} onClick={() => void viaOauth(press())}>
               <span>{waiting() ? tlf('Waiting for {0}…', info().name) : tlf('Connect with {0}', info().name)}</span>
             </button>
-            <p class="dim om-note">{tl(props.venue === 'bitget' ? "Bitget asks you to agree, then makes a key for tradoor that trades and cannot withdraw. Bitget hands it to tradoor's server once, which passes it to this browser and keeps nothing; its requests go through tradoor's server." : "Bybit asks you to agree, then makes a key for tradoor. It is kept only if it trades and cannot withdraw. Bybit hands it to tradoor's server once, which passes it to this browser and keeps nothing; its requests go through tradoor's server.")}</p>
+            <p class="dim om-note">{tl(props.venue === 'bitget' ? "Bitget asks you to agree, then makes a key for tradoor that trades and cannot withdraw. Bitget hands it to tradoor's server once, which passes it sealed to this browser and keeps nothing; its requests go through tradoor's server." : "Bybit asks you to agree, then makes a key for tradoor. It is kept only if it trades and cannot withdraw. Bybit hands it to tradoor's server once, which passes it sealed to this browser and keeps nothing; its requests go through tradoor's server.")}</p>
             <p class="dim om-note">{tlf('Or paste a key you made on {0}:', info().name)}</p>
           </>
         )}

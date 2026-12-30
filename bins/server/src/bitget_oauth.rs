@@ -8,9 +8,10 @@
 //! `/api/bitget/callback`, encrypted to tradoor's public key (`callback`),
 //! and sends the browser back to `/bitget-oauth.html`, which reports here
 //! (`landed`). The trade worker that waits for the key is then given it, once
-//! (`key`). Until then it is held in memory alone, ten minutes at most.
-//! Bitget binds such a key to this server's address, so every request of it
-//! goes through the trade relay (trade_relay.rs).
+//! (`key`), sealed to that worker (sealed.rs). Until then it is held in
+//! memory alone, ten minutes at most. Bitget binds such a key to this
+//! server's address, so every request of it goes through the trade relay
+//! (trade_relay.rs).
 //!
 //! What ties the three together is `serialNo`, made here for one account's one
 //! try. Its link could be sent to someone else to agree to, and their key
@@ -344,19 +345,24 @@ pub async fn landed(State(state): State<AppState>, headers: HeaderMap, Json(l): 
 #[derive(Deserialize)]
 pub struct Serial {
     serial: String,
+    /// The page's public half, to seal the key to; none from a page of before.
+    #[serde(default)]
+    lock: String,
 }
 
 /// `POST /api/oauth/bitget/key`: the key, given once to the account that asked; 202 while it is not in yet.
 pub async fn key(State(state): State<AppState>, headers: HeaderMap, Json(s): Json<Serial>) -> ApiResult<Response> {
     let (_, owner) = asking(&state, &headers).await?;
+    let seal = crate::sealed::Seal::to(&s.lock, "bitget")?;
     let until = Instant::now() + HOLD;
     loop {
         let now = Instant::now();
         match tries().take(&s.serial, &owner, now) {
             Err(why) => return Err(ApiError(StatusCode::CONFLICT, why.into())),
             Ok(Some(m)) => {
+                let sealed = seal.close(&json!({ "api_key": m.api_key, "api_secret": m.secret, "passphrase": m.passphrase }))?;
                 tracing::info!("bitget oauth: a key handed over");
-                return Ok(unkept(StatusCode::OK, json!({ "api_key": m.api_key, "api_secret": m.secret, "passphrase": m.passphrase })));
+                return Ok(unkept(StatusCode::OK, sealed));
             }
             Ok(None) if now >= until => return Ok(unkept(StatusCode::ACCEPTED, json!({ "waiting": true }))),
             Ok(None) => {}

@@ -659,7 +659,7 @@ You only need a key to trade from tradoor. Charts, alerts, the journal and Train
 
 - It is kept in your browser, encrypted, and only the part of the page that signs orders can open it. It is opened for one signature and wiped again.
 - Unlocking it takes this browser and your signed-in tradoor account together. A lock password of your own can be added on top; nobody can recover that password, us included.
-- **A secret you paste never leaves your browser.** tradoor's server never receives it and cannot place an order without you. With Connect with Bybit, Bybit gives the new key to the server, which hands it to your browser once and keeps nothing.
+- **A secret you paste never leaves your browser.** tradoor's server never receives it and cannot place an order without you. With Connect with Bybit, Bybit gives the new key to the server, which hands it to your browser once, encrypted for that browser alone, and keeps nothing.
 - Bitget and Gate do not accept orders straight from a web page, and a Bybit key made for tradoor works from tradoor's server alone, so the signed request passes through tradoor's server. It carries the API key's id, Bitget's passphrase and a signature good for that one request, never the secret. The server passes it on and keeps none of it.
 - Hyperliquid's agent key cannot withdraw, and tradoor's Lighter signer cannot sign a withdrawal or a transfer.
 - A Bybit or Bitget key that can withdraw is refused when you connect it, and so is a Gate key where Gate says it can.

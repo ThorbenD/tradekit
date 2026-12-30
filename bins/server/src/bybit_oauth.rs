@@ -6,9 +6,10 @@
 //! comes back to `/bybit-oauth.html` with a code, which the page hands here.
 //! This server trades the code, with tradoor's client secret, for a token,
 //! and the token for an API key Bybit makes for tradoor on that account; the
-//! key and its secret go back to the page in the answer and are kept nowhere
-//! here. Bybit binds such a key to this server's address, so the page sends
-//! every request of it through the trade relay (trade_relay.rs).
+//! key and its secret go back to the page in the answer, sealed to it
+//! (sealed.rs), and are kept nowhere here. Bybit binds such a key to this
+//! server's address, so the page sends every request of it through the trade
+//! relay (trade_relay.rs).
 //!
 //! `TRADOOR_BYBIT_CLIENT_ID` and `TRADOOR_BYBIT_CLIENT_SECRET` come from
 //! Bybit's OAuth admin page; without them the button is not shown.
@@ -76,6 +77,9 @@ pub async fn start(State(state): State<AppState>, headers: HeaderMap) -> ApiResu
 #[derive(Deserialize)]
 pub struct Code {
     code: String,
+    /// The page's public half, to seal the key to; none from a page of before.
+    #[serde(default)]
+    lock: String,
 }
 
 /// Bybit's code: letters and digits, as its example shows, and short.
@@ -138,6 +142,7 @@ pub async fn connect(State(state): State<AppState>, headers: HeaderMap, Json(c):
     if !plain_code(code) {
         return Err(ApiError::bad_request("not a code from Bybit"));
     }
+    let seal = crate::sealed::Seal::to(&c.lock, "bybit")?;
     let http = client(&state);
     let unreached = |_| ApiError(StatusCode::BAD_GATEWAY, "Bybit could not be reached".into());
     let form = [("client_id", k.id.as_str()), ("client_secret", k.secret.as_str()), ("code", code)].map(|(k, v)| format!("{k}={}", encoded(v))).join("&");
@@ -145,10 +150,11 @@ pub async fn connect(State(state): State<AppState>, headers: HeaderMap, Json(c):
     let token = json_of(req.send().await.map_err(unreached)?).await.and_then(|v| read_token(&v)).map_err(|why| ApiError(StatusCode::BAD_GATEWAY, why))?;
     let (key, secret) = json_of(http.get(KEY).bearer_auth(&token).send().await.map_err(unreached)?).await.and_then(|v| read_key(&v)).map_err(|why| ApiError(StatusCode::BAD_GATEWAY, why))?;
     tracing::info!("bybit oauth: a key made");
+    let sealed = seal.close(&json!({ "api_key": key, "api_secret": secret }))?;
     Ok(axum::response::Response::builder()
         .header(header::CONTENT_TYPE, "application/json")
         .header(header::CACHE_CONTROL, "no-store")
-        .body(axum::body::Body::from(json!({ "api_key": key, "api_secret": secret }).to_string()))
+        .body(axum::body::Body::from(sealed.to_string()))
         .expect("a response"))
 }
 
