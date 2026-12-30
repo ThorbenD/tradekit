@@ -326,7 +326,7 @@ The order book by price on every exchange: bids, asks, what traded at each price
 ### Journal
 
 <p align="center">
-  <img src="docs/screenshots/journal.webp" alt="The journal's dashboard: net P&L, win rate, equity curve, P&L calendar and the latest trades" width="100%">
+  <img src="docs/screenshots/journal.webp" alt="The journal's dashboard, with sample trades: net P&L and its curve, win rate, wins beside losses, a P&L calendar, results by setup, what slips cost and the latest trades" width="100%">
 </p>
 
 - Every long or short position you draw is a journal trade, settled by price
