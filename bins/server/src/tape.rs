@@ -268,7 +268,9 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("tradoor-tape-{}", std::process::id()));
         let tape = Tape { root: dir.clone(), filling: Mutex::new(HashMap::new()), closed: Mutex::new(Vec::new()) };
         let m = "binance-perp:BTCUSDT";
-        let start = now_ms() - now_ms().rem_euclid(HOUR) - HOUR;
+        // The clock read once: a millisecond gone by between two readings put this off the hour.
+        let now = now_ms();
+        let start = now - now.rem_euclid(HOUR) - HOUR;
         tape.add(m, start + 5, 1.0, 1.0, true);
         tape.add("binance-perp:DOGEUSDT", start + 6, 1.0, 1.0, true);
         tape.add(m, start + HOUR + 1, 2.0, 1.0, false);
