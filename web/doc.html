@@ -194,8 +194,8 @@
       <h2 id="what">What TradeKit is</h2>
       <p>TradeKit draws market data and sends your orders. Prices, trades and order books stream from twenty-six exchanges straight to your browser, and a chart engine written in Rust draws them there.</p>
       <figure>
-        <img src="../docs/screenshots/charts.webp" alt="Six charts on one screen with indicators and TPO profiles, beside the watchlist, liquidations and values" width="2400" height="1350" loading="lazy">
-        <figcaption>Six linked charts with the watchlist, liquidations and values beside them.</figcaption>
+        <img src="../docs/screenshots/charts.webp" alt="Six TradeKit charts, including a BTCUSDT TPO profile, with the watchlist, liquidations and values at the right" width="1600" height="900" loading="lazy">
+        <figcaption>Six TradeKit charts with the watchlist, liquidations and values beside them.</figcaption>
       </figure>
       <p>It is not an exchange, a broker or an adviser. It holds no money and picks no trades. Your account and your funds stay at your exchange, and every order starts with something you did.</p>
 
@@ -290,11 +290,6 @@
       <h1>Placing orders</h1>
       <p class="lede">What each order type does, when to use it, and what keeps a slip of the finger small.</p>
       <p>You need an account in the ticket. Either <a href="#connect">connect your exchange</a>, or open <b>Training</b> in the top bar and use paper money. For a real account, add a <b>Trade</b> panel with the + on a group of tabs, and a <b>Positions</b> panel to see what is open.</p>
-      <figure>
-        <img src="../docs/screenshots/order.webp" alt="The order ticket with a Scale ladder set up, beside the DOM and a chart with the position, its take profit, its stop and a resting order drawn on it" width="2400" height="1350" loading="lazy">
-        <figcaption>The ticket on Training's paper account, set to Scale, with the position and its exits drawn on the chart.</figcaption>
-      </figure>
-
       <h2 id="ticket">The ticket</h2>
       <ol>
         <li><b>Check the account and the coin</b> at the top. If you have more than one account, the switcher says which one this ticket trades with.</li>
@@ -528,10 +523,6 @@ bind alt+b = buy $500 btc          <span class="c">put a line on a key</span></c
       <ol class="steps" start="3">
         <li>Check the window is on <code>bybit.com</code>, log in and agree. Bybit makes the key, and the account appears in TradeKit.</li>
       </ol>
-      <figure class="shot" style="max-width: 460px">
-        <img src="../docs/screenshots/connect-bybit-2.webp" alt="Bybit’s login window, which says it continues to Tradoor Terminal: 3, log in to Bybit and agree" width="782" height="770" loading="lazy">
-      </figure>
-
       <h3 id="bybit-key">Or make the key yourself</h3>
       <ol class="steps">
         <li>Open <a href="https://www.bybit.com/app/user/api-management" target="_blank" rel="noopener">Bybit’s API page</a> and press <b>Create New Key</b>.</li>

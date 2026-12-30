@@ -82,7 +82,7 @@ Releases through **v0.15.0.6** were published under the upstream branding. Those
 ### Charts and workspace
 
 <p align="center">
-  <img src="docs/screenshots/charts.webp" alt="Six charts on one screen: BTCUSDT 4h with RSI and Stoch RSI, BTCUSDT 1h as TPO profiles, ETHUSDT, SOLUSDT, BTCUSDT spot and BTCUSDT on Bybit, with the watchlist, liquidations and values beside them" width="100%">
+  <img src="docs/screenshots/charts.webp" alt="Six TradeKit charts, including a BTCUSDT TPO profile, with the watchlist, liquidations and values at the right" width="100%">
 </p>
 
 - Up to 20 charts at once; symbol, interval, crosshair and time kept in step
@@ -99,7 +99,7 @@ Releases through **v0.15.0.6** were published under the upstream branding. Those
 ### Dock
 
 <p align="center">
-  <img src="docs/screenshots/dock.webp" alt="Two BTCUSDT charts, candles with RSI and a footprint, with the dock at the right edge: an icon each for the watchlist, DOM, tape, liquidations and screener, and the liquidations panel slid out over the charts" width="100%">
+  <img src="docs/screenshots/dock.webp" alt="Two BTCUSDT charts in TradeKit with the panel dock at the right edge" width="100%">
 </p>
 
 - Put any panel in the dock and it becomes an icon at the edge, the charts taking its room
@@ -109,7 +109,7 @@ Releases through **v0.15.0.6** were published under the upstream branding. Those
 ### Desktops
 
 <p align="center">
-  <img src="docs/screenshots/desktops.webp" alt="Three desktops named Swing, MTF and Scalp in the top bar, MTF on screen: four BTCUSDT charts on 4h, 1h, 15m and 5m beside the watchlist and liquidations" width="100%">
+  <img src="docs/screenshots/desktops.webp" alt="MTF desktop in TradeKit, with BTCUSDT on 4h, 1h, 15m and 5m, and the watchlist at the right" width="100%">
 </p>
 
 - Up to ten desktops, each a whole layout of its own with its own colours, like the virtual desktops of Linux
@@ -121,7 +121,7 @@ Releases through **v0.15.0.6** were published under the upstream branding. Those
 ### Themes
 
 <p align="center">
-  <img src="docs/screenshots/themes.webp" alt="The same BTCUSDT 4h chart in six themes: Ink on Paper, a white chart with white and black candles on a dark page; Cobalt Night, black with white and blue candles; Hyperliquid; Daylight, all white with green and red candles; Sketchbook, white with green and rose candles outlined in charcoal; and Binance" width="100%">
+  <img src="docs/screenshots/themes.webp" alt="A 4-hour BTCUSDT chart in six themes: Ink on Paper, Cobalt Night, Hyperliquid, Daylight, Midnight Navigator and Cobalt Dusk" width="100%">
 </p>
 
 25 themes, each picked whole in Settings: dark, light, light charts on a dark page, black and white candles, and the looks of the Binance, Bybit, Hyperliquid and trade.xyz apps. Every colour can be changed after, and the theme is kept with the workspace, so it follows your account.
@@ -193,10 +193,6 @@ Binance, Bybit, OKX, Bitget, Kraken, Hyperliquid, Lighter, Gate, Aster, HTX, Bit
 
 ### Screener
 
-<p align="center">
-  <img src="docs/screenshots/screener.webp" alt="The screener: 1,800 markets with a day's sparkline, price, 5-minute, 1-hour and 24-hour change, volume, open interest and its change, and funding, beside a BTCUSDT and an ETHUSDT chart" width="100%">
-</p>
-
 - 1,800 perpetuals on Binance, Bybit, OKX, Bitget and Hyperliquid, crypto and stocks, indices and commodities, at live prices
 - Sort by any column: change over 5 minutes, an hour or a day, volume, open interest and its change, funding
 - Click a row and the linked charts follow it
@@ -211,10 +207,6 @@ Built-in, Community and My scripts in one searchable picker, and New Frost Scrip
 
 ### Aggregated indicators
 
-<p align="center">
-  <img src="docs/screenshots/aggregated.webp" alt="BTCUSDT on 1h over four panes: volume, liquidations and funding added up across exchanges, and the Coinbase premium" width="100%">
-</p>
-
 One pane for the whole market instead of one exchange:
 
 - **Aggregated Volume, CVD, Liquidations and Funding**, added up over the exchanges you tick, with their settings in coins or dollars
@@ -223,10 +215,6 @@ One pane for the whole market instead of one exchange:
 - Written in Frost Script, so you can open the source and change a copy
 
 ### Drawing tools
-
-<p align="center">
-  <img src="docs/screenshots/drawings.webp" alt="A Fibonacci retracement drawn over BTCUSDT's fall on the hourly chart, each level shaded and priced, with the drawing tools down the left side" width="100%">
-</p>
 
 - 62 kinds: lines, rays, channels, pitchforks, Fibonacci retracement, extension, fan and time zones, Gann box and fan, shapes, brushes, arrows, notes, price and date ranges, forecasts and bar patterns
 - Anchored VWAP with bands, a fixed range volume profile with delta and up to 1,000 rows, and an anchored volume profile
@@ -253,16 +241,12 @@ Who is waiting to buy and to sell, in three views from simple to detailed, drawn
 ### DOM and tape
 
 <p align="center">
-  <img src="docs/screenshots/dom-tape.webp" alt="The DOM for BTCUSDT on Binance with its columns filled: volume, bids, sold, price, bought, asks and Pull/Stack at each price with totals under them, between a 5-minute footprint and the tape with its big trades lit" width="100%">
+  <img src="docs/screenshots/dom-tape.webp" alt="BTCUSDT footprint chart, DOM, order book and trade tape side by side in TradeKit" width="100%">
 </p>
 
 The order book by price on every exchange: bids, asks, what traded at each price, a volume profile and Pull/Stack. Columns go in any order, and the whole session's profile can be added with its POC, value area, VWAP and open. The tape prints every trade and lights the big ones, and can fold in the same coin's trades from other exchanges, spot, perpetual or both, each row with its exchange's mark.
 
 ### Order book heatmap
-
-<p align="center">
-  <img src="docs/screenshots/heatmap.webp" alt="A 1-minute BTCUSDT chart over the order book heatmap: bright bands where large resting orders sat, minute by minute, and the book's depth on the right edge" width="100%">
-</p>
 
 - The order book's resting size under the candles, minute by minute, so you see where the liquidity sat and when it was pulled
 - Split mode starts with the chart's own book and its Spot or Perpetuals counterpart on the same exchange, where available. Change the selection in **Heatmap → Aggregate**. The book's sides can be shown together, apart, bids only or asks only.
@@ -273,11 +257,7 @@ The order book by price on every exchange: bids, asks, what traded at each price
 ### Market profile and footprint
 
 <p align="center">
-  <img src="docs/screenshots/tpo.webp" alt="Three days of BTCUSDT TPO profiles on 30-minute letters, in the Ink on Paper theme: each half hour its own letter, the point of control, value area high and low, initial balance, single prints and the poor low marked" width="100%">
-</p>
-
-<p align="center">
-  <img src="docs/screenshots/footprint.webp" alt="A 15-minute BTCUSDT footprint chart: sold and bought at every price side by side, a volume profile at the right, and a table of each bar's volume, delta and delta percent" width="100%">
+  <img src="docs/screenshots/tpo.webp" alt="BTCUSDT daily TPO profiles with 30-minute periods, in the Ink on Paper theme" width="100%">
 </p>
 
 - TPO profiles by day, week, month or session, with value area, POC, single prints and poor highs and lows
@@ -286,10 +266,6 @@ The order book by price on every exchange: bids, asks, what traded at each price
 - Footprint history kept on the server for BTC and ETH; any other coin is recorded in your own browser, and a right-click fills an empty bar from Binance's trade history
 
 ### Bar replay
-
-<p align="center">
-  <img src="docs/screenshots/replay-footprint.webp" alt="A 15-minute BTCUSDT footprint in bar replay: the replay controls with play, one step forward, speed, step size and the date the chart stands at, the REPLAY badge, and every bar after it hidden, the per-bar table of volume and delta under the cells" width="100%">
-</p>
 
 - Pick a bar on any chart and everything after it is hidden; play the market forward from there, or a step at a time
 - Half a step to ten steps a second, each step a whole bar or, where the chart's base bars are shorter, part of one: a 4-hour bar can fill in an hour at a time
@@ -311,10 +287,6 @@ The order book by price on every exchange: bids, asks, what traded at each price
 
 ### Liquidations, flow and signals
 
-<p align="center">
-  <img src="docs/screenshots/liquidations.webp" alt="BTCUSDT on 1h with liquidations added up across exchanges under it, beside the liquidation map, an estimate of where leveraged positions would be closed by price and exchange, and the liquidations panel with its totals and tape" width="100%">
-</p>
-
 - Liquidations from every perpetual exchange that publishes them, as a tape, totals and a feed on the chart
 - A liquidation map: an estimate, from open interest and assumed leverage, of where positions would be liquidated. It is a model, not a reading of anyone's positions
 - Net taker flow per exchange, spot and perpetual: BTC and ETH on 24 markets from the server, any other coin counted in your browser
@@ -331,10 +303,6 @@ The order book by price on every exchange: bids, asks, what traded at each price
 
 ### Order system
 
-<p align="center">
-  <img src="docs/screenshots/order.webp" alt="The order ticket on the Training paper account: a Scale ladder of seven buys and seven sells with its average entry and what it loses if stopped, beside the DOM, and a BTCUSDT chart with the position, its take profit, its stop and a resting order drawn on it" width="100%">
-</p>
-
 <p align="center"><sub>Shown on the paper account of Training, not on real money.</sub></p>
 
 - Market, limit and stop orders, and Chase, TWAP, Scale, Swarm and Basket, each explained in the ticket before you use it
@@ -347,10 +315,6 @@ TradeKit passes your order to the exchange and shows what the exchange answers. 
 
 ### Training
 
-<p align="center">
-  <img src="docs/screenshots/training.webp" alt="Training: a 5-minute BTCUSDT chart with a long position, its take profit, stop and a limit order as lines, the order ticket beside it, and the open positions under it, all on a 100,000 USDT paper account" width="100%">
-</p>
-
 - 100,000 USDT of paper money on any of Binance's USDT perpetuals, at live prices, with fees, funding and liquidation
 - The same ticket, DOM and order lines the real accounts use, so you learn them with nothing at stake
 - Paper results say nothing about real ones: a real order can fill worse, or not at all
@@ -358,11 +322,11 @@ TradeKit passes your order to the exchange and shows what the exchange answers. 
 ### Strategy tester
 
 <p align="center">
-  <img src="docs/screenshots/strategy.webp" alt="The strategy tester under a 1-hour BTCUSDT chart: an EMA crossover, its entries and exits as arrows with price and result, and the summary: net profit -20.28% against buy and hold -45.43%, drawdown, profit factor, win rate, expectancy, Sharpe, CAGR and costs" width="100%">
+  <img src="docs/screenshots/strategy.webp" alt="Strategy Tester below an hourly BTCUSDT chart, with trade markers and the backtest summary" width="100%">
 </p>
 
 <p align="center">
-  <img src="docs/screenshots/strategy-beside.webp" alt="The strategy tester's Strategy tab: templates, which way it trades, the MACD buy rule picked from lists, the money and leverage, and how far back it tests" width="100%">
+  <img src="docs/screenshots/strategy-beside.webp" alt="Strategy Tester beside the chart with its Strategy tab open and the entry and exit rules in view" width="100%">
 </p>
 
 - Backtest any chart in your browser: start from a template, pick rules from lists, or write a Frost Script strategy
@@ -375,13 +339,13 @@ TradeKit passes your order to the exchange and shows what the exchange answers. 
 ### On a phone
 
 <p align="center">
-  <img src="docs/screenshots/mobile.webp" alt="tradoor on a phone: a 15-minute BTCUSDT chart with RSI and Stoch RSI, and the market, timeframe and drawing tools in the bottom bar" width="260">
+  <img src="docs/screenshots/mobile.webp" alt="TradeKit on a phone with a 15-minute BTCUSDT chart, RSI and Stoch RSI" width="260">
 </p>
 
 The same terminal with touch gestures, on any browser with WebGL2, and a 2D canvas where there is none.
 
 <p align="center">
-  <img src="docs/screenshots/mobile-two.webp" alt="tradoor on a phone with two charts, one over the other: BTCUSDT 1h on top, its name lit as the chart in use, ETHUSDT 15m under it, and one bottom bar with the market, the timeframe and the desktop on a small monitor" width="260">
+  <img src="docs/screenshots/mobile-two.webp" alt="TradeKit on a phone with BTCUSDT on 1h above ETHUSDT on 15m and a shared bottom toolbar" width="260">
 </p>
 
 Two charts one over the other, each with its own market and timeframe, and one bottom bar for the chart last tapped. The desktops are there too: the monitor in the bottom bar shows which one, and a tap lists them all.
@@ -637,7 +601,7 @@ Every push runs the Rust tests, the WASM build, the web app's type check, build 
 <br>
 
 - **`SITE_URL`** (repository variable): canonical URL, Open Graph image, `robots.txt` and sitemap, and links in Telegram messages.
-- **Analytics:** none of tradoor's own. On Cloudflare, turn on Web Analytics for the site (Automatic setup) and Cloudflare adds its tag to each page; the page's policy allows it. Page views only, no cookie.
+- **Analytics:** none of TradeKit's own. On Cloudflare, turn on Web Analytics for the site (Automatic setup) and Cloudflare adds its tag to each page; the page's policy allows it. Page views only, no cookie.
 - **`TRADOOR_ADMIN_KEY`** (server `.env`, `openssl rand -hex 32`): opens `/online.html`, the status page, with readers, accounts, server load, Frost Script moderation and announcements.
 - **Partner exchanges:** Rewards in the top bar lists referral links (`web/src/components/Referrals.tsx`), offered once per browser; `?noreferral` turns the offer off on a device.
 - **Flow of other coins:** signed-in readers add up to seven coins of their own; the server records at most twenty at a time.
@@ -676,8 +640,8 @@ You only need a key to trade from TradeKit. Charts, alerts, the journal and Trai
 - It is kept in your browser, encrypted, and only the part of the page that signs orders can open it. It is opened for one signature and wiped again.
 - Unlocking it takes this browser and your signed-in TradeKit account together. A lock password of your own can be added on top; nobody can recover that password, us included.
 - **A secret you paste never leaves your browser.** TradeKit's server never receives it and cannot place an order without you. With Connect with Bybit, Bybit gives the new key to the server, which hands it to your browser once and keeps nothing.
-- Bitget and Gate do not accept orders straight from a web page, and a Bybit key made for tradoor works from TradeKit's server alone, so the signed request passes through TradeKit's server. It carries the API key's id, Bitget's passphrase and a signature good for that one request, never the secret. The server passes it on and keeps none of it.
-- Hyperliquid's agent key cannot withdraw, and tradoor's Lighter signer cannot sign a withdrawal or a transfer.
+- Bitget and Gate do not accept orders straight from a web page, and a Bybit key made for the registered “Tradoor Terminal” application works from TradeKit's server alone, so the signed request passes through TradeKit's server. It carries the API key's id, Bitget's passphrase and a signature good for that one request, never the secret. The server passes it on and keeps none of it.
+- Hyperliquid's agent key cannot withdraw, and the Lighter signer cannot sign a withdrawal or a transfer.
 
 **What you should do**
 
