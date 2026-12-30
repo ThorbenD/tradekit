@@ -3,7 +3,7 @@
 
 /// <reference lib="deno.ns" />
 import { assertEquals } from 'jsr:@std/assert@1';
-import { changeIndicators, dropOwner, dropStudyPane, numberOf, paneOf, plotStyle, readStudyPanes, readStyles, renameOwner, replaceStudy, serializeStyles, withLayer, withNumber, withoutLayer, withPlot, withStudyPane } from './study-style.ts';
+import { changeIndicators, indicatorsOf, dropOwner, dropStudyPane, numberOf, paneOf, plotStyle, readStudyPanes, readStyles, renameOwner, replaceStudy, serializeStyles, withLayer, withNumber, withoutLayer, withPlot, withStudyPane } from './study-style.ts';
 
 Deno.test('a removed layer stays undrawn and comes back drawn, its settings gone', () => {
   const chart = { hidden: 'ema200,rsi:14', removed: '', studyStyles: { 'ribbon/fast': '9', 'ema200/length': '100' } };
@@ -127,4 +127,14 @@ Deno.test('indicators taken off come back where they were, beside any added sinc
   // One of the three taken off, another taken off since: only the first comes back.
   const one = { ...before, studies: 'rsi,macd', hidden: '' };
   assertEquals(changeIndicators({ ...one, studies: 'macd' }, one, before).studies, 'ema:50,macd');
+});
+
+Deno.test('undo restores a removed pane host and its guests without undoing a later move', () => {
+  const panel = { studies: 'rsi,macd,atr', hidden: '', removed: '', studyPanes: 'rsi=price;macd=rsi;atr=rsi' };
+  const before = indicatorsOf(panel);
+  const after = indicatorsOf({ ...panel, studies: 'macd,atr', studyPanes: undefined });
+  assertEquals(changeIndicators(after, after, before), before);
+  assertEquals(changeIndicators(before, before, after), after);
+  const moved = { ...after, studyPanes: 'macd=price', studies: 'macd' };
+  assertEquals(changeIndicators(moved, after, before).studyPanes, 'macd=price;rsi=price');
 });

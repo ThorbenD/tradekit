@@ -3146,7 +3146,7 @@ function ChartPanelMount(props: ChartPanelProps & { lost: () => void }) {
             {(group) => (
               <>
                 <div class="legend pane-legend" style={{ top: `${(paneTops().get(group) ?? 0) + 3}px`, left: plotLeft() ? `${plotLeft() + 6}px` : undefined }}>
-                  <For each={rows(paneStudies(group))}>{(s) => studyRow(s)}</For>
+                  <For each={rows(listedIn(group))}>{(s) => studyRow(s)}</For>
                 </div>
                 <Show when={!props.panel.legendShut}>
                 <div class="pane-tools" classList={{ open: toolsOpen() === group }} style={{ top: `${(paneTops().get(group) ?? 0) + 3}px`, left: `${plotRight() - 4}px` }} onPointerDown={(e) => e.stopPropagation()}>

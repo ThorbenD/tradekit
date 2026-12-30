@@ -130,9 +130,10 @@ export interface Indicators {
   hidden: string;
   removed: string;
   studyStyles: StudyStyles;
+  studyPanes?: string;
 }
 
-export const indicatorsOf = (panel: Omit<Indicators, 'studyStyles'> & { studyStyles?: StudyStyles }): Indicators => ({ studies: panel.studies, hidden: panel.hidden, removed: panel.removed, studyStyles: { ...panel.studyStyles } });
+export const indicatorsOf = (panel: Omit<Indicators, 'studyStyles'> & { studyStyles?: StudyStyles }): Indicators => ({ studies: panel.studies, hidden: panel.hidden, removed: panel.removed, studyStyles: { ...panel.studyStyles }, studyPanes: panel.studyPanes });
 
 /**
  * The change `from` → `to` made on a chart as it is now: what it added comes in, what it
@@ -146,7 +147,18 @@ export function changeIndicators(now: Indicators, from: Indicators, to: Indicato
   const styles = { ...now.studyStyles };
   for (const key of Object.keys(from.studyStyles)) if (!(key in to.studyStyles)) delete styles[key];
   for (const [key, value] of Object.entries(to.studyStyles)) if (!(key in from.studyStyles)) styles[key] ??= value;
-  return { studies: list('studies'), hidden: list('hidden'), removed: list('removed'), studyStyles: styles };
+  const studies = list('studies');
+  const result: Indicators = { studies, hidden: list('hidden'), removed: list('removed'), studyStyles: styles };
+  if (now.studyPanes || from.studyPanes || to.studyPanes) {
+    // Restore moved indicators and their guests, keeping later moves and removals.
+    const live = new Set(splitList(studies));
+    const moves = new Map(panesOf(now.studyPanes));
+    for (const [id, host] of panesOf(to.studyPanes)) {
+      if (!moves.has(id) && !paneOf(from.studyPanes, id)) moves.set(id, host);
+    }
+    result.studyPanes = joined([...moves].filter(([id, host]) => live.has(id) && (host === 'price' || live.has(host))));
+  }
+  return result;
 }
 
 /** A built-in layer back on a chart, and drawn. */
