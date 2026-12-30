@@ -8,6 +8,7 @@
  * presets that fill the rows.
  */
 import type { StudyMeta } from '../engine/protocol';
+import type { RuleScript } from './api';
 import { isTimeframe, tfMs } from './timeframes';
 
 /**
@@ -180,15 +181,22 @@ export const FIELDS: RuleSource[] = [
 /** Studies whose lines are not the candles' alone, or that draw none: no rule reads them. */
 const UNREAD = new Set(['formula', 'sessions', 'moon', 'vpvr', 'liqmap', 'flow', 'oi']);
 
-/** The lines of a chart's studies a rule may read. */
+/** The scripts a rule reads lines of, each once with its settings: `fx-k3j9a2:14:2`. */
+export const scriptIds = (rule: string): string[] => [...new Set([...rule.matchAll(/(fx-[\w.:-]+)\/p\d+/g)].map((m) => m[1]!))];
+
+/** Those scripts' own kinds, whatever their settings: `fx-k3j9a2`. */
+export const scriptKinds = (rule: string): string[] => [...new Set(scriptIds(rule).map((id) => id.split(':')[0]!))];
+
+/** The lines of a chart's studies a rule may read, a script's among them. */
 export function studySources(studies: StudyMeta[]): RuleSource[] {
   const out: RuleSource[] = [];
   for (const s of studies) {
     if (UNREAD.has(s.id.split(':')[0]!)) continue;
-    for (const l of s.lines) {
+    s.lines.forEach((l, i) => {
       const key = l.id.startsWith(`${s.id}:`) ? l.id.slice(s.id.length + 1) : l.id;
-      out.push({ value: `${s.id}/${key}`, label: s.lines.length === 1 ? s.label : `${s.label} · ${l.label}`, study: s.id });
-    }
+      // A script may leave a line of its own unnamed.
+      out.push({ value: `${s.id}/${key}`, label: s.lines.length === 1 ? s.label : `${s.label} · ${l.label.trim() || `Line ${i + 1}`}`, study: s.id });
+    });
   }
   return out;
 }
@@ -196,10 +204,15 @@ export function studySources(studies: StudyMeta[]): RuleSource[] {
 const NAMES: Record<string, string> = { ema: 'EMA', sma: 'SMA', rsi: 'RSI', vwap: 'VWAP', macd: 'MACD', bb: 'BB', stochrsi: 'Stoch RSI' };
 const LINE_NAMES: Record<string, string> = { upper: 'Upper', basis: 'Basis', lower: 'Lower', macd: 'MACD', signal: 'Signal', histogram: 'Histogram', k: '%K', d: '%D' };
 
-/** How the form names a study's line it has no chart label for: `ema:34/ema` is "EMA 34". */
-export function sourceLabel(token: string): string {
+/** How the form names a study's line it has no chart label for: `ema:34/ema` is "EMA 34"; a script's by what the edited alert keeps of it. */
+export function sourceLabel(token: string, scripts: readonly RuleScript[] = []): string {
   const [study = '', key = ''] = token.split('/');
   const [kind = '', ...params] = study.split(':');
+  const script = scripts.find((s) => s.id === kind);
+  if (script) {
+    const lines = script.lines ?? [];
+    return lines.length === 1 ? script.name : `${script.name} · ${lines[Number(key.slice(1))]?.trim() || key}`;
+  }
   const name = NAMES[kind];
   if (!name || !key) return token;
   const head = [name, ...params].join(' ');

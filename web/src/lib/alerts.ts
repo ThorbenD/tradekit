@@ -12,12 +12,12 @@
  * nobody has open, and refuses a second trigger of one that already stopped —
  * which is why every tab reads the list again now and then, watching or not.
  *
- * Rule alerts (a rule over the built-in indicators) are weighed at each bar's
+ * Rule alerts (a rule over a chart's indicators) are weighed at each bar's
  * close by lib/rule-watch, loaded in the watching tab once one is active.
  */
 import { createEffect, createRoot, createSignal } from 'solid-js';
 import { createStore, produce } from 'solid-js/store';
-import { api, catalog, errorText, type Alert, type AlertCondition, type AlertKind, type AlertLog, type AlertRule, type AlertScript, type AlertStyle, type Catalog } from './api';
+import { api, catalog, errorText, type Alert, type AlertCondition, type AlertKind, type AlertLog, type AlertRule, type AlertScript, type AlertStyle, type Catalog, type RuleScript } from './api';
 import { alertTitle, EVERY_TIME_GAP_MS, fires, onClose, rearms, rose } from './alert-rules';
 import { watchDay } from './day-feed';
 import { formatPrice, priceDecimals } from './format';
@@ -118,10 +118,10 @@ export async function createAlert(market: string, condition: AlertCondition, pri
   return alert;
 }
 
-/** An alert on a rule over the built-in indicators, weighed on `timeframe`'s closed bars; on each of `markets` when given. */
-export async function createRuleAlert(market: string, rule: string, timeframe: string, repeat: boolean, message: string | null = null, markets: string[] | null = null): Promise<Alert> {
+/** An alert on a rule over a chart's indicators, weighed on `timeframe`'s closed bars; on each of `markets` when given. `scripts`: those it reads lines of. */
+export async function createRuleAlert(market: string, rule: string, scripts: RuleScript[], timeframe: string, repeat: boolean, message: string | null = null, markets: string[] | null = null): Promise<Alert> {
   askNotifications();
-  const { alert } = await api.createAlert({ market, rule, timeframe, repeat, message, markets });
+  const { alert } = await api.createAlert({ market, rule, scripts, timeframe, repeat, message, markets });
   ensurePanel();
   upsert(alert);
   changed();
@@ -138,7 +138,7 @@ export async function createScriptAlert(market: string, script: AlertScript, tim
   return alert;
 }
 
-export async function editRuleAlert(id: number, patch: { rule?: string; script?: AlertScript; timeframe?: string; repeat?: boolean; message?: string | null; markets?: string[] }): Promise<void> {
+export async function editRuleAlert(id: number, patch: { rule?: string; scripts?: RuleScript[]; script?: AlertScript; timeframe?: string; repeat?: boolean; message?: string | null; markets?: string[] }): Promise<void> {
   const { alert } = await api.updateAlert(id, patch);
   upsert(alert);
   changed();

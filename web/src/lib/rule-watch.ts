@@ -90,7 +90,7 @@ function tick(): void {
   for (const a of active) for (const m of pageMarkets(a)) wanted.set(`${a.id} ${m}`, [a, m]);
   for (const id of watches.keys()) if (!wanted.has(id)) watches.delete(id);
   for (const [id, [a, market]] of wanted) {
-    const key = `${a.timeframe} ${a.rule ?? ''} ${a.script?.source ?? ''} ${a.script?.inputs.join() ?? ''}`;
+    const key = `${a.timeframe} ${a.rule ?? ''} ${a.script?.source ?? ''} ${a.script?.inputs.join() ?? ''} ${a.scripts?.map((s) => s.source).join() ?? ''}`;
     let w = watches.get(id);
     if (!w || w.key !== key) {
       w = { key, closed: null, expected: 0, due: 0, busy: false };
@@ -113,7 +113,7 @@ async function look(a: Alert, market: string, w: Watch): Promise<void> {
     // A script's module is loaded only for a script alert.
     const r = a.script
       ? await import('./script-check').then((m) => m.checkScript(a.script!.source, a.script!.inputs, market, a.timeframe!, LOOKBACK))
-      : { ...(await checkRule(a.rule!, market, a.timeframe!, LOOKBACK)), said: null };
+      : { ...(await checkRule(a.rule!, a.scripts ?? [], market, a.timeframe!, LOOKBACK)), said: null };
     const now = Date.now();
     if (r.closed === null || r.close === null) {
       w.due = now + SLOW_MS;

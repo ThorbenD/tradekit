@@ -2,8 +2,9 @@
 // Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
 
 /**
- * The alert form's Indicator mode: a rule over the built-in indicators, one to
- * four rows, each a line of the chart's studies, of the usual indicators the
+ * The alert form's Indicator mode: a rule over the chart's indicators, one to
+ * four rows, each a line of the chart's studies (a Frost Script's too, the script
+ * kept with the alert as it is when saved), of the usual indicators the
  * chart need not draw (EMA, SMA, RSI and BB at a length typed, VWAP, MACD, Stoch
  * RSI), or a bar field, against a
  * number, another line, a channel or its own average, or a divergence; weighed
@@ -20,11 +21,13 @@
  */
 import { createEffect, createMemo, createSignal, For, Index, on, onCleanup, Show } from 'solid-js';
 import { chartSlot, send } from '../engine/client';
+import type { RuleScript } from '../lib/api';
 import { chartStudies } from '../lib/chart-studies';
 import { errorText } from '../lib/error-text';
+import { formulaOf } from '../lib/formulas';
 import { tl, tlf } from '../lib/i18n';
 import { checkRule, type RuleCheck } from '../lib/rule-check';
-import { FIELDS, lengthOf, moreSources, PAGE_ONLY_NOTE, pageOnly, rowFilled, sourceLabel, withLength, isChannel, isCompare, isDivergence, isMove, isRise, newRow, presets, readRuleText, RULE_OPS, studySources, writeRule, type Against, type RuleRow, type RuleSource } from '../lib/rule-text';
+import { FIELDS, lengthOf, moreSources, PAGE_ONLY_NOTE, pageOnly, rowFilled, sourceLabel, withLength, isChannel, isCompare, isDivergence, isMove, isRise, newRow, presets, readRuleText, RULE_OPS, scriptKinds, studySources, writeRule, type Against, type RuleRow, type RuleSource } from '../lib/rule-text';
 import { isRatio } from '../lib/markets';
 import { allTimeframes, isTimeframe } from '../lib/timeframes';
 import { formatAlertTime } from '../lib/timezone';
@@ -37,6 +40,8 @@ export const MAX_MARKETS = 50;
 
 export interface RuleFormValue {
   rule: string;
+  /** The scripts the rule reads lines of. */
+  scripts: RuleScript[];
   timeframe: string;
   repeat: boolean;
   /** A watchlist's markets, null for the market alone. */
@@ -79,6 +84,8 @@ export function RuleAlertForm(props: {
   timeframe: string;
   /** The rule being edited. */
   rule?: string | null;
+  /** The scripts it keeps. */
+  scripts?: RuleScript[] | null;
   repeat?: boolean;
   /** The edited alert's watchlist. */
   markets?: string[] | null;
@@ -103,29 +110,37 @@ export function RuleAlertForm(props: {
     const chart = [...FIELDS, ...studySources(studies())];
     const list = [...chart, ...moreSources(chart)];
     // A line at a length typed, or an edited rule's whose study has left the chart, is offered as it is.
-    for (const r of rows()) for (const t of [r.left, r.line, r.lo, r.hi]) if (t && t.includes('/') && !list.some((s) => s.value === t)) list.push({ value: t, label: sourceLabel(t), study: null, more: true });
+    for (const r of rows()) for (const t of [r.left, r.line, r.lo, r.hi]) if (t && t.includes('/') && !list.some((s) => s.value === t)) list.push({ value: t, label: sourceLabel(t, props.scripts ?? []), study: null, more: true });
     return list;
   });
   const lines = () => sources().filter((s) => s.value !== 'volume' && s.value !== 'quote');
   const ready = createMemo(() => presets(studies()));
   const text = createMemo(() => writeRule(rows(), any()));
+  /** The scripts the rule reads: as the edited alert keeps them, else as they are now. */
+  const scripts = createMemo<RuleScript[]>(() =>
+    scriptKinds(text()).flatMap((id) => {
+      const kept = props.scripts?.find((s) => s.id === id);
+      const f = kept ? undefined : formulaOf(id);
+      return kept ?? (f && !f.removed ? { id, name: f.name, source: f.source } : []);
+    }),
+  );
 
   /** A row with a field still empty: said plainly, not as the rules module's reason. */
   const unfinished = createMemo(() => !rows().every(rowFilled));
 
-  createEffect(() => props.onChange(text() && !unfinished() ? { rule: text(), timeframe: timeframe().trim(), repeat: repeat(), markets: markets()?.slice(0, MAX_MARKETS) ?? null } : null));
+  createEffect(() => props.onChange(text() && !unfinished() ? { rule: text(), scripts: scripts(), timeframe: timeframe().trim(), repeat: repeat(), markets: markets()?.slice(0, MAX_MARKETS) ?? null } : null));
 
   // Weighed a moment after the last change, the answer to the latest change only.
   let asked = 0;
   createEffect(
-    on([text, timeframe, () => props.market], ([rule, tf, market]) => {
+    on([text, scripts, timeframe, () => props.market], ([rule, kept, tf, market]) => {
       const n = ++asked;
       if (unfinished()) {
         setLook({ error: tl('Fill in each row to see how often it would have fired.') });
         return;
       }
       const timer = setTimeout(() => {
-        checkRule(rule, market, tf.trim(), 1000).then(
+        checkRule(rule, kept, market, tf.trim(), 1000).then(
           (result) => n === asked && setLook({ result }),
           (e: unknown) => n === asked && setLook({ error: errorText(e) }),
         );
@@ -276,6 +291,9 @@ export function RuleAlertForm(props: {
           </select>
         </Show>
       </div>
+      <Show when={scripts().length > 0}>
+        <div class="rl-note">{tl('Each script is kept with the alert as it is now: a later edit of it does not change the alert.')}</div>
+      </Show>
       <label>
         {tl('Timeframe')}
         <input list="rl-timeframes" value={timeframe()} onInput={(e) => setTimeframe(e.currentTarget.value)} />

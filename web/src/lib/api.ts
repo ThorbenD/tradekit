@@ -172,7 +172,7 @@ export type LiquidationStats =
   | { ticker: string; tracked: true; now: number; coverageFrom: number; windows: LiquidationWindow[]; venues: CollectorVenue[]; recent: LiquidationRow[] };
 
 export type AlertCondition = 'crossing' | 'crossing_up' | 'crossing_down' | 'greater' | 'less';
-/** A price alert's condition, or `rule`: a rule over the built-in indicators (crates/core/src/rules.rs). */
+/** A price alert's condition, or `rule`: a rule over a chart's indicators (crates/core/src/rules.rs). */
 export type AlertKind = AlertCondition | 'rule' | 'script';
 
 /** A script alert's script, as it was when the alert was made. */
@@ -180,6 +180,16 @@ export interface AlertScript {
   name: string;
   source: string;
   inputs: number[];
+}
+
+/** A script a rule alert reads lines of, as it was when the alert was made; its settings are in the rule. */
+export interface RuleScript {
+  /** Its kind on a chart: `fx-k3j9a2`. */
+  id: string;
+  name: string;
+  source: string;
+  /** Its lines' titles as the server read them, in the order of their keys (`p0`, `p1`…). */
+  lines?: string[];
 }
 
 /** What a rule alert carries besides a price alert's: its rule as keyed, its title, its timeframe. */
@@ -219,7 +229,9 @@ export interface Alert extends AlertRule {
   firedBars?: Record<string, number>;
   /** A script alert's script. */
   script?: AlertScript | null;
-  /** Why the server stopped a script alert: an error, or its step limit. */
+  /** The scripts a rule alert's rule reads lines of; none for one on built-in indicators alone. */
+  scripts?: RuleScript[] | null;
+  /** Why the server stopped an alert with a script: an error, or its step limit. */
   error?: string | null;
 }
 
@@ -793,9 +805,9 @@ export const api = {
   deleteDrawing: (id: number) => json<{ id: number }>(`/api/drawings/${id}`, { method: 'DELETE' }),
   clearDrawings: (market: string, timeframe: string, chart: ChartKind) => json<{ deleted: number }>(`/api/drawings?${scope(market, timeframe, chart)}`, { method: 'DELETE' }),
   alerts: () => json<{ alerts: Alert[]; log: AlertLog[]; account?: boolean }>('/api/alerts'),
-  createAlert: (input: { market: string; condition: AlertCondition; price: number; message?: string | null; atPrice?: number; style?: AlertStyle; repeat?: boolean } | { market: string; rule: string; timeframe: string; repeat: boolean; message?: string | null; markets?: string[] | null } | { market: string; script: AlertScript; timeframe: string; repeat: boolean; message?: string | null; markets?: string[] | null }) =>
+  createAlert: (input: { market: string; condition: AlertCondition; price: number; message?: string | null; atPrice?: number; style?: AlertStyle; repeat?: boolean } | { market: string; rule: string; scripts?: RuleScript[]; timeframe: string; repeat: boolean; message?: string | null; markets?: string[] | null } | { market: string; script: AlertScript; timeframe: string; repeat: boolean; message?: string | null; markets?: string[] | null }) =>
     json<{ alert: Alert }>('/api/alerts', { method: 'POST', body: input }),
-  updateAlert: (id: number, patch: { price?: number; condition?: AlertCondition; message?: string | null; active?: boolean; atPrice?: number; style?: AlertStyle; rule?: string; script?: AlertScript; timeframe?: string; repeat?: boolean; markets?: string[]; rearm?: boolean }) =>
+  updateAlert: (id: number, patch: { price?: number; condition?: AlertCondition; message?: string | null; active?: boolean; atPrice?: number; style?: AlertStyle; rule?: string; scripts?: RuleScript[]; script?: AlertScript; timeframe?: string; repeat?: boolean; markets?: string[]; rearm?: boolean }) =>
     json<{ alert: Alert }>(`/api/alerts/${id}`, { method: 'PATCH', body: patch }),
   /** `bar`: a rule or script alert's, the open time of the bar it fired on; `market`: a watchlist alert's, the one it fired on; `text`: what a script's alerts said. */
   triggerAlert: (id: number, value: number, from?: number | null, bar?: number, market?: string, text?: string | null) =>

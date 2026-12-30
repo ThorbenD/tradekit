@@ -35,7 +35,7 @@ import {
   titleOf,
   unread,
 } from '../lib/alerts';
-import { api, errorText, type Alert, type AlertCondition, type AlertKind, type AlertScript } from '../lib/api';
+import { api, errorText, type Alert, type AlertCondition, type AlertKind, type AlertScript, type RuleScript } from '../lib/api';
 import { useDismiss } from '../lib/dismiss';
 import { ExchangeLogo, exchangeOfVenue } from '../lib/exchanges';
 import { formatPrice, inFull } from '../lib/format';
@@ -78,6 +78,8 @@ interface Form {
   repeat: boolean;
   markets: string[] | null;
   script: AlertScript | null;
+  /** The scripts the edited rule reads lines of. */
+  scripts: RuleScript[] | null;
 }
 
 const failed = (what: string) => (e: unknown) => toast({ tone: 'warn', title: what, body: errorText(e) });
@@ -160,13 +162,13 @@ export function AlertsPanel(props: { panel: AlertsPanelState }) {
     const market = marketOf(chart);
     const p = lastPrice(chart.id);
     const price = p && p.market === market ? formatPrice(p.price, digitsFor(market, p.price)).replaceAll(',', '') : '';
-    setForm({ id: null, kind: 'price', market, condition: 'crossing', price, message: '', chartId: chart.id, timeframe: timeframeOf(chart), rule: null, repeat: false, markets: null, script: null });
+    setForm({ id: null, kind: 'price', market, condition: 'crossing', price, message: '', chartId: chart.id, timeframe: timeframeOf(chart), rule: null, repeat: false, markets: null, script: null, scripts: null });
   };
   const edit = (a: Alert) => {
     const chart = targetChart();
     const chartId = chart && marketOf(chart) === a.market ? chart.id : null;
-    if (onClose(a.condition)) setForm({ id: a.id, kind: a.condition === 'script' ? 'script' : 'rule', market: a.market, condition: 'crossing', price: '', message: a.message ?? '', chartId, timeframe: a.timeframe ?? '1h', rule: a.rule ?? null, repeat: !!a.repeat, markets: a.markets ?? null, script: a.script ?? null });
-    else setForm({ id: a.id, kind: 'price', market: a.market, condition: a.condition as AlertCondition, price: inFull(a.price), message: a.message ?? '', chartId, timeframe: chart ? timeframeOf(chart) : '1h', rule: null, repeat: !!a.repeat, markets: null, script: null });
+    if (onClose(a.condition)) setForm({ id: a.id, kind: a.condition === 'script' ? 'script' : 'rule', market: a.market, condition: 'crossing', price: '', message: a.message ?? '', chartId, timeframe: a.timeframe ?? '1h', rule: a.rule ?? null, repeat: !!a.repeat, markets: a.markets ?? null, script: a.script ?? null, scripts: a.scripts ?? null });
+    else setForm({ id: a.id, kind: 'price', market: a.market, condition: a.condition as AlertCondition, price: inFull(a.price), message: a.message ?? '', chartId, timeframe: chart ? timeframeOf(chart) : '1h', rule: null, repeat: !!a.repeat, markets: null, script: null, scripts: null });
   };
   /** What the rule form last wrote, null while it writes nothing. */
   const [ruleValue, setRuleValue] = createSignal<RuleFormValue | null>(null);
@@ -187,8 +189,8 @@ export function AlertsPanel(props: { panel: AlertsPanelState }) {
     }
     const message = f.message.trim() || null;
     try {
-      if (f.id === null) await createRuleAlert(f.market, v.rule, v.timeframe, v.repeat, message, v.markets);
-      else await editRuleAlert(f.id, { rule: v.rule, timeframe: v.timeframe, repeat: v.repeat, message, ...((v.markets ?? []).join() !== (f.markets ?? []).join() ? { markets: v.markets ?? [f.market] } : {}) });
+      if (f.id === null) await createRuleAlert(f.market, v.rule, v.scripts, v.timeframe, v.repeat, message, v.markets);
+      else await editRuleAlert(f.id, { rule: v.rule, scripts: v.scripts, timeframe: v.timeframe, repeat: v.repeat, message, ...((v.markets ?? []).join() !== (f.markets ?? []).join() ? { markets: v.markets ?? [f.market] } : {}) });
       setForm(null);
     } catch (e) {
       failed(f.id === null ? 'Alert not created' : 'Alert not saved')(e);
@@ -405,7 +407,7 @@ export function AlertsPanel(props: { panel: AlertsPanelState }) {
               <Show when={`${f().id} ${f().kind}`} keyed>
                 <Show
                   when={f().kind === 'script'}
-                  fallback={<RuleAlertForm market={f().market} chartId={f().chartId} timeframe={f().timeframe} rule={f().rule} repeat={f().repeat} markets={f().markets} onChange={setRuleValue} />}
+                  fallback={<RuleAlertForm market={f().market} chartId={f().chartId} timeframe={f().timeframe} rule={f().rule} scripts={f().scripts} repeat={f().repeat} markets={f().markets} onChange={setRuleValue} />}
                 >
                   <ScriptAlertForm market={f().market} chartId={f().chartId} timeframe={f().timeframe} script={f().script} repeat={f().repeat} markets={f().markets} onChange={setScriptValue} />
                 </Show>

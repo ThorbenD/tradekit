@@ -423,7 +423,7 @@ pub struct StudyLine {
 }
 
 impl StudyLine {
-    fn line(key: &'static str, label: impl Into<String>, values: Series) -> Self {
+    pub(crate) fn line(key: &'static str, label: impl Into<String>, values: Series) -> Self {
         Self { key, label: label.into(), kind: LineType::Line, values: values.into(), style: LineStyle::Solid, pattern: Pattern::Solid, color: None, width: 1.0, badge: true, rgba: None, bar_rgba: None, dots: false }
     }
 

@@ -114,7 +114,8 @@ cargo build -p tradoor-rules-wasm --target wasm32-unknown-unknown --profile wasm
 mkdir -p web/src/wasm/rules
 cp target/wasm32-unknown-unknown/wasm/tradoor_rules_wasm.wasm web/src/wasm/rules/rules.wasm
 if command -v wasm-opt >/dev/null 2>&1; then
-  wasm-opt -Oz --converge --strip-target-features --strip-producers --strip-debug --enable-bulk-memory --enable-nontrapping-float-to-int --enable-sign-ext --enable-mutable-globals \
+  # A function called from one place stays its own, as in Frost Script's: 2 kB less.
+  wasm-opt -Oz --converge --one-caller-inline-max-function-size 12 --strip-target-features --strip-producers --strip-debug --enable-bulk-memory --enable-nontrapping-float-to-int --enable-sign-ext --enable-mutable-globals \
     -o web/src/wasm/rules/rules.wasm web/src/wasm/rules/rules.wasm
 fi
 # The order signer, a module of its own loaded only when someone trades: no glue, nothing imported.

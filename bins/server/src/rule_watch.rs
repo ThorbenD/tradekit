@@ -16,8 +16,9 @@
 //! its own step limit (`tradoor_frost_script::ALERT_STEPS`), and fires on its
 //! alert(…) calls that held on the newest; the same script with the same
 //! settings runs once a market and timeframe however many alerts ask. One
-//! that errs or runs too long is stopped with why. Scripts count
-//! `SCRIPT_WEIGHT` markets each. Rules and scripts are weighed here from
+//! that errs or runs too long is stopped with why. A rule that reads a
+//! script's lines has the script run the same way, for the lines it draws.
+//! Scripts count `SCRIPT_WEIGHT` markets each. Rules and scripts are weighed here from
 //! `RULE_MIN_MS` (15m) up; shorter ones run in the reader's page.
 //!
 //! What the server weighs is bounded: an account's alerts (a browser that has
@@ -33,8 +34,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use anyhow::bail;
-use tradoor_core::rules::Rule;
-use tradoor_core::studies::{compute_study_with, StudyInputs};
+use tradoor_core::rules::{script_settings, script_study, Rule};
+use tradoor_core::studies::{compute_study_with, ComputedStudy, StudyInputs};
 use tradoor_core::timeframe::fold;
 use tradoor_core::{Candle, ChartTimeframe, Interval};
 use tradoor_limits::Limited;
@@ -109,6 +110,8 @@ pub struct Watched {
     pub watchlist: bool,
     /// A rule alert's rule; empty for a script alert.
     pub rule: String,
+    /// The scripts that rule reads lines of.
+    pub scripts: Arc<Vec<alerts::RuleScript>>,
     /// A script alert's script: its name, text and settings.
     pub script: Option<Script>,
     pub timeframe: String,
@@ -175,21 +178,32 @@ pub struct Script {
 pub struct Asked {
     pub id: i64,
     pub markets: Vec<String>,
-    pub script: bool,
+    /// Scripts run for it at each close: a script alert's one, a rule's as many as it reads lines of.
+    pub scripts: usize,
     pub timeframe: String,
+}
+
+/// Scripts an alert has run at each close.
+fn scripts_run(condition: &str, rule: Option<&str>, scripts: bool) -> usize {
+    match condition {
+        "script" => 1,
+        _ if scripts => rule.and_then(|r| Rule::parse(r).ok()).map_or(0, |r| r.scripts().len()),
+        _ => 0,
+    }
 }
 
 impl Asked {
     /// From an alert row (`alerts::COLUMNS`).
     pub fn of(r: &tokio_postgres::Row) -> Self {
-        Self { id: r.get(0), markets: alerts::markets(r), script: r.get::<_, String>(2) == "script", timeframe: r.get::<_, Option<String>>(12).unwrap_or_default() }
+        let scripts = scripts_run(r.get(2), r.get(11), r.get::<_, Option<serde_json::Value>>(21).is_some());
+        Self { id: r.get(0), markets: alerts::markets(r), scripts, timeframe: r.get::<_, Option<String>>(12).unwrap_or_default() }
     }
 }
 
 /// Which markets of one owner's active alerts weighed at closes, oldest first,
 /// the server weighs: none unless they are an account; then each alert's
-/// markets it reads while they fit in `QUOTA`, a script's counted
-/// `SCRIPT_WEIGHT` each and only from `SCRIPT_MIN_MS` up. An alert whose
+/// markets it reads while they fit in `QUOTA`, counted `SCRIPT_WEIGHT` each for
+/// every script run on it, and only from `SCRIPT_MIN_MS` up. An alert whose
 /// markets do not all fit is left to the page whole, and a later, smaller one
 /// may fit.
 pub fn served(alerts: &[Asked], account: bool) -> HashMap<i64, Vec<String>> {
@@ -199,12 +213,12 @@ pub fn served(alerts: &[Asked], account: bool) -> HashMap<i64, Vec<String>> {
     }
     let mut used = 0;
     for a in alerts {
-        let shortest = if a.script { SCRIPT_MIN_MS } else { RULE_MIN_MS };
+        let shortest = if a.scripts > 0 { SCRIPT_MIN_MS } else { RULE_MIN_MS };
         if !ChartTimeframe::parse(&a.timeframe).is_some_and(|tf| tf.approx_ms() >= shortest) {
             continue;
         }
         let mine: Vec<String> = a.markets.iter().filter(|m| readable(m)).cloned().collect();
-        let cost = mine.len() * if a.script { SCRIPT_WEIGHT } else { 1 };
+        let cost = mine.len() * (a.scripts * SCRIPT_WEIGHT).max(1);
         if mine.is_empty() || used + cost > QUOTA {
             continue;
         }
@@ -278,7 +292,7 @@ async fn read(pool: &deadpool_postgres::Pool) -> anyhow::Result<Vec<Watched>> {
     let client = pool.get().await?;
     let rows = client
         .query(
-            "SELECT a.id, a.owner, a.market, a.rule, a.timeframe, a.created_at, a.last_bar, a.markets, a.repeat, a.condition, a.script_name, a.source, a.inputs FROM alert a
+            "SELECT a.id, a.owner, a.market, a.rule, a.timeframe, a.created_at, a.last_bar, a.markets, a.repeat, a.condition, a.script_name, a.source, a.inputs, a.scripts FROM alert a
              WHERE a.active AND a.timeframe IS NOT NULL
                AND ((a.condition = 'rule' AND a.rule IS NOT NULL) OR (a.condition = 'script' AND a.source IS NOT NULL))
                AND EXISTS (SELECT 1 FROM account c WHERE c.owner = a.owner)
@@ -298,7 +312,7 @@ async fn read(pool: &deadpool_postgres::Pool) -> anyhow::Result<Vec<Watched>> {
     let mut by_owner: HashMap<String, Vec<Asked>> = HashMap::new();
     for r in &rows {
         let markets: Vec<String> = r.get::<_, Option<Vec<String>>>(7).unwrap_or_else(|| vec![r.get(2)]);
-        by_owner.entry(r.get(1)).or_default().push(Asked { id: r.get(0), markets, script: r.get::<_, String>(9) == "script", timeframe: r.get(4) });
+        by_owner.entry(r.get(1)).or_default().push(Asked { id: r.get(0), markets, scripts: scripts_run(r.get(9), r.get(3), r.get::<_, Option<serde_json::Value>>(13).is_some()), timeframe: r.get(4) });
     }
     let keep: HashMap<i64, Vec<String>> = by_owner.values().flat_map(|list| served(list, true)).collect();
     let mut out = Vec::new();
@@ -307,6 +321,7 @@ async fn read(pool: &deadpool_postgres::Pool) -> anyhow::Result<Vec<Watched>> {
         let Some(markets) = keep.get(&id) else { continue };
         let watchlist = r.get::<_, Option<Vec<String>>>(7).is_some();
         let repeat: bool = r.get(8);
+        let scripts = Arc::new(alerts::kept_scripts(r.get(13)));
         for market in markets {
             let done = fired.get(&(id, market.clone())).copied();
             if watchlist && !repeat && done.is_some() {
@@ -318,6 +333,7 @@ async fn read(pool: &deadpool_postgres::Pool) -> anyhow::Result<Vec<Watched>> {
                 market: market.clone(),
                 watchlist,
                 rule: r.get::<_, Option<String>>(3).unwrap_or_default(),
+                scripts: scripts.clone(),
                 script: r.get::<_, Option<String>>(11).map(|source| Script { name: r.get::<_, Option<String>>(10).unwrap_or_default(), source, inputs: r.get::<_, Option<Vec<f64>>>(12).unwrap_or_default() }),
                 timeframe: r.get(4),
                 created_at: r.get(5),
@@ -431,18 +447,29 @@ fn decimals_of(close: f64) -> u8 {
     }
 }
 
-/// What a script run on `bars` says of its newest bar: the texts of the
-/// alert(…) calls that held there, a line each (`Some` though empty when they
-/// give none), `None` where none held, or why it could not run.
-pub fn run_script(bars: &[Candle], script: &Script) -> Result<Option<String>, String> {
+/// `bars` as a script reads them, handed to `run` with how many decimals a price of theirs is written with.
+fn with_bars<T>(bars: &[Candle], run: impl FnOnce(&tradoor_frost_script::Bars, u8) -> T) -> T {
     let col = |f: fn(&Candle) -> f64| bars.iter().map(f).collect::<Vec<f64>>();
     let (time, open, high, low, close, volume) = (col(|c| c.open_time as f64), col(|c| c.open), col(|c| c.high), col(|c| c.low), col(|c| c.close), col(|c| c.volume));
     let buy = col(|c| c.taker_buy.unwrap_or(-1.0));
     let decimals = decimals_of(close.last().copied().unwrap_or(1.0));
-    let given = tradoor_frost_script::Bars { time: &time, open: &open, high: &high, low: &low, close: &close, volume: &volume, buy: &buy, others: &[] };
-    let out = tradoor_frost_script::run_alerts(&script.source, &script.inputs, &given, decimals, tradoor_frost_script::ALERT_STEPS).map_err(|e| e.to_string())?;
+    run(&tradoor_frost_script::Bars { time: &time, open: &open, high: &high, low: &low, close: &close, volume: &volume, buy: &buy, others: &[] }, decimals)
+}
+
+/// What a script run on `bars` says of its newest bar: the texts of the
+/// alert(…) calls that held there, a line each (`Some` though empty when they
+/// give none), `None` where none held, or why it could not run.
+pub fn run_script(bars: &[Candle], script: &Script) -> Result<Option<String>, String> {
+    let out = with_bars(bars, |given, decimals| tradoor_frost_script::run_alerts(&script.source, &script.inputs, given, decimals, tradoor_frost_script::ALERT_STEPS)).map_err(|e| e.to_string())?;
     let held: Vec<String> = out.alerts.into_iter().filter_map(|a| a.text).collect();
     Ok((!held.is_empty()).then(|| held.iter().map(|t| t.trim()).filter(|t| !t.is_empty()).collect::<Vec<_>>().join("\n")))
+}
+
+/// The lines a script draws over `bars`, as a study's under `id`, the script with its settings; or why it could not run.
+fn script_lines(bars: &[Candle], id: &str, source: &str) -> Result<ComputedStudy, String> {
+    let out = with_bars(bars, |given, decimals| tradoor_frost_script::run_lines(source, &script_settings(id), given, decimals, tradoor_frost_script::ALERT_STEPS)).map_err(|e| e.to_string())?;
+    let lines = tradoor_frost_script::lines_of(&out);
+    Ok(script_study(id, &lines.iter().map(|(values, offset)| (values.as_slice(), *offset)).collect::<Vec<_>>()))
 }
 
 /// Each script run on the newest closed bar of `bars`, the same script with the
@@ -465,14 +492,18 @@ pub fn weigh_scripts(bars: &[Candle], scripts: &[(i64, Script)]) -> Vec<(i64, Re
         .collect()
 }
 
+/// A rule alert as it is weighed: its id, its rule, and the scripts the rule reads lines of.
+pub type RuleAsked = (i64, String, Arc<Vec<alerts::RuleScript>>);
+
 /// Each rule weighed on the newest closed bar of `bars`, the studies they read
-/// worked out once: the ids that fired.
-pub fn weigh(bars: &[Candle], rules: &[(i64, String)]) -> Vec<i64> {
-    // Equal rules, however many readers hold one, are weighed once.
-    let mut texts: Vec<&str> = rules.iter().map(|(_, r)| r.as_str()).collect();
-    texts.sort_unstable();
-    texts.dedup();
-    let parsed: Vec<(&str, Rule)> = texts.into_iter().filter_map(|t| Rule::parse(t).ok().map(|r| (t, r))).collect();
+/// worked out once and each script they read run once: the ids that fired, and
+/// those whose script could not be run, with why.
+pub fn weigh(bars: &[Candle], rules: &[RuleAsked]) -> (Vec<i64>, Vec<(i64, String)>) {
+    // Equal rules, however many readers hold one, are weighed once: on the same scripts, where they read any.
+    let mut distinct: Vec<(&str, &[alerts::RuleScript])> = rules.iter().map(|(_, r, s)| (r.as_str(), s.as_slice())).collect();
+    distinct.sort_unstable();
+    distinct.dedup();
+    let parsed: Vec<_> = distinct.into_iter().filter_map(|key| Rule::parse(key.0).ok().map(|r| (key, r))).collect();
     let mut specs = Vec::new();
     for (_, rule) in &parsed {
         for spec in rule.studies() {
@@ -482,8 +513,33 @@ pub fn weigh(bars: &[Candle], rules: &[(i64, String)]) -> Vec<i64> {
         }
     }
     let studies: Vec<_> = specs.iter().map(|s| compute_study_with(s, bars, &StudyInputs::default())).collect();
-    let held: Vec<&str> = parsed.iter().filter(|(_, rule)| rule.evaluate(bars, &studies).is_ok_and(|f| f.last() == Some(&true))).map(|(t, _)| *t).collect();
-    rules.iter().filter(|(_, r)| held.contains(&r.as_str())).map(|(id, _)| *id).collect()
+    let mut runs: HashMap<(&str, &str), Result<ComputedStudy, String>> = HashMap::new();
+    let mut held = Vec::new();
+    let mut failed = Vec::new();
+    for (key, rule) in &parsed {
+        let ids = rule.scripts();
+        if ids.is_empty() {
+            if rule.evaluate(bars, &studies).is_ok_and(|f| f.last() == Some(&true)) {
+                held.push(*key);
+            }
+            continue;
+        }
+        let read = ids.iter().try_fold(rule.compute(bars, &StudyInputs::default()), |mut all, &id| {
+            let script = key.1.iter().find(|s| s.id == alerts::kind_of(id)).ok_or("its script is not kept with it")?;
+            let run = runs.entry((id, script.source.as_str())).or_insert_with(|| script_lines(bars, id, &script.source));
+            all.push(run.clone().map_err(|e| format!("{}: {e}", script.name))?);
+            Ok::<_, String>(all)
+        });
+        match read.and_then(|all| rule.evaluate(bars, &all).map_err(|e| format!("{}: {}", e.what, e.token))) {
+            Ok(f) if f.last() == Some(&true) => held.push(*key),
+            Ok(_) => {}
+            Err(why) => failed.push((*key, why)),
+        }
+    }
+    // Both kept in the order they were sorted in.
+    let fired = rules.iter().filter(|(_, r, s)| held.binary_search(&(r.as_str(), s.as_slice())).is_ok()).map(|(id, ..)| *id).collect();
+    let stopped = rules.iter().filter_map(|(id, r, s)| failed.binary_search_by(|(k, _)| k.cmp(&(r.as_str(), s.as_slice()))).ok().map(|i| (*id, failed[i].1.clone()))).collect();
+    (fired, stopped)
 }
 
 async fn run(pool: deadpool_postgres::Pool, http: reqwest::Client, catalog: Arc<Catalog>, notify: Option<Arc<Notifier>>) {
@@ -608,12 +664,12 @@ async fn run(pool: deadpool_postgres::Pool, http: reqwest::Client, catalog: Arc<
                     closed.drain(..closed.len() - LOOKBACK);
                 }
                 let due: Vec<&Watched> = alerts.iter().filter(|a| a.market == market && a.timeframe == name && a.created_at < closed_at && a.last_bar.is_none_or(|b| b < last.open_time)).collect();
-                let rules: Vec<(i64, String)> = due.iter().filter(|a| a.script.is_none()).map(|a| (a.id, a.rule.clone())).collect();
+                let rules: Vec<RuleAsked> = due.iter().filter(|a| a.script.is_none()).map(|a| (a.id, a.rule.clone(), a.scripts.clone())).collect();
                 let scripts: Vec<(i64, Script)> = due.iter().filter_map(|a| a.script.clone().map(|s| (a.id, s))).collect();
                 if rules.is_empty() && scripts.is_empty() {
                     continue;
                 }
-                let (fired, ran) = match tokio::task::spawn_blocking(move || (weigh(&closed, &rules), weigh_scripts(&closed, &scripts))).await {
+                let ((fired, stopped), ran) = match tokio::task::spawn_blocking(move || (weigh(&closed, &rules), weigh_scripts(&closed, &scripts))).await {
                     Ok(f) => f,
                     Err(e) => {
                         tracing::warn!(error = %e, "weighing rule alerts");
@@ -621,7 +677,7 @@ async fn run(pool: deadpool_postgres::Pool, http: reqwest::Client, catalog: Arc<
                     }
                 };
                 let mut fired: Vec<(i64, Option<String>)> = fired.into_iter().map(|id| (id, None)).collect();
-                for (id, got) in ran {
+                for (id, got) in ran.into_iter().chain(stopped.into_iter().map(|(id, why)| (id, Err(why)))) {
                     match got {
                         Ok(Some(text)) => fired.push((id, Some(text))),
                         Ok(None) => {}
@@ -642,7 +698,7 @@ async fn run(pool: deadpool_postgres::Pool, http: reqwest::Client, catalog: Arc<
                             tracing::info!(alert = id, market = %market, timeframe = name, "rule alert fired");
                             told.entry(a.owner.clone()).or_default().push(telegram::RuleFired {
                                 market: market.clone(),
-                                title: alerts::told_title(Some(&a.rule), a.script.as_ref().map(|s| s.name.as_str())).unwrap_or_default(),
+                                title: alerts::told_title(Some(&a.rule), &a.scripts, a.script.as_ref().map(|s| s.name.as_str())).unwrap_or_default(),
                                 timeframe: name.to_string(),
                                 close: last.close,
                                 message: telegram::joined(text.as_deref(), row.get::<_, Option<String>>(4).as_deref()),
@@ -682,7 +738,7 @@ mod tests {
     fn an_account_has_its_oldest_markets_read_here_weighed() {
         let one = |m: &str| vec![m.to_string()];
         let many = |n: usize| (0..n).map(|i| format!("binance-perp:C{i}USDT")).collect::<Vec<_>>();
-        let asked = |id: i64, markets: Vec<String>| Asked { id, markets, script: false, timeframe: "1h".into() };
+        let asked = |id: i64, markets: Vec<String>| Asked { id, markets, scripts: 0, timeframe: "1h".into() };
         let mut list: Vec<Asked> = (1..=QUOTA as i64 + 5).map(|i| asked(i, one(if i == 2 { "kraken-spot:BTCUSD" } else { "binance-perp:BTCUSDT" }))).collect();
         let got = served(&list, true);
         assert_eq!(got.len(), QUOTA);
@@ -703,13 +759,18 @@ mod tests {
         assert!(got.contains_key(&6), "one more does");
 
         // A script counts twice, and only from 5m up.
-        let script = |id: i64, n: usize, tf: &str| Asked { id, markets: many(n), script: true, timeframe: tf.into() };
+        let script = |id: i64, n: usize, tf: &str| Asked { id, markets: many(n), scripts: 1, timeframe: tf.into() };
         let got = served(&[script(1, 3, "5m"), script(2, QUOTA / SCRIPT_WEIGHT, "15m"), script(3, 1, "4h"), asked(4, one("binance-perp:BTCUSDT"))], true);
         assert!(!got.contains_key(&1), "a 5m script runs in the page");
         assert_eq!(got[&2].len(), QUOTA / SCRIPT_WEIGHT);
         assert!(!got.contains_key(&3) && !got.contains_key(&4), "the quota is spent");
         let got = served(&[asked(1, one("binance-spot:BTCUSDT")), Asked { timeframe: "5m".into(), ..asked(2, one("binance-spot:BTCUSDT")) }], true);
         assert!(got.contains_key(&1) && !got.contains_key(&2), "under 15m is the page's alone");
+        // A rule reading the lines of two scripts has both run at each close.
+        let two = |id: i64, n: usize| Asked { scripts: 2, ..script(id, n, "15m") };
+        assert_eq!(served(&[two(1, QUOTA / SCRIPT_WEIGHT / 2)], true)[&1].len(), QUOTA / SCRIPT_WEIGHT / 2);
+        assert!(served(&[two(1, QUOTA / SCRIPT_WEIGHT / 2 + 1)], true).is_empty());
+        assert_eq!([scripts_run("script", None, false), scripts_run("rule", Some("close less 1"), false), scripts_run("rule", Some("fx-a:1/p0 less fx-a:2/p0 & fx-a:1/p1 less 3"), true)], [1, 0, 2]);
         assert!(readable("bybit-spot:ETHUSDT") && readable("binance-spot:ETHUSDT") && !readable("kraken-perp:BTCUSD"));
     }
 
@@ -763,8 +824,27 @@ mod tests {
     fn each_rule_is_weighed_on_the_newest_closed_bar() {
         let closes = [10.0, 12.0, 9.0, 8.0, 11.0];
         let bars: Vec<Candle> = closes.iter().enumerate().map(|(i, &c)| Candle { open_time: i as i64, open: c, high: c, low: c, close: c, volume: 1.0, quote_volume: None, taker_buy: None }).collect();
-        let rules = vec![(1, "close crossing_up 10".to_string()), (2, "close less 9".to_string()), (3, "nonsense".to_string()), (4, "close greater 10.5 & rsi:2/rsi greater 0".to_string())];
-        assert_eq!(weigh(&bars, &rules), [1, 4]);
+        let plain = |id: i64, rule: &str| (id, rule.to_string(), Arc::default());
+        let rules = [plain(1, "close crossing_up 10"), plain(2, "close less 9"), plain(3, "nonsense"), plain(4, "close greater 10.5 & rsi:2/rsi greater 0")];
+        assert_eq!(weigh(&bars, &rules), (vec![1, 4], vec![]));
+
+        // A script's line beside them, each reader's rule on the text their own alert keeps.
+        let script = |source: &str| alerts::RuleScript { id: "fx-a".into(), name: "Mine".into(), source: source.into(), lines: vec![] };
+        let on = |id: i64, rule: &str, source: &str| (id, rule.to_string(), Arc::new(vec![script(source)]));
+        let half = "input k = 2\nplot(close * k, \"Twice\")\nhline(20, \"Line\")";
+        let rules = [
+            plain(1, "close crossing_up 10"),
+            on(2, "fx-a:2/p0 crossing_up fx-a:2/p1 & close greater 10", half),
+            on(3, "fx-a:1/p0 crossing_up fx-a:1/p1", half),
+            on(4, "fx-a:2/p0 crossing_up fx-a:2/p1 & close greater 10", "plot(close, \"Once\")\nhline(20, \"Line\")\ninput k = 2"),
+            on(5, "fx-a:2/p5 less 1", half),
+            on(6, "fx-a:2/p0 less 1", "plot(close(\"okx-spot\"), \"Other\")"),
+            plain(7, "fx-a:2/p0 less 1"),
+        ];
+        let (fired, stopped) = weigh(&bars, &rules);
+        assert_eq!(fired, [1, 2]);
+        assert_eq!(stopped.iter().map(|(id, _)| *id).collect::<Vec<_>>(), [5, 6, 7]);
+        assert!(stopped[0].1.contains("no such line") && stopped[1].1.contains("its own market") && stopped[2].1.contains("not kept"), "{stopped:?}");
     }
 
     #[test]
@@ -806,13 +886,13 @@ mod tests {
             println!("{what}: {:.3} ms", t.elapsed().as_secs_f64() * 1000.0 / f64::from(n));
         };
         let usual = ["rsi:14/rsi crossing_down 30", "stochrsi/k crossing_up stochrsi/d", "ema:9/ema crossing_up ema:21/ema", "sma:50/sma crossing_up sma:200/sma", "close crossing_up vwap/vwap", "macd:12:26:9/macd crossing_up macd:12:26:9/signal", "close crossing_up bb:20:2/upper", "volume greater 2x20", "rsi:14/rsi bull_div 5:5:60", "close moving_up:12 5"];
-        let one = vec![(1, usual[0].to_string())];
+        let one: Vec<RuleAsked> = vec![(1, usual[0].to_string(), Arc::default())];
         time("1 rule", 200, &mut || drop(weigh(&bars, &one)));
-        let ten_same: Vec<(i64, String)> = (0..10).map(|i| (i, usual[1].to_string())).collect();
+        let ten_same: Vec<RuleAsked> = (0..10).map(|i| (i, usual[1].to_string(), Arc::default())).collect();
         time("10 users, the same rule", 200, &mut || drop(weigh(&bars, &ten_same)));
-        let mix: Vec<(i64, String)> = usual.iter().enumerate().map(|(i, r)| (i as i64, r.to_string())).collect();
+        let mix: Vec<RuleAsked> = usual.iter().enumerate().map(|(i, r)| (i as i64, r.to_string(), Arc::default())).collect();
         time("10 different usual rules", 200, &mut || drop(weigh(&bars, &mix)));
-        let many: Vec<(i64, String)> = (0..500).map(|i| (i, format!("ema:{}/ema crossing_up ema:{}/ema & rsi:{}/rsi less 40", 5 + i % 100, 110 + i % 90, 5 + i % 40))).collect();
+        let many: Vec<RuleAsked> = (0..500).map(|i| (i, format!("ema:{}/ema crossing_up ema:{}/ema & rsi:{}/rsi less 40", 5 + i % 100, 110 + i % 90, 5 + i % 40), Arc::default())).collect();
         time("500 rules, each its own lengths", 5, &mut || drop(weigh(&bars, &many)));
         let script = |src: &str| vec![(1, Script { name: "s".into(), source: src.into(), inputs: vec![] })];
         let usual_script = script("fast = ema(close, 9)\nslow = ema(close, 21)\nr = rsi(close, 14)\nplot(fast, \"Fast\")\nalert(crossover(fast, slow) and r < 60, \"Up \" + str(close))");
@@ -856,7 +936,7 @@ mod tests {
         let alerts: Vec<Watched> = (0..45_000)
             .map(|i| {
                 let lengths = if next() < 0.3 { format!("ema:{}/ema crossing_up ema:21/ema", [5, 8, 10, 12, 13, 20][i % 6]) } else { usual[i % usual.len()].to_string() };
-                Watched { id: i as i64, owner: format!("loadtest-{:05}", i / 9), market: format!("binance-perp:C{}USDT", i % MAX_SERIES), watchlist: false, rule: lengths, script: None, timeframe: "1m".into(), created_at: 0, last_bar: None }
+                Watched { id: i as i64, owner: format!("loadtest-{:05}", i / 9), market: format!("binance-perp:C{}USDT", i % MAX_SERIES), watchlist: false, rule: lengths, scripts: Arc::default(), script: None, timeframe: "1m".into(), created_at: 0, last_bar: None }
             })
             .collect();
         let held_alerts = rss() - before;
@@ -866,9 +946,9 @@ mod tests {
         let mut peak = 0.0_f64;
         for (k, bars) in series.iter().enumerate() {
             let market = format!("binance-perp:C{k}USDT");
-            let rules: Vec<(i64, String)> = alerts.iter().filter(|a| a.market == market).map(|a| (a.id, a.rule.clone())).collect();
+            let rules: Vec<RuleAsked> = alerts.iter().filter(|a| a.market == market).map(|a| (a.id, a.rule.clone(), a.scripts.clone())).collect();
             let scripts: Vec<(i64, Script)> = (0..if k < 250 { 2 } else { 0 }).map(|j| (j, script.clone())).collect();
-            fired += weigh(bars, &rules).len();
+            fired += weigh(bars, &rules).0.len();
             fired += weigh_scripts(bars, &scripts).iter().filter(|(_, r)| matches!(r, Ok(Some(_)))).count();
             peak = peak.max(rss());
         }
