@@ -296,9 +296,9 @@ function Ticket(props: { panel: TradePanelState; account: AccountRef; market: st
   const pickScaler = () => (setAlgo(null), setBasket(false), setScaler(true), writePref(algoKey, JSON.stringify('scaler')));
   const info = () => (coin() ? known()?.get(coin()!) : undefined);
   const fixPx = (p: number) => inFull(Number(p.toFixed(info()?.pxDecimals ?? 4)));
-  /** An order book of this coin's gives it prices as a chart does. */
-  const fits = (market: string) => !!coin() && pricesOf(market, coin()!, known());
-  /** A price clicked on the chart or an order book, to the decimals the coin takes. */
+  /** An order book or a DOM of this coin's gives it prices as a chart does; testnet's book, a testnet account alone. */
+  const fits = (market: string, testnet = false) => !!coin() && (!testnet || a().network === 'testnet') && pricesOf(market, coin()!, known());
+  /** A price clicked on the chart, an order book or a DOM, to the decimals the coin takes. */
   const picked = (set: (v: string) => void) => pickPrice((p) => set(fixPx(p)), fits);
   const dec = () => info()?.szDecimals ?? 4;
   /** Spot's ticks are finer than the six digits prices show in, and its best bid and ask read as one: to the tick here. */
@@ -496,7 +496,7 @@ function Ticket(props: { panel: TradePanelState; account: AccountRef; market: st
   });
   onCleanup(() => setDraft(`ticket:${props.panel.id}`, null));
 
-  // On the Limit and Stop tabs a click on a chart or an order book sets the price (a drag still pans): no field to
+  // On the Limit and Stop tabs a click on a chart, an order book or a DOM sets the price (a drag still pans): no field to
   // focus first. A TP or SL field focused takes the next click instead, then this comes back.
   const chartPick = { set: (p: number) => (kind() === 'stop' ? setTrigger : setLimitPx)(fixPx(p)), clear: () => {
       const [value, set] = kind() === 'stop' ? [trigger(), setTrigger] : [limitPx(), setLimitPx];

@@ -26,11 +26,11 @@ const feeOf = (a: AccountRef, maker = false) => VENUE_INFO[a.venue].fee[maker ? 
 /** A number typed, or 0. */
 const n = (s: string) => (Number.isFinite(Number(s)) ? Number(s) : 0);
 
-/** What a price field here takes from a click on a chart or an order book: a price on the coin's own steps. */
+/** What a price field here takes from a click on a chart, an order book or a DOM: a price on the coin's own steps. */
 const clicks = (a: AccountRef, coin: string) => {
   const known = () => trade.markets()[placeOf(a)];
   const fix = (v: number) => inFull(Number(known()?.get(coin) ? v.toFixed(known()!.get(coin)!.pxDecimals) : v.toPrecision(6)));
-  return { fix, pick: (set: (v: string) => void) => pickPrice((v) => set(fix(v)), (market) => pricesOf(market, coin, known())) };
+  return { fix, pick: (set: (v: string) => void) => pickPrice((v) => set(fix(v)), (market, testnet) => (!testnet || a.network === 'testnet') && pricesOf(market, coin, known())) };
 };
 
 /** Where a panel opens: beside the cell or button that opened it. */

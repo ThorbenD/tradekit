@@ -77,11 +77,12 @@ export interface ChartController {
  * another field takes it), a click on a chart fills it with the price there
  * instead of panning. `pickPrice` wires a field to it. A sticky one (the
  * Scaler's chart clicks) stays until it is turned off or Esc is pressed.
- * An order book gives its prices too, of a market the field says it is for
- * (`fits`): another coin's are never a price for this one. `at`: the field,
- * marked while it waits (`data-pick="on"`): the click takes the cursor out of it.
+ * An order book and the DOM give their prices too, of a market the field says
+ * it is for (`fits`): another coin's are never a price for this one, nor
+ * testnet's for a mainnet account. `at`: the field, marked while it waits
+ * (`data-pick="on"`): the click takes the cursor out of it.
  */
-export const [pricePick, setPricePick] = createSignal<{ set(price: number): void; fits?(market: string): boolean; at?: HTMLElement; sticky?: boolean; ladder?: boolean; hover?(price: number | null): void; clear?(): boolean } | null>(null);
+export const [pricePick, setPricePick] = createSignal<{ set(price: number): void; fits?(market: string, testnet?: boolean): boolean; at?: HTMLElement; sticky?: boolean; ladder?: boolean; hover?(price: number | null): void; clear?(): boolean } | null>(null);
 
 /** The press on a chart lays out a ladder (the Scale tab's drag), or drags a preview's line, which the page moves
  *  and not the engine: the order system's lines keep going to the chart under it, so what is drawn follows the
@@ -89,7 +90,7 @@ export const [pricePick, setPricePick] = createSignal<{ set(price: number): void
 export const ladderPress = { on: false };
 
 /** Props for an <input> whose price a chart click can fill: `{...pickPrice(setX)}`. */
-export const pickPrice = (set: (price: number) => void, fits?: (market: string) => boolean) => ({
+export const pickPrice = (set: (price: number) => void, fits?: (market: string, testnet?: boolean) => boolean) => ({
   'data-pick': '',
   onFocus: (e: FocusEvent) => setPricePick({ set, fits, at: e.currentTarget as HTMLElement }),
 });
