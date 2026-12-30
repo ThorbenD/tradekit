@@ -218,9 +218,13 @@ div.jy-chart { display: flex; align-items: center; justify-content: center; widt
 /* Where the two do not fit side by side, the setup's sketch stands for its name, so that what is missing is told. */
 .jy-line:not(.phone) > .said { container-type: inline-size; }
 @container (max-width: 210px) { .jy-setup:has(~ .jy-fill) > b { display: none; } }
+/* Were there no room for even that, `Fill in` is the one that stays. */
+.jy-line > .said::before { order: -2; }
+.jy-line .jy-fill > b { order: -1; }
+@container (min-width: 124px) { .jy-line .jy-fill > b { order: 0; } }
 .jy-line:hover .jy-fill > b { color: var(--primary); text-decoration-color: currentcolor; }
 /* Less wide, how long it was held is left to the card, so that what is missing is still told. */
-@media (min-width: 1221px) and (max-width: 1430px) {
+@media (min-width: 1321px) and (max-width: 1430px) {
   .jy-line { grid-template-columns: 42px minmax(168px, 1.2fr) 178px minmax(60px, 2fr) 92px 92px 92px; }
   .jy-line > .for { display: none; }
 }
@@ -230,11 +234,11 @@ div.jy-chart { display: flex; align-items: center; justify-content: center; widt
   .jy-feed { padding-inline: 24px; }
   .jy-card { gap: 20px; padding-right: 18px; }
 }
-@media (max-width: 1220px) {
+@media (max-width: 1320px) {
   .jy-line { grid-template-columns: 42px minmax(168px, 1.2fr) 178px minmax(60px, 2fr) 92px 92px; }
   .jy-line > :is(.for, .share) { display: none; }
 }
-@media (max-width: 1120px) {
+@media (max-width: 1170px) {
   .jy-line { grid-template-columns: 42px minmax(168px, 1.2fr) minmax(60px, 1fr) 92px; }
   .jy-line > :is(.prices, .fees) { display: none; }
 }
@@ -245,6 +249,7 @@ div.jy-chart { display: flex; align-items: center; justify-content: center; widt
   .jk.small .jk-turn { margin-inline: -6px auto; }
   .jy-card > .jy-about { grid-column: 1 / -1; grid-row: 2; padding: 0 6px 4px; }
 }
+@media (max-width: 820px) { .jy-line { gap: 10px; padding: 0 12px; } }
 
 /* ---------------------------------------------------------------- what opens under one */
 .jp { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); gap: 36px; padding: 16px 22px 24px 12px; }
