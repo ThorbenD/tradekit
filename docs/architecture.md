@@ -427,7 +427,10 @@ are none the market had then (`tradedOn` in `trace.ts`), only its steps are
 drawn, dotted between them. Only the cards near the screen exist. A closed
 trade asks for what is still missing: its setup, then how it was traded (by the
 plan, or which slip), then a note; the first two make it done, and the button at
-the left counts those that are not and goes through them. Pressed, a trade opens
+the left counts those that are not and goes through them. That count is one number for all
+of the journal (`left` in `Journal.tsx`), a filter or a period never changes it.
+On a phone a day is a leaf of the calendar over its trades (`DayHead`), kept in
+sight while they are read, and a card's figures have their names over them. Pressed, a trade opens
 where it stands to the rest (`TradeMore.tsx`), each answer a tap or typed and
 saved by itself (`FillIn.tsx`; what could not be sent is kept and sent again,
 `words.ts`). An open trade kept by hand has a line for what came next: some of it

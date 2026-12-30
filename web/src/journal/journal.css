@@ -11,7 +11,7 @@
 .jx-go, .jx-btn, .jc, .js-pick button, .jh-tag, .jh-badge, .jh-test, .sb-more, .sb-splits button, .jx-link, .jy-box, .tf-another { display: inline-flex; align-items: center; justify-content: center; white-space: nowrap; }
 /* Every label sits on its capitals, in the exact middle of its box. */
 .jx-go > span, .jx-btn > span, .jc > span, .js-pick button > span, .jh-badge > span, .jh-tag > span, .jh-test > span, .jf-said > span, .sb-more > span, .sb-splits button > span, .jx-link > span, .jy-box > span, .tf-another > span, .journal:not(.training) h3, .tf h2, .tf h3, .jr-weeks button > .grow, .journal:not(.training) > .jr-head > .tab-strip > button > span, .journal:not(.training) > .jr-head > .jr-title, .jp-fold summary > span, .jt-sum dt, .jt-sum dd,
-.jy-share > header h2 > span, .jy-share > .picks > div > span:not(.also), .jy-picking > .all > span, .jy-picking > .count, .jy-net > *, .jy-figures :is(dt, dd), .jy-day > h2 > *, .jy-which > button > span, .jy-name > :not(.jy-box, .jh-test), .jy-facts > span, .jy-setup > b, .jy-how, .jy-made > :is(b, small), .jy-ask > p > b, .jy-steps > span > span, .jy-line > :is(.at, .prices, .for, .fees), .jy-line > .share:not(:has(.jy-box)), .jy-line > .made:not(:has(.jh-badge)), .jy-line > .who > :not(.jy-box, .jh-test), .jy-fill > *,
+.jy-share > header h2 > span, .jy-share > .picks > div > span:not(.also), .jy-picking > .all > span, .jy-picking > .count, .jy-net > *, .jy-figures :is(dt, dd), .jy-day > h2 > *, .leaf > * > *, .jy-where, .jy-nums :is(dt, dd), .jy-which > button > span, .jy-name > :not(.jy-box, .jh-test), .jy-facts > span, .jy-setup > b, .jy-how, .jy-made > :is(b, small), .jy-ask > p > b, .jy-steps > span > span, .jy-line > :is(.at, .prices, .for, .fees), .jy-line > .share:not(:has(.jy-box)), .jy-line > .made:not(:has(.jh-badge)), .jy-line > .who > :not(.jy-box, .jh-test), .jy-fill > *,
 .jk-made, .jk-wd > span, .jk-week > span, .jk-fig, .jk-date, .jx-made > *, .jx-figures > div > *, .jx-sides > div > *, .jx-group > :is(.name, .of, .made), .jx-eq-y span, .jx-eq-x span,
 .sb-n, .sb-rest > span, .sb-row .sb-hint, .tf-where > b, .tf-market > b, .tf-step .way > span, .tf-step.names > span, .tf-step .tail > span, .tf-box > .name > span, .tf-box > small, .tf-sum > :is(p, b), .tf-sum :is(dt, dd), .tf-draw .plot > span, .tf-brief > :is(b, small), .tf-average { text-box: trim-both cap alphabetic; }
 /* The one thing to do, in the text's own colour as the terminal's main buttons are: the accent marks what is picked. */
@@ -162,7 +162,7 @@ textarea.jr-in { resize: vertical; line-height: 1.5; }
   .jy-select > .jy-box-tick, .jy-picking > .done > svg { display: inline-flex; }
   .jy-select > .jy-box-tick { border-color: currentcolor; background: none; color: inherit; }
   .jy-select > span, .jy-picking > .done > span { display: none; }
-  .jy-bar > .jx-btn.jy-select, .jy-picking > .jx-btn.done { order: 4; min-width: 40px; padding: 0; }
+  .jy-bar > .jx-btn.jy-select, .jy-picking > .jx-btn.done { order: 4; min-width: 38px; padding: 0; }
   .jy-picking { margin: 14px 0 0; }
   .jy-feed.picking .jy-name > small { display: none; }
 }
@@ -616,33 +616,57 @@ div.jy-chart { display: flex; align-items: center; justify-content: center; widt
   .jy-figures > :nth-child(n + 4) { display: none; }
   .jx-go.jy-todo { position: static; box-shadow: none; min-height: 46px; margin: 4px 0 0; font-size: .875rem; }
   .jy-feed { padding: 14px 0 24px; }
-  .jy-bar { gap: 10px 12px; padding: 0 16px; }
+  .jy-bar { gap: 10px 6px; padding: 0 16px; }
+  .jy-bar > .looks button { padding: 0 9px; }
   .jy-bar > .jy-which { flex: 1; min-width: 0; }
   .jy-menu { width: calc(100cqw - 32px); }
   /* A glass before the switch; pressed, or with words in it, a line of its own. */
-  .jt-search { width: 40px; margin: 0; padding: 0 13px; background: none; }
+  .jt-search { width: 38px; margin: 0; padding: 0 12px; background: none; }
   .jt-search svg { flex: none; }
   .jt-search:focus-within, .jt-search:not(:has(input:placeholder-shown)) { order: 4; width: 100%; background: var(--surface-2); }
   .jy-bar > .jx-btn { order: 5; }
-  .jy-day > h2 { padding: 26px 16px 18px; }
+  /* A day is a leaf of the calendar, there as long as its trades are being read. */
+  .jy-day > h2.leaf { position: sticky; top: 0; z-index: 3; justify-content: flex-start; align-items: center; gap: 12px; min-height: 56px; margin: 18px 0 2px; padding: 0 16px; background: var(--surface-3); font-size: 1rem; }
+  .jy-day > .leaf > .n { min-width: 2ch; font-size: 1.75rem; line-height: 1; letter-spacing: -0.02em; }
+  .leaf > :is(.d, .s) { display: grid; gap: 10px; min-width: 0; }
+  .leaf > .d > * { overflow-x: clip; text-overflow: ellipsis; white-space: nowrap; }
+  .leaf > .s { flex: none; justify-items: end; margin-left: auto; }
+  .leaf > .s > b { font-weight: 400; }
+  .leaf small { color: var(--muted); font-size: .8125rem; }
+  /* Over thin lines it is a line itself. */
+  .jy-day > h2.leaf.thin { min-height: 44px; margin-top: 12px; }
+  .jy-day > .leaf.thin > .n { font-size: 1.375rem; }
+  .leaf.thin > :is(.d, .s) { display: flex; align-items: center; }
+  .leaf.thin > .d > span { flex: none; }
+  .leaf.thin > .d > small { min-width: 0; }
+  .jy-feed.picking .leaf { top: 54px; }
+  .jy-slot { scroll-margin-top: 62px; }
   .jy-card { grid-template-columns: minmax(0, 1fr) auto; gap: 16px; padding: 16px; }
   .jy-card > .jy-about { display: contents; }
-  .jy-chart { grid-column: 1 / -1; grid-row: 2; }
+  .jy-chart { grid-column: 1 / -1; grid-row: 3; }
   .jy-card > .jy-about > .jy-name { grid-column: 1; grid-row: 1; gap: 10px; }
-  .jy-made { grid-column: 2; grid-row: 1; gap: 10px; }
-  .jy-made > b { font-size: 1.25rem; }
+  .jy-made { grid-column: 2; grid-row: 1 / 3; align-content: center; gap: 12px; }
+  .jy-made > b { font-size: 1.375rem; }
+  .jy-made > small { font-size: .8125rem; }
   .jy-card > .jy-about > :not(.jy-name) { grid-column: 1 / -1; }
-  .jy-facts { flex-wrap: wrap; justify-content: space-between; gap: 13px 12px; }
+  .jy-card > .jy-about > .jy-where { grid-column: 1; grid-row: 2; margin: -4px 0 0; overflow-x: clip; color: var(--muted); font-size: .8125rem; text-overflow: ellipsis; white-space: nowrap; }
+  .jy-nums { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 16px 12px; margin: 2px 0; }
+  .jy-nums > div { display: grid; gap: 10px; }
+  .jy-nums dt { color: var(--muted); font-size: .75rem; }
+  .jy-nums dd { margin: 0; color: var(--text); font-size: .875rem; white-space: nowrap; }
   .jy-ask { gap: 14px; }
   .jy-ask > p { flex-wrap: wrap; gap: 12px 14px; }
   .jy-chips { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   .jy-chips .jc { min-height: 56px; }
-  .jy-said { flex-wrap: wrap; gap: 10px 14px; }
+  .jy-said { flex-wrap: wrap; gap: 4px 14px; font-size: .875rem; }
+  .jy-said > .jy-note { flex: 1 1 100%; margin-top: 4px; color: var(--muted); line-height: 1.5; white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
   .jy-line.phone { grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: 20px 20px; gap: 7px 12px; height: 74px; padding: 0 16px; align-content: center; }
-  .jy-line.phone > .at { overflow-x: clip; }
-  .jy-line.phone > .made { font-size: 1rem; }
+  .jy-line.phone > .at { overflow-x: clip; text-overflow: ellipsis; }
+  .jy-line.phone > .who > b { font-size: .9375rem; }
+  .jy-line.phone > .made { font-size: 1.0625rem; }
   .jy-line.phone > .said { flex-wrap: nowrap; justify-content: flex-end; justify-self: end; height: 20px; }
   .jy-line.phone > .said::before { height: 20px; }
+  .jy-line.phone .jy-fill > b { text-underline-offset: 4px; }
   .jy-slot.thin:has(+ .thin) { margin-bottom: 2px; }
   .jp { gap: 30px; padding: 8px 16px 24px; }
   .jf-chips.setups { grid-template-columns: repeat(4, minmax(0, 1fr)); }
@@ -746,7 +770,8 @@ div.jy-chart { display: flex; align-items: center; justify-content: center; widt
   /* The plus alone: the pages' names need the width. */
   .jr-head .jr-add { width: 44px; padding: 0; }
   .jr-add .short { display: none; }
-  .jy-name > small { display: none; }
+  .jy-bar > .looks button { padding: 0 6px; font-size: .75rem; }
+  .jy-which > button { gap: 6px; }
   .tf .ways { flex-basis: 132px; }
 }
 :root:is(:lang(es), :lang(fr), :lang(ja), :lang(ms), :lang(tr), :lang(vi), :lang(ru)) .journal:not(.training) > .jr-head > .tab-strip { gap: 14px; }

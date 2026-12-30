@@ -9,7 +9,7 @@
  * (`Dashboard.tsx`) and the weekly review (`Review.tsx`) are a tab away. It is kept for an account: until the browser signs in with Telegram,
  * it shows how, and nothing is written down.
  */
-import { batch, createEffect, createSignal, lazy, Match, on, onCleanup, onMount, Show, Switch, untrack } from 'solid-js';
+import { batch, createEffect, createMemo, createSignal, lazy, Match, on, onCleanup, onMount, Show, Switch, untrack } from 'solid-js';
 import { isTypingTarget, setDrawingsChanged, setJournalOpen, setShownPattern, setShownTrades } from '../app/ui';
 import { AccountCard } from '../components/Account';
 import { Tabs } from '../components/controls';
@@ -24,7 +24,7 @@ import { Dashboard } from './Dashboard';
 import { Diary, type View } from './Diary';
 import { setupsOf } from './FillIn';
 import { measureLift } from './lift';
-import { isLive, journalApi, type Focus, type Period, type Trade } from './model';
+import { isLive, journalApi, toFill, type Focus, type Period, type Trade } from './model';
 import { frameFor, marketOf as marketOfTrades, summaryOf, tradePicture } from './picture';
 import { Review } from './Review';
 import { TradeForm } from './TradeForm';
@@ -101,6 +101,8 @@ export function Journal() {
     });
     body?.scrollTo({ top: 0 });
   };
+  /** How many are still to fill in, one number wherever it is said: every button that says it opens all of them. */
+  const left = createMemo(() => trades().filter(toFill).length);
   /** The trades still to fill in, and no others. */
   const openFill = () => {
     batch(() => {
@@ -247,6 +249,7 @@ export function Journal() {
               <Match when={tab() === 'diary' && trades().length > 0}>
                 <Diary
                   trades={trades()}
+                  left={left()}
                   price={price}
                   period={period()}
                   onPeriod={setPeriod}
@@ -282,10 +285,10 @@ export function Journal() {
                 />
               </Match>
               <Match when={tab() === 'dashboard' && trades().length > 0}>
-                <Dashboard trades={trades()} period={period()} onPeriod={setPeriod} onFocus={openFocus} onFill={openFill} onShare={(trades, title) => setShare({ trades, title })} />
+                <Dashboard trades={trades()} left={left()} period={period()} onPeriod={setPeriod} onFocus={openFocus} onFill={openFill} onShare={(trades, title) => setShare({ trades, title })} />
               </Match>
               <Match when={tab() === 'review'}>
-                <Review trades={trades()} onFill={openFill} />
+                <Review trades={trades()} left={left()} onFill={openFill} />
               </Match>
             </Switch>
           </Show>

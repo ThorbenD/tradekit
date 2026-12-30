@@ -17,11 +17,15 @@ const FORMS = {
   full: { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' },
   /** `December 2026` */
   month: { month: 'long', year: 'numeric' },
+  /** `Monday` */
+  weekday: { weekday: 'long' },
+  /** `December` */
+  alone: { month: 'long' },
 } as const;
 const made = new Map<string, Intl.DateTimeFormat>();
 
-/** A date as the page's language writes it: its order, its months. */
-export function dateText(form: keyof typeof FORMS, day: Date): string {
+/** A date as the page's language writes it: its order, its months. After other words (`led` false) it has no capital the language does not give it. */
+export function dateText(form: keyof typeof FORMS, day: Date, led = true): string {
   // Read, so that what shows a date changes with the language; the page's `lang` is set before its words are.
   tl('Today');
   const lang = document.documentElement.lang || 'en';
@@ -35,6 +39,6 @@ export function dateText(form: keyof typeof FORMS, day: Date): string {
   // `28/12` for `28 thg 12`, as a short date is written there.
   if (form === 'short' && lang.startsWith('vi')) text = text.replace(' thg ', '/');
   // `Segunda, 28 de dezembro`, as it is said: the day's full name takes a phone's whole line.
-  if (form === 'day' && lang.startsWith('pt')) text = text.replace('-feira', '');
-  return text[0]!.toLocaleUpperCase(lang) + text.slice(1);
+  if ((form === 'day' || form === 'weekday') && lang.startsWith('pt')) text = text.replace('-feira', '');
+  return led ? text[0]!.toLocaleUpperCase(lang) + text.slice(1) : text;
 }

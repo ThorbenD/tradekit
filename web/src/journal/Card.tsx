@@ -101,6 +101,7 @@ const hours = (t: Trade, now: number): string => {
   const at = isLive(t) ? moment(t.openedAt ?? t.startAt) : clock(when(t));
   return ms === null ? at : t.status === 'open' ? tlf('{0}, held {1} so far', at, held(ms)) : tlf('{0}, held {1}', at, held(ms));
 };
+const feesText = (t: Trade): string => `${t.fees < 0 ? '−' : ''}$${Math.abs(t.fees).toFixed(2)}`;
 /** What it made, or of one still open what the parts already out did. */
 const resultOf = (t: Trade): number | null => pnl(t) ?? (t.status === 'open' && book(t).sold > 0 ? book(t).realized - t.fees : null);
 const Testnet = (props: { trade: Trade }) => (
@@ -124,6 +125,16 @@ export function Card(props: Shown & { setups: Setups; width: number; phone: bool
   let asked = 0;
   createEffect(on(asks, () => (asked = Date.now()), { defer: true }));
   const answer = (words: Words) => Date.now() - asked > STRAY_MS && props.onSay(words);
+  /** On a phone each figure has its name over it. */
+  const named = (): [string, string][] => {
+    const ms = heldFor(t(), props.now);
+    return [
+      ['Entry', p(entryOf(t()))],
+      isLive(t()) ? ['Size', `${sizeText(sizeOf(t()), 4)} ${coinOf(t().market)}`] : ['Exit', p(t().exit)],
+      ...(ms === null ? [] : [['Held', held(ms)] as [string, string]]),
+      ...(t().fees === 0 ? [] : [['Fees', feesText(t())] as [string, string]]),
+    ];
+  };
   /** The setups used most, one's own among them. */
   const few = () => [...props.setups.own.slice(0, 1), ...props.setups.known].slice(0, props.phone ? 3 : FEW);
   const press = (e: MouseEvent) => {
@@ -139,22 +150,42 @@ export function Card(props: Shown & { setups: Setups; width: number; phone: bool
           <Box kind={t().side} />
           <b>{symbolOf(t().market)}</b>
           <span class="num">{lev(t().leverage)}</span>
-          <small>{venueLabel(t().market)}</small>
+          <Show when={!props.phone}>
+            <small>{venueLabel(t().market)}</small>
+          </Show>
           <Testnet trade={t()} />
         </button>
-        <p class="jy-facts num">
-          <span>{isLive(t()) ? <>{p(entryOf(t()))}</> : tlf('{0} to {1}', p(entryOf(t())), p(t().exit))}</span>
-          <span>{hours(t(), props.now)}</span>
-          <Show when={props.phone && made() !== null && onMargin(t(), made())}>{(v) => <span>{tlf('{0} on margin', v())}</span>}</Show>
-          <Show when={isLive(t())}>
-            <span>
-              {sizeText(sizeOf(t()), 4)} {coinOf(t().market)}
-            </span>
-          </Show>
-          <Show when={t().fees !== 0}>
-            <span>{tlf('Fees {0}', `${t().fees < 0 ? '−' : ''}$${Math.abs(t().fees).toFixed(2)}`)}</span>
-          </Show>
-        </p>
+        <Show
+          when={!props.phone}
+          fallback={
+            <>
+              <p class="jy-where num">{[isLive(t()) ? moment(t().openedAt ?? t().startAt) : clock(when(t())), venueLabel(t().market)].join(tl(', '))}</p>
+              <dl class="jy-nums num">
+                <For each={named()}>
+                  {([name, value]) => (
+                    <div>
+                      <dt>{say(name)}</dt>
+                      <dd>{value}</dd>
+                    </div>
+                  )}
+                </For>
+              </dl>
+            </>
+          }
+        >
+          <p class="jy-facts num">
+            <span>{isLive(t()) ? <>{p(entryOf(t()))}</> : tlf('{0} to {1}', p(entryOf(t())), p(t().exit))}</span>
+            <span>{hours(t(), props.now)}</span>
+            <Show when={isLive(t())}>
+              <span>
+                {sizeText(sizeOf(t()), 4)} {coinOf(t().market)}
+              </span>
+            </Show>
+            <Show when={t().fees !== 0}>
+              <span>{tlf('Fees {0}', feesText(t()))}</span>
+            </Show>
+          </p>
+        </Show>
         <Show when={!props.open}>
           <Show when={asks()} fallback={<Show when={isClosed(t()) || t().strategy || t().tags.length > 0 || t().notes}><p class="jy-said"><SaidOf trade={t()} note={props.onNote} /></p></Show>}>
             {(a) => (
@@ -180,7 +211,7 @@ export function Card(props: Shown & { setups: Setups; width: number; phone: bool
         <Show when={made() !== null} fallback={<Badge trade={t()} />}>
           <b class="num">{sumText(made()!)}</b>
           <Show when={isClosed(t())} fallback={<small>{tl('so far')}</small>}>
-            <Show when={outcome(t()) === 'even'} fallback={<Show when={!props.phone && onMargin(t(), made())}>{(v) => <small class="num">{v()}</small>}</Show>}>
+            <Show when={outcome(t()) === 'even'} fallback={<Show when={onMargin(t(), made())}>{(v) => <small class="num">{v()}</small>}</Show>}>
               <Box kind="even" />
             </Show>
           </Show>
@@ -245,7 +276,7 @@ export function Line(props: Shown & { phone: boolean }) {
             <Fill />
           </Show>
         </span>
-        <span class="fees num">{t().fees !== 0 ? tlf('Fees {0}', `${t().fees < 0 ? '−' : ''}$${Math.abs(t().fees).toFixed(2)}`) : ''}</span>
+        <span class="fees num">{t().fees !== 0 ? tlf('Fees {0}', feesText(t())) : ''}</span>
         <span class="share num">
           <Show when={!even()} fallback={<Box kind="even" />}>
             {isClosed(t()) ? onMargin(t(), made()) : ''}

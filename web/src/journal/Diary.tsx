@@ -24,7 +24,7 @@ import { equityCurve, inFocus, inPeriod, isLive, localDay, money, NO_STRATEGY, o
 import { DeleteTrades, PickBar, Tick } from './PickTrades';
 import { dayName, Pick, type PriceText, tone } from './parts';
 import { tradePicture } from './picture';
-import { say } from './say';
+import { dateText, say } from './say';
 import { spanOf } from './trace';
 import { TradeMore } from './TradeMore';
 import type { Said, Words } from './words';
@@ -73,6 +73,8 @@ const MARGIN = '700px 0px';
 
 export function Diary(props: {
   trades: Trade[];
+  /** How many of all the trades are still to fill in, whatever the list shows. */
+  left: number;
   price: PriceText;
   period: Period;
   onPeriod: (p: Period) => void;
@@ -169,9 +171,6 @@ export function Diary(props: {
   const curve = createMemo(() => curveShape(equityCurve(shown()).map((p) => p.total)));
   /** Whether what is listed is one pair's with something entered to draw. */
   const drawable = createMemo(() => new Set(listed().map((t) => symbolOf(t.market))).size === 1 && tradePicture(listed(), Date.now()) !== null);
-  /** Every trade still to fill in, whatever the list shows. */
-  const left = createMemo(() => props.trades.filter(toFill).length);
-
   const at = createMemo(() => listed().findIndex((t) => t.id === props.selected));
   const see = (id: number) => requestAnimationFrame(() => feed?.querySelector(`[data-trade="${id}"]`)?.scrollIntoView({ block: 'nearest' }));
   const open = (id: number | null, note = false) =>
@@ -252,7 +251,7 @@ export function Diary(props: {
     };
     /** On a line where the list is of lines, and where the trade never went in: there is no way through it to draw. */
     const thin = () => look() === 'details' || (byId().has(slot.id) && spanOf(t(), 0) === null);
-    const guess = () => (thin() ? (phone() ? 74 : 44) : phone() ? 262 : 148);
+    const guess = () => (thin() ? (phone() ? 74 : 44) : phone() ? 310 : 148);
     const toggle = () => {
       open(isOpen() ? null : slot.id);
       if (isOpen()) see(slot.id);
@@ -277,7 +276,7 @@ export function Diary(props: {
               setups={setups()}
               price={props.price}
               said={props.said(slot.id)}
-              left={waiting().length}
+              left={waiting().length > 0 ? props.left : 0}
               notes={untrack(noting)}
               onNext={() => go(waiting()[0])}
               onSay={tell}
@@ -350,9 +349,9 @@ export function Diary(props: {
           </For>
         </dl>
         <Calendar small trades={props.trades} day={props.focus?.by === 'day' ? props.focus.value : ''} onDay={(value) => props.onFocus(props.focus?.by === 'day' && props.focus.value === value ? null : { by: 'day', value })} />
-        <Show when={left() > 0}>
+        <Show when={props.left > 0}>
           <button class="jx-go jy-todo" onClick={toFillIn}>
-            <span>{left() === 1 ? tl('1 trade to fill in') : tlf('{0} trades to fill in', left())}</span>
+            <span>{props.left === 1 ? tl('1 trade to fill in') : tlf('{0} trades to fill in', props.left)}</span>
             <Icon name="chevron" size={12} />
           </button>
         </Show>
@@ -397,7 +396,7 @@ export function Diary(props: {
         </Show>
         <Show when={live().length > 0}>
           <section class="jy-day">
-            <h2>
+            <h2 classList={{ leaf: phone(), thin: phone() }}>
               <span>{tl('Open and planned')}</span>
             </h2>
             <Slots trades={live()} from={0} />
@@ -406,13 +405,9 @@ export function Diary(props: {
         <For each={dayKeys()}>
           {(day) => {
             const trades = () => byDay().get(day) ?? [];
-            const made = () => trades().reduce((sum, t) => sum + (pnl(t) ?? 0), 0);
             return (
               <section class="jy-day">
-                <h2>
-                  <span>{dayName(day)}</span>
-                  <b class={`num ${tone(made())}`}>{sumText(made())}</b>
-                </h2>
+                <DayHead day={day} trades={trades()} phone={phone()} thin={look() === 'details'} />
                 <Slots trades={trades()} from={untrack(() => over().get(day) ?? 0)} />
               </section>
             );
@@ -435,6 +430,46 @@ export function Diary(props: {
         />
       </Show>
     </div>
+  );
+}
+
+/** A day over its trades: on a phone a leaf of the calendar, its number large, kept in sight while its trades are. */
+function DayHead(props: { day: string; trades: readonly Trade[]; phone: boolean; thin: boolean }) {
+  const made = () => props.trades.reduce((sum, t) => sum + (pnl(t) ?? 0), 0);
+  const Made = () => <b class={`num ${tone(made())}`}>{sumText(made())}</b>;
+  const date = () => {
+    const [y, m, d] = props.day.split('-').map(Number) as [number, number, number];
+    return new Date(y, m - 1, d);
+  };
+  const month = (led: boolean) => dateText(date().getFullYear() === new Date().getFullYear() ? 'alone' : 'month', date(), led);
+  const near = () => props.day >= localDay(Date.now() - 86_400_000);
+  return (
+    <Show
+      when={props.phone}
+      fallback={
+        <h2>
+          <span>{dayName(props.day)}</span>
+          <Made />
+        </h2>
+      }
+    >
+      <h2 class="leaf" classList={{ thin: props.thin }}>
+        <b class="n num">{date().getDate()}</b>
+        <span class="d">
+          <span>{near() ? dayName(props.day) : dateText('weekday', date())}</span>
+          <small>{!near() ? month(true) : props.thin ? dateText('weekday', date()) : [dateText('weekday', date()), month(false)].join(tl(', '))}</small>
+        </span>
+        {/* One trade's own result is right under it. */}
+        <Show when={props.trades.length > 1}>
+          <span class="s">
+            <Made />
+            <Show when={!props.thin}>
+              <small class="num">{tlf('{0} trades', props.trades.length)}</small>
+            </Show>
+          </span>
+        </Show>
+      </h2>
+    </Show>
   );
 }
 

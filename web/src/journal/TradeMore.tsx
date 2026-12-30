@@ -29,7 +29,7 @@ interface Props {
   setups: Setups;
   price: PriceText;
   said: Said | undefined;
-  /** Closed trades still to fill in, this one aside. */
+  /** All the trades still to fill in, this one too while it is: the same number as the button beside the list. None where there is no other to go to. */
   left: number;
   /** Opened for its note: the box for it is ready to type in. */
   notes: boolean;

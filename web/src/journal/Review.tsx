@@ -10,7 +10,7 @@ import { createMemo, createSignal, For, on, onCleanup, onMount, Show, untrack } 
 import { errorText } from '../lib/api';
 import { tl, tlf } from '../lib/i18n';
 import { Icon } from '../lib/icons';
-import { byTag, inWeek, journalApi, lastWeeks, money, PLAN, QUESTIONS, stats, tagLabel, toFill, weekOf, type AnswerKey, type Review as Answers, type Trade } from './model';
+import { byTag, inWeek, journalApi, lastWeeks, money, PLAN, QUESTIONS, stats, tagLabel, weekOf, type AnswerKey, type Review as Answers, type Trade } from './model';
 import { tone } from './parts';
 import { dateText, say } from './say';
 
@@ -23,7 +23,7 @@ const PAUSE_MS = 900;
 /** `22 Dec` of `2026-12-22`. */
 const short = (day: string): string => dateText('short', new Date(`${day}T12:00`));
 
-export function Review(props: { trades: Trade[]; onFill: () => void }) {
+export function Review(props: { trades: Trade[]; left: number; onFill: () => void }) {
   const weeks = lastWeeks(12).reverse();
   const [week, setWeek] = createSignal(weekOf(Date.now()).key);
   const [reviews, setReviews] = createSignal(new Map<string, Answers['answers']>());
@@ -80,7 +80,6 @@ export function Review(props: { trades: Trade[]; onFill: () => void }) {
   const list = createMemo(() => inWeek(props.trades, current()));
   const s = createMemo(() => stats(list()));
   const slips = createMemo(() => byTag(list()).slips);
-  const left = createMemo(() => list().filter(toFill).length);
   const plan = createMemo(() => list().filter((t) => t.tags.includes(PLAN)).length);
   /** The rest of the questions open where a week answered some; not while one is being typed. */
   const more = createMemo(on([week, read], () => MORE.some((q) => reviews().get(week())?.[q.id]?.trim())));
@@ -145,7 +144,7 @@ export function Review(props: { trades: Trade[]; onFill: () => void }) {
               </div>
             </dl>
           </div>
-          <Show when={slips().length > 0 || left() > 0}>
+          <Show when={slips().length > 0 || props.left > 0}>
             <p class="jr-slips">
               <For each={slips()}>
                 {(g) => (
@@ -154,9 +153,9 @@ export function Review(props: { trades: Trade[]; onFill: () => void }) {
                   </span>
                 )}
               </For>
-              <Show when={left() > 0}>
+              <Show when={props.left > 0}>
                 <button class="jx-link" onClick={() => props.onFill()}>
-                  <span>{tlf('{0} to fill in', left())}</span>
+                  <span>{tlf('{0} to fill in', props.left)}</span>
                 </button>
               </Show>
             </p>

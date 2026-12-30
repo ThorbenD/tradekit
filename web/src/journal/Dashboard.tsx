@@ -14,7 +14,7 @@ import { symbolOf } from '../lib/markets';
 import { Calendar } from './Calendar';
 import { Curve, curveShape } from './Curve';
 import { setupLabel } from './FillIn';
-import { byTag, deepestFall, equityCurve, groupBy, holdRank, inPeriod, KEYS, money, niceTicks, NO_STRATEGY, PERIODS, pnl, stamp, stats, sumText, tagLabel, toFill, type Focus, type Group, type Period, type Trade } from './model';
+import { byTag, deepestFall, equityCurve, groupBy, holdRank, inPeriod, KEYS, money, niceTicks, NO_STRATEGY, PERIODS, pnl, stamp, stats, sumText, tagLabel, type Focus, type Group, type Period, type Trade } from './model';
 import { held, manyTrades, Pick, tone } from './parts';
 import { dateText } from './say';
 
@@ -33,7 +33,7 @@ const Part = (props: { title: string; side?: JSX.Element; children: JSX.Element 
   </section>
 );
 
-export function Dashboard(props: { trades: Trade[]; period: Period; onPeriod: (p: Period) => void; onFocus: (f: Focus) => void; onFill: () => void; onShare: (trades: Trade[], title: string) => void }) {
+export function Dashboard(props: { trades: Trade[]; left: number; period: Period; onPeriod: (p: Period) => void; onFocus: (f: Focus) => void; onFill: () => void; onShare: (trades: Trade[], title: string) => void }) {
   const list = createMemo(() => inPeriod(props.trades, props.period));
   const s = createMemo(() => stats(list()));
   const curve = createMemo(() => equityCurve(list()));
@@ -103,7 +103,7 @@ export function Dashboard(props: { trades: Trade[]; period: Period; onPeriod: (p
         <div class="jx-parts">
           <Calendar trades={list()} onDay={(day) => props.onFocus({ by: 'day', value: day })} />
           <Breakdown trades={list()} onFocus={props.onFocus} />
-          <Slips trades={list()} onFocus={props.onFocus} onFill={props.onFill} />
+          <Slips trades={list()} left={props.left} onFocus={props.onFocus} onFill={props.onFill} />
         </div>
       </Show>
     </div>
@@ -150,9 +150,8 @@ function Bars(props: { groups: Group[]; label: (key: string) => string; onOpen: 
 }
 
 /** What trading by the plan made beside what slips cost, and each slip's own bill: what filling trades in is for. */
-function Slips(props: { trades: Trade[]; onFocus: (f: Focus) => void; onFill: () => void }) {
+function Slips(props: { trades: Trade[]; left: number; onFocus: (f: Focus) => void; onFill: () => void }) {
   const tags = createMemo(() => byTag(props.trades));
-  const left = createMemo(() => props.trades.filter(toFill).length);
   const side = (label: string, g: Group | null) => (
     <div>
       <span>{tl(label)}</span>
@@ -164,9 +163,9 @@ function Slips(props: { trades: Trade[]; onFocus: (f: Focus) => void; onFill: ()
     <Part
       title="How you traded"
       side={
-        <Show when={left() > 0}>
+        <Show when={props.left > 0}>
           <button class="jx-link" onClick={() => props.onFill()}>
-            <span>{tlf('{0} to fill in', left())}</span>
+            <span>{tlf('{0} to fill in', props.left)}</span>
           </button>
         </Show>
       }
