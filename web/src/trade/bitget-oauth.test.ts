@@ -5,14 +5,14 @@
 import { assertEquals } from 'jsr:@std/assert';
 import { BITGET } from './core/bitget.ts';
 import { compiled } from './core/checks.ts';
-import { tried } from './core/hub.ts';
+import { MAY_WITHDRAW, tried } from './core/hub.ts';
 import { bitgetOauth, type Ways } from './connect.ts';
 import type { AccountRef } from './protocol.ts';
 
 const KEY = { api_key: 'bg_1', api_secret: 's', passphrase: 'p' };
 
-/** The server's answers for the key in turn, and a Bitget that takes the login; what was opened, asked and kept. */
-async function run(answers: (() => Response)[]) {
+/** The server's answers for the key in turn, and a Bitget that takes the login and says what the key may do; what was opened, asked and kept. */
+async function run(answers: (() => Response)[], permissions = ['uta_mgt', 'uta_trade']) {
   const opened: string[] = [];
   const asked: string[] = [];
   const kept: { ref: Omit<AccountRef, 'id' | 'created'>; secret: string }[] = [];
@@ -20,6 +20,11 @@ async function run(answers: (() => Response)[]) {
   globalThis.fetch = ((url: string, init?: RequestInit) => {
     // The time on its clock is anybody's to ask for: nothing of the key's goes with it.
     if (String(url).startsWith('https://api.bitget.com/api/v3/market/tickers')) return Promise.resolve(Response.json({ requestTime: Date.now(), data: [] }));
+    if (url === '/api/trade/bitget') {
+      const { method, path } = JSON.parse(String(init!.body));
+      asked.push(`${url} ${method} ${path}`);
+      return Promise.resolve(Response.json({ code: '00000', data: { permissions } }));
+    }
     asked.push(`${url} ${init?.body ?? ''}`.trim());
     return Promise.resolve().then(() => (url === '/api/oauth/bitget/key' ? answers.shift()!() : Response.json({ ticket: 't1' })));
   }) as typeof fetch;
@@ -56,9 +61,14 @@ async function run(answers: (() => Response)[]) {
 Deno.test("the key is waited for, tried through tradoor's server alone, and kept as bound to it", async () => {
   const { no, opened, asked, kept } = await run([() => Response.json({ waiting: true }, { status: 202 }), () => Response.json(KEY)]);
   assertEquals(no, null);
-  assertEquals(asked, ['/api/oauth/bitget/key {"serial":"abc"}', '/api/oauth/bitget/key {"serial":"abc"}', '/api/trade/bitget/ticket']);
+  assertEquals(asked, ['/api/oauth/bitget/key {"serial":"abc"}', '/api/oauth/bitget/key {"serial":"abc"}', '/api/trade/bitget/ticket', '/api/trade/bitget GET /api/v3/account/info']);
   assertEquals(opened, ['wss://tradoor.test/api/relay/ws/trade/bitget?ticket=t1'], 'never straight to Bitget');
   assertEquals(kept, [{ ref: { venue: 'bitget', network: 'mainnet', owner: 'bg_1', label: 'Mine', mode: 'trade', agent: 'bg_1', validUntil: 0, bound: true }, secret: '{"k":"bg_1","s":"s","p":"p"}' }]);
+});
+
+Deno.test('one Bitget made that may withdraw is refused as a pasted one is', async () => {
+  const { no, kept } = await run([() => Response.json(KEY)], ['uta_trade', 'withdraw']);
+  assertEquals([no, kept.length], [MAY_WITHDRAW, 0]);
 });
 
 Deno.test('a line lost while it waits is asked again', async () => {

@@ -158,6 +158,8 @@ pub static EXCHANGES: [Exchange; 7] = [
             // The same in hedge mode (Gate's dual), which refuses the one above.
             ("POST", "/api/v4/futures/usdt/dual_comp/positions/{}/leverage"),
             ("POST", "/api/v4/futures/usdt/positions/{}/margin"),
+            // What its keys may do: one that may withdraw is not taken.
+            ("GET", "/api/v4/account/main_keys"),
             ("GET", "/api/v4/spot/currency_pairs"),
             ("GET", "/api/v4/spot/tickers"),
             ("GET", "/api/v4/spot/candlesticks"),
@@ -706,6 +708,9 @@ mod tests {
             assert!(refuse(g, &signed(g, "DELETE", p)).is_some(), "{p}");
             assert!(refuse(g, &signed(g, "POST", p)).is_some(), "{p}");
         }
+        // What its keys may do is read, and nothing is made or changed of them.
+        assert_eq!(refuse(g, &signed(g, "GET", "/api/v4/account/main_keys")), None);
+        assert!(refuse(g, &signed(g, "POST", "/api/v4/account/main_keys")).is_some());
         // Spot: its orders and what it holds, nothing of its loans, small-balance swaps or price orders.
         for (m, p) in [("GET", "/api/v4/spot/accounts"), ("POST", "/api/v4/spot/orders"), ("PATCH", "/api/v4/spot/orders/30784435"), ("DELETE", "/api/v4/spot/orders/30784435"), ("DELETE", "/api/v4/spot/orders/t-td1a2b"), ("GET", "/api/v4/spot/orders/t-td1a2b"), ("GET", "/api/v4/futures/usdt/orders/t-td1a2b")] {
             assert_eq!(refuse(g, &signed(g, m, p)), None, "{m} {p}");

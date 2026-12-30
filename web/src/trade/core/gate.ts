@@ -5,7 +5,7 @@
 import { asked, follows, GATE as HOSTS, login, secs, signedHeaders } from '../venues/gate-api';
 import { num } from '../venues/common';
 import { Feed, Line, loggedIn } from '../venues/reach';
-import type { CoreConn, Exchange } from './hub';
+import { MAY_WITHDRAW, type CoreConn, type Exchange } from './hub';
 
 type Kind = 'futures' | 'spot';
 
@@ -96,9 +96,21 @@ export const GATE: Exchange = {
     return { query: plain, headers: await signedHeaders(c, secs(conn.hub.reach.now()), method, path, plain, body) };
   },
 
-  /** Taken once a login signed with it goes through. */
+  /**
+   * Taken once a login signed with it goes through, unless Gate says it may withdraw. It does not say so of every key
+   * (a sub-account's, one not let read the account), and its list has others' beside it, each key cut short with stars:
+   * where it does not tell, the key is taken.
+   */
   async tries(conn) {
     (await open(conn, 'futures', true)).close();
+    const { got } = await conn.once('GET', '/api/v4/account/main_keys');
+    const { k } = await conn.creds();
+    const mine = (x: any) => {
+      const shown = String(x?.key ?? '').replace(/\*+$/, '');
+      return shown.length >= 6 && k.startsWith(shown);
+    };
+    const perms = (Array.isArray(got) ? got : []).filter(mine).flatMap((x) => (Array.isArray(x.perms) ? x.perms : []));
+    if (perms.some((p) => /withdraw/i.test(String(p?.name)) && p.read_only !== true)) throw new Error(MAY_WITHDRAW);
     return {};
   },
 

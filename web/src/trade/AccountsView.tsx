@@ -343,7 +343,7 @@ const KEY_PAGE: Partial<Record<Venue, { url: string; /** Said where there are no
       'Click Create API key and choose the system-generated key.',
       'Give it a note and a passphrase. Keep the passphrase: Bitget cannot show it again.',
       'Permissions: read-write. Tick Futures orders, Futures holdings and UTA management, and Spot trade if you trade spot.',
-      'Leave Withdrawals off. tradoor never needs it.',
+      'Leave Withdrawal off. tradoor never needs it, and refuses a key that has it.',
       'Confirm with your 2FA code, then copy the API key, secret key and passphrase into the fields below. The secret is shown only once.',
     ],
   },

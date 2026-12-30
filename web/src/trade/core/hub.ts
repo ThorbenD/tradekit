@@ -481,3 +481,5 @@ export async function tried(own: Exchange, module: WebAssembly.Module, network: 
 export const KEY_REFUSED = /refused this API key|does not know this API key|Wrong secret|may not do this/;
 /** Said of a key that takes money out: tradoor keeps none. */
 export const MAY_WITHDRAW = 'This API key may withdraw, which tradoor never needs: make one without it';
+/** Not told what a key may do, one that may withdraw would be let in. `why`: the exchange's own words, where it gave any. */
+export const unsaid = (name: string, why: string | null): Error => new Error(`${name} did not say whether this key may withdraw: try again in a moment${why ? ` (${why})` : ''}`);

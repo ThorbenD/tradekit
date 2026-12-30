@@ -12,7 +12,7 @@ import { BUSY, freeAt, HOSTS, PING, signedQuery, SPOT_PING, type Params } from '
 import { num, unanswered } from '../venues/common';
 import { Pace } from '../venues/pace';
 import { Feed, Line } from '../venues/reach';
-import { KEY_REFUSED, MAY_WITHDRAW, type CoreConn, type Exchange } from './hub';
+import { KEY_REFUSED, MAY_WITHDRAW, unsaid, type CoreConn, type Exchange } from './hub';
 import { FirstLine, Listen } from './listen';
 
 /** News goes to the core as it came: a ping and a pong are read here. */
@@ -125,8 +125,7 @@ export const BINGX: Exchange = {
     if (no) throw new Error(no);
     const may = await conn.once('GET', '/openApi/v1/account/apiPermissions');
     const list = (may.got?.data ?? may.got)?.permissions;
-    // Not told what it may do, a key that may withdraw would be let in.
-    if (!Array.isArray(list) || !list.length) throw new Error(`BingX did not say whether this key may withdraw: try again in a moment${may.no ? ` (${may.no})` : ''}`);
+    if (!Array.isArray(list) || !list.length) throw unsaid('BingX', may.no);
     const ids = list.map(Number);
     if (ids.includes(MAY.withdraw)) throw new Error(MAY_WITHDRAW);
     if (!(ids.includes(MAY.read) && ids.includes(MAY.futures))) throw new Error(conn.hub.words(100004));
