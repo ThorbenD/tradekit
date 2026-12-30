@@ -67,7 +67,7 @@ export function startJournalSync(): void {
     // Training's trades are its own statistics, never the journal's.
     for (const a of trade.accounts().filter((x) => x.venue !== 'paper')) {
       const s = trade.states()[a.id];
-      if (!s) continue;
+      if (!s || !journalSync()) continue;
       const b = before.get(a.id) ?? { of: newBefore() };
       before.set(a.id, b);
       // Unsure of a coin, and nothing more has come since the last try: it is as it now stands.

@@ -417,12 +417,14 @@ export const guardsFor = (a: AccountRef): Guards => (VENUE_INFO[a.venue].uncappe
 // whether a close asks first. Kept in this browser.
 const JOURNAL_KEY = 'journalSync';
 const [journaling, setJournaling] = createSignal(readJson(JOURNAL_KEY) !== false);
-/** The trading accounts' trades written to the journal as they fill: on unless turned off. */
+/** Whether this browser tells tradoor's server of the accounts' trades: for the journal, and what they were worth and cost for the count (trade-counts.ts). On unless turned off. */
 export const journalSync = journaling;
 export function setJournalSync(on: boolean): void {
   setJournaling(on);
   writePref(JOURNAL_KEY, JSON.stringify(on));
 }
+// Turned off in one tab it is off in them all: another would go on sending.
+addEventListener('storage', (e: StorageEvent) => e.key === `tradoor:${JOURNAL_KEY}` && setJournaling(readJson(JOURNAL_KEY) !== false));
 
 const CLOSE_KEY = 'closePrefs';
 export const DEFAULT_PARTS = [10, 25, 50, 75, 100];

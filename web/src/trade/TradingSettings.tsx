@@ -389,6 +389,7 @@ function JournalBox() {
         <Line title="Keep my trades in the journal" desc="Each position from open to close becomes a journal trade, from the exchange fills. Needs a signed-in account. Off, nothing new is written; what is there stays. A trade deleted in the journal is not written again.">
           <Switch on={journalSync()} label={tl('Keep my trades in the journal')} onChange={setJournalSync} />
         </Line>
+        <Line title="What goes to tradoor's server" desc="Your trades, for the journal, and the value, fee and time of each order placed through tradoor, to count how much it is used. Off, this browser sends neither. Each device has its own switch. Turned on again, it also sends what the exchange still lists from the time it was off." />
         <Line title="Delete the exchange trades" desc="Every trade written from the exchange fills. Trades written by hand stay.">
           <button class="tb" classList={{ danger: sure() }} disabled={busy()} onClick={() => void wipe()} onPointerLeave={() => setSure(false)}>
             {sure() ? tl('Delete them all for good') : tl('Delete')}

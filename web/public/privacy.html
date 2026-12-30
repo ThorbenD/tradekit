@@ -55,7 +55,7 @@
 <p>When you share a chart picture by link, we keep the picture and its name, market and timeframe, and anyone with the link can see it. Pictures are kept for up to six months (the newest 200 of an account) and you can take one down at any time in Settings.</p>
 
 <h3>Order system use</h3>
-<p>To see how much the order system is used, we count connected trading accounts and the fills of orders placed through tradoor: for each fill, the exchange, the network, the time, its size in money and its fee. An exchange account is kept only as a one-way hash of the exchange's own account id, never its address, key or balance.</p>
+<p>To see how much the order system is used, we count connected trading accounts and the fills of orders placed through tradoor: for each fill, the exchange, the network, the time, its size in money and its fee. The browser sends the account's address or, on an exchange that uses API keys, the API key's id (never its secret); the server keeps only a one-way hash of it, beside the tradoor account that connected it, and never your balance. To send none of this, turn off Keep my trades in the journal in Settings, Trading accounts, Journal: that browser then sends neither your trades nor these counts. Each browser has its own switch.</p>
 
 <h3>Who is online</h3>
 <p>While a tradoor tab is on screen it tells the server once a minute that it is there. The server holds the browser id and time in memory for a day, and keeps a one-way hash of each browser seen in a day for two days, to count daily visitors. Only counts are ever shown, never an id or a name.</p>
