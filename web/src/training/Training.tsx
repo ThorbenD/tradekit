@@ -517,7 +517,7 @@ function Statistics(props: { history: History | null; onRun: (run: number) => vo
     ['Worst', money(s().worst), 'bear'],
     ['Max drawdown', money(-s().maxDrawdown), 'bear'],
     ['Streak', s().streak ? tlf(s().streakKind === 'win' ? '{0} wins' : '{0} losses', s().streak) : '—'],
-    ['Avg hold', s().avgHoldHours === null ? '—' : s().avgHoldHours! < 1 ? `${Math.round(s().avgHoldHours! * 60)} min` : `${s().avgHoldHours!.toFixed(1)} h`],
+    ['Avg hold', s().avgHold === null ? '—' : s().avgHold! < 3_600_000 ? `${Math.round(s().avgHold! / 60_000)} min` : `${(s().avgHold! / 3_600_000).toFixed(1)} h`],
     ['Fees paid', money(-fees()), 'bear'],
     ['Funding', money(funding())],
   ];

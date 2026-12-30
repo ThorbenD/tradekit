@@ -3514,6 +3514,7 @@ function ChartPanelMount(props: ChartPanelProps & { lost: () => void }) {
                   drawing={drawing()}
                   points={() => drawings().find((x) => x.id === editId)?.points}
                   precision={untrack(() => price()?.precision ?? 2)}
+                  tradable={!props.training && !isRatio(market())}
                   timeframe={untrack(timeframe)}
                   onPreview={(patch) => previewDrawing(editId, patch)}
                   onCommit={(patch) => commitDrawing(drawing(), patch)}

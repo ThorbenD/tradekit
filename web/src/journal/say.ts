@@ -1,0 +1,40 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
+/** The journal's words and dates in the page's language, where the plain catalog would say something else. */
+import { tl, tlx } from '../lib/i18n';
+
+/** What means another thing elsewhere in the terminal: `Open` is a price there, `Market` an order; `Take profit` is said the short way beside `Stop loss`. Kept in the catalog as `trade|Open`. */
+const OWN: ReadonlySet<string> = new Set(['Open', 'Closed', 'Held', 'Market', 'Change', 'Saved', 'Take profit']);
+export const say = (s: string): string => (OWN.has(s) ? tlx('trade', s) : tl(s));
+
+const FORMS = {
+  /** `28 Dec` */
+  short: { day: 'numeric', month: 'short' },
+  /** `Monday 28 December` */
+  day: { weekday: 'long', day: 'numeric', month: 'long' },
+  /** `Sunday, 28 December 2025` */
+  full: { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' },
+  /** `December 2026` */
+  month: { month: 'long', year: 'numeric' },
+} as const;
+const made = new Map<string, Intl.DateTimeFormat>();
+
+/** A date as the page's language writes it: its order, its months. */
+export function dateText(form: keyof typeof FORMS, day: Date): string {
+  // Read, so that what shows a date changes with the language; the page's `lang` is set before its words are.
+  tl('Today');
+  const lang = document.documentElement.lang || 'en';
+  const key = `${lang} ${form}`;
+  let f = made.get(key);
+  // Thai counts years from another start unless told, and a trade's time says 2026 beside it.
+  if (!f) made.set(key, (f = new Intl.DateTimeFormat(lang === 'en' ? 'en-GB' : `${lang}-u-ca-gregory-nu-latn`, FORMS[form])));
+  let text = f.format(day);
+  // `28 dez` for `28 de dez.`: short is for narrow places. Thai's own dots stay.
+  if (form === 'short' && !lang.startsWith('th')) text = text.replace(' de ', ' ').replace(/\.$/, '');
+  // `28/12` for `28 thg 12`, as a short date is written there.
+  if (form === 'short' && lang.startsWith('vi')) text = text.replace(' thg ', '/');
+  // `Segunda, 28 de dezembro`, as it is said: the day's full name takes a phone's whole line.
+  if (form === 'day' && lang.startsWith('pt')) text = text.replace('-feira', '');
+  return text[0]!.toLocaleUpperCase(lang) + text.slice(1);
+}

@@ -220,7 +220,7 @@ The file format is described in [format.md](format.md).
 | `GET /api/markets` | the same as one object a market (2.4 MB, 350 KB gzipped), for pages loaded before `catalog` |
 | `GET /api/index/candles?symbol=&interval=&start=&end=&limit=` | an index's bars — TOTAL and its parts, the dominances, the VIX — as `[open, o, h, l, c, 0]`, oldest first, the forming one with them |
 | `GET /api/index/latest?symbols=&interval=` | the last two bars of each index named, by symbol: a watchlist's indices in one request |
-| `GET POST /api/journal` · `PATCH DELETE /api/journal/{id}` | this browser's journal trades — written only for an account, signed in with Telegram (403 otherwise) — tagged (`ETag`; asked with an unchanged tag, 304); add one by hand; set its strategy, notes or fees, its prices or its size (`qty`, `leverage`), close it by hand (`closed` at `exit`, `breakeven`, `cancelled`) or give it back to price (`auto: true`); delete it |
+| `GET POST /api/journal` · `PATCH DELETE /api/journal/{id}` | this browser's journal trades — written only for an account, signed in with Telegram (403 otherwise) — tagged (`ETag`; asked with an unchanged tag, 304); add one by hand, in one go or step by step (`fills`: each entry and each exit with its price, size and time; `legs`: the partial stops, targets and adds still planned); set its strategy, `tags`, notes or fees, its prices, its size (`qty`, `leverage`), its `fills` (never a synced trade's: 400) or its `legs`, close it by hand (`closed` at `exit`, `breakeven`, `cancelled`) or give it back to price (`auto: true`); delete it |
 | `GET /api/journal/reviews` · `PUT /api/journal/reviews/{week}` | this browser's weekly reviews; save a week's answers, for an account only |
 | `GET /api/training` · `GET /api/training/trades?run=` | training, for an account only: cash, leverages, positions with their liquidation prices, resting orders and the coins' live prices; a run's closed trades and every run's sum |
 | `POST /api/training/orders` · `DELETE /api/training/orders/{id}` | a market or limit order, long or short, with a take profit and stop loss; a resting order cancelled |
@@ -261,7 +261,7 @@ Drawings and workspaces are scoped by the `x-tradoor-owner` header, the browser'
 | `workspace` | the terminal layout per browser id — panels, watchlists, indicators, theme, favourite timeframes — whole, with an optimistic version |
 | `tracked_market` | what the recorder keeps current, and from when |
 | `training_account`, `training_position`, `training_order`, `training_trade` | training per account's browser id: the run and its cash, the open positions and resting orders, and every position from first fill to flat, by run |
-| `journal_trade`, `journal_review` | the trading journal per account's browser id — each trade's legs and fills too — every long or short position drawn (tied to its drawing until that is deleted) and the trades added by hand, with how price or the hand closed them; and the weekly reviews' answers |
+| `journal_trade`, `journal_review` | the trading journal per account's browser id — each trade's legs and fills, its tags and the ids of the fills that opened it (`opens`) too — every long or short position drawn (tied to its drawing until that is deleted) and the trades added by hand, with how price or the hand closed them; and the weekly reviews' answers |
 | `market_cap`, `index_hour`, `index_bar`, `index_tick` | CoinGecko's crypto market cap with Bitcoin's, Ether's, Tether's, the ten largest's and the stablecoins' parts, a row a minute (some 50 MB a year), and each cap series rolled up by the hour; the VIX's daily bars from Cboe, the day's own moved by its delayed quote until the history carries it, and each new quote through the day |
 | `partition` | every file on disk: rows, bytes, sha256, first and last open |
 | `data_gap` | ranges the exchange could not supply |
@@ -378,8 +378,12 @@ the top bar (the phone's menu has it too): a view over the workspace, its
 charts left running under it. Every long or short position drawn on a chart
 is a trade in it — the drawing's entry, stop and target, and the coins its
 size settings buy — written by the drawings API as the drawing is (`sync_drawing`) and moved with
-it. Deleting the drawing leaves the trade, untied; an undo that draws the same
-position again takes it back. Price decides how each went: a watcher reads
+it. Its settings have a switch, Sync with the journal, on until it is turned off
+(`journal: false` in its style): off, the trade goes when nothing was written on
+it, and stays on its own when something was; on again, the drawing takes it back
+or makes one. A trade deleted in the journal sets its drawing's switch off, or
+the next drag would put it back. Deleting the drawing leaves the trade, untied;
+an undo that draws the same position again takes it back. Price decides how each went: a watcher reads
 each market's closed minutes from where it left off — Binance, Bybit,
 Hyperliquid, OKX and Bitget; another venue or an index is kept by hand — and
 walks every planned or open trade through them: open once price reaches the
@@ -398,7 +402,8 @@ went over at the size they held), the stop moves its size. The chart's settings
 and the journal's forms show what the numbers come to as they are typed, the
 journal's keeping the margin too and writing it to the drawing. A position may carry
 legs, set in its settings (`PositionTicket`, laid out as rsalianto's trade
-form, its strategy picked from sketched cards) and drawn dashed across its box:
+form: takes, cuts and added entries each a group of its own, with ready splits)
+and drawn dashed across its box:
 partial take profits between the entry and the target, partial cut losses
 between the entry and the stop, and added entries — each a price and a percent
 of the size the entry buys, kept in the drawing's style as `legs`
@@ -407,13 +412,40 @@ side first and nearest the entry first, each fill kept on the trade (`fills`);
 the trade closes once nothing is held, a win on the target's side and a loss
 on the stop's, and what it made is its fills against their average entry. Its
 risk, the unit of its R, is what it loses at the stop with every add and cut
-on the way filled. The view itself is
-rsalianto's journal: a dashboard of what the trades add up to (net P&L first;
-win rate, profit factor, average trade, drawdown; the equity curve, a P&L
-calendar, where it was made by pair, side or strategy, and the latest trades),
-the history — each trade
-opened to set its strategy and notes, close it by hand or open its chart —
-and the weekly review's nine questions beside the week's figures. A journal
+on the way filled. More put in after some came out never changes what those
+out had made: each exit is against what was held as it went (`book`).
+
+The view has three pages. Trades is the list, a day at a time, what is open
+first, with how long each was held (counting while it is open), and beside it
+the trade picked (`TradePanel.tsx`; over the list on a phone): what it made and
+how long it was held, then the setup, how it was traded (by the plan, or which
+slip) and notes, each a tap or typed and saved by itself (`FillIn.tsx`; what
+could not be sent is kept and sent again, `words.ts`), then its fills and
+figures. An open trade kept by hand has a line for what came next: some of it
+out, or more in, and the new average. Adding a trade and changing one are the
+same form (`TradeForm.tsx`): entries, exits, stop and target are a field each
+until one more is asked for, then rows whose shares are split evenly until
+typed (`StepBox.tsx`, the sums in `steps.ts`). An exchange's own trade keeps
+the exchange's fills. The Dashboard is what they add up to, on one page read
+from the top: net P&L beside the equity curve, its deepest fall in red; win
+rate, profit factor, average trade and drawdown; then in two even columns the
+winners beside the losers, the P&L calendar in dollars, R or pips with each
+week's total, where it was made by setup, pair, side or hold time, and what
+slips cost; and the latest trades. Green and red are money's alone there; a row
+or a day pressed lists its trades. The Review is the week's nine questions
+beside the week's figures. Gold, silver and pairs of currencies count in pips
+too (`pips.ts`: ten cents of gold, a cent of silver, the fourth decimal of a
+pair, the second against the yen): in the list, on the trade and beside each
+price as it is typed.
+
+Trades synced from an exchange are told by every device signed in, each from
+the fills it has. One position is one entry however many devices tell it: its
+source is its first fill, the ids of the fills that opened it go with it
+(`opens`), and the server joins two that share one, or that stand within each
+other on one account, under a lock an owner; what was written on either is
+kept. Trades written before that was so (`earlier`, V79) are left as they are.
+A device whose position runs ahead of its fills waits for them rather
+than telling a trade it cannot yet place (`trips.ts`). A journal
 is kept for an account: a browser not signed in with Telegram is shown how to
 sign in, its positions are not written down, and the API turns its writes away
 (403); the watcher walks only accounts' trades.

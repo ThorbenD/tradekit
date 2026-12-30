@@ -330,7 +330,7 @@ The order book by price on every exchange: bids, asks, what traded at each price
 </p>
 
 - Every long or short position you draw is a journal trade, settled by price
-- A dashboard: P&amp;L, win rate, equity curve, calendar in money or R, by pair, side or strategy
+- A dashboard: P&amp;L, win rate, equity curve, wins beside losses, calendar in money, R or pips, by setup, pair, side or hold time
 
 ### Order system
 

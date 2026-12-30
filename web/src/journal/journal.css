@@ -1,0 +1,678 @@
+/* SPDX-License-Identifier: AGPL-3.0-only
+   Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md) */
+
+/* The journal's own look, read with its code: the terminal's panels, so whatever a theme makes of those it makes of
+   this. Every colour is one of the theme's. What training shares is in styles.css. */
+
+/* The terminal's amber and blue are made for a dark page: on a light one, a deeper shade of each. */
+:root[data-light] :is(.journal, .dialog.tf) { --warn: color-mix(in oklab, #9a5b00, var(--text) 30%); --info: color-mix(in oklab, #0a5cad, var(--text) 25%); --even: var(--warn); }
+
+/* ---------------------------------------------------------------- controls */
+.jx-go, .jx-btn, .jc, .js-pick button, .jh-fill, .jh-tag, .jh-badge, .jh-test, .sb-more, .sb-splits button, .jx-link { display: inline-flex; align-items: center; justify-content: center; white-space: nowrap; }
+/* Every label sits on its capitals, in the exact middle of its box. */
+.jx-go > span, .jx-btn > span, .jc > span, .js-pick button > span, .jh-fill > span, .jh-badge > span, .jh-tag > span, .jh-test > span, .jf-said > span, .sb-more > span, .sb-splits button > span, .journal h3, .tf h3, .jx-link > span, .jr-weeks button > .grow, .jx-cap, .jx-value, .jx-big, .jx-note, .jx-cal-month, .jx-cal-made, .jx-vs :is(th, td) > span, .jx-group > :is(.name, .of, .made), .jx-wd, .jx-eq-y span, .jx-eq-x span, .journal:not(.training) > .jr-head > .tab-strip > button > span, .jp-fold summary > span, .journal .jr-title, .tf .jr-title, .jp-head > .jh-side, .jp-venue, .jh-row > :is(.jh-time, .jh-side, .jh-prices, .jh-held, .jh-r, .jh-pnl), .jh-market > :is(b, .dim), .jh-strategy, .sb-n, .sb-rest > span, .sb-row .sb-hint, .jb-head > span, .jt-sum dt, .jt-sum dd, .jh-cols > span, .jh-dayhead > span { text-box: trim-both cap alphabetic; }
+/* The one thing to do, in the text's own colour as the terminal's main buttons are: the accent marks what is picked. */
+.jx-go { gap: 6px; min-height: 28px; padding: 0 14px; background: var(--text); color: var(--bg); font-size: .75rem; }
+.jx-go:hover:not(:disabled) { background: color-mix(in oklab, var(--text), var(--primary) 30%); }
+.jx-go:disabled { opacity: 0.35; }
+.jx-btn { gap: 5px; min-height: 22px; padding: 0 8px; border: 1px solid var(--border); background: var(--surface-2); color: var(--muted); font-size: .6875rem; }
+.jx-btn:hover:not(:disabled) { color: var(--primary); border-color: color-mix(in oklab, var(--primary) 50%, transparent); }
+.jr-head .jr-add { min-height: 20px; padding: 0 8px; font-size: .6875rem; }
+.jr-add .short { display: none; }
+.js-pick { display: inline-flex; flex: none; gap: 1px; }
+.js-pick button { min-height: 20px; padding: 0 7px; color: var(--muted); font-size: .6875rem; }
+.js-pick button > .count { margin-left: 6px; }
+.js-pick button:hover { color: var(--text); }
+/* A thin line of the accent under what is picked: a block of it would shout among figures whose colours are money's. */
+.js-pick button.on { background: var(--surface-3); color: var(--text); box-shadow: inset 0 -1px 0 var(--primary); }
+/* Which way a trade goes is told by its colour where it is chosen. */
+.tf .js-pick .long.on { background: var(--bull); color: var(--bg); box-shadow: none; }
+.tf .js-pick .short.on { background: var(--bear); color: var(--bg); box-shadow: none; }
+.js-pick.wrap { display: flex; flex-wrap: wrap; border: 1px solid var(--border); background: var(--surface-2); }
+.js-pick.wrap button { flex: 1; min-height: 26px; }
+.js-pick.units button { min-height: 14px; padding: 0 4px; font-size: .625rem; }
+.jc { gap: 6px; min-height: 26px; padding: 0 9px; border: 1px solid var(--border); background: var(--surface-2); color: var(--muted); font-size: .6875rem; }
+.jc svg { flex: none; width: 23px; height: 14px; margin-left: -3px; color: var(--dim); }
+.jc:hover { color: var(--text); border-color: var(--muted); }
+.jc.on { --c: var(--primary); color: var(--c); border-color: var(--c); }
+.jc.on svg { color: var(--c); }
+.jc.good.on { --c: var(--bull); }
+.jc.slip.on { --c: var(--warn); }
+/* Letters in a box one types in cannot be trimmed to their capitals: --lift is how far above the middle this
+   browser and font draw them (lift.ts), and the paddings take it back. The lines' heights are even, as the boxes'
+   are, for the letters are drawn on whole pixels. */
+.jr-in { --up: var(--lift-s, 0px); min-width: 0; padding: calc(3px + var(--up)) 6px calc(3px - var(--up)); font: inherit; font-size: .6875rem; line-height: .875rem; color: var(--text); background: var(--surface-2); border: 1px solid var(--border); outline: none; }
+.jr-in:focus { border-color: var(--primary); }
+.jr-in:disabled { color: var(--dim); }
+.jr-in::placeholder { color: var(--dim); }
+textarea.jr-in { resize: vertical; line-height: 1.5; }
+.jd-field { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.jd-field .jr-in { --up: var(--lift-m, 0px); width: 100%; min-height: 28px; padding-inline: 7px; font-size: .75rem; }
+.jd-label { overflow: hidden; color: var(--muted); font-size: .65625rem; white-space: nowrap; text-overflow: ellipsis; }
+.jd-hint { margin: 0; overflow: hidden; font-size: .65625rem; line-height: 1.45; text-overflow: ellipsis; }
+.jd-error { margin: 0; font-size: .6875rem; line-height: 1.45; }
+.jd-mini { display: inline-flex; flex: none; align-items: center; gap: 6px; }
+.jd-mini .jr-in { width: 58px; min-height: 22px; text-align: right; }
+/* Names of parts, as the terminal's own captions are written. */
+.journal h3, .tf h3, .jt-sum dt, .jh-cols, .jp-behind dt { margin: 0; color: var(--dim); font-size: .5938rem; font-weight: 400; letter-spacing: 0.1em; text-transform: uppercase; }
+.journal h3 > span { margin-left: 6px; color: var(--dim); letter-spacing: 0; text-transform: none; font-size: .65625rem; }
+/* The line under the page shown takes no height, or its name would stand higher than what is beside it. */
+.journal:not(.training) > .jr-head > .tab-strip > button { padding-block: 0; border: 0; }
+.journal:not(.training) > .jr-head > .tab-strip > button.on { box-shadow: inset 0 -2px 0 var(--primary); }
+.jx-link { min-height: 20px; color: var(--muted); font-size: .6875rem; }
+.jx-link:hover { color: var(--primary); }
+
+/* A panel: its name on a strip over it. */
+.jb { display: flex; flex-direction: column; min-width: 0; border: 1px solid var(--border); background: var(--surface); }
+.jb-head { display: flex; flex: none; align-items: center; gap: 8px; min-height: 26px; padding: 0 8px; border-bottom: 1px solid var(--border); background: var(--surface-2); font-size: .6875rem; }
+.jb-body { min-width: 0; font-size: .6875rem; }
+
+/* ---------------------------------------------------------------- the trades, one open beside them */
+.jt { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; min-height: 100%; padding: 4px; }
+.jt-list { min-width: 0; border: 1px solid var(--border); background: var(--surface); container-type: inline-size; }
+.jt-top { position: sticky; top: 0; z-index: 2; background: var(--surface); }
+.jt-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; padding: 3px 6px; border-bottom: 1px solid var(--border); background: var(--surface-2); }
+.jt-search { display: flex; flex: 1; align-items: center; gap: 5px; min-width: 90px; max-width: 220px; min-height: 20px; margin-left: auto; padding: 0 6px; border: 1px solid var(--border); background: var(--surface); color: var(--dim); }
+.jt-search:focus-within { border-color: var(--primary); }
+.jt-search input { --up: var(--lift-s, 0px); flex: 1; min-width: 0; padding: calc(3px + var(--up)) 0 calc(3px - var(--up)); color: var(--text); font-size: .6875rem; line-height: .875rem; background: none; border: 0; outline: none; }
+.jt-sum { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; min-height: 30px; padding: 4px 10px; border-bottom: 1px solid var(--border); font-size: .75rem; }
+.jt-sum dl { display: flex; flex: 1; flex-wrap: wrap; gap: 4px 22px; margin: 0; }
+.jt-sum dl > div { display: flex; align-items: baseline; gap: 7px; }
+.jt-sum dd { margin: 0; color: var(--text); font-weight: 600; white-space: nowrap; }
+.jt-sum dd.bull { color: var(--bull); }
+.jt-sum dd.bear { color: var(--bear); }
+.jt-focus { border-color: var(--primary); color: var(--primary); }
+.jh-cols, .jh-row { display: grid; grid-template-columns: 40px 42px minmax(150px, 1fr) minmax(178px, 1.1fr) 58px minmax(0, 1.6fr) 74px 88px; align-items: center; gap: 10px; padding: 0 10px; }
+.jh-cols { min-height: 20px; border-bottom: 1px solid var(--border); background: var(--surface-2); }
+.jh-cols > :nth-child(5), .jh-cols > :nth-last-child(-n + 2) { text-align: right; }
+/* A long history is laid out as it is scrolled to. */
+.jh-day { content-visibility: auto; contain-intrinsic-size: auto 150px; }
+.jh-dayhead { display: flex; align-items: center; gap: 12px; min-height: 26px; padding: 0 10px; border-bottom: 1px solid var(--border); background: color-mix(in oklab, var(--surface-2) 55%, var(--surface)); color: var(--muted); font-size: .6875rem; }
+.jh-dayhead > span { flex: none; white-space: nowrap; }
+.jh-dayhead > .jh-dayname { flex: 0 1 auto; min-width: 0; overflow-x: clip; color: var(--text); text-overflow: ellipsis; }
+.jh-daypnl { min-width: 88px; text-align: right; }
+.jh-row { width: 100%; min-height: 32px; border-bottom: 1px solid color-mix(in oklab, var(--border) 55%, transparent); font-size: .75rem; text-align: left; }
+.jh-row:hover { background: var(--surface-2); }
+.jh-row.on { background: var(--surface-3); box-shadow: inset 2px 0 0 var(--primary); }
+.jh-side { font-size: .625rem; letter-spacing: 0.04em; text-transform: uppercase; white-space: nowrap; }
+.jh-side.long { color: var(--bull); }
+.jh-side.short { color: var(--bear); }
+.jh-market { display: flex; align-items: baseline; gap: 6px; min-width: 0; overflow-x: clip; white-space: nowrap; }
+.jh-market b { font-weight: 400; color: var(--text); }
+.jh-market .dim { overflow-x: clip; text-overflow: ellipsis; font-size: .65625rem; }
+.jh-time { font-size: .6875rem; white-space: nowrap; }
+.jh-test { align-self: center; min-height: 14px; padding: 0 4px; border: 1px solid color-mix(in oklab, var(--warn) 45%, transparent); color: var(--warn); font-size: .5938rem; }
+.jh-prices { min-width: 0; overflow-x: clip; color: var(--muted); white-space: nowrap; text-overflow: ellipsis; }
+.jh-size { font-size: .6875rem; }
+.jh-held { color: var(--muted); font-size: .6875rem; text-align: right; white-space: nowrap; }
+.jh-held.run { color: var(--info); }
+/* What does not fit goes to a line that is not seen: a setup's name is read whole, and a mark beside it only where there is room. */
+.jh-said { display: flex; flex-wrap: wrap; align-items: center; align-content: flex-start; gap: 5px; min-width: 0; height: 16px; overflow: hidden; }
+.jh-said::before { content: ''; width: 0; height: 16px; margin-right: -5px; }
+.jh-strategy { flex: 0 1 auto; min-width: 0; overflow-x: clip; color: var(--muted); font-size: .6875rem; white-space: nowrap; text-overflow: ellipsis; }
+.jh-tag, .jh-fill, .jh-badge { flex: none; min-height: 16px; padding: 0 5px; border: 1px solid var(--border); font-size: .625rem; }
+.jh-tag.good { color: var(--bull); border-color: color-mix(in oklab, var(--bull) 40%, transparent); }
+.jh-tag.slip { color: var(--warn); border-color: color-mix(in oklab, var(--warn) 40%, transparent); }
+.jh-note { display: inline-flex; flex: none; color: var(--dim); }
+.jh-fill { border-style: dashed; color: var(--dim); }
+.jh-row:hover .jh-fill, .jh-row.on .jh-fill { color: var(--primary); border-color: color-mix(in oklab, var(--primary) 50%, transparent); }
+.jh-r, .jh-pnl { text-align: right; white-space: nowrap; }
+.jh-r { font-size: .6875rem; }
+.jh-row.win .jh-pnl { color: var(--bull); }
+.jh-row.loss .jh-pnl { color: var(--bear); }
+.jh-row.even .jh-pnl { color: var(--even); }
+.jh-row.cancelled { opacity: 0.5; }
+.jh-badge { color: var(--muted); }
+.jh-badge.open { color: var(--info); border-color: color-mix(in oklab, var(--info) 45%, transparent); }
+.jh-badge.planned { border-style: dashed; }
+.jh-none { margin: 0; padding: 40px 12px; text-align: center; }
+.jt-side { display: flex; flex-direction: column; min-width: 0; min-height: 0; border: 1px solid var(--border); background: var(--surface); }
+@media (min-width: 1000px) {
+  .jt { grid-template-columns: minmax(0, 1fr) clamp(420px, 31vw, 450px); height: 100%; }
+  .jt-list { overflow-y: auto; }
+  .jp-close { display: none; }
+}
+/* No room beside the list: the trade lies over it. */
+@media (max-width: 999.98px) {
+  .jt-side { position: absolute; inset: 0; z-index: 22; border: 0; }
+}
+/* A narrow list: a trade on two lines, what was said of it under where it was, what it made at the right. */
+@container (max-width: 760px) {
+  .jh-cols { display: none; }
+  /* Two prices of seven figures wide, so that how long it was held starts at one place on every line. */
+  .jh-row { grid-template-columns: var(--way, 38px) minmax(17.5ch, auto) auto minmax(0, 1fr) minmax(0, auto); grid-template-areas: "side market market market pnl" "time prices held said said"; grid-template-rows: 16px 16px; gap: 3px 9px; min-height: 48px; padding: 6px 10px; }
+  .jh-time { grid-area: time; }
+  .jh-side { grid-area: side; }
+  .jh-market { grid-area: market; }
+  .jh-prices { grid-area: prices; font-size: .6875rem; }
+  .jh-held { grid-area: held; text-align: left; }
+  .jh-said { grid-area: said; justify-content: flex-end; }
+  .jh-said .jh-tag + .jh-tag { display: none; }
+  .jh-r { display: none; }
+  /* A sum longer than its column runs on to the left, where the line above has room. */
+  .jh-pnl { grid-area: pnl; justify-self: end; }
+}
+
+/* ---------------------------------------------------------------- one trade */
+.jp-head { flex: none; flex-wrap: nowrap; min-height: 26px; background: var(--surface-2); }
+.jp-head .iconbtn { align-self: stretch; min-width: 24px; }
+.jp-head .iconbtn:disabled { opacity: 0.3; }
+.jp-venue { min-width: 0; overflow-x: clip; white-space: nowrap; text-overflow: ellipsis; }
+.jp-body { flex: 1; min-height: 0; overflow-y: auto; font-size: .6875rem; }
+.jp-body > * { padding: 12px 10px; border-bottom: 1px solid var(--border); }
+.jp-body > .jp-foot { border-bottom: 0; }
+.jp-hero { display: flex; flex-direction: column; gap: 12px; }
+.jp-made { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.jp-pnl { font-size: 1.625rem; line-height: 1.1; color: var(--text); }
+.jp-pnl small { color: var(--muted); font-size: .6875rem; }
+.jp-do { display: flex; gap: 4px; }
+.jp-hero.win .jp-pnl, .jp-pnl.bull { color: var(--bull); }
+.jp-hero.loss .jp-pnl, .jp-pnl.bear { color: var(--bear); }
+.jp-hero.even .jp-pnl { color: var(--even); }
+.jp-hero.open .jp-pnl:not(.bull, .bear) { color: var(--info); }
+.jp-hero.planned .jp-pnl, .jp-hero.cancelled .jp-pnl { color: var(--muted); }
+/* On the columns of the figures further down. */
+.jp-behind { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px 12px; margin: 0; }
+/* Four stand two by two, none on a line of its own. */
+.jp-behind:has(> :nth-child(4):last-child) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.jp-behind > div { display: flex; flex-direction: column; justify-content: space-between; gap: 4px; }
+.jp-behind dd { margin: 0; color: var(--text); font-size: .8125rem; }
+.jp-behind dd.bull { color: var(--bull); }
+.jp-behind dd.bear { color: var(--bear); }
+.jn { display: flex; flex-direction: column; gap: 8px; }
+/* The button on a line of its own: its words change with the share, and beside the slider they moved it from under the pointer. */
+.jn-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr); align-items: start; gap: 6px 10px; }
+.jn-row .jd-field { min-height: 62px; }
+.jn-row .jx-go { grid-column: 1 / -1; justify-self: end; min-width: 130px; }
+.jf { display: flex; flex-direction: column; gap: 14px; }
+.jf-ask { display: flex; flex-direction: column; gap: 9px; }
+/* Even columns, every button of one size whatever its name in the page's language: a long one takes two lines, and its row's height is all rows'. */
+.jf-chips { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); grid-auto-rows: 1fr; gap: 5px; }
+.jf-chips .jc { min-width: 0; min-height: 28px; padding: 6px 5px; line-height: 1.25; text-align: center; white-space: normal; }
+.jf-chips .jc > span { min-width: 0; max-width: 100%; overflow-wrap: break-word; text-wrap: balance; }
+/* One's own name for a setup can be any length. */
+.jf-chips .own > span { overflow-x: clip; white-space: nowrap; text-overflow: ellipsis; }
+.jf-chips.setups { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.jf-chips.setups .jc { flex-direction: column; gap: 6px; min-height: 46px; }
+.jf-chips.setups .jc svg { width: 28px; margin: 0; }
+.jf-chips.setups .jc .icon { width: 14px; }
+.jf-own { grid-column: 1 / -1; min-height: 28px; width: 100%; }
+.jf-notes { width: 100%; min-height: 62px; padding: 6px 7px; font-size: .75rem; field-sizing: content; }
+.jf-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; min-height: 28px; }
+.jf-said { display: inline-flex; align-items: center; gap: 5px; color: var(--dim); font-size: .6875rem; }
+.jf-said svg { color: var(--bull); }
+.jf-said.bad { color: var(--bear); }
+.jf-next { flex: 1 1 auto; gap: 7px; }
+.jp-part { display: flex; flex-direction: column; gap: 10px; }
+.jp-facts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px 12px; margin: 0; }
+.jp-facts > div { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.jp-facts dt { overflow: hidden; color: var(--muted); font-size: .65625rem; white-space: nowrap; text-overflow: ellipsis; }
+.jp-facts dd { margin: 0; overflow: hidden; color: var(--text); font-size: .75rem; white-space: nowrap; text-overflow: ellipsis; }
+.jp-facts dd.bull { color: var(--bull); }
+.jp-facts dd.bear { color: var(--bear); }
+.jp-fold summary { display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: .6875rem; list-style: none; cursor: pointer; }
+.jp-fold summary::-webkit-details-marker { display: none; }
+.jp-fold summary:hover { color: var(--text); }
+.jp-fold summary svg { transform: rotate(-90deg); transition: transform 0.12s; }
+.jp-fold[open] summary svg { transform: none; }
+.jp-foot { display: flex; justify-content: flex-end; }
+.jp-fills { display: grid; grid-template-columns: minmax(0, 1.2fr) auto auto auto auto; margin: 0; padding: 0; list-style: none; }
+.jp-fills li { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; align-items: center; gap: 0 8px; min-height: 24px; border-top: 1px solid color-mix(in oklab, var(--border) 55%, transparent); }
+.jp-fills li:first-child { border-top: 0; }
+.jp-fills li > * { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.jp-fills li > :not(:first-child) { text-align: right; }
+.jp-fills .bull { color: var(--bull); }
+.jp-fills .bear { color: var(--bear); }
+
+/* ---------------------------------------------------------------- a trade typed in, or changed */
+.dialog.tf { max-width: 480px; max-height: 88vh; }
+.tf-body { flex: 1; min-height: 0; overflow-y: auto; font-size: .6875rem; }
+.tf-body > * { padding: 9px 10px 11px; border-bottom: 1px solid var(--border); }
+.tf-body > :last-child { border-bottom: 0; }
+.tf-where { display: flex; align-items: center; gap: 8px; }
+.tf-where b { color: var(--text); font-size: .75rem; font-weight: 400; }
+.tf-market { display: flex; flex: 1; align-items: center; gap: 6px; min-height: 28px; padding: 0 8px; font-size: .75rem; text-align: left; }
+.tf-market:hover { border-color: color-mix(in oklab, var(--primary) 50%, transparent); }
+.tf-market > svg { color: var(--dim); }
+.tf .ways { border: 1px solid var(--border); background: var(--surface-2); }
+.tf .ways button { min-height: 26px; padding: 0 13px; }
+.tf-mode { display: flex; flex-direction: column; gap: 6px; }
+.sb { display: flex; flex-direction: column; gap: 7px; min-width: 0; }
+.sb-head { display: flex; align-items: center; gap: 8px; min-height: 20px; }
+.sb-head h3 { white-space: nowrap; }
+.sb-more { gap: 4px; min-height: 20px; padding: 0 7px; border: 1px solid var(--border); color: var(--muted); font-size: .65625rem; }
+.sb-more:hover, .sb-more[aria-pressed='true'] { color: var(--primary); border-color: color-mix(in oklab, var(--primary) 50%, transparent); }
+.sb-splits { display: inline-flex; gap: 1px; }
+.sb-splits button { min-height: 18px; padding: 0 5px; color: var(--dim); font-size: .625rem; }
+.sb-splits button:hover { color: var(--text); }
+.sb-splits button.on { background: var(--primary); color: var(--bg); }
+.sb-one { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1.2fr) minmax(0, 0.8fr); gap: 8px; }
+.sb-unit { display: flex; align-items: center; justify-content: space-between; height: 1lh; overflow: visible; }
+/* Its letters on the line of the word beside them. */
+.sb-unit .js-pick { position: relative; top: -1.5px; }
+.sb-row { display: grid; grid-template-columns: 10px minmax(0, 1fr) 92px minmax(92px, auto) 22px; align-items: center; gap: 4px 7px; }
+/* A share has the order panels' slider before the box it is typed in. */
+.sb.shares .sb-row { grid-template-columns: 10px minmax(0, 1.15fr) minmax(0, 1fr) 62px minmax(104px, auto) 22px; }
+.sb.shares .sb-x { grid-column: 6; }
+.sb.shares .sb-rest { grid-column: 3 / 5; }
+.sb.shares .sb-row .sb-at { grid-column: 2 / 5; }
+.sb-row .om-slide { min-width: 0; margin: 0 8px; }
+.jd-field .om-slide { flex: none; min-width: 0; margin: 3px 7px 0; }
+.sb-n { color: var(--dim); font-size: .65625rem; }
+.sb-row .jr-in { --up: var(--lift-m, 0px); width: 100%; min-height: 28px; padding-inline: 7px; font-size: .75rem; }
+.sb-size { position: relative; display: block; }
+.sb-size.pct .jr-in { padding-right: 20px; }
+.sb-size.pct::after { content: '%'; position: absolute; top: 0; right: 7px; bottom: 0; display: flex; align-items: center; padding-top: 1.5px; color: var(--dim); pointer-events: none; }
+.sb-rest { display: flex; align-items: center; justify-content: space-between; min-height: 28px; padding: 0 7px; border: 1px dashed var(--border); color: var(--muted); }
+.sb-hint { overflow-x: clip; font-size: .65625rem; white-space: nowrap; text-overflow: ellipsis; }
+.sb-row .sb-hint { text-align: right; }
+.sb-x { grid-column: 5; grid-row: 1; align-self: stretch; min-width: 0; padding: 0; }
+.sb-row .sb-at { grid-column: 2 / 4; }
+.sb-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; min-height: 24px; padding: 0 29px 0 17px; }
+.sb-foot b { color: var(--text); font-weight: 400; }
+/* A stop and a target side by side, each the width of the form once it is more than one. */
+.tf-ends { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 11px 16px; }
+.tf-ends .sb.many { grid-column: 1 / -1; }
+.tf-ends .sb-one { grid-template-columns: minmax(0, 1fr); }
+.tf-ends .sb-one .jd-label { display: none; }
+.tf-times { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; }
+.dialog > footer.tf-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; min-height: 46px; padding: 8px 10px; font-size: .6875rem; }
+.tf-made { display: flex; flex: 1; align-items: baseline; gap: 8px; min-width: 0; line-height: 1.5; }
+.tf-made b { color: var(--text); font-size: 1.125rem; font-weight: 400; line-height: 1.2; }
+.tf-made .bull { color: var(--bull); }
+.tf-made .bear { color: var(--bear); }
+.tf-plan { display: flex; flex-direction: column; }
+.tf-foot .jd-error { flex-basis: 100%; }
+.jr-first h2 { margin: 0 0 8px; color: var(--text); font-size: .875rem; font-weight: 600; }
+.jr-first p { margin: 0; }
+.jr-first ul { margin: 8px 0 18px; padding-left: 18px; color: var(--text); line-height: 1.9; }
+
+/* ---------------------------------------------------------------- the dashboard */
+/* One grid, one kind of panel, one space between them. Read from the top: what was made, four figures, the details. */
+.jx { --pad: 20px; display: flex; flex-direction: column; gap: 12px; width: 100%; max-width: 1480px; margin-inline: auto; padding: 12px; container: jx / inline-size; }
+.jx .jb-head { gap: 12px; min-height: 58px; padding: 14px var(--pad); border: 0; background: none; font-size: .75rem; }
+.jx .jb-head h3 { color: var(--text); font-size: .875rem; letter-spacing: 0; text-transform: none; white-space: nowrap; }
+.jx .jb-body { display: flex; flex: 1; flex-direction: column; padding: 0 var(--pad) 16px; font-size: .8125rem; }
+/* What to sort by goes under the name where the two do not fit on one line. */
+.jx .jb-head:has(> .by) { flex-wrap: wrap; }
+.jx .jx-link { font-size: .75rem; }
+.jx-note { color: var(--muted); white-space: nowrap; }
+.jx .js-pick { border: 1px solid var(--border); }
+.jx .js-pick button { min-height: 28px; padding: 0 10px; font-size: .75rem; }
+.jx-cap { color: var(--muted); font-size: .8125rem; white-space: nowrap; }
+.jx-sub { color: var(--muted); font-size: .75rem; line-height: 1.5; }
+.jx-value, .jx-big { color: var(--text); white-space: nowrap; }
+.jx :is(.jx-value, .jx-big, .made, .jx-cal-made).bull { color: var(--bull); }
+.jx :is(.jx-value, .jx-big, .made, .jx-cal-made).bear { color: var(--bear); }
+
+/* What was made, and the curve that led there. */
+.jx-hero { display: grid; grid-template-columns: minmax(322px, 1fr) minmax(0, 3fr); gap: 28px; padding: var(--pad); }
+.jx-made { display: flex; flex-direction: column; justify-content: space-between; gap: 20px; min-width: 0; container-type: inline-size; }
+/* Whole pixels down to the boxes, whose text would else sit a fraction off their middle. */
+.jx-made-in { display: flex; flex-direction: column; }
+.jx-made-in > :is(.jx-cap, .jx-big) { height: round(up, 0.72em, 1px); }
+/* As large as fits, a sum of any length on one line. */
+.jx-big { margin: 16px 0 14px; font-size: min(2.625rem, calc(100cqi / (var(--n) * 0.61))); line-height: 1; letter-spacing: -0.01em; }
+/* What stands behind the sum: filled and without an edge, for a box with one is a button here. */
+.jx-pills, .jx-pills > div { display: flex; flex-wrap: wrap; gap: 6px; }
+.jx-pills { flex-direction: column; align-items: flex-start; }
+.jx-pill { display: inline-flex; align-items: center; min-height: 26px; padding: 0 9px; border-radius: 3px; background: var(--surface-3); color: var(--muted); font-size: .75rem; }
+.jx-pill > span { line-height: 1.5; text-box: trim-both cap alphabetic; }
+.jx-pill b { color: var(--text); font-weight: 400; }
+.jx-made .js-pick { align-self: flex-start; }
+.jx-hero > .jh-none { align-self: center; }
+.jx-eq { display: grid; grid-template-columns: minmax(0, 1fr) 52px; grid-template-rows: 224px auto; min-width: 0; padding-top: 5px; }
+.jx-eq-plot { position: relative; min-width: 0; outline-offset: 2px; touch-action: pan-y; cursor: crosshair; }
+.jx-eq-plot svg { display: block; width: 100%; height: 100%; overflow: visible; }
+.jx-eq-y, .jx-eq-x { position: relative; color: var(--dim); font-size: .6875rem; }
+.jx-eq-y span { position: absolute; right: 0; transform: translateY(-50%); white-space: nowrap; }
+.jx-eq-x { height: 24px; }
+.jx-eq-x span { position: absolute; bottom: 1px; transform: translateX(-50%); white-space: nowrap; }
+.jx-eq-x span:first-child { transform: none; }
+.jx-eq-x span:last-child { transform: translateX(-100%); }
+.jx-gridline { stroke: var(--grid); stroke-width: 1; }
+.jx-zero { stroke: var(--border); stroke-width: 1; }
+.jx-line { fill: none; stroke: var(--bull); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.jx-line.down { stroke: var(--bear); }
+.jx-area { fill: url(#jx-water); stroke: none; opacity: 0.09; }
+#jx-water .up { stop-color: var(--bull); }
+#jx-water .down { stop-color: var(--bear); }
+.jx-dot { position: absolute; width: 8px; height: 8px; border-radius: 50%; background: var(--bull); box-shadow: 0 0 0 2px var(--surface); transform: translate(-50%, -50%); pointer-events: none; }
+.jx-dot.down { background: var(--bear); }
+.jx-cross { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--muted); pointer-events: none; }
+.jx-tip { position: absolute; top: 4px; z-index: 2; display: flex; flex-direction: column; gap: 3px; margin-left: 10px; padding: 8px 10px; border: 1px solid var(--border); background: var(--surface-2); font-size: .75rem; white-space: nowrap; pointer-events: none; }
+.jx-tip.flip { margin-left: 0; transform: translateX(calc(-100% - 10px)); }
+.jx-tip b { font-size: .875rem; font-weight: 400; }
+
+.jx-kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+.jx-kpi { gap: 14px; padding: 20px var(--pad) 15px; container-type: inline-size; }
+.jx-value { font-size: 1.5rem; line-height: 1; }
+.jx-kpi .jx-value { font-size: min(1.5rem, calc(100cqi / (var(--n) * 0.61))); }
+.jx-kpi .jx-sub { margin-top: -4px; }
+
+/* Two even columns; what stands side by side ends on one line. */
+.jx-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.jx-meter { display: flex; gap: 2px; height: 6px; margin-bottom: 4px; }
+.jx-meter i { display: block; flex-basis: 0; }
+.jx-meter .up, .jx-track .up { background: var(--bull); }
+.jx-meter .down, .jx-track .down { background: var(--bear); }
+.jx-meter .even { background: var(--even); }
+.jx-vs { flex: 1; width: 100%; border-collapse: collapse; }
+.jx-vs th { padding: 0; color: var(--muted); font-weight: 400; text-align: right; white-space: nowrap; }
+/* Even, unless a sum needs more. */
+.jx-vs thead th { height: 34px; font-size: .75rem; }
+.jx-vs thead th + th { width: 32%; padding-left: 12px; }
+.jx-vs td { padding: 0 0 0 12px; color: var(--text); text-align: right; white-space: nowrap; }
+.jx-vs tbody > tr > * { height: 42px; border-top: 1px solid var(--border); }
+.jx-vs tbody th { text-align: left; }
+.jx-vs :is(th, td) > span { display: block; }
+.jx-vs button:hover { color: var(--primary); }
+.jx-vs small { color: var(--muted); font-size: .75rem; }
+
+.jx-sides { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; padding: 6px 0 14px; }
+.jx-side { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.jx-side .jx-value { font-size: 1.25rem; }
+.jx-side .jx-value.dim { color: var(--dim); }
+.jx-side .jx-sub { margin-top: -4px; }
+.jx-none { margin: 0; padding: 4px 0; font-size: .8125rem; line-height: 1.6; }
+/* The columns stand as wide as what is in them. The rows share what room the panel has over, but a few do not stretch over all of it. */
+.jx-groups { --tall: 60px; display: grid; flex: 1; grid-template-columns: minmax(0, 1fr) auto 84px auto; grid-auto-rows: minmax(42px, 1fr); max-height: calc(var(--rows) * var(--tall)); }
+.jx-more { align-self: flex-start; min-height: 28px; margin-top: 6px; }
+.jx-group { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; align-items: center; column-gap: 16px; padding: 0; text-align: left; }
+.jx-group + .jx-group { border-top: 1px solid var(--border); }
+/* Lit past the ends of its line, which stands under the title's. */
+.jx-group:hover, .jx-latest .jh-row:hover { background: var(--surface-2); box-shadow: -10px 0 0 var(--surface-2), 10px 0 0 var(--surface-2); }
+.jx-group:focus-visible { outline: 1px solid var(--primary); outline-offset: -1px; }
+.jx-group > :is(.name, .of, .made) { white-space: nowrap; }
+.jx-group > .name { overflow-x: clip; color: var(--text); text-overflow: ellipsis; }
+.jx-group > .of { color: var(--muted); font-size: .75rem; }
+.jx-group > .made { text-align: right; }
+.jx-track { height: 6px; background: var(--surface-3); }
+.jx-track i { display: block; height: 100%; min-width: 2px; }
+
+/* The month, and each week's own total at the end of its row. */
+.jx-cal-turn { display: flex; align-items: center; margin-inline: auto; }
+.jx-cal .iconbtn { align-self: stretch; min-width: 28px; }
+.jx-cal .iconbtn i { display: flex; }
+.jx-cal .prev { transform: rotate(90deg); }
+.jx-cal .next { transform: rotate(-90deg); }
+.jx-cal-month { min-width: 112px; color: var(--muted); text-align: center; white-space: nowrap; }
+.jx-cal-made { white-space: nowrap; }
+.jx-cal-grid { display: grid; flex: 1; grid-template-columns: repeat(8, minmax(0, 1fr)); grid-template-rows: auto; grid-auto-rows: minmax(52px, 1fr); gap: 4px; padding: 0 var(--pad) 20px; }
+.jx-wd { padding: 6px 0 8px; color: var(--muted); font-size: .75rem; text-align: center; }
+.jx-wd.wk { text-align: right; }
+.jx-day { position: relative; min-width: 0; background: var(--surface-2); font-size: .75rem; text-align: right; }
+.jx-day:disabled { opacity: 1; }
+.jx-day.blank { background: transparent; }
+.jx-day.today { box-shadow: inset 0 0 0 1px var(--muted); }
+.jx-day.up { background: color-mix(in oklab, var(--bull) calc(var(--s) * 100%), var(--surface-2)); }
+.jx-day.down { background: color-mix(in oklab, var(--bear) calc(var(--s) * 100%), var(--surface-2)); }
+/* The day's own colour says which way it went: its figure stays readable on it. */
+.jx-day .num { position: absolute; right: 7px; bottom: 8px; color: var(--text); white-space: nowrap; text-box: trim-both cap alphabetic; }
+.jx-date { position: absolute; top: 8px; left: 7px; color: var(--dim); font-size: .6875rem; text-box: trim-both cap alphabetic; }
+.jx-day:is(.up, .down) .jx-date { color: var(--muted); }
+.jx-day:not(:disabled):hover { box-shadow: inset 0 0 0 1px var(--primary); }
+.jx-week { display: flex; align-items: center; justify-content: flex-end; min-width: 0; font-size: .75rem; white-space: nowrap; }
+.jx-week > span { text-box: trim-both cap alphabetic; }
+
+/* The latest, each on a line as in the list; which way is a word here, for the colours are money's. */
+.jx-latest .jb-body { container-type: inline-size; }
+.jx-latest .jh-row { grid-template-columns: calc(var(--when, 74px) + 26px) var(--way, 42px) minmax(150px, 1fr) minmax(178px, 1.1fr) 70px minmax(0, 1.4fr) 78px 92px; column-gap: 14px; min-height: 42px; padding: 0; border-bottom: 0; font-size: .8125rem; }
+.jx-latest .jh-row + .jh-row { border-top: 1px solid var(--border); }
+.jx-latest .jh-row > :is(.jh-time, .jh-side, .jh-held, .jh-r), .jx-latest .jh-strategy { font-size: .75rem; }
+.jx-latest .jh-side { color: var(--muted); letter-spacing: 0; text-transform: none; }
+.jx-latest .jh-fill { display: none; }
+.jx-latest .jh-said { padding-left: 24px; }
+@container (max-width: 760px) {
+  .jx-latest .jh-strategy.none { display: none; }
+  .jx-latest .jh-row { grid-template-columns: calc(var(--when, 74px) + 18px) minmax(17.5ch, auto) auto minmax(0, 1fr) minmax(0, auto); }
+}
+/* Dates and sides are wider in some scripts; as wide on every row, so the columns stay in line. */
+:root:lang(ja) .journal { --way: 45px; --when: 84px; }
+:root:lang(zh) .journal { --when: 84px; }
+:root:is(:lang(ko), :lang(vi)) .journal { --when: 92px; }
+:root:lang(th) .journal { --when: 80px; }
+:root:lang(ko) .journal { --day: 62px; }
+
+/* Half a page is narrow here: what a group's name comes with goes under it, and the month's name on a line of its own. */
+@container jx (max-width: 1160px) {
+  .jx-groups { grid-template-columns: minmax(0, 1fr) 72px auto; grid-auto-rows: minmax(52px, 1fr); --tall: 68px; }
+  .jx-group { grid-template-rows: auto auto; align-content: center; row-gap: 9px; }
+  .jx-group > .of { grid-row: 2; }
+  .jx-group > :is(.jx-track, .made) { grid-row: 1 / 3; }
+  .jx-vs small { display: block; margin-top: 5px; line-height: 1; }
+  .jx-vs button { display: block; margin-left: auto; padding-block: 8px; line-height: 1; text-align: right; }
+  .jx-cal .jb-head { flex-wrap: wrap; }
+  .jx-cal .jb-head h3 { flex: 1; }
+  .jx-cal-turn { order: 1; flex: 1 1 60%; margin: 0 0 0 -9px; }
+  .jx-cal-month { min-width: 0; padding-inline: 4px; }
+  .jx-cal-made { order: 2; }
+  .jx-cal-grid { grid-template-columns: repeat(7, minmax(0, 1fr)) minmax(52px, auto); }
+}
+@container jx (max-width: 760px) {
+  .jx-hero, .jx-grid { grid-template-columns: minmax(0, 1fr); }
+  .jx-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+/* ---------------------------------------------------------------- the weekly review */
+.jr-review { display: grid; grid-template-columns: 170px minmax(0, 1fr); gap: 4px; min-height: 100%; padding: 4px; }
+.jr-weeks { display: flex; flex-direction: column; border: 1px solid var(--border); background: var(--surface); }
+.jr-weeks button { display: flex; align-items: center; gap: 6px; min-height: 28px; padding: 0 10px; font-size: .6875rem; text-align: left; color: var(--muted); }
+.jr-weeks button:hover { background: var(--surface-2); color: var(--text); }
+.jr-weeks button.cur { background: var(--surface-3); color: var(--text); box-shadow: inset 2px 0 0 var(--primary); }
+.jr-weeks .bull { display: inline-flex; color: var(--bull); }
+.jr-review-body { display: flex; flex-direction: column; gap: 16px; min-width: 0; padding: 14px; border: 1px solid var(--border); background: var(--surface); font-size: .6875rem; }
+.jr-review-body > * { width: 100%; max-width: 720px; }
+.jr-review-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.jr-review-body .jt-sum { padding-inline: 0; }
+.jr-review-head h2 { margin: 0; color: var(--text); font-size: .875rem; font-weight: 600; }
+.jr-quiet { margin: 0; font-size: .75rem; }
+.jr-slips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: -8px 0 0; }
+.jr-slips .jh-tag { min-height: 20px; }
+.jr-q { display: flex; flex-direction: column; gap: 5px; color: var(--text); font-size: .75rem; line-height: 1.45; }
+.jr-q .dim { font-size: .6875rem; }
+.jr-q .jr-in { min-height: 52px; padding: 7px; font-size: .75rem; field-sizing: content; }
+.jr-review .jp-fold .jr-q { margin-top: 16px; }
+
+/* ---------------------------------------------------------------- phones, and fingers */
+@media (max-width: 700px) {
+  .jr-review { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto 1fr; }
+  /* It fades where more weeks lie to the side. */
+  .jr-weeks { flex-direction: row; overflow-x: auto; scrollbar-width: none; mask-image: linear-gradient(90deg, #000 calc(100% - 36px), transparent); }
+  .jr-weeks button { flex: none; min-height: 38px; }
+  .jr-weeks button.cur { box-shadow: inset 0 -2px 0 var(--primary); }
+  .jt-top { position: static; }
+  .jt-bar { gap: 6px; padding: 6px; }
+  /* It fades where there is more to the side. */
+  .jt-bar .views { flex: 1 1 calc(100% - 42px); min-width: 0; padding-right: 20px; overflow-x: auto; scrollbar-width: none; mask-image: linear-gradient(90deg, #000 calc(100% - 24px), transparent); }
+  .jt-bar .views button { flex: none; padding: 0 10px; }
+  .jt-bar .period { flex: 1; }
+  .jt-bar .period button { flex: 1; padding: 0 4px; }
+  /* A glass at the end of the first line; pressed, or with words in it, a line of its own. */
+  .jt-search { order: 1; flex: none; width: 34px; min-width: 0; max-width: none; margin: 0; padding: 0 10px; }
+  .jt-search svg { flex: none; }
+  .jt-search:focus-within, .jt-search:not(:has(input:placeholder-shown)) { flex: 1 0 100%; }
+  .jt-bar .ways, .jt-bar .period { order: 2; }
+  .jt-sum dl { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 13px 8px; }
+  .jr-review-body .jt-sum { min-height: 0; }
+  .jt-sum { min-height: 74px; padding-block: 9px; }
+  /* A caption of two lines keeps its figure on the line of the others. */
+  .jt-sum dl > div { flex-direction: column; justify-content: space-between; gap: 7px; }
+  .jt-sum dt, .jp-behind dt { letter-spacing: 0; }
+  .jt-sum > .jx-btn { flex: 1; }
+  .jh-daypnl { min-width: 0; }
+  /* The pages, a new trade and the way out on one line. */
+  .journal:not(.training) > .jr-head { flex-wrap: nowrap; gap: 6px; min-height: 44px; padding: 0 4px 0 0; }
+  .journal:not(.training) > .jr-head .jr-title, .journal:not(.training) > .jr-head > .grow, .jr-add .long { display: none; }
+  .journal:not(.training) > .jr-head > .tab-strip { order: 0; flex: 1; min-width: 0; }
+  .jr-add .short { display: block; }
+  .journal:not(.training) > .jr-head > .iconbtn { align-self: stretch; min-width: 40px; }
+  .backdrop:has(> .dialog.tf) { padding: 0; }
+  .dialog.tf { max-width: none; height: 100%; max-height: none; border: 0; }
+  .tf .jr-head { min-height: 44px; }
+  .sb.many .sb-head { flex-wrap: wrap; }
+  .sb-splits { order: 1; flex: 1 0 100%; }
+  .sb-splits button { flex: 1; border: 1px solid var(--border); }
+  .sb-row { grid-template-columns: 10px minmax(0, 1fr) 96px 34px; }
+  .sb-row .sb-x { grid-column: 4; grid-row: 1; }
+  .sb-row .sb-hint { grid-column: 2 / -1; text-align: left; }
+  .sb-row .sb-at { grid-column: 2 / 4; }
+  .tf-times, .tf-ends { grid-template-columns: minmax(0, 1fr); }
+  /* On a line of its own, as wide as a finger likes. */
+  .sb.shares .sb-row { grid-template-columns: 10px minmax(0, 1fr) 96px 34px; }
+  .sb.shares .sb-x { grid-column: 4; }
+  .sb.shares .sb-row .sb-at { grid-column: 2 / 4; }
+  .sb.shares .sb-row .om-slide { grid-column: 2 / -1; grid-row: 2; margin: 5px 9px; }
+  .sb.shares .sb-rest { grid-column: 3; }
+  /* Its box under those of the rows. */
+  .sb-foot { padding: 0 41px 0 17px; }
+  .sb-foot .jd-mini .jr-in { width: 96px; }
+  .jn-row .jx-go { justify-self: stretch; }
+  .jp-fills li > :last-child { display: none; }
+  .jp-fills { grid-template-columns: minmax(0, 1.2fr) auto auto auto; }
+}
+@media (max-width: 700px), (pointer: coarse) {
+  .jr-head .jr-add { min-height: 30px; padding: 0 10px; }
+  .jc { min-height: 36px; padding: 0 11px; font-size: .75rem; }
+  .jf-chips .jc { min-height: 42px; }
+  .jf-foot .jf-next { flex: 1 1 100%; }
+  .jf-chips.setups { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .jf-chips.setups .jc { min-height: 54px; }
+  .js-pick button, .js-pick.wrap button, .tf .ways button { min-height: 32px; font-size: .75rem; }
+  .js-pick.units button { position: relative; min-height: 20px; padding: 0 8px; font-size: .6875rem; }
+  /* Small to see, a finger's size to press. */
+  .js-pick.units button::before { content: ''; position: absolute; inset: -9px 0; }
+  .jx-btn { min-height: 32px; padding: 0 11px; }
+  .jx-go { min-height: 40px; }
+  .jx-link { min-height: 32px; }
+  .sb-more { min-height: 30px; padding: 0 11px; font-size: .6875rem; }
+  .sb-splits button { min-height: 30px; padding: 0 7px; font-size: .6875rem; }
+  .jp-head, .jp-head .iconbtn { min-height: 44px; }
+  .jp-head .iconbtn, .jx-cal .iconbtn { min-width: 40px; }
+  .jx-cal .iconbtn { min-height: 40px; }
+  .jp-fold summary { min-height: 34px; }
+  .jt-search { min-height: 36px; }
+  /* At this size a phone does not zoom into the box it types in. */
+  .jt-search input, .jd-field .jr-in, .sb-row .jr-in, .jd-mini .jr-in, .jf-own { --up: var(--lift-l, 0px); font-size: 1rem; line-height: 1.25rem; }
+  .jf-notes, .jr-q .jr-in { font-size: 1rem; }
+  .jd-field .jr-in, .sb-row .jr-in, .sb-rest, .jf-own, .tf-market { min-height: 38px; }
+  .jd-mini .jr-in { width: 72px; min-height: 34px; }
+}
+/* A phone's own sizes: what is read at arm's length is twelve pixels or more, a panel is as wide as the glass, and a
+   figure's name is written as a word, not as a caption. */
+@media (max-width: 700px) {
+  .journal:not(.training) > .jr-head > .tab-strip > button { font-size: .875rem; }
+  .jr-head .jr-add { font-size: .8125rem; }
+  .jt, .jr-review { gap: 8px; padding: 0; }
+  .jt { gap: 0; }
+  .jb { border-width: 1px 0; }
+  .jt-list, .jr-weeks, .jr-review-body { border: 0; }
+  .jr-weeks { border-bottom: 1px solid var(--border); }
+  .jb-head { gap: 8px; min-height: 44px; padding: 0 12px; font-size: .8125rem; }
+  .jb-head h3 { overflow-x: clip; color: var(--text); font-size: .8125rem; letter-spacing: 0; text-transform: none; text-overflow: ellipsis; white-space: nowrap; }
+  .jt-sum dt, .jp-behind dt { color: var(--muted); font-size: .75rem; letter-spacing: 0; text-transform: none; }
+  .jx-link, .jd-label, .jd-hint, .jd-error, .jf-said, .sb-hint { font-size: .75rem; }
+  .js-pick button, .js-pick.wrap button { min-height: 36px; font-size: .8125rem; }
+  /* Four on a line two by two, not three and one. */
+  .js-pick.wrap:has(> :nth-child(4):last-child) button { flex: 1 0 40%; }
+
+  /* The dashboard: one panel under another, as wide as the glass, the four figures two by two in one of them. */
+  .jx { --pad: 16px; gap: 8px; padding: 0; }
+  .jx-hero { gap: 18px; padding-block: 20px 14px; border-top: 0; }
+  .jx-made .js-pick, .jx .jb-head > .by { display: flex; align-self: stretch; }
+  .jx-made .js-pick button, .jx .jb-head > .by button { flex: 1 1 auto; min-height: 36px; padding: 0 6px; font-size: .8125rem; }
+  .jx-eq { grid-template-columns: minmax(0, 1fr) 46px; grid-template-rows: 180px auto; }
+  .jx-kpis { gap: 0; border-block: 1px solid var(--border); background: var(--surface); }
+  .jx-pill { min-height: 30px; padding: 0 10px; font-size: .8125rem; }
+  .jx-kpi { gap: 13px; padding-block: 18px 13px; border: 0; }
+  .jx-kpi:nth-child(even) { border-left: 1px solid var(--border); }
+  .jx-kpi:nth-child(n + 3) { border-top: 1px solid var(--border); }
+  .jx-kpi .jx-value { font-size: min(1.375rem, calc(100cqi / (var(--n) * 0.61))); }
+  .jx-grid { gap: 8px; }
+  /* A note longer than what is left beside the name goes under it. */
+  .jx .jb-head { flex-wrap: wrap; row-gap: 10px; }
+  /* What to sort by has a line of its own, a finger wide each. */
+  .jx .jb-head:has(> .by) { gap: 16px; }
+  .jx .jb-head:has(> .by) > .grow { display: none; }
+  .jx .jb-head:has(> .by) > h3, .jx .jb-head > .by { flex: 1 1 100%; }
+  .jx-groups { grid-template-columns: minmax(0, 1fr) auto; grid-auto-rows: auto; max-height: none; }
+  .jx-more { min-height: 40px; }
+  .jx-group { grid-template-rows: auto auto 4px; row-gap: 10px; padding-block: 14px 13px; }
+  .jx-group > .name { white-space: normal; line-height: 1.3; }
+  .jx-group > .made { grid-row: 1 / 3; }
+  .jx-group > .jx-track { grid-row: 3; grid-column: 1 / -1; height: 4px; }
+  .jx-cal .jb-head { padding-bottom: 4px; }
+  .jx-cal .js-pick button { min-width: 36px; min-height: 32px; }
+  .jx-cal-month { color: var(--text); font-size: .8125rem; }
+  .jx-cal-made { font-size: .8125rem; }
+  .jx-cal-grid { grid-template-columns: repeat(7, minmax(0, 1fr)) minmax(40px, auto); grid-auto-rows: 46px; gap: 3px; padding: 0 var(--pad) 16px; }
+  .jx-day, .jx-week, .jx-wd.wk { font-size: .6875rem; }
+  .jx-day .num { right: 4px; bottom: 6px; }
+  .jx-date { top: 6px; left: 5px; font-size: .625rem; }
+  .jx-latest .jh-said { padding-left: 0; }
+
+  /* The list: one line of what to see, swiped where it is longer than the glass, then the sums, then the trades. */
+  .jt-bar { gap: 8px; padding: 8px 12px; }
+  .jt-sum { padding: 14px 12px; }
+  /* Two large, then three as wide as their names. */
+  .jt-sum dl { display: flex; gap: 16px 8px; }
+  .jt-sum dl > div { flex: 1 1 auto; gap: 8px; }
+  .jt-sum dl > div:nth-child(-n + 2) { flex: 1 1 calc(50% - 4px); }
+  .jt-sum dl > div:nth-child(n + 3) dt { font-size: .6875rem; white-space: nowrap; }
+  .jt-sum dd { font-size: .875rem; font-weight: 400; }
+  .jt-sum dl > div:nth-child(-n + 2) dd { font-size: 1.25rem; }
+  .jh-dayhead { min-height: 34px; padding: 0 12px; font-size: .75rem; }
+  .jh-row, .jx-latest .jh-row { grid-template-rows: 18px 18px; gap: 4px 9px; min-height: 60px; padding: 10px 12px; font-size: .875rem; }
+  .jx-latest .jh-row { padding-inline: 0; }
+  .jh-side { font-size: .75rem; letter-spacing: 0; }
+  .jh-time, .jh-prices, .jh-held, .jh-market .dim, .jh-strategy { font-size: .75rem; }
+  .jh-said, .jh-said::before { height: 18px; }
+  .jh-tag, .jh-fill, .jh-badge { min-height: 18px; font-size: .6875rem; }
+
+  /* One trade, and the week looked back on. */
+  .jp-body, .tf-body, .jr-review-body { font-size: .8125rem; }
+  .jp-body > *, .tf-body > * { padding: 14px 12px; }
+  .journal :is(.jp-body, .jr-review-body) h3, .tf .tf-body h3 { color: var(--text); font-size: .8125rem; letter-spacing: 0; text-transform: none; }
+  .journal :is(.jp-body, .jr-review-body) h3 > span { font-size: .75rem; }
+  .jp-pnl { font-size: 2rem; }
+  .jp-hero:is(.planned, .cancelled) .jp-pnl { font-size: 1.375rem; }
+  .jp-pnl small { font-size: .8125rem; }
+  .jp-behind dd, .jp-facts dd { font-size: .875rem; }
+  .jp-facts dt { font-size: .75rem; }
+  .jp-fold summary { min-height: 40px; font-size: .8125rem; }
+  .jp-fills li { min-height: 34px; }
+  .jr-weeks button { min-height: 44px; font-size: .8125rem; }
+  .jr-review-body { padding: 16px 12px; }
+  .jr-review-body .jt-sum dl > div:nth-child(n) { flex: 1 1 calc(50% - 4px); }
+  .jr-review-body .jt-sum dl > div:nth-child(n) dt { font-size: .75rem; }
+  .jr-review-body .jt-sum dl > div:nth-child(n) dd { font-size: 1.125rem; }
+  .jr-review-head h2 { font-size: 1rem; }
+  .jr-q { gap: 7px; font-size: .875rem; }
+  .jr-q .dim { font-size: .75rem; }
+}
+/* The narrowest phones. */
+@media (max-width: 430px) {
+  .journal:not(.training) > .jr-head > .tab-strip > button { padding-inline: 6px; }
+  .jh-dayhead { gap: 6px; }
+  .jh-dayhead > .dim { font-size: .6875rem; }
+  .sb-one .jd-label { font-size: .6875rem; }
+  :root:is(:lang(es), :lang(fr), :lang(ja), :lang(ms), :lang(tr), :lang(vi)) .journal:not(.training) > .jr-head > .tab-strip > button { padding-inline: 4px; font-size: .75rem; }
+  /* The day alone: the list of all of them has the hour. */
+  .jh-row, .jx-latest .jh-row { column-gap: 7px; }
+  .jp-facts dd { font-size: .8125rem; }
+  :root:is(:lang(ja), :lang(ko), :lang(zh)) .jp-facts dd { font-size: .75rem; }
+  .jx-latest .jh-row { grid-template-columns: var(--day, 52px) minmax(17.5ch, auto) auto minmax(0, 1fr) minmax(0, auto); }
+  .jh-clock { display: none; }
+  .sb-one { grid-template-columns: minmax(0, 1.3fr) minmax(0, 1.15fr) minmax(0, 0.95fr); }
+  .tf-ends .sb-one { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 380px) {
+  /* The plus alone: the pages' names need the width. */
+  .jr-head .jr-add { width: 44px; padding: 0; }
+  .jr-add .short { display: none; }
+  .jh-dayhead, .jh-prices, .jh-held, .jp-behind dt { font-size: .6875rem; }
+  .jh-row, .jx-latest .jh-row { column-gap: 5px; }
+  .js-pick.units button { padding: 0 5px; }
+  :root:is(:lang(ja), :lang(ko), :lang(zh)) .jp-facts dd { font-size: .6875rem; }
+  .sb-one { grid-template-columns: minmax(0, 1.2fr) minmax(0, 1.15fr) minmax(0, 1fr); }
+}

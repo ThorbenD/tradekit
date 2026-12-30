@@ -61,6 +61,8 @@ export function DrawingSettings(props: {
   points(): DrawingPoint[] | undefined;
   /** The instrument's price decimals: one tick is 10^-precision. */
   precision: number;
+  /** Whether a long or short drawn here is a trade in the journal: not on a training chart, nor on a ratio's. */
+  tradable?: boolean;
   /** The chart's timeframe now, for "Only on 1h". */
   timeframe?: string;
   onPreview(patch: DrawingPatch): void;
@@ -86,8 +88,8 @@ export function DrawingSettings(props: {
     preview();
   };
   const set = (key: string, value: string | number | boolean) => setStyle({ ...style(), [key]: value });
-  /** What is this drawing's and no template's: the study pane it stands in. */
-  const own = (): Style => (style().pane ? { pane: style().pane! } : {});
+  /** What is this drawing's and no template's: the study pane it stands in, and whether it is kept out of the journal. */
+  const own = (): Style => ({ ...(style().pane ? { pane: style().pane! } : {}), ...(style().journal === false ? { journal: false } : {}) });
   const merge = (values: Style) => setStyle({ ...style(), ...values });
   const setLabel = (value: string) => {
     setLabelState(value.trim() === '' ? null : value);
@@ -191,7 +193,7 @@ export function DrawingSettings(props: {
           ✕
         </button>
       </header>
-      <Tabs items={tabs.map((t) => ({ id: t, label: t[0]!.toUpperCase() + t.slice(1) }))} value={tab()} onChange={setTab} />
+      <Tabs items={tabs.map((t) => ({ id: t, label: <span>{tl(t[0]!.toUpperCase() + t.slice(1))}</span> }))} value={tab()} onChange={setTab} />
 
       <div class="dbody">
         <Show when={tab() === 'inputs' && kind === 'avwap'}>
@@ -203,6 +205,7 @@ export function DrawingSettings(props: {
         <Show when={tab() === 'inputs' && isPosition(kind)}>
           <PositionTicket
             drawingId={props.drawing.id}
+            tradable={props.tradable === true && original.style.ofTrade === undefined}
             kind={kind}
             style={style()}
             points={points()}
@@ -425,7 +428,7 @@ export function DrawingSettings(props: {
             <div class="menu up" onPointerDown={(e) => e.stopPropagation()}>
               <button
                 onClick={() => {
-                  const { pane: _, ...kept } = style();
+                  const { pane: _, journal: __, ...kept } = style();
                   saveDefaultStyle(kind, kept);
                   setTemplateMenu(null);
                 }}

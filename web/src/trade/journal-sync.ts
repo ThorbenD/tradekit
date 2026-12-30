@@ -13,14 +13,17 @@ import { createEffect, createMemo, createRoot } from 'solid-js';
 import { catalog, json, type Product } from '../lib/api';
 import { session } from '../lib/owner';
 import { journalSync, trade } from './client';
-import { type AccountRef, isExit } from './protocol';
+import { type AccountRef, type AccountState, isExit } from './protocol';
 import { keepSent } from './keep-sent';
 import { chartFor } from './names';
-import { tradesOf } from './trips';
+import { type Before, newBefore, tradesOf } from './trips';
 
 /** After a change, for the rest of what came with it: a position and the fill that made it, a TWAP's slices. */
 const SETTLE_MS = 2_000;
 const RETRY_MS = 30_000;
+
+/** An account's fills and what it holds, for whether anything came since. */
+const stood = (s: AccountState): string => `${s.fills.length}:${s.fills[0]?.tid ?? ''}:${s.positions.map((p) => `${p.coin}${p.size}`).join()}`;
 
 let started = false;
 
@@ -29,6 +32,8 @@ export function startJournalSync(): void {
   started = true;
   let markets: Promise<Product[]> | undefined;
   const sent = new Map<string, string>();
+  /** By account: what was held before each fill, and how the account stood when that last came out otherwise. */
+  const before = new Map<string, { of: Before; unsure?: string }>();
   const later = keepSent(push, SETTLE_MS, RETRY_MS);
   // A phone locked just after a trade is closed sends nothing more: what waits goes now.
   document.addEventListener('visibilitychange', () => document.hidden && later.now());
@@ -40,7 +45,7 @@ export function startJournalSync(): void {
         .accounts()
         .map((a) => {
           const s = trade.states()[a.id];
-          return `${a.id}:${s?.fills.length ?? 0}:${s?.fills[0]?.tid ?? ''}:${s?.uid ?? ''}:${s?.positions.map((p) => `${p.coin}${p.size}`).join() ?? ''}:${s?.orders.filter(isExit).map((o) => `${o.oid}${o.trigger}`).join() ?? ''}`;
+          return `${a.id}:${s ? stood(s) : ''}:${s?.uid ?? ''}:${s?.orders.filter(isExit).map((o) => `${o.oid}${o.trigger}`).join() ?? ''}`;
         })
         .join('|'),
     );
@@ -51,7 +56,7 @@ export function startJournalSync(): void {
     });
   });
 
-  /** False when an account's trades did not get there. */
+  /** False when an account's trades did not get there, or wait for a fill or a position still on its way. */
   async function push(): Promise<boolean> {
     if (!session() || !journalSync()) return true;
     let all = true;
@@ -63,7 +68,12 @@ export function startJournalSync(): void {
     for (const a of trade.accounts().filter((x) => x.venue !== 'paper')) {
       const s = trade.states()[a.id];
       if (!s) continue;
-      const trips = tradesOf(a, s, (coin) => marketOf(a, coin));
+      const b = before.get(a.id) ?? { of: newBefore() };
+      before.set(a.id, b);
+      // Unsure of a coin, and nothing more has come since the last try: it is as it now stands.
+      const trips = tradesOf(a, s, (coin) => marketOf(a, coin), b.of, b.unsure === stood(s));
+      b.unsure = b.of.doubt ? stood(s) : undefined;
+      if (b.of.doubt) all = false;
       // Sent again only when they changed.
       const body = JSON.stringify(trips);
       if (!trips.length || sent.get(a.id) === body) continue;

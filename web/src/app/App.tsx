@@ -708,7 +708,7 @@ export function App() {
       </main>
       <StatusBar />
       {/* A phone has its starred tools in the chart's bottom bar instead. */}
-      <Show when={!mobile() && favsOnChart() && drawFavs().length > 0}>
+      <Show when={!mobile() && !journalOpen() && favsOnChart() && drawFavs().length > 0}>
         <FavBar />
       </Show>
       <Overlays />

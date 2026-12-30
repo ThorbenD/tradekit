@@ -9,6 +9,7 @@
  */
 import { ApiError, isSignedOut, json } from '../lib/api';
 import { authHeaders, SIGNED_OUT, startOver } from '../lib/owner';
+import { symbolOf } from '../lib/markets';
 import { read } from '../lib/read';
 
 export type Side = 'long' | 'short';
@@ -64,6 +65,8 @@ export interface Trade {
   auto: boolean;
   strategy: string;
   notes: string;
+  /** How it was taken: ids of `TAGS`. */
+  tags: string[];
   createdAt: number;
   updatedAt: number;
   legs: Leg[];
@@ -81,19 +84,26 @@ export interface NewTrade {
   market: string;
   side: Side;
   entry: number;
-  stop: number;
-  target: number;
+  /** Neither has to be set: price then does not follow it, and it stays open until closed by hand. */
+  stop?: number;
+  target?: number;
   qty?: number;
   leverage?: number;
   startAt?: number;
   status?: Status;
   exit?: number;
   closedAt?: number;
+  /** Each step by hand, the entry first: in at more than one price, out in parts. It says how the trade stands. */
+  fills?: Fill[];
+  /** The steps still planned: parts out before the stop or the target, more in between them. */
+  legs?: Leg[];
+  fees?: number;
   strategy?: string;
   notes?: string;
+  tags?: string[];
 }
 
-export type TradePatch = Partial<Pick<Trade, 'strategy' | 'notes' | 'fees' | 'qty' | 'leverage' | 'entry' | 'stop' | 'target'>> & { status?: 'closed' | 'breakeven' | 'cancelled'; exit?: number; closedAt?: number; auto?: true };
+export type TradePatch = Partial<Pick<Trade, 'strategy' | 'notes' | 'tags' | 'fees' | 'qty' | 'leverage' | 'entry' | 'stop' | 'target'>> & { status?: 'open' | 'closed' | 'breakeven' | 'cancelled'; exit?: number; closedAt?: number; auto?: true; fills?: Fill[]; legs?: Leg[] };
 
 /** The list last read, and the tag the server gave it. */
 let held: { tag: string; trades: Trade[] } | null = null;
@@ -128,6 +138,9 @@ export const journalApi = {
 
 // ---------------------------------------------------------------- one trade
 
+/** Whether the server reads this market's minutes, so price can decide a trade on it: bins/server journal, `tracked`. */
+export const tracked = (market: string): boolean => /^(binance|bybit|hyperliquid|okx|bitget)-/.test(market);
+
 const DONE: ReadonlySet<Status> = new Set(['win', 'loss', 'closed', 'breakeven']);
 /** Played out, with an exit to weigh it by. */
 export const isClosed = (t: Trade): boolean => DONE.has(t.status) && t.exit !== null;
@@ -139,27 +152,36 @@ export interface Book {
   bought: number;
   sold: number;
   held: number;
+  /** Of every coin that went in, the later ones too. */
   avgEntry: number;
-  /** What the coins out made against the average entry. */
+  /** Of the coins held now: more put in moves it, some taken out does not. */
+  at: number;
+  /** What the coins out made, each against what was held as it went: more put in later never changes it. */
   realized: number;
+  /** The same for each fill, null for one in. */
+  made: (number | null)[];
 }
 
 export function book(t: Pick<Trade, 'side' | 'fills'>): Book {
   let bought = 0;
   let cost = 0;
   let sold = 0;
-  let proceeds = 0;
-  for (const f of t.fills) {
+  let at = 0;
+  let realized = 0;
+  const made = t.fills.map((f) => {
     if (f.kind === 'entry' || f.kind === 'add') {
+      const held = Math.max(0, bought - sold);
+      at = held + f.qty > 0 ? (at * held + f.price * f.qty) / (held + f.qty) : 0;
       bought += f.qty;
       cost += f.price * f.qty;
-    } else {
-      sold += f.qty;
-      proceeds += f.price * f.qty;
+      return null;
     }
-  }
-  const avgEntry = bought > 0 ? cost / bought : 0;
-  return { bought, sold, held: Math.max(0, bought - sold), avgEntry, realized: (proceeds - avgEntry * sold) * (t.side === 'long' ? 1 : -1) };
+    const v = (f.price - at) * f.qty * (t.side === 'long' ? 1 : -1);
+    sold += f.qty;
+    realized += v;
+    return v;
+  });
+  return { bought, sold, held: Math.max(0, bought - sold), avgEntry: bought > 0 ? cost / bought : 0, at, realized, made };
 }
 
 /** Where it stands in: the average entry once an add has filled, else the entry. */
@@ -194,28 +216,94 @@ export function rMultiple(t: Trade): number | null {
 /** The reward the plan aims for over what it risks. */
 export const plannedRR = (t: Trade): number => Math.abs(t.target - t.entry) / Math.abs(t.entry - t.stop);
 
-/**
- * What a close by hand comes to before it is saved, as bins/server journal will
- * reckon it: at this size, out at `exit` (at the average entry, for break-even),
- * what price took off on the way kept at the new size; with the entry moved, all
- * of it in at the new entry and out at once.
- */
-export function closedPnl(t: Pick<Trade, 'side' | 'entry' | 'qty' | 'fills'>, form: { entry: number; qty: number; exit: number | null; fees: number }): number {
-  const by = t.qty > 0 ? form.qty / t.qty : 1;
-  const kept = form.entry !== t.entry ? [] : t.fills.filter((f) => f.kind !== 'hand' && f.kind !== 'stop' && f.kind !== 'target').map((f) => ({ ...f, qty: f.qty * by }));
-  const b = book({ side: t.side, fills: kept.length > 0 ? kept : [{ kind: 'entry', price: form.entry, qty: form.qty, at: 0 }] });
-  return b.realized + ((form.exit ?? b.avgEntry) - b.avgEntry) * way(t) * b.held - form.fees;
-}
-
 /** What it makes now, at `price`, while open: what was taken off, and what is held. */
 export function openPnl(t: Trade, price: number): number {
   if (t.fills.length === 0) return (price - t.entry) * way(t) * t.qty;
   const b = book(t);
-  return b.realized + (price - b.avgEntry) * way(t) * b.held;
+  return b.realized + (price - b.at) * way(t) * b.held;
 }
 
 /** When it counts: closed, else opened, else drawn. */
 export const when = (t: Trade): number => t.closedAt ?? t.openedAt ?? t.startAt;
+
+/** How long it was held, or has been so far; null where it never went in, or nothing says when it came out. */
+export function heldFor(t: Pick<Trade, 'status' | 'openedAt' | 'closedAt'>, now: number): number | null {
+  if (t.openedAt === null || t.status === 'planned' || t.status === 'cancelled') return null;
+  const until = t.status === 'open' ? now : t.closedAt;
+  return until === null ? null : Math.max(0, until - t.openedAt);
+}
+
+/** Holds as the figures group them, the shortest first. */
+const HOLDS: readonly (readonly [number, string])[] = [
+  [5 * 60_000, 'Under 5 min'],
+  [30 * 60_000, '5 to 30 min'],
+  [2 * 3_600_000, '30 min to 2 h'],
+  [8 * 3_600_000, '2 to 8 h'],
+  [24 * 3_600_000, '8 to 24 h'],
+  [7 * 86_400_000, '1 to 7 days'],
+  [Infinity, 'Over a week'],
+];
+export const holdOf = (t: Pick<Trade, 'status' | 'openedAt' | 'closedAt'>): string => {
+  const ms = t.status === 'open' ? null : heldFor(t, 0);
+  return ms === null ? '' : HOLDS.find(([most]) => ms < most)![1];
+};
+/** A hold's place among them. */
+export const holdRank = (key: string): number => HOLDS.findIndex(([, label]) => label === key);
+
+/** A stop or a target of its own: one not set sits at the entry. */
+export const hasStop = (t: Pick<Trade, 'entry' | 'stop'>): boolean => t.stop !== t.entry;
+export const hasTarget = (t: Pick<Trade, 'entry' | 'target'>): boolean => t.target !== t.entry;
+
+// ---------------------------------------------------------------- filling one in
+
+/** How a trade was taken, a tap each: by the plan, or what slipped. */
+export const TAGS: { id: string; label: string; tip: string }[] = [
+  { id: 'plan', label: 'By the plan', tip: 'Taken, held and closed as planned, whatever it made' },
+  { id: 'fomo', label: 'FOMO', tip: 'Chased a move already on its way' },
+  { id: 'revenge', label: 'Revenge', tip: 'Taken to win back a loss' },
+  { id: 'size', label: 'Too big', tip: 'More size than the plan allows' },
+  { id: 'early', label: 'In too early', tip: 'Entered before the signal' },
+  { id: 'late', label: 'In too late', tip: 'Entered after the good price was gone' },
+  { id: 'stop', label: 'Moved the stop', tip: 'Gave it more room once it went wrong' },
+  { id: 'cut', label: 'Out too early', tip: 'Closed before the target or the stop, for no reason in the plan' },
+  { id: 'held', label: 'Held too long', tip: 'Stayed past where the plan said to go' },
+];
+export const PLAN = 'plan';
+export const tagLabel = (id: string): string => TAGS.find((t) => t.id === id)?.label ?? id;
+
+/** A tag tapped: on or off. By the plan and a slip do not go together, so one takes the other's place. */
+export function tapTag(tags: readonly string[], id: string): string[] {
+  if (tags.includes(id)) return tags.filter((t) => t !== id);
+  return id === PLAN ? [PLAN] : [...tags.filter((t) => t !== PLAN), id];
+}
+
+/** Something of the reader's own is on it: a strategy, a tag or a note. */
+export const isFilled = (t: Pick<Trade, 'strategy' | 'notes' | 'tags'>): boolean => t.strategy !== '' || t.tags.length > 0 || t.notes.trim() !== '';
+/** Over, and nothing said of it yet. */
+export const toFill = (t: Trade): boolean => isClosed(t) && !isFilled(t);
+
+/** The trades of one row, or one day, of the figures: what a press there lists. */
+export interface Focus {
+  by: 'pair' | 'side' | 'strategy' | 'hold' | 'tag' | 'day';
+  value: string;
+}
+export const NO_STRATEGY = 'No strategy';
+export const KEYS: Record<Exclude<Focus['by'], 'tag'>, (t: Trade) => string> = {
+  pair: (t) => symbolOf(t.market),
+  side: (t) => (t.side === 'long' ? 'Long' : 'Short'),
+  strategy: (t) => t.strategy || NO_STRATEGY,
+  hold: holdOf,
+  day: (t) => (isClosed(t) ? localDay(when(t)) : ''),
+};
+export const inFocus = (t: Trade, f: Focus): boolean => (f.by === 'tag' ? t.tags.includes(f.value) : KEYS[f.by](t) === f.value);
+
+/** The strategies as the form offers them: the known ones, then the reader's own, the most used first in each. */
+export function strategiesOf(trades: readonly Trade[], known: readonly string[], own = 6): { known: string[]; own: string[] } {
+  const uses = new Map<string, number>();
+  for (const t of trades) if (t.strategy) uses.set(t.strategy, (uses.get(t.strategy) ?? 0) + 1);
+  const most = (a: string, b: string) => (uses.get(b) ?? 0) - (uses.get(a) ?? 0);
+  return { known: [...known].sort(most), own: [...uses.keys()].filter((s) => !known.includes(s)).sort(most).slice(0, own) };
+}
 
 // ---------------------------------------------------------------- many trades
 
@@ -232,6 +320,8 @@ export interface Stats {
   totalPnl: number;
   totalR: number;
   avgR: number;
+  /** Closed trades with a stop, so an R: the ones the two above speak of. */
+  withR: number;
   winRate: number;
   grossProfit: number;
   grossLoss: number;
@@ -245,8 +335,13 @@ export interface Stats {
   maxDrawdown: number;
   streak: number;
   streakKind: 'win' | 'loss' | null;
-  /** Hours from opened to closed, on average. */
-  avgHoldHours: number | null;
+  /** From opened to closed, on average, in ms: of all of them, of those won, and of those lost. */
+  avgHold: number | null;
+  avgHoldWin: number | null;
+  avgHoldLoss: number | null;
+  /** The trades that made and lost the most; null while none has. */
+  bestTrade: Trade | null;
+  worstTrade: Trade | null;
 }
 
 export function stats(trades: readonly Trade[]): Stats {
@@ -279,7 +374,11 @@ export function stats(trades: readonly Trade[]): Stats {
     streakKind = kind;
     streak++;
   }
-  const holds = closed.filter((t) => t.openedAt !== null && t.closedAt !== null).map((t) => (t.closedAt! - t.openedAt!) / 3_600_000);
+  const holding = (of: Trade[]): number | null => {
+    const held = of.map((t) => heldFor(t, 0)).filter((ms): ms is number => ms !== null);
+    return held.length > 0 ? sum(held) / held.length : null;
+  };
+  const most = (dir: 1 | -1): Trade | null => closed.reduce<Trade | null>((top, t) => (pnl(t)! * dir > (top ? pnl(top)! * dir : 0) ? t : top), null);
   return {
     total: trades.length,
     closed: closed.length,
@@ -293,6 +392,7 @@ export function stats(trades: readonly Trade[]): Stats {
     totalPnl,
     totalR: sum(rs),
     avgR: rs.length > 0 ? sum(rs) / rs.length : 0,
+    withR: rs.length,
     winRate: closed.length > 0 ? (wins.length / closed.length) * 100 : 0,
     grossProfit,
     grossLoss,
@@ -305,7 +405,11 @@ export function stats(trades: readonly Trade[]): Stats {
     maxDrawdown,
     streak,
     streakKind,
-    avgHoldHours: holds.length > 0 ? sum(holds) / holds.length : null,
+    avgHold: holding(closed),
+    avgHoldWin: holding(closed.filter((t) => pnl(t)! > 0)),
+    avgHoldLoss: holding(closed.filter((t) => pnl(t)! < 0)),
+    bestTrade: most(1),
+    worstTrade: most(-1),
   };
 }
 
@@ -333,33 +437,66 @@ export function groupBy(trades: readonly Trade[], key: (t: Trade) => string): Gr
   return [...out.values()].map((g) => ({ ...g, winRate: (g.wins / g.trades) * 100 })).sort((a, b) => b.pnl - a.pnl);
 }
 
+/** Closed trades by how they were taken, one of several slips under each; and all those with a slip as one. */
+export function byTag(trades: readonly Trade[]): { plan: Group | null; slips: Group[]; slipped: Group | null } {
+  const tagged = trades.filter((t) => isClosed(t) && t.tags.length > 0);
+  const one = (key: string, list: Trade[]): Group | null => (list.length > 0 ? { ...groupBy(list, () => key)[0]!, key } : null);
+  const slips = TAGS.filter((t) => t.id !== PLAN).map((g) => one(g.id, tagged.filter((t) => t.tags.includes(g.id))));
+  return {
+    plan: one(PLAN, tagged.filter((t) => t.tags.includes(PLAN))),
+    slips: slips.filter((g) => g !== null).sort((a, b) => a.pnl - b.pnl),
+    slipped: one('slipped', tagged.filter((t) => t.tags.some((g) => g !== PLAN))),
+  };
+}
+
 /** `2026-10-19` in this browser's own day. */
 export function localDay(ms: number): string {
   const d = new Date(ms);
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
 
-/** Each local day's closed trades: what they made, in money and in R (a trade with no risk set adds none), and how many. */
-export function dailyPnl(trades: readonly Trade[]): Map<string, { pnl: number; r: number; trades: number }> {
-  const out = new Map<string, { pnl: number; r: number; trades: number }>();
+/** Two figures together, where either may be missing: null only when both are. */
+export const plus = (a: number | null, b: number | null): number | null => (a === null ? b : a + (b ?? 0));
+
+/** Each local day's closed trades: what they made, in money and in R (null where none of them had a risk set), and how many. */
+export function dailyPnl(trades: readonly Trade[]): Map<string, { pnl: number; r: number | null; trades: number }> {
+  const out = new Map<string, { pnl: number; r: number | null; trades: number }>();
   for (const t of trades.filter(isClosed)) {
     const day = localDay(when(t));
-    const d = out.get(day) ?? { pnl: 0, r: 0, trades: 0 };
+    const d = out.get(day) ?? { pnl: 0, r: null, trades: 0 };
     d.pnl += pnl(t)!;
-    d.r += rMultiple(t) ?? 0;
+    d.r = plus(d.r, rMultiple(t));
     d.trades++;
     out.set(day, d);
   }
   return out;
 }
 
-/** The running total of closed trades, in the order they closed. */
-export function equityCurve(trades: readonly Trade[]): { at: number; total: number; trade: Trade }[] {
+/** The running total of closed trades, in the order they closed, and how far under its highest it stood each time. */
+export function equityCurve(trades: readonly Trade[]): { at: number; total: number; down: number; trade: Trade }[] {
   let total = 0;
+  let peak = 0;
   return trades
     .filter(isClosed)
     .sort((a, b) => when(a) - when(b))
-    .map((t) => ({ at: when(t), total: (total += pnl(t)!), trade: t }));
+    .map((t) => {
+      total += pnl(t)!;
+      peak = Math.max(peak, total);
+      return { at: when(t), total, down: peak - total, trade: t };
+    });
+}
+
+/** Where a curve fell the furthest from a high: the point it fell from, −1 for its start before any trade, and the one it fell to. Null where it never fell. */
+export function deepestFall(curve: readonly { total: number; down: number }[]): { from: number; to: number } | null {
+  let to = -1;
+  curve.forEach((p, i) => {
+    if (p.down > (to < 0 ? 0 : curve[to]!.down)) to = i;
+  });
+  if (to < 0) return null;
+  const high = curve[to]!.total + curve[to]!.down;
+  let from = to - 1;
+  while (from >= 0 && curve[from]!.total < high - 1e-9) from--;
+  return { from, to };
 }
 
 /** Round figures for an axis from `lo` to `hi`, covering both, about `count` steps apart. */
@@ -439,6 +576,17 @@ export function money(v: number | null): string {
   if (v === null || !Number.isFinite(v)) return '—';
   const sign = v > 0 ? '+' : v < 0 ? '−' : '';
   return `${sign}$${Math.abs(v).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+}
+
+/** The same beside others: from a hundred thousand up without its cents, which say nothing there and take the room. */
+export const sumText = (v: number | null): string => (v === null || Math.abs(v) < 100_000 ? money(v) : money(Math.round(v)).slice(0, -3));
+
+/** A number as people write one: `84052.9`, `84,052.9`, `$1 200`, and `0,5` where the comma is the decimal's. NaN if it is none. */
+export function typed(text: string): number {
+  const t = text.trim().replace(/[$%\s_]/g, '').replace('−', '-');
+  if (t === '') return NaN;
+  const thousands = /^-?\d{1,3}(,\d{3})+(\.\d*)?$/.test(t);
+  return Number(thousands ? t.replaceAll(',', '') : /^-?\d*,\d+$/.test(t) ? t.replace(',', '.') : t);
 }
 
 /** `+1.25R`. */

@@ -2,6 +2,7 @@
 // Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
 
 import { createSignal, For } from 'solid-js';
+import './slider.css';
 
 /**
  * The order system's slider, one for every field that has one (the Limit size, the Scale and TWAP fields,
@@ -13,12 +14,13 @@ import { createSignal, For } from 'solid-js';
  * - `marks`: a dot at each quarter, and a little pull to it, where a quarter means something (a share).
  * - `text`: the value in a bubble over the handle (its percent if left out), while it is hovered, held or
  *   focused; `always` keeps it showing.
+ * - `label`: what it is, for a screen reader, where no label is around it.
  *
  * While dragged the handle stays under the pointer, gliding, and the value follows a whole percent at a
  * time. Let go, it stays where it was put: a value worked back from the order (rounded, and priced again on
  * every tick) would set it shaking. It follows the value again once that moves away, typed or otherwise.
  */
-export function Slider(props: { value: number; set: (f: number) => void; disabled?: boolean; text?: string; always?: boolean; step?: (dir: number, big: boolean) => void; tip?: string; marks?: boolean }) {
+export function Slider(props: { value: number; set: (f: number) => void; disabled?: boolean; text?: string; always?: boolean; step?: (dir: number, big: boolean) => void; tip?: string; marks?: boolean; label?: string }) {
   let track!: HTMLDivElement;
   /** Where the pointer holds it, 0 to 1, while it is dragged. */
   const [held, setHeld] = createSignal<number | null>(null);
@@ -54,6 +56,7 @@ export function Slider(props: { value: number; set: (f: number) => void; disable
       classList={{ off: props.disabled, held: held() !== null, always: props.always }}
       role="slider"
       tabindex="0"
+      aria-label={props.label}
       aria-valuemin="0"
       aria-valuemax="100"
       aria-valuenow={Math.round(shown() * 100)}
