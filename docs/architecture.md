@@ -443,7 +443,8 @@ the fills it has. One position is one entry however many devices tell it: its
 source is its first fill, the ids of the fills that opened it go with it
 (`opens`), and the server joins two that share one, or that stand within each
 other on one account, under a lock an owner; what was written on either is
-kept. Trades written before that was so (`earlier`, V79) are left as they are.
+kept. One written before that was so is joined, or taken out where it never was
+and nothing is written on it, once a device tells of its trade again.
 A device whose position runs ahead of its fills waits for them rather
 than telling a trade it cannot yet place (`trips.ts`). A journal
 is kept for an account: a browser not signed in with Telegram is shown how to

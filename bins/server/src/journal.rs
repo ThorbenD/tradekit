@@ -1062,8 +1062,6 @@ struct Held {
     opens: Vec<String>,
     /// The reader wrote something on it: a strategy, notes, a tag.
     written: bool,
-    /// From before doubles were known (V79): never joined to another or taken out here.
-    earlier: bool,
 }
 
 /// One of a sync's trades, to look for among those held.
@@ -1155,8 +1153,8 @@ impl Synced {
         out
     }
 
-    /// Those that never were, of the same account, that `t` shows up, now it is closed. None that the call tells of, that
-    /// is written on or that is from before (`earlier`).
+    /// Those that never were, of the same account, that `t` shows up, now it is closed. None that the call tells of, or
+    /// that is written on.
     ///
     /// The other way: a device told a position was closed before the fill that closed it read that fill as a trade the
     /// other way, from where `t` closed to where the next one opened; a real one the call, which knows every trade
@@ -1164,7 +1162,7 @@ impl Synced {
     /// short of a coin at most, so it was a piece of `t`, read before the rest had come.
     fn never_were(&self, t: &Told, told: &[Told]) -> Vec<String> {
         let (Some(closed), Some((_, opened))) = (t.closed_at, source_parts(t.source)) else { return Vec::new() };
-        let gone = |name: &String| self.held.get(name).is_some_and(|h| !h.written && !h.earlier && !h.side.is_empty()) && !self.named.contains(name);
+        let gone = |name: &String| self.held.get(name).is_some_and(|h| !h.written && !h.side.is_empty()) && !self.named.contains(name);
         let real = |name: &String, h: &Held| {
             let Some((n, at)) = source_parts(name) else { return true };
             told.iter().any(|o| o.side == h.side && o.names().any(|of| of == n) && source_parts(o.source).is_some_and(|(_, a)| (a - at).abs() <= SAME_MS))
@@ -1218,8 +1216,8 @@ async fn write_synced(client: &tokio_postgres::Transaction<'_>, owner: &str, lis
         return Err(ApiError::bad_request("this journal holds as many fills as it may"));
     }
     let mut room = most - held.get::<_, i64>(0) - skip.len() as i64;
-    let rows = client.query("SELECT source, side, closed_at, opens, strategy <> '' OR notes <> '' OR tags <> '{}', earlier FROM journal_trade WHERE owner = $1 AND source IS NOT NULL", &[&owner]).await?;
-    let mut kept = Synced::of(rows.iter().map(|r| (r.get(0), Held { side: r.get(1), closed_at: r.get(2), opens: r.get(3), written: r.get(4), earlier: r.get(5) })), named);
+    let rows = client.query("SELECT source, side, closed_at, opens, strategy <> '' OR notes <> '' OR tags <> '{}' FROM journal_trade WHERE owner = $1 AND source IS NOT NULL", &[&owner]).await?;
+    let mut kept = Synced::of(rows.iter().map(|r| (r.get(0), Held { side: r.get(1), closed_at: r.get(2), opens: r.get(3), written: r.get(4) })), named);
     // An open trade's take profit and stop are the exchange's now, none at the entry; a closed one keeps
     // the last it had. No R is read into a synced trade: its risk stays nothing.
     let write = client
@@ -1259,9 +1257,6 @@ async fn write_synced(client: &tokio_postgres::Transaction<'_>, owner: &str, lis
         // Told by another device, or under the key it went by before: the same trade, from now on by this name.
         for old in kept.twins(&this) {
             if kept.held.contains_key(&source) {
-                if kept.held.get(&old).is_some_and(|h| h.earlier) {
-                    continue;
-                }
                 merge(client, owner, &source, &old).await?;
                 room += 1;
             } else {
@@ -1313,7 +1308,7 @@ async fn write_synced(client: &tokio_postgres::Transaction<'_>, owner: &str, lis
         written += 1;
         if fresh {
             room -= 1;
-            kept.put(source, Held { side: side.id().into(), closed_at, opens, ..Held::default() });
+            kept.put(source, Held { side: side.id().into(), closed_at, opens, written: false });
         }
     }
     Ok((written, left))
@@ -1873,13 +1868,6 @@ mod tests {
         }
         client.execute("UPDATE journal_trade SET notes = 'from the phone' WHERE owner = $1 AND source LIKE '%phone%'", &[&owner]).await.unwrap();
         assert_eq!(rows!().len(), 2, "nothing says they are one");
-        // From before the journal knew doubles (V79), both stay as they are, whichever device tells of them.
-        client.execute("UPDATE journal_trade SET earlier = TRUE WHERE owner = $1", &[&owner]).await.unwrap();
-        for key in ["laptop", "phone", "laptop"] {
-            keep_synced(&mut client, &owner, &[trade(key, "long", at, json!(["a"]), true)], 9).await.unwrap();
-            assert_eq!(rows!(), [row("laptop", at, "win", ""), row("phone", at, "win", "from the phone")]);
-        }
-        client.execute("UPDATE journal_trade SET earlier = FALSE, opens = '{}' WHERE owner = $1", &[&owner]).await.unwrap();
         keep_synced(&mut client, &owner, &[trade("laptop", "long", at, json!(["a"]), true)], 9).await.unwrap();
         keep_synced(&mut client, &owner, &[trade("phone", "long", at, json!(["a"]), true)], 9).await.unwrap();
         assert_eq!(rows!(), [row("phone", at, "win", "from the phone")]);
@@ -1906,12 +1894,6 @@ mod tests {
             assert_eq!(sides().await, left, "written on ({notes:?}), it is the reader's to delete");
             client.execute("DELETE FROM journal_trade WHERE owner = $1", &[&owner]).await.unwrap();
         }
-        // One from before the journal knew them (V79) stays too, though nothing is written on it.
-        keep_synced(&mut client, &owner, &[trade("k", "short", t + 60_000, Some(t + 120_000), json!([]))], 9).await.unwrap();
-        client.execute("UPDATE journal_trade SET earlier = TRUE WHERE owner = $1", &[&owner]).await.unwrap();
-        keep_synced(&mut client, &owner, &real, 9).await.unwrap();
-        assert_eq!(sides().await.len(), 3);
-        client.execute("DELETE FROM journal_trade WHERE owner = $1", &[&owner]).await.unwrap();
         // A piece of a long, told as one of its own before the rest had come; and one opened after it, which is another.
         keep_synced(&mut client, &owner, &[trade("k", "long", t + 9_000, None, json!(["b"]))], 9).await.unwrap();
         keep_synced(&mut client, &owner, &[trade("k", "long", t, Some(t + 60_000), json!(["a"])), trade("k", "long", t + 70_000, None, json!(["c"]))], 9).await.unwrap();
@@ -1922,6 +1904,80 @@ mod tests {
         keep_synced(&mut client, &owner, &[trade("k", "long", t, Some(t + 60_000), json!(["a"])), trade("k", "short", t + 60_004, None, json!(["b"]))], 9).await.unwrap();
         assert_eq!(sides().await, [("long".to_string(), 0), ("short".to_string(), 60_000)], "one short, opened when it was first told to have");
         client.execute("DELETE FROM journal_trade WHERE owner = $1", &[&owner]).await.unwrap();
+    }
+
+    /// Journals as they stood before (V77), doubles and trades that never were among the real ones: cleaned by the first
+    /// sync of each device, every real trade there once and nothing that was written lost.
+    #[tokio::test]
+    async fn an_old_journal_is_cleaned_of_nothing_real_and_nothing_written() {
+        let Some(pool) = crate::training::scenarios::database().await else { return };
+        let mut client = pool.get().await.unwrap();
+        for seed in 1..=80_u64 {
+            let owner = format!("journal-old-{seed}-{}", now_ms());
+            let mut state = seed.wrapping_mul(0x9e37_79b9_7f4a_7c15);
+            let mut below = |n: u64| {
+                state ^= state << 13;
+                state ^= state >> 7;
+                state ^= state << 17;
+                (state >> 20) % n
+            };
+            let name = |who: &str, at: i64| format!("bybit:mainnet:{who}:BTC:{at}");
+            let (mut real, mut old) = (Vec::new(), Vec::new());
+            let (mut at, mut side) = (1_766_588_400_000_i64, "long");
+            for i in 0..10 {
+                let to = at + [300, 5_000, 60_000, 3_600_000][below(4) as usize];
+                let (gap, turn) = [(0, true), (40, below(2) == 0), (600, below(2) == 0), (90_000, below(2) == 0)][below(4) as usize];
+                let last = i == 9;
+                let held = last && below(2) == 0;
+                real.push((at, (!held).then_some(to), side));
+                let note = |kind: &str, on: bool| if on { format!("{kind}{i}") } else { String::new() };
+                old.push((name("77", at), side, at, (!held).then_some(to), note("real", below(3) == 0)));
+                if below(2) == 0 {
+                    // Told by the phone too, a few ms off, under the account's number or a key of its own; left open where the
+                    // laptop closed it.
+                    let near = at + 1 + below(35) as i64;
+                    old.push((name(["77", "phone"][below(2) as usize], near), side, near, (!held && below(2) == 0).then_some(to), note("double", below(2) == 0)));
+                }
+                let other = if side == "long" { "short" } else { "long" };
+                if gap > 1_000 && !held && below(2) == 0 {
+                    old.push((name("77", to), other, to, (!last).then_some(to + gap), note("false", below(3) == 0)));
+                }
+                at = to + gap;
+                side = if turn { other } else { side };
+            }
+            for (source, side, from, to, notes) in &old {
+                client
+                    .execute(
+                        "INSERT INTO journal_trade (owner, source, market, side, start_at, entry, stop, target, risk, qty, status, opened_at, closed_at, exit, fees, auto, checked_until, created_at, updated_at, leverage, notes)
+                         VALUES ($1, $2, 'bybit-perp:BTCUSDT', $3, $4, 100, 100, 100, 0, 1, CASE WHEN $5::bigint IS NULL THEN 'open' ELSE 'win' END, $4, $5, CASE WHEN $5::bigint IS NULL THEN NULL ELSE 110::float8 END, 0, FALSE, $4, $4, $4, 1, $6)",
+                        &[&owner, source, side, from, to, notes],
+                    )
+                    .await
+                    .unwrap();
+            }
+            for key in ["laptop", "phone", "laptop"] {
+                let told: Vec<Value> = real
+                    .iter()
+                    .map(|(from, to, side)| json!({ "source": name("77", *from), "was": name(key, *from), "market": "bybit-perp:BTCUSDT", "side": side, "entry": 100, "qty": 1, "openedAt": from, "opens": [from.to_string()], "exit": to.map(|_| 110), "closedAt": to }))
+                    .collect();
+                keep_synced(&mut client, &owner, &told, 99).await.unwrap();
+            }
+            let rows = client.query("SELECT source, notes, closed_at, side, opened_at FROM journal_trade WHERE owner = $1", &[&owner]).await.unwrap();
+            let rows: Vec<(String, String, Option<i64>, String, i64)> = rows.iter().map(|r| (r.get(0), r.get(1), r.get(2), r.get(3), r.get(4))).collect();
+            for (from, to, _) in &real {
+                assert_eq!(rows.iter().filter(|r| r.0 == name("77", *from) && r.2 == *to).count(), 1, "seed {seed}: the trade of {from} is there once");
+            }
+            for r in rows.iter().filter(|r| !real.iter().any(|(from, ..)| r.0 == name("77", *from))) {
+                // One that a real trade of its side opened within a second of may be that trade: left to the reader.
+                let unsure = real.iter().any(|(from, _, side)| *side == r.3 && (from - r.4).abs() <= SAME_MS);
+                assert!(r.1.starts_with("false") || unsure, "seed {seed}: {r:?} is none of the real ones, nor written on");
+            }
+            let written: String = rows.iter().map(|r| format!("{}\n", r.1)).collect();
+            for (.., notes) in old.iter().filter(|o| !o.4.is_empty()) {
+                assert!(written.lines().any(|l| l == notes), "seed {seed}: {notes} was written, and is gone");
+            }
+            client.execute("DELETE FROM journal_trade WHERE owner = $1", &[&owner]).await.unwrap();
+        }
     }
 
     /// Kept in step unless its settings say no; and taken out of the journal, a drag of it does not put it back.
