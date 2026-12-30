@@ -94,6 +94,9 @@ pub struct Ledger {
     set_up_asked: Set,
     /// Those may be asked for now.
     pub asks_set_up: bool,
+    /// Nothing else says one with no position open: none is shown till the exchange has, and it is asked again as a
+    /// position closes. Left unread, 10 was shown for a coin that opens at 200 (Gate, 2026-12-30).
+    pub set_up_unsaid: bool,
     /// The equity less the positions' PnL when last read: as each position is priced again, equity moves with it.
     base: Option<f64>,
     owned: Map<Holding>,
@@ -313,12 +316,12 @@ impl Ledger {
         let was = whole.filter(|asked| *asked <= self.held_seen).map(|_| self.sizes_now());
         if let Some(asked) = whole {
             (self.held_at, self.held_seen) = (asked, self.pushes);
-            let gone: Vec<Name> = self.positions.iter().map(|(k, _)| k).filter(|k| !list.iter().any(|(there, _)| there == *k)).cloned().collect();
-            for key in gone {
+            let gone: Vec<(Name, Name)> = self.positions.iter().filter(|(k, _)| !list.iter().any(|(there, _)| there == *k)).map(|(k, p)| (k.clone(), p.coin.clone())).collect();
+            for (key, coin) in gone {
                 if self.newer(&key, asked) {
                     self.wants.push(Want::Behind);
                 } else {
-                    self.positions.take(&key);
+                    self.shut(&key, &coin);
                     self.heard(&key, whole, true);
                 }
             }
@@ -337,7 +340,7 @@ impl Ledger {
                 self.heard(&key, whole, true);
             }
             if !some(p.size) {
-                self.positions.take(&key);
+                self.shut(&key, &p.coin);
                 continue;
             }
             // A push does not say its maintenance: as last listed, until the next list.
@@ -354,6 +357,26 @@ impl Ledger {
         }
         self.room(ms, false);
         self.changed();
+    }
+
+    /// A position is no more, or an empty one was told of: what its coin is set to is asked for again.
+    fn shut(&mut self, key: &str, coin: &str) {
+        self.positions.take(key);
+        if !self.positions.values().any(|p| *p.coin == *coin) {
+            self.ask_set_up(coin);
+        }
+    }
+
+    /// A coin's leverage is to be asked for again, or every one's (``), where only an answer says it.
+    pub fn ask_set_up(&mut self, coin: &str) {
+        if !self.set_up_unsaid {
+            return;
+        }
+        if coin.is_empty() {
+            self.set_up_asked.clear();
+        } else {
+            self.set_up_asked.take(coin);
+        }
     }
 
     fn sizes_now(&self) -> Vec<String> {
@@ -398,6 +421,10 @@ impl Ledger {
     }
 
     pub fn set_hedge(&mut self, on: bool) {
+        if self.hedge != on {
+            // It is read another way there.
+            self.ask_set_up("");
+        }
         self.hedge = on;
         self.two_sided = Some(on);
     }
@@ -630,7 +657,7 @@ impl Ledger {
             let spot = is_spot(coin);
             let prev = self.rooms.get(coin).copied();
             let set = self.set_up.get(&m.symbol).copied();
-            if !spot && set.is_none() && self.asks_set_up && !self.set_up_asked.has(coin) {
+            if !spot && (set.is_none() || self.set_up_unsaid) && self.asks_set_up && !self.set_up_asked.has(coin) {
                 self.set_up_asked.set(coin, ());
                 self.wants.push(Want::SetUp(m.clone()));
             }
@@ -638,7 +665,7 @@ impl Ledger {
                 1.0
             } else {
                 let either = [prev.map_or(0.0, |r| r.leverage), set.map_or(0.0, |s| s.0)];
-                either.into_iter().find(|l| some(*l)).unwrap_or(least(10.0, m.max_leverage.get()))
+                either.into_iter().find(|l| some(*l)).unwrap_or(if self.set_up_unsaid { 0.0 } else { least(10.0, m.max_leverage.get()) })
             };
             let free = if spot { owns(SPOT_QUOTE) } else { self.free_for(coin) };
             let buy = free * leverage / mid;

@@ -40,6 +40,10 @@ const WAITS_MS: f64 = 50.0;
 const MOVED_MS: f64 = 2_000.0;
 /// An order not found is not there once it was not found again this much later.
 const SURE_MS: f64 = 2_000.0;
+/// A leverage that could not be read is asked for again this much later; one Gate refuses to tell, as of a contract
+/// never traded, much later.
+const GEAR_MS: f64 = 5_000.0;
+const GEAR_LATE_MS: f64 = 60_000.0;
 /// So many of an account's orders are remembered by tradoor's name for them.
 const NAMED: usize = 500;
 /// The rows of a page, and the most pages read of a list.
@@ -64,6 +68,8 @@ struct State {
     missed: RefCell<Map<f64>>,
     /// A line is up and yet told nothing: what it was to follow was refused.
     deaf: Cell<bool>,
+    /// Goes up as a leverage is being set and once it was: one read meanwhile may be the one before.
+    geared: Cell<u32>,
 
     // ---- spot ----
     /// The key may not trade it: there is nothing of it to read.
@@ -135,6 +141,19 @@ fn number(o: &Json) -> String {
 /// The same as Gate has it.
 fn bare(id: &str) -> &str {
     id.strip_prefix(['p', 's']).unwrap_or(id)
+}
+
+/// The leverage a contract is set to, and whether it is cross: a leverage of 0 with a limit of its own. Gate is moving
+/// both into one field, `lever`; 0 where it says none.
+fn gear(p: &Json) -> (f64, bool) {
+    let (own, limit) = (num(p, "leverage"), num(p, "cross_leverage_limit"));
+    if own > 0.0 {
+        (own, false)
+    } else if limit > 0.0 {
+        (limit, true)
+    } else {
+        (or(num(p, "lever"), 0.0), text(p, "pos_margin_mode") != "isolated")
+    }
 }
 
 fn is_wait(id: &Option<Name>) -> bool {
@@ -345,6 +364,7 @@ impl GateDesk {
             rests: RefCell::default(),
             missed: RefCell::default(),
             deaf: Cell::default(),
+            geared: Cell::default(),
             spotless: Cell::default(),
             spot_due: Cell::new(true),
             wallet_at: Cell::default(),
@@ -906,8 +926,9 @@ impl GateDesk {
 impl Desk for GateDesk {
     fn begins(&self, l: &mut Ledger) {
         l.lag = LAG_MS;
-        // Gate gives no worth with a balance.
+        // Gate gives no worth with a balance, and lists the leverage of open positions alone.
         l.unpriced = true;
+        l.set_up_unsaid = true;
     }
 
     // ---- its lines ----
@@ -924,6 +945,8 @@ impl Desk for GateDesk {
         } else {
             a.down_every.set(1);
             self.0.deaf.set(false);
+            // It may have been set on Gate itself meanwhile.
+            a.keep(|l, _| l.ask_set_up(""));
         }
         a.catch_up();
     }
@@ -982,6 +1005,31 @@ impl Desk for GateDesk {
     }
 
     // ---- read ----
+
+    /// A coin's leverage with no position open, as the next one opens at it: an order says none, so what is shown must
+    /// be Gate's own. Hedge mode has its own route, with both sides.
+    fn read_set_up(&self, a: &Account, m: Rc<Market>) {
+        let me = self.clone();
+        a.go(|a| async move {
+            let path = format!("{PERPS}{}/positions/{}", if a.ledger.borrow().hedge { "/dual_comp" } else { "" }, m.symbol);
+            let from = me.0.geared.get();
+            let r = a.get(&path, Query::default()).await;
+            let got = read(&r, false);
+            let set = got.as_ref().ok().and_then(|d| if let Json::List(l) = d { l.iter() } else { std::slice::from_ref(d).iter() }.map(gear).find(|(l, _)| *l > 0.0));
+            let no = got.err();
+            // Not told, or set while this was on its way.
+            if no.is_some() || from != me.0.geared.get() {
+                let ms = if no.is_none_or(|no| not_now(&no)) { GEAR_MS } else { GEAR_LATE_MS };
+                return a.later(ms, move |a| a.keep(|l, _| l.ask_set_up(&m.coin)));
+            }
+            let Some((leverage, cross)) = set else { return };
+            a.keep(|l, ms| {
+                l.set_to(&m, leverage, cross);
+                l.room(ms, true);
+            });
+            a.changed();
+        });
+    }
 
     fn read_all<'a>(&'a self, a: &'a Account) -> Soon<'a, bool> {
         Box::pin(async move {
@@ -1161,7 +1209,10 @@ impl Desk for GateDesk {
             let path = format!("{PERPS}{}/positions/{}/leverage", if a.ledger.borrow().hedge { "/dual_comp" } else { "" }, m.symbol);
             let l = print(leverage);
             let q = if cross { Query::default().with("leverage", "0").with("cross_leverage_limit", &l) } else { Query::default().with("leverage", &l) };
-            read(&a.rest(Method::Post, &path, q, String::new()).await, false).err()
+            self.0.geared.set(self.0.geared.get() + 1);
+            let no = read(&a.rest(Method::Post, &path, q, String::new()).await, false).err();
+            self.0.geared.set(self.0.geared.get() + 1);
+            no
         })
     }
 

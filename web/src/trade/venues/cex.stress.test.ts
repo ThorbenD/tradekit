@@ -14,6 +14,7 @@ import { DEFAULT_GUARDS } from '../protocol.ts';
 import { NAMES } from './cex.harness.ts';
 import { CALM, IN_USDC, open, OWN, ROUGH, type Any, type Trip } from './cex.trip.ts';
 import { Exchange, isWhole, q8, r1, rng, SIDES, type Nature, type Side } from './cex.world.ts';
+import { GEAR } from './own.dialects.ts';
 
 const test = (name: string, fn: () => Promise<void> | void) => Deno.test({ name, fn, sanitizeOps: false, sanitizeResources: false });
 const arg = (k: string) => Deno.args.find((a) => a.startsWith(`${k}=`))?.slice(k.length + 1);
@@ -47,6 +48,8 @@ function mirror({ c, x, coin }: Trip): string[] {
     [...x.algos.values()].flatMap((a) => (['tp', 'sl'] as const).flatMap((k) => (a[k] ? [`${a.reduce ? '' : 'entry '}${a.buy ? 'buy' : 'sell'} ${a.reduce ? k : entry(k)} ${a[k]!.trigger}${a[k]!.price ? ` @${a[k]!.price}` : ''} ${a[k]!.size || 'whole'}`] : []))),
   );
   say('fills', st.fills.map((f: any) => `${f.coin} ${f.buy ? 'buy' : 'sell'} ${f.size} @${f.price}`), x.fills.map((f) => `${f.order.spot ? 'BTC/USDT' : coin} ${f.order.buy ? 'buy' : 'sell'} ${f.qty} @${f.price}`));
+  // None till Gate has told it, and never one it did not.
+  if (c.ref.venue === 'gate') say('leverage', [st.assetData.BTC?.leverage || GEAR].map(String), [String(GEAR)]);
   if (st.holdings && x.owned) {
     const free = x.free();
     say('spot', st.holdings.map((h: any) => `${h.asset} ${near(h.amount)} (${near(h.available)})`), (['BTC', 'USDT'] as const).map((a) => `${a} ${near(x.owned[a])} (${near(free[a])})`));

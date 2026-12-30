@@ -9,7 +9,7 @@
  */
 import { assert, assertEquals } from 'jsr:@std/assert';
 import { PARTNER } from '../partner.ts';
-import { DEFAULT_GUARDS, type OpenOrder, type OrderRequest } from '../protocol.ts';
+import { DEFAULT_GUARDS, type AccountState, type OpenOrder, type OrderRequest } from '../protocol.ts';
 import { gate as conn, REF, type Asked as Rest } from './gate.harness.ts';
 
 // Timers the connection keeps (its throttled notices, a request's timeout) outlive a test by design.
@@ -544,4 +544,98 @@ test('a position that is not whole contracts is closed as a whole; a whole one a
   assertEquals(await close('0.4'), [0, true, undefined, true]);
   assertEquals(await close('5.2', 'dual_long'), [0, undefined, 'close_long', true]);
   assertEquals(await close('100'), [-100, undefined, undefined, true]);
+});
+
+// ---- a coin's leverage with no position open (2026-12-30: 10 shown for one Gate had at 200, after the page was opened again) ----
+
+/** A contract with nothing held, as Gate's GET /positions/{contract} has it. */
+const EMPTY = { ...POSITION, size: 0, value: '0', margin: '0', entry_price: '0', liq_price: '0', unrealised_pnl: '0', cross_leverage_limit: '125' };
+const set = (s: AccountState) => [s.assetData.BTC?.leverage, s.assetData.BTC?.cross];
+/** Priced, read, and its leverage asked for. */
+const settled = async (c: any) => (await c.snapshot(), await new Promise((r) => setTimeout(r, 20)));
+const asks = (rest: Rest[]) => rest.filter((r) => r.method === 'GET' && r.path.includes('positions/')).map((r) => r.path);
+
+test("with no position open, a coin's leverage is Gate's own, not a guess; an order's room goes by it", async () => {
+  for (const [how, answer, want] of [
+    ['cross', EMPTY, [125, true]],
+    ['isolated', { ...EMPTY, leverage: '20', cross_leverage_limit: '0', pos_margin_mode: 'isolated' }, [20, false]],
+    ['in the field that is to take over from both', { ...EMPTY, cross_leverage_limit: '0', lever: '30' }, [30, true]],
+    ['the same, isolated', { ...EMPTY, cross_leverage_limit: '0', lever: '30', pos_margin_mode: 'isolated' }, [30, false]],
+  ] as const) {
+    const { c, rest, state } = conn({ lists: { '/accounts': ACCOUNT, '/positions': [], '/positions/BTC_USDT': answer } });
+    await settled(c);
+    assertEquals(set(state()), [...want], how);
+    assertEquals(asks(rest), ['/positions/BTC_USDT'], 'asked once');
+    assert(Math.abs(state().assetData.BTC!.maxBuy - (2267.32 * want[0]) / 45_000.05) < 1e-6, how);
+  }
+});
+
+test('one Gate says nothing of has no leverage shown, until it is set here', async () => {
+  const { c, state } = conn({ lists: { '/accounts': ACCOUNT, '/positions': [], '/positions/BTC_USDT': { ...EMPTY, cross_leverage_limit: '0' } } });
+  await settled(c);
+  assertEquals([state().assetData.BTC?.leverage, state().assetData.BTC?.maxBuy], [0, 0]);
+  assertEquals(await c.leverage('BTC', 100, true), null);
+  assertEquals(set(state()), [100, true]);
+});
+
+test('a position closed: its leverage stays, and is asked for again, as Gate may have it otherwise', async () => {
+  const lists: Record<string, unknown> = { '/accounts': ACCOUNT, '/positions': [{ ...POSITION, cross_leverage_limit: '125' }], '/positions/BTC_USDT': { ...EMPTY, cross_leverage_limit: '125' } };
+  const { c, rest, state } = conn({ lists });
+  await settled(c);
+  assertEquals(set(state()), [125, true]);
+  // Closed, told of on its line: kept.
+  lists['/positions'] = [];
+  rest.length = 0;
+  c.onMessage(update('futures.positions', [EMPTY]));
+  assertEquals(set(state()), [125, true], 'not a moment at another');
+  await settled(c);
+  assertEquals([set(state()), asks(rest)], [[125, true], ['/positions/BTC_USDT']]);
+  // Set on Gate itself, which tells of it as an empty position.
+  lists['/positions/BTC_USDT'] = { ...EMPTY, cross_leverage_limit: '50' };
+  c.onMessage(update('futures.positions', [EMPTY]));
+  await settled(c);
+  assertEquals(set(state()), [50, true]);
+});
+
+test('closed while its line was away: the list says it, and its leverage is asked for as well', async () => {
+  const lists: Record<string, unknown> = { '/accounts': ACCOUNT, '/positions': [{ ...POSITION, cross_leverage_limit: '50' }], '/positions/BTC_USDT': { ...EMPTY, cross_leverage_limit: '50' } };
+  const { c, state } = conn({ lists });
+  await settled(c);
+  assertEquals([state().positions.length, set(state())], [1, [50, true]]);
+  // Gate's lists trail what was just told: past that, this one is believed.
+  await new Promise((r) => setTimeout(r, 1_100));
+  lists['/positions'] = [];
+  lists['/positions/BTC_USDT'] = { ...EMPTY, cross_leverage_limit: '10' };
+  await settled(c);
+  assertEquals([state().positions.length, set(state())], [0, [10, true]]);
+});
+
+test("in hedge mode it is read by that mode's own route, both sides in one answer", async () => {
+  const lists = { '/accounts': { ...ACCOUNT, in_dual_mode: true, position_mode: 'dual' }, '/positions': [], '/dual_comp/positions/BTC_USDT': [{ ...EMPTY, mode: 'dual_long' }, { ...EMPTY, mode: 'dual_short' }] };
+  const { c, rest, state } = conn({ lists });
+  await settled(c);
+  await settled(c);
+  assertEquals([set(state()), asks(rest).at(-1)], [[125, true], '/dual_comp/positions/BTC_USDT']);
+});
+
+test('set while it is being read, the one set stands; not answered, it is asked for again', async () => {
+  const { c, state, rest } = conn({ lists: {} });
+  let answer!: (d: unknown) => void;
+  let down = true;
+  c.rest = async (method: string, path: string) => {
+    rest.push({ method, path, params: {}, json: undefined });
+    if (path !== '/positions/BTC_USDT') return { error: null, data: path === '/accounts' ? ACCOUNT : [] };
+    if (down) return { error: "tradoor's server did not answer in time: try again", data: null };
+    return new Promise((r) => (answer = (data) => r({ error: null, data })));
+  };
+  await settled(c);
+  assertEquals([state().assetData.BTC?.leverage, asks(rest).length], [0, 1], 'nothing is guessed');
+  down = false;
+  await new Promise((r) => setTimeout(r, 5_100));
+  await settled(c);
+  assertEquals(asks(rest).length, 2);
+  assertEquals(await c.leverage('BTC', 80, true), null);
+  answer({ ...EMPTY, cross_leverage_limit: '125' });
+  await settled(c);
+  assertEquals(set(state()), [80, true]);
 });

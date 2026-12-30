@@ -51,7 +51,7 @@ export const GATE: Exchange = {
   relayed: 'signed',
   carried: true,
   may: {
-    GET: [...of(PERPS, ['accounts', 'positions', 'orders', 'orders/{}', 'my_trades', 'price_orders', 'account_book']), ...of(SPOT, ['accounts', 'open_orders', 'orders', 'orders/{}', 'my_trades'])],
+    GET: [...of(PERPS, ['accounts', 'positions', 'positions/{}', 'dual_comp/positions/{}', 'orders', 'orders/{}', 'my_trades', 'price_orders', 'account_book']), ...of(SPOT, ['accounts', 'open_orders', 'orders', 'orders/{}', 'my_trades'])],
     POST: [...of(PERPS, ['orders', 'price_orders', 'positions/{}/leverage', 'dual_comp/positions/{}/leverage']), `${SPOT}/orders`],
     PUT: of(PERPS, ['orders/{}', 'price_orders/amend/{}']),
     PATCH: [`${SPOT}/orders/{}`],

@@ -140,6 +140,9 @@ pub static EXCHANGES: [Exchange; 7] = [
             ("GET", "/api/v4/futures/usdt/candlesticks"),
             ("GET", "/api/v4/futures/usdt/accounts"),
             ("GET", "/api/v4/futures/usdt/positions"),
+            // One market's, which says its leverage with no position open; and the same in hedge mode.
+            ("GET", "/api/v4/futures/usdt/positions/{}"),
+            ("GET", "/api/v4/futures/usdt/dual_comp/positions/{}"),
             ("GET", "/api/v4/futures/usdt/orders"),
             ("GET", "/api/v4/futures/usdt/orders/{}"),
             ("GET", "/api/v4/futures/usdt/my_trades"),

@@ -156,6 +156,9 @@ export class Bitget extends Words implements Dialect {
 /** Coins in one contract of the pretend BTC_USDT. */
 export const Q = 0.0001;
 
+/** What BTC is set to on Gate, position or none: not the 10 that would be guessed. */
+export const GEAR = 40;
+
 export class Gate extends Words implements Dialect {
   readonly orders = /"channel":"(futures|spot)\.order_/;
   private labels: Record<Why, [string, string]> = { chance: ['CHANCE', 'refused by chance'], gone: ['ORDER_NOT_FOUND', 'Order not found'], reduce: ['REDUCE_ONLY_FAIL', 'nothing to reduce'], past: ['INVALID_PRICE', 'past'], taken: ['DUPLICATE_TEXT', 'taken'], cross: ['ORDER_POC_IMMEDIATE', 'would cross'], mode: ['POSITION_DUAL_MODE', 'position mode'], poor: ['BALANCE_NOT_ENOUGH', 'Not enough balance'], state: ['INVALID_PARAM', 'state'], position: ['POSITION_EMPTY', 'no position'] };
@@ -265,7 +268,11 @@ export class Gate extends Words implements Dialect {
     if (op === 'account_book') return v.fills.filter((f) => !f.order.spot && f.pnl).slice(-n(q.limit ?? 100)).reverse().map((f) => ({ type: 'pnl', contract: 'BTC_USDT', trade_id: f.id, text: `BTC_USDT:${f.order.id}`, change: s(f.pnl) }));
     if (op === 'price_orders') return v.algos.slice(n(q.offset ?? 0)).slice(0, n(q.limit ?? 100)).map(this.stopRow);
     if (op === 'accounts') return spot ? ((free) => (['BTC', 'USDT'] as const).map((currency) => ({ currency, available: s(free[currency]), locked: s(q8(v.owned[currency] - free[currency])) })))(x.free(v)) : { user: 7, total: '100000', unrealised_pnl: '0', position_margin: '0', order_margin: '0', available: '100000', position_mode: x.nature.hedge ? 'dual' : 'single' };
-    if (op === 'positions') return SIDES.filter((k) => v.pos[k].size > 0).map((k) => ({ contract: 'BTC_USDT', mode: x.nature.hedge ? `dual_${k}` : 'single', size: this.lots(v.pos[k].size, k === 'long'), margin: '10', leverage: '0', cross_leverage_limit: '10', entry_price: s(v.pos[k].avg), value: s(v.pos[k].size * x.mark), mark_price: s(x.mark), unrealised_pnl: s(x.made(k, v.pos[k])), liq_price: s(x.liq[k]) }));
+    if (op === 'positions') return SIDES.filter((k) => v.pos[k].size > 0).map((k) => ({ contract: 'BTC_USDT', mode: x.nature.hedge ? `dual_${k}` : 'single', size: this.lots(v.pos[k].size, k === 'long'), margin: '10', leverage: '0', cross_leverage_limit: s(GEAR), entry_price: s(v.pos[k].avg), value: s(v.pos[k].size * x.mark), mark_price: s(x.mark), unrealised_pnl: s(x.made(k, v.pos[k])), liq_price: s(x.liq[k]) }));
+    // One market's, held or not, says its leverage; each mode of holding has its own route.
+    const one = /^(dual_comp\/)?positions\/BTC_USDT$/.exec(op);
+    if (one && !!one[1] !== x.nature.hedge) return { label: 'POSITION_DUAL_MODE', message: 'of the other mode' };
+    if (one) return ((r) => (one[1] ? [r, r] : r))({ contract: 'BTC_USDT', size: 0, leverage: '0', cross_leverage_limit: s(GEAR) });
     if (op === 'tickers') return [{ highest_bid: s(x.bid), lowest_ask: s(x.ask) }];
     if (op === 'open_orders') return ((list) => (list.length ? [{ currency_pair: 'BTC_USDT', total: list.length, orders: list }] : []))(v.orders.filter((o) => o.spot).map(row));
     throw new Error(`Gate was asked ${method} ${op}`);

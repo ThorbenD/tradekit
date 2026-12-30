@@ -296,6 +296,7 @@ test("a path with an order's id in it is on the list for one id, and for nothing
   for (const id of ['', '..', '../../../wallet/transfers', '1/../2', '1%2F2', '1?x=1', '1#a', '1 2', '1\n', 'x'.repeat(65)]) assert(!listed(DELETE, `${at}/orders/${id}`), id);
   assert(listed(GET, `${at}/orders`) && !listed(DELETE, `${at}/orders`), 'all the orders at once are not one of them');
   assert(!listed(POST, `${at}/positions/BTC_USDT/margin`) && !listed(undefined, `${at}/orders`));
+  assert(['positions', 'dual_comp/positions'].every((of) => listed(GET, `${at}/${of}/BTC_USDT`)) && !listed(GET, `${at}/positions/BTC_USDT/leverage`), "one market's leverage is read, by either route");
 });
 
 test('the kill switch pressed while an algorithm asks for its first price, or one held on a condition does: it does not start', async () => {
