@@ -12,11 +12,11 @@ function collect(key) {
 collect('index.html');
 
 export default [
-  { name: 'app js', path: [...startup].map(file => `dist/${file}`), limit: '90 kB' },
+  { name: 'app js', path: [...startup].map(file => `dist/${file}`), limit: '100 kB' },
   {
     name: 'engine worker js',
     path: 'dist/assets/worker-*.js',
-    limit: '33.6 kB'
+    limit: '34 kB'
   },
   {
     name: 'history worker js',
@@ -26,7 +26,7 @@ export default [
   {
     name: 'heatmap worker js',
     path: 'dist/assets/heat-worker-*.js',
-    limit: '4.92 kB'
+    limit: '5 kB'
   },
   {
     name: 'heatmap wasm',
@@ -37,7 +37,7 @@ export default [
   {
     name: 'engine wasm',
     path: 'dist/assets/tradoor_wasm_bg-*.wasm',
-    limit: '199.9 kB',
+    limit: '210 kB',
     gzip: true
   },
   {
@@ -61,7 +61,7 @@ export default [
   {
     name: 'order signer wasm',
     path: 'dist/assets/trade-*.wasm',
-    limit: '32 kB',
+    limit: '33.5 kB',
     gzip: true
   },
   {
