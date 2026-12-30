@@ -457,7 +457,7 @@ const [messengerOpen, setMessengerOpen] = createSignal(false);
 function StatusBar() {
   return (
     <footer class="statusbar">
-      <a class="ver" href={`https://github.com/ThorbenD/tradoor/releases/tag/${import.meta.env.VERSION}`} target="_blank" rel="noopener" data-tip="What's new in this release">
+      <a class="ver" href={`https://github.com/ThorbenD/tradekit/releases/tag/${import.meta.env.VERSION}`} target="_blank" rel="noopener" data-tip="What's new in this release">
         {import.meta.env.VERSION_SHOWN}
       </a>
       <span class="caps">{focusedPanel() ? panelTitle(focusedPanel()!) : tl('no panel focused')}</span>
@@ -496,7 +496,7 @@ function StatusBar() {
       </button>
       <a class="tg" href="https://t.me/tradoorterminal" target="_blank" rel="noopener" data-tip="Upstream announcements on Telegram" aria-label={tl('Upstream on Telegram')} />
       <a class="dc" href="https://discord.gg/zCaWsFpXq4" target="_blank" rel="noopener" data-tip="Upstream on Discord — come and talk" aria-label={tl('Upstream on Discord')} />
-      <a class="gh" href="https://github.com/ThorbenD/tradoor" target="_blank" rel="noopener" data-tip="TradeKit on GitHub — open source, AGPL-3.0" aria-label={tl('TradeKit on GitHub')} />
+      <a class="gh" href="https://github.com/ThorbenD/tradekit" target="_blank" rel="noopener" data-tip="TradeKit on GitHub — open source, AGPL-3.0" aria-label={tl('TradeKit on GitHub')} />
       <Show when={messengerOpen()}>
         <Messenger onClose={() => setMessengerOpen(false)} />
       </Show>

@@ -15,6 +15,6 @@ TradeKit is a modified fork. License: AGPL-3.0-only, with added terms on the cre
 
 - [Licensing in plain words](https://github.com/tradoor-terminal/tradoor/blob/main/LICENSING.md)
 - [Notes for AI agents](https://github.com/tradoor-terminal/tradoor/blob/main/AGENTS.md)
-- [TradeKit source code](https://github.com/ThorbenD/tradoor)
+- [TradeKit source code](https://github.com/ThorbenD/tradekit)
 - [Documentation](/doc.html)
 - [Frost Script for AI tools](/frost-script-ai.txt)

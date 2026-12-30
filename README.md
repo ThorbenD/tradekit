@@ -24,7 +24,7 @@ Releases through **v0.15.0.6** were published under the upstream branding. Those
   <img alt="SolidJS" src="https://img.shields.io/badge/UI-SolidJS-2c4f7c?style=flat-square&logo=solid&logoColor=white">
   <img alt="PostgreSQL 18" src="https://img.shields.io/badge/PostgreSQL-18-336791?style=flat-square&logo=postgresql&logoColor=white">
   <img alt="License: AGPL-3.0" src="https://img.shields.io/badge/license-AGPL--3.0-3a3a3a?style=flat-square">
-  <a href="https://github.com/ThorbenD/tradoor/releases/latest"><img alt="Latest TradeKit release" src="https://img.shields.io/github/v/release/ThorbenD/tradoor?style=flat-square&color=aafd35&labelColor=3a3a3a"></a>
+  <a href="https://github.com/ThorbenD/tradekit/releases/latest"><img alt="Latest TradeKit release" src="https://img.shields.io/github/v/release/ThorbenD/tradekit?style=flat-square&color=aafd35&labelColor=3a3a3a"></a>
 </p>
 
 <p align="center">

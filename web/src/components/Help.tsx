@@ -282,15 +282,15 @@ export function Help(props: { onClose(): void }) {
                 https://github.com/tradoor-terminal/tradoor
               </a>
               . TradeKit is a modified fork under the{' '}
-              <a href="https://github.com/ThorbenD/tradoor/blob/HEAD/LICENSE" target="_blank" rel="noopener">
+              <a href="https://github.com/ThorbenD/tradekit/blob/HEAD/LICENSE" target="_blank" rel="noopener">
                 AGPL-3.0
               </a>
               , with no warranty: you may share and change it{' '}
-              <a href="https://github.com/ThorbenD/tradoor/blob/HEAD/LICENSING.md" target="_blank" rel="noopener">
+              <a href="https://github.com/ThorbenD/tradekit/blob/HEAD/LICENSING.md" target="_blank" rel="noopener">
                 under its terms
               </a>
               .{' '}
-              <a href="https://github.com/ThorbenD/tradoor" target="_blank" rel="noopener">
+              <a href="https://github.com/ThorbenD/tradekit" target="_blank" rel="noopener">
                 TradeKit source code
               </a>
               .

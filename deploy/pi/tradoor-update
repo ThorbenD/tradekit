@@ -27,7 +27,7 @@ cd /
 if [ "${TRADOOR_UPDATE_TEST:-}" != 1 ]; then unset REPO APP_DIR CONF STATE OUT BUILD_USER BUILD_HOME MAX_UNPACKED_BYTES; fi
 
 # ---------- Konfiguration (überschreibbar in /etc/tradoor-update.conf) ----------
-REPO=${REPO:-ThorbenD/tradoor}
+REPO=${REPO:-ThorbenD/tradekit}
 APP_DIR=${APP_DIR:-/var/www/tradoor}
 BUILD_USER=${BUILD_USER:-tradoor-build}
 BUILD_HOME=${BUILD_HOME:-/var/lib/tradoor-build}

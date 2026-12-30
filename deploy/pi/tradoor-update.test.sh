@@ -379,5 +379,5 @@ ok 'failed checks still count and skip after two'
 got=$(env -u TRADOOR_UPDATE_TEST REPO=evil/repo APP_DIR=/evil CONF=/evil/conf STATE=/evil/state OUT=/evil/out \
   BUILD_USER=evil BUILD_HOME=/evil/home MAX_UNPACKED_BYTES=999999999999 \
   bash -c 'source "$1"; echo "$REPO $APP_DIR $STATE $BUILD_USER $BUILD_HOME $MAX_UNPACKED_BYTES"' _ "$here/tradoor-update")
-[ "$got" = "ThorbenD/tradoor /var/www/tradoor /var/lib/tradoor-update tradoor-build /var/lib/tradoor-build 500000000" ] || fail "the environment redirected the updater: $got"
+[ "$got" = "ThorbenD/tradekit /var/www/tradoor /var/lib/tradoor-update tradoor-build /var/lib/tradoor-build 500000000" ] || fail "the environment redirected the updater: $got"
 ok 'REPO, paths, build user and size limit are not taken from the environment'
