@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * One market priced in another — XPL on Bybit in BTC on Binance — as candles.
  *
@@ -113,6 +116,21 @@ export class RatioSeries implements CandleSeries {
     private readonly legBars: (leg: Series, bars: number) => number,
   ) {}
 
+  /** Far back (mini.ts), each side's bars there, divided the same way. */
+  async between(from: number, to: number): Promise<Cols> {
+    const [a, b] = await Promise.all(this.legs.map((leg) => leg.between(from, to)));
+    return divide(this.fold(a!), this.fold(b!));
+  }
+
+  get first(): number {
+    return Math.max(...this.legs.map((leg) => leg.first));
+  }
+
+  /** In the chart's bars, as all it holds. */
+  get most(): number {
+    return Math.min(...this.legs.map((leg) => leg.most / this.legBars(leg, 1)));
+  }
+
   /** Older history ends where either side's does. */
   get exhausted(): boolean {
     return this.legs[0].exhausted || this.legs[1].exhausted;
@@ -175,3 +193,6 @@ export class RatioSeries implements CandleSeries {
     for (const listener of [...this.listeners]) listener();
   }
 }
+
+// Bundled as a file of its own (worker.ts), which keeps no exports: the engine finds it here.
+(self as unknown as { tradoorRatio: typeof RatioSeries }).tradoorRatio = RatioSeries;

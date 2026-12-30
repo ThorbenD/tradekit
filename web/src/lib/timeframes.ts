@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /** Chart timeframes, in the usual spelling (1m, 4h, 1D, 1W, 1M). The engine validates every one
  *  it is handed; this table exists so the toolbar can render without waiting
  *  for the worker to start. */
@@ -85,7 +88,7 @@ export const allTimeframes = (own: readonly string[]): string[] => [...new Set([
 /** One step shorter or longer through `list`, stopping at either end. */
 export function stepTimeframe(tf: string, delta: number, list: readonly string[] = allTimeframes([])): string {
   const i = list.indexOf(tf);
-  // One of the reader's own since taken out: from where it would stand.
+  // Not in the list (no favourite, or the reader's own since taken out): from where it would stand.
   const at = i >= 0 ? i : list.filter((t) => tfLonger(tf, t)).length - (delta > 0 ? 1 : 0);
-  return list[Math.max(0, Math.min(list.length - 1, at + delta))] ?? tf;
+  return list[at + delta] ?? tf;
 }

@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /// <reference lib="deno.ns" />
 // Typed trading lines read into what they will do, against a pretend account with a book.
 import { assert, assertAlmostEquals, assertEquals } from 'jsr:@std/assert@1';
@@ -61,6 +64,12 @@ Deno.test('stops, closes, cancels, leverage and moves', () => {
   const c = one('close btc 50%');
   assert(c.kind === 'close' && !c.buy && c.size === 0.2);
   assertEquals(one('close').kind, 'flatten');
+  const r = one('reverse');
+  assert(r.kind === 'reverse' && !r.req.buy && r.req.coin === 'BTC', 'closed and opened by itself, never one order of double the size');
+  const w = one('when btc > 70000: reverse');
+  assert(w.kind === 'algo' && w.spec.kind === 'when' && w.spec.then.kind === 'order' && w.spec.then.req.size === 0.8 && !w.spec.then.req.buy, 'a condition sends one order');
+  const apart = read('when btc > 70000: reverse', { ...ctx, twoSided: () => true });
+  assert('error' in apart && /a condition cannot reverse one/.test(apart.error));
   const e = one('tp 62000 sl 2%');
   assert(e.kind === 'exits' && e.tp === 62_000);
   assertAlmostEquals(e.sl!, 59_000 * 0.98, 1e-6);
@@ -129,4 +138,16 @@ Deno.test('what cannot be done says why; keys that are tradoor’s own are not t
   assertEquals(normalKey('b'), null, 'a plain letter is typing');
   const b = one('bind alt+1 = buy $100');
   assert(b.kind === 'bind' && b.key === 'alt+1');
+});
+
+Deno.test('`btcusdc` is the market priced in USDC where the exchange has it, `btc` and `btcusdt` the one in USDT', () => {
+  const two: Ctx = { ...ctx, markets: () => new Map([...MARKETS, ['BTC-USDC', mk('BTC-USDC')]]), book: (_a, coin) => BOOKS[coin.replace('-USDC', '')] };
+  const coin = (line: string, of: Ctx) => {
+    const r = read(line, of);
+    if ('error' in r) return r.error;
+    const a = r.actions[0]!;
+    return a.kind === 'order' ? a.req.coin : a.kind;
+  };
+  assertEquals(['buy 0.1 btcusdc', 'buy 0.1 btc-usdc', 'buy 0.1 btc', 'buy 0.1 btcusdt', 'buy 0.1 ethusdc'].map((l) => coin(l, two)), ['BTC-USDC', 'BTC-USDC', 'BTC', 'BTC', 'ETH']);
+  assertEquals(coin('buy 0.1 btcusdc', ctx), 'BTC');
 });

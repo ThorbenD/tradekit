@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * Training as a venue of the order system: paper trading on Binance's USDT
  * perpetuals, any of them, the account kept by tradoor's server
@@ -10,7 +13,7 @@
  * No key and no signer: the browser's sign-in is the account.
  */
 import { PAPER_ID, type AccountRef, type Fill, type FundingPay, type Guards, type Link, type MarketInfo, type Network, type OpenOrder, type OrderRequest, type PastOrder, type Position } from '../protocol';
-import { emptyState, Follows, guard, isPartial, partialSize, throttle, TF_MS, tpslOf, type Candle, type Child, type Conn, type Env, type Hub } from './common';
+import { clientId, emptyState, Follows, guard, isMarketId, isPartial, partialSize, throttle, TF_MS, tpslOf, type Candle, type Child, type Conn, type Env, type Hub } from './common';
 
 
 export const PAPER_REF: AccountRef = { id: PAPER_ID, venue: 'paper', network: 'testnet', owner: 'training', label: 'Training', mode: 'trade', agent: null, validUntil: 0, created: 0 };
@@ -427,7 +430,7 @@ export class PaperConn implements Conn {
       const at = this.mid(coin) || p.entry;
       const pnl = (at - p.entry) * size;
       const liq = p.cross ? this.crossLiquidation(p) : p.liquidation;
-      return { coin, size, entry: p.entry, value: Math.abs(size) * at, pnl, roe: p.margin > 0 ? pnl / p.margin : 0, liquidation: liq > 0 ? liq : null, leverage: p.leverage, cross: p.cross, margin: p.margin, funding: p.funding };
+      return { coin, size, entry: p.entry, value: Math.abs(size) * at, pnl, roe: p.margin > 0 ? pnl / p.margin : 0, liquidation: liq > 0 ? liq : null, leverage: p.leverage, cross: p.cross, margin: p.margin, funding: p.funding, maint: s.mmr?.[p.symbol] ?? 0.005 };
     });
     const orders: OpenOrder[] = s.orders.map((o) => {
       const coin = coinOfSymbol(o.symbol);
@@ -555,7 +558,11 @@ export class PaperConn implements Conn {
 
   async cancel(orders: { coin: string; oid: number }[]): Promise<string | null> {
     let first: string | null = null;
-    for (const o of orders) first ??= (await this.asked(`Cancel ${o.coin} order`, 'DELETE', `/orders/${o.oid}`)).error;
+    for (const o of orders) {
+      const { error } = await this.asked(`Cancel ${o.coin} order`, 'DELETE', `/orders/${o.oid}`);
+      // One refused (it filled a moment before) stops none of the others.
+      first ??= error;
+    }
     return first;
   }
 
@@ -645,7 +652,7 @@ export class PaperConn implements Conn {
         // filled order's filled size (a reduce-only one, no more than its position), a cancelled one's remainder.
         size: o.status === 'filled' ? Math.max(0, o.origQty - o.qty) : o.qty,
         origSize: o.origQty,
-        kind: o.kind === 'market' ? 'Market' : o.kind === 'limit' ? 'Limit' : o.kind === 'stop' ? (o.reduceOnly ? 'Stop / Take Profit Market' : 'Stop Market') : 'Stop Limit',
+        kind: o.kind === 'market' || (o.kind === 'limit' && isMarketId(o.cloid)) ? 'Market' : o.kind === 'limit' ? 'Limit' : o.kind === 'stop' ? (o.reduceOnly ? 'Stop / Take Profit Market' : 'Stop Market') : 'Stop Limit',
         trigger,
         triggerCondition: trigger === null ? 'N/A' : `Price ${trigger}`,
         reduceOnly: o.reduceOnly,
@@ -670,8 +677,8 @@ export class PaperConn implements Conn {
     return 10 ** -(this.hub.markets.get(coin)?.pxDecimals ?? 2);
   }
 
-  childId(): string {
-    return `td${Date.now().toString(36)}${crypto.getRandomValues(new Uint32Array(1))[0]!.toString(36)}`;
+  childId(_coin: string, market = false): string {
+    return clientId('', market);
   }
 
   async childPlace(children: Child[], what: string | null): Promise<string | null> {

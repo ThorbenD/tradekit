@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * A market's order flow as the DOM and tape panels read it: every trade with
  * the side that took it, and the order book, kept from the exchange's
@@ -31,6 +34,8 @@ const KEEP: Partial<Record<Venue, number>> = { 'binance-spot': 10_000, 'binance-
 /** Stagger Binance's 500-weight Spot snapshots across charts in this tab. */
 const DEEP_SNAPSHOT_MS = 10_000;
 let nextDeepSnapshot = 0;
+/** The levels a side worth keeping of a venue's book: all of them where it has no limit here. */
+export const keepOf = (venue: Venue | null): number | undefined => (venue ? KEEP[venue] : undefined);
 /** Pulls and stacks are kept within this share of the price: no DOM scrolls further, and Binance changes levels everywhere. */
 const PULL_REACH = 0.03;
 /** A trade explains a level's shrinking this long after it, or before. */
@@ -359,7 +364,7 @@ export class BookSync {
 }
 
 /** An answer from an exchange, through the tradoor server where this network blocks it. */
-async function rest(url: string): Promise<unknown> {
+export async function rest(url: string): Promise<unknown> {
   const host = new URL(url).host;
   if (!isBlocked(host)) {
     try {
@@ -412,7 +417,8 @@ const CONTRACT: Partial<Record<Venue, ContractSize>> = {
 export const coinsPerContract = (venue: Venue, body: unknown, native = ''): number => CONTRACT[venue]?.read(body, native) || 1;
 
 const contracts = new Map<string, Promise<number>>();
-function contractSize(venue: Venue, native: string): Promise<number> {
+/** The coins in one of a market's contracts, asked for once: 1 where sizes are in coins. */
+export function contractSize(venue: Venue, native: string): Promise<number> {
   const contract = CONTRACT[venue];
   if (!contract) return Promise.resolve(1);
   const key = `${venue}:${native}`;
@@ -442,6 +448,9 @@ export class Flow {
   /** Each DOM's count of what traded here, by panel: gone with the flow. */
   readonly tallies = new Map<string, Tally>();
   private offs: (() => void)[] = [];
+  private offPrints: (() => void) | undefined;
+  /** Its sockets are listened to: until then `open` starts whatever is wanted. */
+  private listening = false;
   private native = '';
   private size = 1;
   private closed = false;
@@ -449,16 +458,22 @@ export class Flow {
   private loading = false;
   private batch: PrintMsg[] = [];
 
-  /** `feed`: a book from elsewhere (a testnet's, from the trade worker) instead of the venue's sockets; it gives back how to stop. */
+  /**
+   * `feed`: a book from elsewhere (a testnet's, from the trade worker) instead of the venue's sockets; it gives back how to stop.
+   * `trades`: whether they are read from the start, or once `withTrades` asks.
+   * `keep`: where the book and the trades are kept, in place of here (the Order Book panel's, in Rust: engine/book-worker).
+   */
   constructor(
     readonly market: string,
     feed?: (flow: Flow) => () => void,
+    private trades = true,
+    keep?: { book: Book; prints: Prints },
     readonly deepBook = false,
     readonly bookOnly = deepBook,
   ) {
     this.venue = parseMarket(market)?.venue ?? null;
-    this.prints = this.bookOnly ? new Prints(1) : new Prints();
-    this.book = new Book(this.venue ? KEEP[this.venue] : undefined, !this.bookOnly);
+    this.prints = keep?.prints ?? (bookOnly ? new Prints(1) : new Prints());
+    this.book = keep?.book ?? new Book(keepOf(this.venue), !bookOnly);
     this.sync = new BookSync(this.book, !!this.venue && wholeBook(this.venue));
     if (feed) {
       this.state = { prints: 'none', book: 'connecting' };
@@ -476,14 +491,22 @@ export class Flow {
     this.native = await nativeOf(this.market);
     this.size = await contractSize(venue, this.native);
     if (this.closed || this.native === '') return;
+    this.listening = true;
     if (this.bookOnly) this.state.prints = 'none';
-    else this.offs.push(this.listen(venue, 'prints'));
+    else if (this.trades) this.offPrints = this.listen(venue, 'prints');
     this.offs.push(this.listen(venue, 'book'));
     if (bookFromRest(venue)) {
       this.sync.await();
       // The stream first, so no change between the two is missed.
       setTimeout(() => void this.snapshot(), 500);
     }
+  }
+
+  /** The trades read too, from now on: whoever held it so far wanted the book alone. */
+  withTrades(): void {
+    if (this.trades) return;
+    this.trades = true;
+    if (this.listening) this.offPrints = this.listen(this.venue!, 'prints');
   }
 
   private listen(venue: Venue, kind: FlowKind): () => void {
@@ -603,6 +626,7 @@ export class Flow {
 
   close(): void {
     this.closed = true;
+    this.offPrints?.();
     for (const off of this.offs) off();
     this.offs = [];
   }
@@ -645,20 +669,21 @@ const flows = new Map<string, Entry>();
 const books = new Map<string, Entry>();
 const deepBooks = new Map<string, Entry>();
 
-function hold(pool: Map<string, Entry>, market: string, deepBook: boolean, bookOnly: boolean): Flow {
+function hold(pool: Map<string, Entry>, market: string, deepBook: boolean, bookOnly: boolean, trades = !bookOnly): Flow {
   let entry = pool.get(market);
   if (!entry) {
-    entry = { flow: new Flow(market, undefined, deepBook, bookOnly), users: 0, linger: undefined };
+    entry = { flow: new Flow(market, undefined, trades, undefined, deepBook, bookOnly), users: 0, linger: undefined };
     pool.set(market, entry);
   }
+  if (trades) entry.flow.withTrades();
   clearTimeout(entry.linger);
   entry.users += 1;
   return entry.flow;
 }
 
 /** Trades and book for DOM and tape. Release with `releaseFlow`. */
-export function holdFlow(market: string): Flow {
-  return hold(flows, market, false, false);
+export function holdFlow(market: string, trades = true): Flow {
+  return hold(flows, market, false, false, trades);
 }
 
 /** The heatmap's order book, without a trade subscription or pull/stack tracking. */
@@ -728,12 +753,22 @@ export function recentGroups(prints: Prints, minUsd: number, max: number, scanLi
 export type Where = 'all' | 'above' | 'below';
 const reaches = (where: Where, price: number) => (p: number): boolean => where === 'all' || (where === 'above' ? p > price : p < price);
 
+/** Minutes the server recorded, as volume by price — when each began, and `[price, bought, sold]` at each level — whole up to `until`. */
+export interface Recorded {
+  minutes: readonly { at: number; levels: readonly (readonly [number, number, number])[] }[];
+  until: number;
+}
+
 /** What a DOM shows of trades since it was cleared: by price, bought and sold, and the totals. */
 export class Tally {
   readonly bought = new Map<number, number>();
   readonly sold = new Map<number, number>();
   volume = 0;
   delta = 0;
+  /** Coins times price, summed: over `volume`, the VWAP. */
+  value = 0;
+  /** What traded before this browser listened, from the server; the trades held count from its end. */
+  private recorded: Recorded | null = null;
   high = Number.NEGATIVE_INFINITY;
   low = Number.POSITIVE_INFINITY;
   /** The trades read so far, as a count of all pushed. */
@@ -757,7 +792,7 @@ export class Tally {
     for (; this.cursor < prints.count; this.cursor++) {
       const i = prints.at(this.cursor);
       const time = prints.time[i]!;
-      if (time < this.since || this.cleared(time, prints.price[i]!)) continue;
+      if (time < this.since || (this.recorded && time < this.recorded.until) || this.cleared(time, prints.price[i]!)) continue;
       const buy = prints.buy[i] === 1;
       const usd = prints.qty[i]! * prints.price[i]!;
       if (!this.open || this.open.time !== time || this.open.buy !== buy) this.open = { time, buy, usd: 0, counted: false, idx: [] };
@@ -781,14 +816,24 @@ export class Tally {
   }
 
   private count(prints: Prints, i: number): void {
-    const price = prints.price[i]!;
-    const qty = prints.qty[i]!;
-    const into = prints.buy[i] === 1 ? this.bought : this.sold;
+    this.add(prints.price[i]!, prints.qty[i]!, prints.buy[i] === 1);
+  }
+
+  private add(price: number, qty: number, buy: boolean): void {
+    if (!(qty > 0)) return;
+    const into = buy ? this.bought : this.sold;
     into.set(price, (into.get(price) ?? 0) + qty);
     this.volume += qty;
-    this.delta += prints.buy[i] === 1 ? qty : -qty;
+    this.delta += buy ? qty : -qty;
+    this.value += qty * price;
     if (price > this.high) this.high = price;
     if (price < this.low) this.low = price;
+  }
+
+  /** The server's minutes under the trades held, which count from where those end; null, the trades alone. */
+  load(recorded: Recorded | null, prints: Prints): void {
+    this.recorded = recorded;
+    this.restart(prints);
   }
 
   /** What traded — everywhere, or above or below `price` — forgotten from `now` on. */
@@ -798,9 +843,11 @@ export class Tally {
     if (where !== 'all') this.clears.push({ at: now, above: where === 'above', price });
     else {
       this.since = now;
+      this.recorded = null;
       this.clears = [];
       this.volume = 0;
       this.delta = 0;
+      this.value = 0;
       this.high = Number.NEGATIVE_INFINITY;
       this.low = Number.POSITIVE_INFINITY;
     }
@@ -820,8 +867,17 @@ export class Tally {
     this.sold.clear();
     this.volume = 0;
     this.delta = 0;
+    this.value = 0;
     this.high = Number.NEGATIVE_INFINITY;
     this.low = Number.POSITIVE_INFINITY;
+    for (const m of this.recorded?.minutes ?? []) {
+      if (m.at < since) continue;
+      for (const [price, bought, sold] of m.levels) {
+        if (this.cleared(m.at, price)) continue;
+        this.add(price, bought, true);
+        this.add(price, sold, false);
+      }
+    }
     this.cursor = prints.first;
     this.open = null;
     this.read(prints);

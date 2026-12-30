@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * One drawing's settings, in tabs: style, coordinates, visibility. Every change
  * shows on the chart at once; Ok saves it, Cancel puts the drawing back.
@@ -12,6 +15,7 @@ import {
   isPosition,
   KIND_NAMES,
   parseLevels,
+  recolored,
   parseProfileLine,
   rememberSize,
   resetDefaultStyle,
@@ -243,7 +247,7 @@ export function DrawingSettings(props: {
               <ColorField value={str('textColor', '#2962ff')} onChange={(v) => set('textColor', v)} />
               <SizeSelect value={num('textSize', 14)} onChange={(v) => set('textSize', v)} />
             </SettingRow>
-            <textarea class="dtext" rows={4} value={label() ?? ''} onInput={(e) => setLabel(e.currentTarget.value)} />
+            <textarea class="dtext" rows={4} maxLength={5000} value={label() ?? ''} onInput={(e) => setLabel(e.currentTarget.value)} />
             <SettingRow label="Background">
               <input type="checkbox" checked={str('textBg') !== ''} onChange={(e) => set('textBg', e.currentTarget.checked ? '#2962ff33' : '')} />
               <Show when={str('textBg') !== ''}>
@@ -291,7 +295,7 @@ export function DrawingSettings(props: {
             </SettingRow>
             <For each={parseLevels(style().bands, 'avwap')}>
               {(band, i) => (
-                <SettingRow label={`Bands #${i() + 1}`}>
+                <SettingRow label={tlf('Bands #{0}', i() + 1)}>
                   <ColorField value={band.color} onChange={(c) => set('bands', serializeLevels(parseLevels(style().bands, 'avwap').map((b, j) => (j === i() ? { ...b, color: c } : b))))} />
                   <DashSelect value={band.dash} onChange={(d) => set('bands', serializeLevels(parseLevels(style().bands, 'avwap').map((b, j) => (j === i() ? { ...b, dash: d } : b))))} />
                 </SettingRow>
@@ -358,7 +362,7 @@ export function DrawingSettings(props: {
             <ColorField value={str('textColor', str('color', '#2962ff'))} onChange={(v) => set('textColor', v)} />
             <SizeSelect value={num('textSize', 11)} onChange={(v) => set('textSize', v)} />
           </SettingRow>
-          <textarea class="dtext" rows={3} placeholder={tl('Add text')} value={label() ?? ''} onInput={(e) => setLabel(e.currentTarget.value)} />
+          <textarea class="dtext" rows={3} maxLength={5000} placeholder={tl('Add text')} value={label() ?? ''} onInput={(e) => setLabel(e.currentTarget.value)} />
         </Show>
 
         <Show when={tab() === 'coordinates'}>
@@ -703,7 +707,7 @@ function FibStyle(props: {
       </div>
       <SettingRow label="Use one color">
         <span class="onecolor">
-          <ColorField value={levels().find((l) => l.on)?.color || '#787b86'} title={tl('Use one color')} onChange={(c) => props.merge({ color: c, levels: serializeLevels(levels().map((l) => ({ ...l, color: c }))) })} />
+          <ColorField value={levels().find((l) => l.on)?.color || '#787b86'} title={tl('Use one color')} onChange={(c) => props.merge(recolored('fib', props.style, c))} />
         </span>
       </SettingRow>
       <div class="drow">
@@ -850,7 +854,7 @@ function ExtendRow(props: { flag(key: string, fallback?: boolean): boolean; set(
 
 function ArrowToggle(props: { title: string; on: boolean; left?: boolean; onChange(v: boolean): void }) {
   return (
-    <button class="dbtn icon" classList={{ on: props.on }} data-tip={`${props.title}: ${props.on ? 'arrow' : 'normal'}`} onClick={() => props.onChange(!props.on)}>
+    <button class="dbtn icon" classList={{ on: props.on }} data-tip={`${props.title}: ${tl(props.on ? 'arrow' : 'normal')}`} onClick={() => props.onChange(!props.on)}>
       {props.left ? (props.on ? '←—' : '○—') : props.on ? '—→' : '—○'}
     </button>
   );

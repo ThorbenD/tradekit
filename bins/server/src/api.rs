@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -21,6 +24,8 @@ pub struct AppState {
     pub pool: deadpool_postgres::Pool,
     /// Connections for the work in the background, read here only for the status page.
     pub work: deadpool_postgres::Pool,
+    /// Gate's own count of what comes in under tradoor's channel id; absent without its key.
+    pub gate_channel: Option<Arc<crate::gate_channel::Channel>>,
     /// Who has the site on screen, for the owner's status page.
     pub presence: Arc<crate::presence::Presence>,
     /// What the owner tells every reader, from the status page.
@@ -31,6 +36,8 @@ pub struct AppState {
     pub data: DataDir,
     pub heatmap: Arc<heatmap::Heatmap>,
     pub catalog: Arc<Catalog>,
+    /// The Community's scripts, drawn.
+    pub showcase: Arc<crate::showcase::Showcase>,
     /// Absent when no ticker's liquidations are being kept.
     pub liquidations: Option<Arc<liquidations::Collector>>,
     /// Absent when no coin's open interest is being recorded.
@@ -39,6 +46,8 @@ pub struct AppState {
     pub liq_map: Option<Arc<crate::liq_map::LiqMap>>,
     /// The busiest perpetuals of five exchanges, for the screener panel.
     pub screener: Arc<crate::screener::Screener>,
+    /// The busiest coins' closes in one file a bar length, for the Spaghetti Chart.
+    pub closes: Arc<crate::closes::Keeper>,
     /// Absent when open interest is not recorded: funding is weighed by it.
     pub funding: Option<Arc<crate::funding::Recorder>>,
     /// Velo's aggregated volume; with open interest only, whose coins it keeps.
@@ -103,6 +112,14 @@ impl IntoResponse for ApiError {
     }
 }
 
+/// Reading files, or unpacking and adding up a lot: off the threads that answer everyone else.
+pub async fn aside<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> ApiResult<T> {
+    tokio::task::spawn_blocking(work).await.map_err(|e| {
+        tracing::error!(error = %e, "work set aside");
+        ApiError(StatusCode::INTERNAL_SERVER_ERROR, "could not be worked out".into())
+    })
+}
+
 impl From<tokio_postgres::Error> for ApiError {
     fn from(e: tokio_postgres::Error) -> Self {
         tracing::error!(error = %e, "database");
@@ -163,6 +180,7 @@ pub fn router(state: AppState, data_dir: PathBuf, web_dir: Option<PathBuf>) -> R
         .route("/admin/messenger-mode", axum::routing::post(crate::messenger::moderate_mode))
         .route("/admin/status", get(crate::presence::status))
         .route("/admin/trade-counts", get(crate::trade_counts::admin))
+        .route("/admin/gate-channel", get(crate::gate_channel::admin))
         .route("/admin/gate", get(crate::presence::gate))
         .route("/announcement", get(crate::announce::current))
         .route("/admin/announcement", get(crate::announce::read).put(crate::announce::publish).delete(crate::announce::take_down))
@@ -174,6 +192,11 @@ pub fn router(state: AppState, data_dir: PathBuf, web_dir: Option<PathBuf>) -> R
         .route("/admin/promos/order", axum::routing::put(crate::promos::reorder))
         .route("/admin/promos/{id}", axum::routing::put(crate::promos::update).delete(crate::promos::delete))
         .route("/admin/promos/{id}/image", axum::routing::put(crate::promos::upload).layer(axum::extract::DefaultBodyLimit::max(crate::promos::MAX_IMAGE + 1024)))
+        .route("/snapshots", get(crate::snapshots::list).post(crate::snapshots::create).layer(axum::extract::DefaultBodyLimit::max(crate::snapshots::MAX_IMAGE + 1024)))
+        .route("/snapshots/{id}", delete(crate::snapshots::delete))
+        .route("/s/{file}", get(crate::snapshots::moved))
+        .route("/admin/snapshots", get(crate::snapshots::admin_list))
+        .route("/admin/snapshots/{id}", delete(crate::snapshots::admin_delete))
         .route("/admin/scripts", get(crate::scripts::moderate_list))
         .route("/admin/script-alerts", get(crate::alerts::admin_scripts))
         .route("/admin/rule-alerts", get(crate::alerts::admin_rules))
@@ -182,6 +205,7 @@ pub fn router(state: AppState, data_dir: PathBuf, web_dir: Option<PathBuf>) -> R
         .route("/scripts/{id}", axum::routing::put(crate::scripts::update).delete(crate::scripts::delete))
         .route("/community", get(crate::scripts::community))
         .route("/community/{id}", get(crate::scripts::community_script))
+        .route("/community/{id}/drawing", get(crate::showcase::drawing))
         .route("/markets", get(markets))
         .route("/catalog", get(catalog_wire))
         .route("/history", get(history))
@@ -202,6 +226,7 @@ pub fn router(state: AppState, data_dir: PathBuf, web_dir: Option<PathBuf>) -> R
         .route("/flow/coins/{coin}", axum::routing::put(flow::follow_coin).delete(flow::unfollow_coin))
         .route("/flow/{market}", axum::routing::put(flow::watch))
         .route("/footprint", get(footprint::bars))
+        .route("/footprint/day", get(footprint::day))
         .route("/footprint/markets", get(footprint::recorded))
         .route("/footprint/history", get(footprint_history::history))
         .route("/seconds", get(seconds::bars))
@@ -224,6 +249,11 @@ pub fn router(state: AppState, data_dir: PathBuf, web_dir: Option<PathBuf>) -> R
         .route("/telegram/test", axum::routing::post(telegram::test))
         .route("/notify/me", axum::routing::post(notify::me))
         .route("/trade/counts", axum::routing::post(crate::trade_counts::report))
+        .route("/oauth/bybit", get(crate::bybit_oauth::start).post(crate::bybit_oauth::connect))
+        .route("/oauth/bitget", get(crate::bitget_oauth::offered).post(crate::bitget_oauth::start))
+        .route("/oauth/bitget/landed", axum::routing::post(crate::bitget_oauth::landed))
+        .route("/oauth/bitget/key", axum::routing::post(crate::bitget_oauth::key))
+        .route("/bitget/callback", axum::routing::post(crate::bitget_oauth::callback))
         .route("/trade/{exchange}", axum::routing::post(crate::trade_relay::carry))
         .route("/trade/{exchange}/ticket", axum::routing::post(crate::trade_relay::ticket))
         .route("/telegram/{chat_id}", delete(telegram::unlink).patch(telegram::set_muted))
@@ -242,7 +272,10 @@ pub fn router(state: AppState, data_dir: PathBuf, web_dir: Option<PathBuf>) -> R
         .route("/liquidations/{ticker}/live", get(liquidations::live))
         .route("/open-interest", get(open_interest::candles))
         .route("/liq-map", get(crate::liq_map::ladder))
+        .route("/liq-map/heat", get(crate::liq_map::heat))
         .route("/screener", get(crate::screener::rows))
+        .route("/closes", get(crate::closes::file))
+        .route("/closes/now", get(crate::closes::now))
         .route("/funding", get(crate::funding::candles))
         .route("/volume", get(crate::volume::candles))
         .route("/cvd", get(crate::cvd::candles))
@@ -252,6 +285,7 @@ pub fn router(state: AppState, data_dir: PathBuf, web_dir: Option<PathBuf>) -> R
         .route("/funding-venues", get(crate::perp_metrics::funding))
         .route("/liquidation-history", get(liquidations::history))
         .route("/long-short", get(crate::long_short::history))
+        .route("/depth", get(crate::depth::history))
         .route("/index/candles", get(indices::candles))
         .route("/index/latest", get(indices::latest))
         .route("/journal", get(journal::list).post(journal::create))
@@ -284,11 +318,25 @@ pub fn router(state: AppState, data_dir: PathBuf, web_dir: Option<PathBuf>) -> R
         .layer(middleware::from_fn_with_state(state.clone(), limits::middleware))
         .layer(CompressionLayer::new())
         .layer(middleware::from_fn(server_timing))
+        .with_state(state.clone());
+
+    // Beside the candles' files, worked out as they are asked for: held to the API's rates.
+    let bars = Router::new()
+        .route("/{venue}/{symbol}/{bar}/{file}", get(footprint::day_file))
+        .layer(middleware::from_fn_with_state(state.clone(), limits::middleware))
+        .layer(middleware::from_fn(server_timing))
+        .with_state(state.clone());
+
+    // Pictures shared by link: outside /api, for a tidy address and for robots.txt.
+    let share = Router::new()
+        .route("/{file}", get(crate::snapshots::show))
+        .layer(middleware::from_fn_with_state(state.clone(), limits::middleware))
+        .layer(middleware::from_fn(server_timing))
         .with_state(state);
 
     let data = Router::new().fallback_service(ServeDir::new(data_dir)).layer(middleware::from_fn(cache_partitions));
 
-    let mut app = Router::new().nest("/api", api).nest("/data", data);
+    let mut app = Router::new().nest("/api", api).nest("/data/footprint-bars", bars).nest("/data", data).nest("/share", share);
     if let Some(web) = web_dir {
         // The build's own `.br` and `.gz` beside each file, sent as they are.
         let index = ServeFile::new(web.join("index.html")).precompressed_br().precompressed_gzip();

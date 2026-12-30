@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 //! Order flow read from candles: what market buyers took less what market sellers did.
 
 /// One bar's delta: what market buyers took less the rest of its volume, exact

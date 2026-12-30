@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * What each order kind on the ticket does, for someone who has never placed
  * one: a small drawn scene per kind that plays on a loop (SVG moved by the Web

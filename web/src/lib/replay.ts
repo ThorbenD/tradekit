@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * A bar replay's footprint. The cursor only ever shows what had happened by
  * then: bars whole before it, and of the bar it stands inside the minutes it

@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 //! The order book heatmap's history: Binance's BTC, ETH and SOL perpetuals
 //! and BTCUSDT spot, sampled every three seconds so a chart can show the book
 //! from before it was opened (web/src/components/Heatmap.tsx draws it).
@@ -34,7 +37,8 @@ use tokio_tungstenite::tungstenite::Message;
 use tradoor_codec::heat::{self, Column, MID, ROWS};
 use tradoor_store::now_ms;
 
-use crate::api::{ApiError, ApiResult, AppState};
+use crate::api::{ ApiError, ApiResult, AppState};
+use crate::depth::{self, Bands};
 use crate::dns::Doh;
 use crate::heatmap_archive::Archive;
 
@@ -89,6 +93,8 @@ const DAY: i64 = 24 * 3_600_000;
 const MINUTE_FLUSHES: u32 = 10;
 /// Columns one reply may hold.
 const MAX_COLUMNS: i64 = 4_000;
+/// The widest a reply's column may be: an hour, the widest a chart draws.
+const MAX_EVERY: i64 = 3_600_000;
 /// How often the blocks being filled are written down.
 const FLUSH: Duration = Duration::from_secs(60);
 /// Keep enough minute columns together for the row-delta codec to compress them.
@@ -97,6 +103,10 @@ const MINUTE_FRAME_MS: i64 = 10 * MINUTE.ms;
 const MAX_PENDING: usize = 300;
 /// Levels further than this share of the price are let go: no row reaches them.
 const REACH: f64 = 0.06;
+/// A book is given to depth.rs once it has been whole this long: its snapshot is a third
+/// of a percent deep, and what rests further out is heard of only as it changes.
+/// Within 1% it stands by three minutes, within 5% by ten (measured 2026-12-22).
+const FILLED: Duration = Duration::from_secs(600);
 const RETRY_SECS: [u64; 5] = [1, 3, 5, 10, 30];
 const SILENCE: Duration = Duration::from_secs(30);
 
@@ -201,6 +211,12 @@ impl Book {
         apply(&mut self.asks, change.get("a"));
         (self.last, self.at_snapshot) = (Some(to), false);
         true
+    }
+
+    /// Dollars bid and asked at each depth of depth.rs.
+    fn bands(&self) -> Bands {
+        let side = |s: &Side| s.iter().map(|(p, n)| (*p as f64 / 100.0, *p as f64 / 100.0 * n)).collect();
+        depth::bands(&[depth::Book { bids: side(&self.bids), asks: side(&self.asks) }])
     }
 
     fn mid(&self) -> Option<f64> {
@@ -436,6 +452,8 @@ pub struct Heatmap {
     pool: deadpool_postgres::Pool,
     /// Each market's blocks being filled.
     open: Mutex<HashMap<&'static str, Open>>,
+    /// Dollars near each market's price as last summed, and when, by symbol: see depth.rs.
+    near: Mutex<HashMap<&'static str, (i64, Bands)>>,
     /// Keep a periodic write from overtaking a block close or the final flush.
     database_writer: tokio::sync::Mutex<()>,
     files: Option<Arc<Files>>,
@@ -445,7 +463,7 @@ pub struct Heatmap {
 impl Heatmap {
     pub fn start(pool: deadpool_postgres::Pool, doh: Arc<Doh>, archive: Option<Archive>) -> Arc<Self> {
         let files = archive.map(|archive| Arc::new(Files { archive, pending: Mutex::new(HashMap::new()), writer: Mutex::new(()) }));
-        let it = Arc::new(Self { pool, open: Mutex::new(HashMap::new()), database_writer: tokio::sync::Mutex::new(()), files, readers: Arc::new(tokio::sync::Semaphore::new(2)) });
+        let it = Arc::new(Self { pool, open: Mutex::new(HashMap::new()), near: Mutex::new(HashMap::new()), database_writer: tokio::sync::Mutex::new(()), files, readers: Arc::new(tokio::sync::Semaphore::new(2)) });
         let run = it.clone();
         tokio::spawn(async move {
             // The blocks a restart broke into, read back once: every write after is the whole block.
@@ -500,6 +518,12 @@ impl Heatmap {
                 tracing::warn!(market = m.market, error = %e, "writing heatmap columns");
             }
         }
+    }
+
+    /// Dollars bid and asked near a coin's price, where its book is whole and has been long enough to have filled.
+    pub fn depth(&self, coin: &str) -> Bands {
+        let symbol = format!("{coin}USDT");
+        self.near.lock().ok().and_then(|n| n.get(symbol.as_str()).copied()).filter(|(at, _)| now_ms() - at < 60_000).map(|(_, b)| b).unwrap_or_default()
     }
 
     /// The blocks the time now falls in, as far as they were written before a restart.
@@ -599,6 +623,7 @@ async fn session(it: &Arc<Heatmap>, doh: &Doh, http: &reqwest::Client, url: &str
         anyhow::Ok(serde_json::from_slice::<Value>(&body)?)
     }));
     let mut heard = Instant::now();
+    let mut whole = heard;
     let mut tick = tokio::time::interval(Duration::from_millis(SAMPLE_MS as u64));
     loop {
         tokio::select! {
@@ -629,6 +654,7 @@ async fn session(it: &Arc<Heatmap>, doh: &Doh, http: &reqwest::Client, url: &str
                     anyhow::bail!("the snapshot and the stream do not line up");
                 }
                 buffered.clear();
+                whole = Instant::now();
                 tracing::info!(market = m.market, "heatmap book whole");
             }
             _ = tick.tick() => {
@@ -636,6 +662,9 @@ async fn session(it: &Arc<Heatmap>, doh: &Doh, http: &reqwest::Client, url: &str
                 let _writer = if it.files.is_none() { Some(it.database_writer.lock().await) } else { None };
                 for grid in std::iter::once(m).chain(m.is_spot().then_some(BTC_SPOT_WIDE)) {
                     if let Some(column) = book.column(now.div_euclid(SAMPLE_MS), grid.step) {
+                        if !m.is_spot() && whole.elapsed() >= FILLED && let Ok(mut near) = it.near.lock() {
+                            near.insert(m.symbol, (now, book.bands()));
+                        }
                         for (res, block) in it.add(grid, column) {
                             if let Err(e) = write(&it.pool, grid, res, &block).await {
                                 tracing::warn!(error = %e, "writing heatmap columns");
@@ -700,6 +729,20 @@ async fn keep(it: Arc<Heatmap>) {
 /// `GET /api/heatmap/markets`: what this server records, at what row height, and for how long.
 pub async fn recorded() -> Json<Value> {
     Json(json!({ "markets": markets().map(|m| json!({ "market": m.market, "step": m.step })).collect::<Vec<_>>(), "sampleMs": SAMPLE_MS, "keptDays": MINUTE.kept_ms / DAY }))
+}
+
+/// Columns folded `by` of them across as `heat::fold` does, the last in each wider one,
+/// but from any order and holding no more than the reply does: of two at one
+/// time, the first given stands.
+fn folded(columns: impl Iterator<Item = Column>, by: i64) -> Vec<Column> {
+    let mut held: BTreeMap<i64, Column> = BTreeMap::new();
+    for c in columns {
+        let k = c.k.div_euclid(by.max(1));
+        if held.get(&k).is_none_or(|h| h.k < c.k) {
+            held.insert(k, c);
+        }
+    }
+    held.into_iter().map(|(k, c)| Column { k, ..c }).collect()
 }
 
 #[derive(Deserialize)]
@@ -889,9 +932,11 @@ pub async fn columns(State(state): State<AppState>, Query(ask): Query<Ask>) -> A
     let Some(m) = market_of(&ask.market) else {
         return Err(ApiError::bad_request("this server does not record that market's book"));
     };
-    if ask.every < SAMPLE_MS || ask.every % SAMPLE_MS != 0 || ask.to < ask.from || ask.to.saturating_sub(ask.from) / ask.every > MAX_COLUMNS {
-        return Err(ApiError::bad_request(format!("ask for at most {MAX_COLUMNS} columns, each a whole number of {SAMPLE_MS} ms")));
-    }
+    // Past a minute wide a column is whole minutes, so no reply is folded from more three-second columns than a few days hold.
+    let wide = (SAMPLE_MS..=MAX_EVERY).contains(&ask.every) && ask.every % (if ask.every < MINUTE.ms { SAMPLE_MS } else { MINUTE.ms }) == 0;
+    let Some(_) = crate::span::span(ask.from, ask.to, 1, ask.every.clamp(SAMPLE_MS, MAX_EVERY) * (MAX_COLUMNS + 1) - 1).filter(|_| wide) else {
+        return Err(ApiError::bad_request(format!("ask for at most {MAX_COLUMNS} columns, each a whole number of {SAMPLE_MS} ms, or of minutes, up to an hour")));
+    };
     let body = state.heatmap.read_history(&state.pool, m, &ask).await?;
     Ok(([(header::CONTENT_TYPE, "application/octet-stream"), (header::HeaderName::from_static("x-heat-step"), m.step.to_string().as_str()), (header::CACHE_CONTROL, "no-store")], body).into_response())
 }
@@ -1104,9 +1149,25 @@ mod tests {
     }
 
     #[test]
+    fn a_reply_folds_as_the_whole_would_whatever_order_its_blocks_come_in() {
+        let column = |k: i64, size: f64| Column { k, base: 2_272, q: vec![heat::quantize(size); ROWS], bid: 0 };
+        let recorded: Vec<Column> = (0..50).filter(|k| k % 7 != 3).map(|k| column(k, 1.0 + k as f64)).collect();
+        let archived: Vec<Column> = (-20..50).map(|k| column(k, 200.0)).collect();
+        let mut whole: BTreeMap<i64, Column> = BTreeMap::new();
+        for c in recorded.iter().chain(&archived) {
+            whole.entry(c.k).or_insert(c.clone());
+        }
+        let whole: Vec<Column> = whole.into_values().collect();
+        for by in [1, 5, 20] {
+            assert_eq!(folded(recorded.iter().chain(&archived).cloned(), by), heat::fold(&whole, by), "{by} across");
+        }
+    }
+
+    #[test]
     fn columns_fill_blocks_at_both_resolutions() {
         let it = Heatmap {
             pool: deadpool_postgres::Config { url: Some("postgres://nobody@127.0.0.1:1/none".into()), ..Default::default() }.create_pool(Some(deadpool_postgres::Runtime::Tokio1), tokio_postgres::NoTls).unwrap(),
+            near: Mutex::default(),
             open: Mutex::new(HashMap::new()),
             database_writer: tokio::sync::Mutex::new(()),
             files: None,
@@ -1275,6 +1336,7 @@ mod tests {
         let m = Market { hd_key: format!("{name}~hd").leak(), market: name.leak(), ..PERPETUAL_MARKETS[0] };
         let it = Heatmap {
             pool,
+            near: Mutex::default(),
             open: Mutex::new(HashMap::new()),
             database_writer: tokio::sync::Mutex::new(()),
             files: Some(Arc::new(Files { archive: Archive::open(&dir).unwrap(), pending: Mutex::default(), writer: Mutex::default() })),

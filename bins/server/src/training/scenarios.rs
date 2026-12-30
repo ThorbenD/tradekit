@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 //! Training's engine against a real Postgres: orders rested, prices printed, the
 //! engine's own triggers acted on, as the server does with Binance's trades, and
 //! every account audited after each step, as the stress rounds of December 2026
@@ -7,7 +10,7 @@
 //! skipped, and said so, where it does not.
 
 use super::*;
-use crate::test_database as database;
+pub(crate) use crate::test_database as database;
 
 /// A small fixed-seed generator: the same day every run, so a failure can be run again.
 struct Dice(u64);
@@ -149,6 +152,16 @@ impl Desk {
             for t in &due {
                 act(&self.pool, &self.live, t).await;
             }
+        }
+    }
+
+    /// A funding time passed, for this desk's accounts alone: the tests run side by side on one database, and
+    /// another's wallet moved by it would fail that test by chance.
+    async fn settle(&self, symbol: &str, rate: f64, mark: f64) {
+        let mut client = self.pool.get().await.unwrap();
+        let at = now_ms();
+        for owner in held_over(&client, symbol, at).await.unwrap().iter().filter(|o| self.owners.contains(o)) {
+            fund(&mut client, &self.live, owner, symbol, rate, mark, at).await.unwrap();
         }
     }
 
@@ -294,7 +307,7 @@ async fn a_random_day_of_trading_leaves_every_account_balanced() {
                     }
                 }
                 _ => {
-                    settle(&desk.pool, &desk.live, symbol, dice.between(-0.0003, 0.0003), px, now_ms()).await.unwrap();
+                    desk.settle(symbol, dice.between(-0.0003, 0.0003), px).await;
                 }
             }
         }
@@ -411,4 +424,23 @@ async fn a_stop_limit_jumped_past_rests_at_its_limit_and_fills_there() {
     let r = client.query_one("SELECT price, crossed FROM training_fill WHERE oid = $1", &[&id]).await.unwrap();
     assert_eq!((r.get::<_, f64>(0), r.get::<_, bool>(1)), (148.5, false), "at its limit, as a maker");
     desk.audit("gap").await;
+}
+
+#[tokio::test]
+async fn orders_one_print_reaches_fill_price_then_time_however_their_rows_lie() {
+    let Some(pool) = database().await else { return };
+    let desk = Desk::new(pool, "queue", 1).await;
+    let me = desk.owners[0].clone();
+    desk.print("SOLUSDT", 150.0).await;
+    let mut ids = Vec::new();
+    for (qty, at) in [(1.0, 148.0), (2.0, 149.0), (3.0, 149.0)] {
+        ids.push(desk.rest(&me, "SOLUSDT", "limit", true, qty, at, None, false).await.unwrap());
+    }
+    let client = desk.pool.get().await.unwrap();
+    // Written again, a row goes behind the others in its table: a read with no order of its own gives it last.
+    client.execute("UPDATE training_order SET qty = qty WHERE id = $1", &[&ids[1]]).await.unwrap();
+    desk.print("SOLUSDT", 147.0).await;
+    let filled: Vec<i64> = client.query("SELECT oid FROM training_fill WHERE owner = $1 ORDER BY id", &[&me]).await.unwrap().iter().map(|r| r.get(0)).collect();
+    assert_eq!(filled, vec![ids[1], ids[2], ids[0]], "149 before 148, and the older of the two at 149 first");
+    desk.audit("queue").await;
 }

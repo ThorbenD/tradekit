@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 //! Net taker flow: what the buyers took minus what the sellers took, minute by
 //! minute, and a word when it runs hard one way.
 //!
@@ -992,31 +995,54 @@ pub async fn unfollow_coin(State(state): State<AppState>, headers: HeaderMap, Pa
     Ok(Json(json!({ "coin": coin })))
 }
 
+/// The most minutes a chart is given to mark, the hardest of them: a small size asked for would else be all two days.
+const MOST_MARKS: i64 = 1_000;
+
 /// `GET /api/flow/minutes?market=…`: the minutes of the last two days whose
-/// flow ran harder than this reader's threshold, for the chart to mark.
+/// flow ran harder than this reader's threshold, for the chart to mark. Or than
+/// `min`, the size set on the chart itself: in dollars, or with `coins=1` in coins
+/// at the price each minute ended on.
 pub async fn minutes(State(state): State<AppState>, headers: HeaderMap, Query(q): Query<MinutesQuery>) -> ApiResult<Json<Value>> {
     let owner = owner(&headers)?;
     let Some(flow) = state.flow.as_ref().filter(|f| f.follows(&q.market)) else {
         return Ok(Json(json!({ "market": q.market, "thresholdUsd": 0.0, "minutes": [] })));
     };
+    let own = q.min.filter(|min| min.is_finite() && *min > 0.0);
+    let coins = own.is_some() && q.coins == Some(1);
     let client = state.pool.get().await?;
-    let watch = client.query_opt("SELECT threshold_usd FROM flow_watch WHERE owner = $1 AND market = $2", &[&owner, &q.market]).await?;
-    let threshold = watch.map_or_else(|| flow.default_threshold(&q.market), |r| r.get::<_, f64>(0));
+    let threshold = match own {
+        Some(min) => min,
+        None => {
+            let watch = client.query_opt("SELECT threshold_usd FROM flow_watch WHERE owner = $1 AND market = $2", &[&owner, &q.market]).await?;
+            watch.map_or_else(|| flow.default_threshold(&q.market), |r| r.get::<_, f64>(0))
+        }
+    };
+    let minutes = hardest(&client, &q.market, threshold, coins).await?;
+    // Counted in coins, the size is none of dollars.
+    Ok(Json(json!({ "market": q.market, "thresholdUsd": (!coins).then_some(threshold), "minutes": minutes })))
+}
+
+/// The minutes kept of `market` that ran at least `least` one way, in dollars or in coins, oldest first.
+async fn hardest(client: &deadpool_postgres::Object, market: &str, least: f64, coins: bool) -> Result<Vec<Value>, tokio_postgres::Error> {
     let rows = client
         .query(
-            "SELECT minute, buy_usd - sell_usd AS delta, price, buy_usd, sell_usd FROM flow_minute
-             WHERE market = $1 AND minute >= $2 AND abs(buy_usd - sell_usd) >= $3 AND price > 0
-             ORDER BY minute",
-            &[&q.market, &(now_ms() - KEPT_MS), &threshold],
+            "SELECT * FROM (
+                 SELECT minute, buy_usd - sell_usd AS delta, price, buy_usd, sell_usd FROM flow_minute
+                 WHERE market = $1 AND minute >= $2 AND price > 0
+                   AND abs(buy_usd - sell_usd) >= $3 * CASE WHEN $4 THEN price ELSE 1 END
+                 ORDER BY abs(buy_usd - sell_usd) DESC LIMIT $5
+             ) hardest ORDER BY minute",
+            &[&market, &(now_ms() - KEPT_MS), &least, &coins, &MOST_MARKS],
         )
         .await?;
-    let minutes: Vec<Value> = rows.iter().map(|r| json!({ "at": r.get::<_, i64>(0), "deltaUsd": r.get::<_, f64>(1), "price": r.get::<_, f64>(2), "buyUsd": r.get::<_, f64>(3), "sellUsd": r.get::<_, f64>(4) })).collect();
-    Ok(Json(json!({ "market": q.market, "thresholdUsd": threshold, "minutes": minutes })))
+    Ok(rows.iter().map(|r| json!({ "at": r.get::<_, i64>(0), "deltaUsd": r.get::<_, f64>(1), "price": r.get::<_, f64>(2), "buyUsd": r.get::<_, f64>(3), "sellUsd": r.get::<_, f64>(4) })).collect())
 }
 
 #[derive(serde::Deserialize)]
 pub struct MinutesQuery {
     market: String,
+    min: Option<f64>,
+    coins: Option<u8>,
 }
 
 /// `PUT /api/flow/{market}`: what this reader wants of one market.
@@ -1044,6 +1070,27 @@ pub async fn watch(State(state): State<AppState>, headers: HeaderMap, Path(marke
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Against a real Postgres, where one is named (see training/scenarios.rs).
+    #[tokio::test]
+    async fn a_chart_is_given_the_minutes_past_a_size_in_dollars_or_in_coins_the_hardest_of_them() {
+        let Some(pool) = crate::training::scenarios::database().await else { return };
+        let client = pool.get().await.unwrap();
+        let (market, start) = ("test-perp:FLOWMINUTES", now_ms() - 3 * 3_600_000);
+        client.execute("DELETE FROM flow_minute WHERE market = $1", &[&market]).await.unwrap();
+        // The second sold 20,000 at 100, 200 coins; the third bought 30,000 at 300, 100 coins. One is older than is kept.
+        for (minute, buy, sell, price) in [(start, 5_000.0, 0.0, 100.0), (start + 60_000, 0.0, 20_000.0, 100.0), (start + 120_000, 31_000.0, 1_000.0, 300.0), (now_ms() - KEPT_MS - 60_000, 9e9, 0.0, 100.0)] {
+            client.execute("INSERT INTO flow_minute VALUES ($1, $2, $3, $4, 1, $5)", &[&market, &minute, &buy, &sell, &price]).await.unwrap();
+        }
+        let deltas = |list: Vec<Value>| list.iter().map(|m| m["deltaUsd"].as_f64().unwrap()).collect::<Vec<_>>();
+        assert_eq!(deltas(hardest(&client, market, 20_000.0, false).await.unwrap()), [-20_000.0, 30_000.0], "in dollars, oldest first");
+        assert_eq!(deltas(hardest(&client, market, 100.5, true).await.unwrap()), [-20_000.0], "in coins, at each minute's price");
+        // More than a chart is given: the smallest are left out, not the oldest.
+        client.execute("INSERT INTO flow_minute SELECT $1, $2::bigint + g * 1000, 1000 + g, 0, 1, 100 FROM generate_series(1, 1200) g", &[&market, &(start + 200_000)]).await.unwrap();
+        let most = deltas(hardest(&client, market, 1.0, false).await.unwrap());
+        assert_eq!((most.len(), most[0], most.iter().map(|d| d.abs()).fold(f64::INFINITY, f64::min)), (1_000, 5_000.0, 1_204.0));
+        client.execute("DELETE FROM flow_minute WHERE market = $1", &[&market]).await.unwrap();
+    }
 
     #[test]
     fn each_market_is_measured_against_its_own_size() {

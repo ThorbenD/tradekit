@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * The order system's signer (crates/trade-wasm): Keccak-256, a key's address,
  * and secp256k1 signatures, in a module that imports nothing. A key handed to

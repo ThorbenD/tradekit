@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * A chart's seconds, built from the market's trades as they stream. No exchange
  * keeps one-second bars for long — Binance spot alone serves them back, and its
@@ -16,7 +19,7 @@ import type { CandleSeries, Cols } from './history';
 import type { SecondBar, SecondsIn, SecondsOut } from './seconds-worker';
 import type { SocketState, StreamListener } from './streams';
 import { KEYS } from './cols';
-import { decimalsOf, MAX_PRICE_DECIMALS } from '../lib/format';
+import { decimalsOf, mostDecimals } from '../lib/format';
 import { MAX_BARS } from '../lib/tape';
 
 /** Seconds held per market at most: about two days. Past it the oldest go. */
@@ -304,8 +307,8 @@ export class BarSeries implements CandleSeries {
     if (m.t !== 'cut') return;
     this.settle();
     // The closed ones in first: the forming bar then follows the newest of them, which the chart already holds.
-    if (m.closed.length > 0) {
-      for (const b of m.closed) this.push(b);
+    if (m.closed.time.length > 0) {
+      this.append(m.closed);
       if (this.held > MAX_BARS + 1_000) {
         const drop = this.held - MAX_BARS;
         for (const k of KEYS) this.store[k].copyWithin(0, drop, this.held);
@@ -320,14 +323,15 @@ export class BarSeries implements CandleSeries {
     for (const l of this.lives) this.tell(l, m.bar, false);
   }
 
-  private push(b: SecondBar): void {
-    if (this.held === this.store.time.length) {
-      const grown = make(this.held * 2);
-      for (const k of KEYS) grown[k].set(this.store[k]);
+  private append(c: Cols): void {
+    const n = c.time.length;
+    if (this.held + n > this.store.time.length) {
+      const grown = make(Math.max(this.held * 2, this.held + n));
+      for (const k of KEYS) grown[k].set(this.store[k].subarray(0, this.held));
       this.store = grown;
     }
-    KEYS.forEach((k, i) => (this.store[k][this.held] = b[i]!));
-    this.held += 1;
+    for (const k of KEYS) this.store[k].set(c[k], this.held);
+    this.held += n;
   }
 }
 
@@ -339,7 +343,7 @@ async function priceStep(minutes: CandleSeries): Promise<number> {
   for (let i = Math.max(0, c.time.length - 500); i < c.time.length; i += 1) {
     digits = Math.max(digits, decimalsOf(c.open[i]!), decimalsOf(c.high[i]!), decimalsOf(c.low[i]!), decimalsOf(c.close[i]!));
   }
-  return 10 ** -Math.min(digits, MAX_PRICE_DECIMALS);
+  return 10 ** -Math.min(digits, mostDecimals(c.close[c.time.length - 1] ?? 0));
 }
 
 /** A market's ticks or ranges, shared by every chart of the same ones. `minutes`: its minute bars, which a range's price step is read off. */

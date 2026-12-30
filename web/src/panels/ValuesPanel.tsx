@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * A market at a glance, for deciding rather than for checking the engine: where
  * price sits in its day and against its usual range, how it has done over the
@@ -104,9 +107,9 @@ export function ValuesPanel(props: { panel: ValuesPanelState }) {
     if (day()) out.push({ label: 'Today open', price: day()!.open });
     if (d()) out.push(...priorLevels(d()!, today()));
     const p = session()?.profile;
-    if (p && p.covered > 0) {
+    if (p) {
       const name = SESSION_NAME[p.session] ?? p.session;
-      for (const [label, v] of [['VAH', p.vah], ['POC', p.poc], ['VAL', p.val]] as const) if (v !== null) out.push({ label: tlf('{0} · prior {1}', label, tl(name)), price: v });
+      for (const [label, v] of [['VAH', p.vah], ['POC', p.poc], ['VAL', p.val]] as const) out.push({ label: tlf('{0} · prior {1}', label, tl(name)), price: v });
     }
     for (const f of frames() ?? []) if ((f.tf === '4h' || f.tf === '1d') && f.v?.ema200 != null) out.push({ label: `EMA 200 · ${tfLabel(f.tf)}`, price: f.v.ema200 });
     return out.sort((a, b) => b.price - a.price);
@@ -135,7 +138,8 @@ export function ValuesPanel(props: { panel: ValuesPanelState }) {
             <span class="spacer" />
             <Show when={day()}>{(t) => <span class="dim num" data-tip="Volume since 00:00 UTC">{tl('Vol')} {formatVolume(t().volume)}</span>}</Show>
           </div>
-          <Show when={day()}>
+          {/* A ratio's day has no high and low to range between. */}
+          <Show when={Number.isFinite(day()?.high) && day()}>
             {(t) => {
               const span = () => t().high - t().low;
               const at = () => (span() > 0 ? ((price()! - t().low) / span()) * 100 : 50);

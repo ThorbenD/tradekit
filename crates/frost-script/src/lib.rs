@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto and contributors, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 //! Frost Script: tradoor's own small language for indicators and strategies.
 //!
 //! ```text
@@ -85,6 +88,8 @@ pub const MAX_BARS: usize = 100_000;
 pub const MAX_MARKETS: usize = 40;
 /// Higher timeframes one script reads by name: `high("1D", 1)`.
 pub const MAX_NAMED_TIMEFRAMES: usize = 8;
+/// `compare(…)` calls in one script: the coins they name are lines the page draws, 150 of them at most.
+pub const MAX_COMPARES: usize = 16;
 pub const MAX_LISTS: usize = 32;
 /// Timeframes one script reads: `timeframe("4h", …)`.
 pub const MAX_TIMEFRAMES: usize = 8;
@@ -257,6 +262,17 @@ impl Bars<'_> {
     }
 }
 
+/// `compare(coins, color, width, since, names, bold)`: coins as lines of per cent, all on one scale. Only what is
+/// asked: the closes are read, counted and drawn apart from the script and the chart (crates/spaghetti-wasm).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Compared {
+    /// `top 100`, `watchlist`, `my list`, `chart`, or coins with commas between.
+    pub coins: String,
+    /// Its colour, one for all of them, or NaN where each has its own; the width; what the per cent counts from (0 the
+    /// first bar on screen, 1 the day, 2 the week, 3 the month); how many are named; 1 where it stands out.
+    pub look: [f64; 5],
+}
+
 /// Colours are `0xRRGGBBAA`; 0 is none.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Plot {
@@ -318,6 +334,8 @@ pub struct LineArt {
     pub extend: u8,
     /// Drawn on the candles, `y` a price, from a script with a pane of its own.
     pub on_price: bool,
+    /// `behind`: under the candles or over them, whichever its script is; none, with its script.
+    pub behind: Option<bool>,
 }
 
 /// A text at a point.
@@ -338,6 +356,8 @@ pub struct LabelArt {
     pub plain: bool,
     /// As `LineArt`'s.
     pub on_price: bool,
+    /// `behind`: under the candles or over them, whichever its script is; none, with its script.
+    pub behind: Option<bool>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -351,6 +371,8 @@ pub struct BoxArt {
     pub width: f32,
     /// On the candles, from a script with a place of its own.
     pub on_price: bool,
+    /// `behind`: under the candles or over them, whichever its script is; none, with its script.
+    pub behind: Option<bool>,
 }
 
 /// One of the chart's drawing tools: `drawing(kind, x1, y1, …)`.
@@ -369,6 +391,8 @@ pub struct DrawingArt {
     pub width: f32,
     /// 0 solid, 1 dashed, 2 dotted.
     pub style: u8,
+    /// `behind`: under the candles or over them, whichever its script is; none, with its script.
+    pub behind: Option<bool>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -433,6 +457,8 @@ pub struct Output {
     pub read: Vec<String>,
     /// Drawn in the candle pane along its foot: its height and the gap above it, in percent of the pane.
     pub overlay: Option<(f64, f64)>,
+    /// The candles are drawn over it, where it is on the price chart.
+    pub behind: bool,
     /// Its name in the legend, where it gives one.
     pub title: Option<String>,
     /// Its `alert(…)` calls, in order.
@@ -449,6 +475,8 @@ pub struct Output {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Description {
     pub own_pane: bool,
+    /// The candles are drawn over it, unless its reader has it otherwise.
+    pub behind: bool,
     pub inputs: Vec<InputSpec>,
     pub plots: Vec<(String, PlotKind, Option<u32>)>,
     pub marks: Vec<String>,
@@ -458,6 +486,8 @@ pub struct Description {
     pub strategy: bool,
     /// How many `alert(…)` calls it makes: an alert may be set on it where any.
     pub alerts: usize,
+    /// The coins its `compare(…)` lines ask for.
+    pub compares: Vec<Compared>,
 }
 
 pub use session::Session;
@@ -484,15 +514,22 @@ fn program(src: &str, inputs: &[f64]) -> Result<compile::Program, Error> {
 
 /// Checked, and what it offers: an error points to its line and column.
 pub fn describe(src: &str) -> Result<Description, Error> {
-    let p = program(src, &[])?;
+    describe_with(src, &[])
+}
+
+/// As `describe`, with these settings: they choose the coins a `compare(…)` asks for.
+pub fn describe_with(src: &str, inputs: &[f64]) -> Result<Description, Error> {
+    let p = program(src, inputs)?;
     Ok(Description {
         own_pane: p.own_pane,
+        behind: p.behind,
         plots: p.plots.iter().map(|s| (s.title.clone(), s.kind, s.color)).collect(),
         marks: p.marks.iter().map(|m| m.text.clone()).collect(),
         draws: p.draws,
         strategy: p.orders.iter().any(|o| matches!(o, compile::Order::Long | compile::Order::Short)),
         alerts: p.alerts.len(),
         inputs: p.inputs,
+        compares: p.compares,
     })
 }
 

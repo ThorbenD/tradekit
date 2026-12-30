@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 //! Metric series (TDS1/TDS2): rows at a fixed step, each a few numeric columns, for
 //! the history the server records beside candles — liquidations, the long/short
 //! ratio, open interest, funding. A column's values are integers × 10^-scale; a

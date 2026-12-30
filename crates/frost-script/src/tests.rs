@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 //! The built-in indicators' sources, run over the same bars as the indicators
 //! themselves and held to the same numbers; and the limits, each tried.
 use super::*;
@@ -92,9 +95,11 @@ fn source(name: &str) -> &'static str {
         "veloliquidations" => include_str!("../sources/veloliquidations.frost"),
         "aggregatedliquidations" => include_str!("../sources/aggregatedliquidations.frost"),
         "aggregatedfunding" => include_str!("../sources/aggregatedfunding.frost"),
+        "obdepth" => include_str!("../sources/obdepth.frost"),
         "longshortratio" => include_str!("../sources/longshortratio.frost"),
         "coinbasepremium" => include_str!("../sources/coinbasepremium.frost"),
         "fedspread" => include_str!("../sources/fedspread.frost"),
+        "spaghetti" => include_str!("../sources/spaghetti.frost"),
         _ => panic!("no source {name}"),
     }
 }
@@ -299,7 +304,7 @@ fn the_ribbon_ema_200_and_volume_are_the_charts_own() {
     let marked = |m: usize| out.marks[m].hits.iter().enumerate().filter(|(_, h)| **h).map(|(i, _)| i).collect::<Vec<_>>();
     assert_eq!(marked(0), engine.crosses.iter().filter(|x| x.bull).map(|x| x.index).collect::<Vec<_>>());
     assert_eq!(marked(1), engine.crosses.iter().filter(|x| !x.bull).map(|x| x.index).collect::<Vec<_>>());
-    same("ema 200", line(&run_source("ema200", &[], &c), "EMA 200"), &engine.ema200, true);
+    same("ema 200", line(&run_source("ema200", &[], &c), "EMA 200"), &tradoor_core::indicators::ema(&c.iter().map(|k| Some(k.close)).collect::<Vec<_>>(), 200), true);
     let volume: Series = c.iter().map(|k| Some(k.volume)).collect();
     let out = run_source("volume", &[], &c);
     same("volume", line(&out, "Volume"), &volume, true);
@@ -698,6 +703,39 @@ fn cum_starts_again_where_its_condition_holds_and_waits_for_a_value() {
 }
 
 #[test]
+fn a_script_can_ask_to_stand_behind_the_candles() {
+    let src = "behind()\nplot(close, \"C\")";
+    assert!(check(src).unwrap().behind && describe(src).unwrap().behind);
+    assert!(!check("plot(close, \"C\")").unwrap().behind);
+    // The word is new: a script that has a value of that name goes on as it was.
+    assert!(!check("behind = close < open\nplot(behind ? close : na, \"C\")").unwrap().behind);
+    fails("behind(1)\nplot(close, \"C\")", 1, "behind");
+    fails("if close > open {\n  behind()\n}\nplot(close, \"C\")", 2, "top level");
+}
+
+#[test]
+fn a_shape_can_stand_behind_the_candles_alone_or_over_them_alone() {
+    let out = check("up = close > open\nif bar == 5 {\n  box(1, 2, 3, 1, behind = true)\n  box(1, 2, 3, 1)\n  line(1, 1, 2, 2, behind = up)\n  label(1, 1, \"A\", behind = false)\n  drawing(\"rect\", 1, 2, 3, 1, behind = true)\n  line(1, 1, 2, 2, red, 2, dashed, right, false, true)\n}").unwrap();
+    assert_eq!(out.boxes.iter().map(|b| b.behind).collect::<Vec<_>>(), [Some(true), None], "the one asked, not the other");
+    let c = &candles()[5];
+    assert_eq!(out.lines[0].behind, Some(c.close > c.open), "worked out as the shape is made");
+    assert_eq!((out.lines[1].behind, out.lines[1].width, out.lines[1].style, out.lines[1].extend), (Some(true), 2.0, 1, 2), "in its place, unnamed");
+    assert_eq!((out.labels[0].behind, out.labels[0].plain), (Some(false), false));
+    assert_eq!(out.drawings[0].behind, Some(true));
+    assert!(!out.behind, "the script itself is over them");
+    fails("plot(close, \"C\", behind = true)", 1, "behind");
+}
+
+#[test]
+fn lines_labels_and_boxes_are_changed_and_read_as_they_were_made() {
+    let out = check("if bar == 5 {\n  l = line(1, 2, 3, 4)\n  set_xy2(l, 7, 8)\n  set_x1(l, get_x2(l) - 1)\n  set_width(l, 3)\n  n = label(1, 2, \"A\", red)\n  set_x2(n, 50)\n  set_xy(n, 4, 5)\n  set_text(n, get_text(n) + str(get_y2(n)))\n  b = box(1, 4, 3, 2)\n  set_y2(b, get_y2(l))\n  set_textcolor(b, red)\n  gone = box(1, 4, 3, 2)\n  delete(gone)\n}").unwrap();
+    let (l, n, b) = (&out.lines[0], &out.labels[0], &out.boxes[0]);
+    assert_eq!((l.x1, l.y1, l.x2, l.y2, l.width), (6.0, 2.0, 7.0, 8.0, 3.0));
+    assert_eq!((n.x, n.y, n.text.as_str()), (4.0, 5.0, "A5"), "a label has the one point");
+    assert_eq!((b.y1, b.y2, b.border, out.boxes.len()), (4.0, 8.0, n.color, 1));
+}
+
+#[test]
 fn an_overlay_lies_along_the_candles_foot_or_a_setting_sends_it_to_its_own_pane() {
     let src = "input place = \"Under\" from \"Under\", \"Own pane\" \"Place\"\noverlay(place == \"Own pane\" ? na : 30, 5)\nplot(close, \"C\")";
     let under = check(src).unwrap();
@@ -717,7 +755,6 @@ fn a_title_names_the_script_in_the_legend_from_its_settings() {
     assert_eq!(run_with_buyers(source("cvdaggregated"), &[1.0, 2.0, 1.0], c).title.as_deref(), Some("CVD Aggregated · Spot · ETH · USD"));
     assert_eq!(run_with_buyers(source("cvdaggregated"), &[2.0], c).title.as_deref(), Some("CVD Aggregated · Both · Coin"));
     assert_eq!(check("plot(close, \"C\")").unwrap().title, None, "a script without one keeps its name");
-    fails("title(\"Close \" + str(close))\nplot(close, \"C\")", 1, "the same on every bar");
     fails("title(\"A\")\ntitle(\"B\")\nplot(close, \"C\")", 2, "once a script");
 }
 
@@ -798,6 +835,27 @@ fn flow_marks_mark_the_bars_whose_dollars_ran_past_the_size_larger_as_they_doubl
     // Sold off: no red at all.
     let quiet = run_with_buyers(source("flowmarks"), &[size, 0.0, 1.0, 0.0], &c);
     assert!(["Sold", "Sold 2x", "Sold 4x", "Sold 8x"].iter().all(|t| line(&quiet, t).iter().all(|v| v.is_nan())));
+    // Each with its size beside it, the newest 500 of them: bought above, sold below. Off, none.
+    let marked: Vec<usize> = (0..c.len()).filter(|i| usd[*i].abs() / size >= 1.0).collect();
+    assert_eq!(out.labels.iter().map(|l| l.x as usize).collect::<Vec<_>>(), marked[marked.len().saturating_sub(500)..]);
+    assert!(out.labels.iter().all(|l| (l.place == 0) == (usd[l.x as usize] > 0.0)));
+    assert!(run_with_buyers(source("flowmarks"), &[size, 0.0, 1.0, 1.0, 0.0, 0.0, 0.0, 50.0, 0.0], &c).labels.is_empty());
+    // In coins, by a size of coins.
+    let delta: Vec<f64> = c.iter().map(|c| 2.0 * c.taker_buy.unwrap() - c.volume).collect();
+    let least = delta.iter().map(|d| d.abs()).filter(|d| *d > 0.0).fold(f64::INFINITY, f64::min) * 1.5;
+    let coins = run_with_buyers(source("flowmarks"), &[size, 0.0, 1.0, 1.0, 0.0, 0.0, 1.0, least, 1.0], &c);
+    let up = ["Bought", "Bought 2x", "Bought 4x", "Bought 8x"].iter().map(|t| line(&coins, t).iter().filter(|v| v.is_finite()).count()).sum::<usize>();
+    assert_eq!(up, delta.iter().filter(|d| **d >= least).count());
+}
+
+#[test]
+fn a_flow_mark_s_size_is_written_short() {
+    // One bar all bought, counted in coins from the smallest there is: the figure it is given.
+    for (coins, want) in [(2_410_000.0, "2.4M"), (999_600.0, "1.0M"), (516_300.0, "516K"), (12_400_000_000.0, "12.4B"), (48.25, "48.3"), (482.4, "482"), (0.0525, "0.053")] {
+        let c = vec![Candle { open_time: 0, open: 1.0, high: 1.0, low: 1.0, close: 1.0, volume: coins, taker_buy: Some(coins), ..candles()[0] }];
+        let out = run_with_buyers(source("flowmarks"), &[5e6, 0.0, 1.0, 1.0, 0.0, 0.0, 1.0, 0.001], &c);
+        assert_eq!(out.labels.iter().map(|l| l.text.as_str()).collect::<Vec<_>>(), [want]);
+    }
 }
 
 #[test]
@@ -1159,6 +1217,37 @@ fn the_long_short_ratio_reads_all_three_or_one_exchange() {
 }
 
 #[test]
+fn a_title_that_changes_is_the_last_bars() {
+    let (time, [open, high, low, close, volume], _) = two_markets();
+    let bare = Bars { time: &time, open: &open, high: &high, low: &low, close: &close, volume: &volume, buy: &[], others: &[] };
+    let out = run("title(\"Bar \" + str(bar_index) + \" of them\")\nplot(close, \"C\")".replace("bar_index", "cum(1)").as_str(), &[], &bare, 2).unwrap();
+    assert_eq!(out.title, Some(format!("Bar {} of them", time.len())));
+}
+
+#[test]
+fn ob_depth_reads_the_ticked_books_together_and_counts_them() {
+    let (time, [open, high, low, close, volume], _) = two_markets();
+    let bare = Bars { time: &time, open: &open, high: &high, low: &low, close: &close, volume: &volume, buy: &[], others: &[] };
+    let n = time.len();
+    let given = |_: &str| [vec![12.0; n], vec![0.115; n], vec![0.115; n], vec![0.115; n], vec![200.0; n], vec![111.5; n]];
+    let first = run(source("obdepth"), &[], &bare, 2).unwrap();
+    assert_eq!(first.wanted, ["depth-1+binance-perp+binance-spot+okx-perp+okx-spot+coinbase-spot+kraken-perp+kraken-spot+bitstamp-spot+bitfinex-spot+deribit-perp+kucoin-perp+aster-perp+hyperliquid-perp"]);
+    assert_eq!(first.title.as_deref(), Some("OB Depth 1%"), "no count until it is read");
+    let out = run_given("obdepth", &[], &bare, given);
+    assert_eq!(out.title.as_deref(), Some("OB Depth 1% (12 venues)"));
+    let bars = out.candles.as_ref().unwrap();
+    assert_eq!((bars.title.as_str(), &bars.bars[n - 1][..]), ("OB Depth", &[0.0, 0.115, 0.0, 0.115][..]), "from nothing to the value");
+    // Spot, ether, within 2.5%, Coinbase alone.
+    let one = run_given("obdepth", &[1.0, 2.0, 2.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0], &bare, |m| {
+        assert_eq!(m, "depth-2.5+coinbase-spot:ETH");
+        [vec![1.0; n], vec![-0.2; n], vec![-0.2; n], vec![-0.2; n], vec![10.0; n], vec![4.0; n]]
+    });
+    assert_eq!(one.title.as_deref(), Some("OB Depth 2.5% · ETH (1 venue)"));
+    let none = run(source("obdepth"), &[0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0], &bare, 2).unwrap();
+    assert!(none.wanted.is_empty() && none.candles.unwrap().bars.iter().all(|b| b[3].is_nan()));
+}
+
+#[test]
 fn coinbase_premium_is_coinbase_in_dollars_over_binance_in_tether() {
     let (time, [open, high, low, close, volume], _) = two_markets();
     let bare = Bars { time: &time, open: &open, high: &high, low: &low, close: &close, volume: &volume, buy: &[], others: &[] };
@@ -1317,7 +1406,7 @@ fn a_timeframe_takes_a_count_back_and_a_market_does_not() {
     assert!(err(&many).contains(&format!("{MAX_NAMED_TIMEFRAMES} timeframes at most")));
     // The help page's example.
     let strat = "up = high(\"1D\") > high(\"1D\", 1)\ndown = low(\"1D\") < low(\"1D\", 1)\nkind = isna(high(\"1D\", 1)) ? na : (up and down ? 3 : (up ? 2 : (down ? -2 : 1)))\nplot(high(\"1D\", 1), \"Yesterday's high\", green, 1, steps)\nplot(low(\"1D\", 1), \"Yesterday's low\", red, 1, steps)\nmark(changed(kind) and kind == 3, \"3\", above, orange)";
-    let out = check(strat).unwrap_or_else(|e| panic!("{e}"));
+    check(strat).unwrap_or_else(|e| panic!("{e}"));
     let out = check("plot(high(\"1D\", -1), \"Neg\")\nplot(high(\"1D\", na), \"Na\")\nplot(high(\"1D\", 400), \"Far\")").unwrap();
     for name in ["Neg", "Na", "Far"] {
         assert!(line(&out, name).iter().all(|v| v.is_nan()), "{name}");
@@ -1674,4 +1763,35 @@ fn marketstate_compiles() {
     let bars = Bars { time: &k.time, open: &k.open, high: &k.high, low: &k.low, close: &k.close, volume: &k.volume, buy: &[], others: &[] };
     let out = run_frames(source("marketstate"), &[1.0], &bars, &Frames::NONE, 2).unwrap_or_else(|e| panic!("{e}"));
     assert!(out.table.is_some());
+}
+
+#[test]
+fn compare_names_coins_without_running() {
+    let list = crate::describe("compare(\"top 100\", width = 1.5, since = day, names = 12)\ncompare(\"BTC, ETH\", orange, bold = true)").unwrap().compares;
+    assert_eq!(list.len(), 2);
+    assert_eq!((list[0].coins.as_str(), &list[0].look[1..]), ("top 100", &[1.5, 1.0, 12.0, 0.0][..]));
+    assert!(list[0].look[0].is_nan(), "each in its own colour");
+    assert_eq!((list[1].coins.as_str(), &list[1].look[1..]), ("BTC, ETH", &[1.0, 0.0, 10.0, 1.0][..]));
+    assert!(list[1].look[0] > 0.0);
+    for (wrong, says) in [("compare(close)", "same on every bar"), ("compare(\"BTC\", close > open ? red : green)", "same on every bar"), ("compare()", "compare(coins"), ("if close > open {\n compare(\"BTC\")\n}", "top level"), ("compare(\"BTC\", since = 9)", "screen, day, week or month"), ("compare(\"BTC\", width = 20)", "width 0.5 to 10"), (&"compare(\"BTC\")\n".repeat(17), "16 of these")] {
+        let e = crate::describe(wrong).unwrap_err();
+        assert!(e.message.contains(says), "{wrong}: {e}");
+    }
+}
+
+#[test]
+fn a_function_named_compare_before_there_was_one_still_works() {
+    let src = "fn compare(a, b) {\n  return a - b\n}\nplot(compare(close, open), \"Body\")";
+    assert_eq!(crate::describe(src).unwrap().plots.len(), 1);
+    assert!(crate::describe(src).unwrap().compares.is_empty());
+}
+
+#[test]
+fn the_spaghetti_chart_asks_for_what_its_settings_say() {
+    let coins = |inputs: &[f64]| crate::describe_with(source("spaghetti"), inputs).unwrap().compares.iter().map(|c| c.coins.clone()).collect::<Vec<_>>();
+    assert_eq!(coins(&[]), ["Top 100", "my list", "chart", "BTC"]);
+    // Its watchlist, the chart's coin not standing out; BTC is there whatever is set.
+    assert_eq!(coins(&[3.0, 0.0, 0.0, 0.5, 0.0]), ["Watchlist", "my list", "", "BTC"]);
+    assert!(crate::describe_with(source("spaghetti"), &[4.0, 3.0, 0.0, 0.5, 0.0]).unwrap().compares.last().unwrap().look[4] == 1.0);
+    assert!(crate::describe(source("spaghetti")).unwrap().own_pane);
 }

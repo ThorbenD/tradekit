@@ -1,7 +1,11 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 import { defineConfig } from 'vite';
 import solid from 'vite-plugin-solid';
 import { compress } from './compress.ts';
 import { hoverOnly } from './hover-only.ts';
+import { loadedAlready } from './loaded-already.ts';
 import { preload } from './preload.ts';
 import { releaseVersionDefines } from './release-version.ts';
 import { scriptVersions } from './script-versions.ts';
@@ -14,13 +18,13 @@ declare const process: { env: Record<string, string | undefined> };
 const server = process.env.TRADOOR_API ?? 'http://127.0.0.1:8080';
 
 export default defineConfig({
-  plugins: [solid(), site(), preload(), compress(), scriptVersions(), releaseVersionDefines()],
+  plugins: [solid(), site(), loadedAlready(), preload(), scriptVersions(), compress(), releaseVersionDefines()],
   // Typed by hand in hover-only.ts (postcss is Vite's, not ours): the same plugin shape PostCSS takes.
   css: { postcss: { plugins: [hoverOnly() as never] } },
   server: {
     port: 5173,
     // ws: the exchange stream relay for networks that block the exchanges.
-    proxy: { '/api': { target: server, ws: true }, '/data': server },
+    proxy: { '/api': { target: server, ws: true }, '/data': server, '/share/': server },
     // The built-in indicators' formulas live with the formula crate, and its tests read them too.
     fs: { allow: ['.', '../crates/frost-script/sources'] },
   },
@@ -56,7 +60,7 @@ export default defineConfig({
     modulePreload: { polyfill: false },
     assetsInlineLimit: 0,
     // The app, the Community's showcase (a page of its own that draws scripts with the same engine),
-    // and the learn pages: plain HTML for search engines, no script.
-    rolldownOptions: { input: { index: 'index.html', community: 'community.html', ...Object.fromEntries(LEARN.map((page) => [`learn-${page}`, `learn/${page}/index.html`])) } },
+    // the docs, and the learn pages: plain HTML for search engines.
+    rolldownOptions: { input: { index: 'index.html', community: 'community.html', doc: 'doc.html', ...Object.fromEntries(LEARN.map((page) => [`learn-${page}`, `learn/${page}/index.html`])) } },
   },
 });

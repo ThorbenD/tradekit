@@ -1,9 +1,13 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 import { createSignal, For, onCleanup, Show } from 'solid-js';
 import { api, errorText, json, type AccountStatus, type Holdings, type Linked } from '../lib/api';
 import { Icon } from '../lib/icons';
 import { awaitDiscord, holdSession, startOver } from '../lib/owner';
 import { noteAccount, telegramNamed, username } from '../lib/username';
 import { UsernameClaim } from './Username';
+import SharedPictures from './SharedPictures';
 import { deviceZone, formatDateTime, LOCAL_ZONE, offsetMinutes, timeZone } from '../lib/timezone';
 import { tl, tlf } from '../lib/i18n';
 
@@ -99,14 +103,14 @@ export function AccountCard(props: { onSignedIn?: () => void }) {
 
   const [leaving, setLeaving] = createSignal(false);
   const signOut = async () => {
-    if (!confirm('Sign out of this browser? Everything stays with your account; this browser starts empty until you sign in again.')) return;
+    if (!confirm(tl('Sign out of this browser? Everything stays with your account; this browser starts empty until you sign in again.'))) return;
     setLeaving(true);
     // Ended on the server when it can be; dropped here whatever happens.
     await api.signOut().catch(() => undefined);
     startOver();
   };
   const signOutEverywhere = async () => {
-    if (!confirm('Sign out of every browser signed in to this account, this one too? Each one has to sign in again.')) return;
+    if (!confirm(tl('Sign out of every browser signed in to this account, this one too? Each one has to sign in again.'))) return;
     setLeaving(true);
     try {
       await api.signOutEverywhere();
@@ -270,7 +274,7 @@ export function AccountCard(props: { onSignedIn?: () => void }) {
 
   return (
     <>
-      <Show when={status()} fallback={<div class="dim">{error() ?? tl('Reading…')}</div>}>
+      <Show when={status()} fallback={<div class="dim">{tl(error() ?? 'Reading…')}</div>}>
         {(s) => (
           <Show
             when={s().account}
@@ -434,6 +438,7 @@ export function AccountCard(props: { onSignedIn?: () => void }) {
                   </Show>
                   <UsernameClaim current={username()} />
                 </div>
+                <SharedPictures />
                 <Show when={!s().local || s().local?.password}>
                   <div class="set-actions">
                     <span class="dim">
@@ -458,8 +463,8 @@ export function AccountCard(props: { onSignedIn?: () => void }) {
           </Show>
         )}
       </Show>
-      <Show when={error()}>{(e) => <div class="warn">▲ {e()}</div>}</Show>
-      <Show when={note()}>{(n) => <div class="dim">{n()}</div>}</Show>
+      <Show when={error()}>{(e) => <div class="warn">▲ {tl(e())}</div>}</Show>
+      <Show when={note()}>{(n) => <div class="dim">{tl(n())}</div>}</Show>
     </>
   );
 }

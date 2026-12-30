@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * Snow over the chart's owl (weather.ts), in showers: twice a minute, each at a
  * random moment of its half minute (the same for every owl), a cloud comes over it and snow falls on it for a few seconds, filling

@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 //! Market / volume profile: VAH, VAL, POC for one session.
 //!
 //! Reconstructed from OHLCV candles by spreading each candle across the price
@@ -14,15 +17,6 @@ pub enum ProfileBasis {
     Volume,
     /// Each candle contributes one unit per bucket it touches — time at price.
     Tpo,
-}
-
-impl ProfileBasis {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Volume => "volume",
-            Self::Tpo => "tpo",
-        }
-    }
 }
 
 #[derive(Clone, Copy, Debug)]

@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * Trading by typing, in the Commands palette (and from hotkeys): a line is
  * read into what it will do, shown in words before Enter sends it.
@@ -20,8 +23,9 @@
  * buy $500` puts a line on a key; `repeat 3 every 10s <line>` does it again.
  * The coin, when not typed, is the focused panel's.
  */
+import { actionOf } from '../lib/keys';
 import { readJson, writePref } from '../lib/prefs';
-import { TIMEFRAMES, type AccountRef, type AlgoSpec, type BoundsAction, type Condition, type Guards, type MarketInfo, type OpenOrder, type OrderRequest, type Position, type Tif, type Timeframe } from './protocol';
+import { baseOf, TIMEFRAMES, usdcPerp, type AccountRef, type AlgoSpec, type BoundsAction, type Condition, type Guards, type MarketInfo, type OpenOrder, type OrderRequest, type Position, type Tif, type Timeframe } from './protocol';
 
 export interface Ctx {
   accounts: AccountRef[];
@@ -30,6 +34,8 @@ export interface Ctx {
   markets(a: AccountRef): Map<string, MarketInfo> | undefined;
   book(a: AccountRef, coin: string): { bid: number; ask: number } | undefined;
   position(a: AccountRef, coin: string): Position | undefined;
+  /** Whether it holds a long and a short of one coin apart. */
+  twoSided?(a: AccountRef): boolean;
   orders(a: AccountRef): OpenOrder[];
   maxSize(a: AccountRef, coin: string, buy: boolean): number;
   /** The focused panel's market, for the coin. */
@@ -40,8 +46,10 @@ export interface Ctx {
 
 export type Action =
   | { kind: 'order'; account: AccountRef; req: Omit<OrderRequest, 'guards'>; worth: number }
+  /** `req`: the one order that does it where an account keeps one position a coin, for a condition, which sends one. */
+  | { kind: 'reverse'; account: AccountRef; req: Omit<OrderRequest, 'guards'>; worth: number }
   | { kind: 'algo'; account: AccountRef; spec: AlgoSpec; worth: number }
-  | { kind: 'flatten'; account: AccountRef; coin: string | null }
+  | { kind: 'flatten'; account: AccountRef; coin: string | null; long?: boolean }
   | { kind: 'close'; account: AccountRef; coin: string; fraction: number; buy: boolean; size: number }
   | { kind: 'cancel'; account: AccountRef; orders: { coin: string; oid: number }[] }
   | { kind: 'leverage'; account: AccountRef; coin: string; leverage: number; cross: boolean }
@@ -160,7 +168,7 @@ export function expand(line: string): string {
   return out;
 }
 
-const fmt = (n: number, d = 6) => Number(n.toPrecision(d)).toLocaleString('en-US', { maximumFractionDigits: 8 });
+const fmt = (n: number, d = 6) => Number(n.toPrecision(d)).toLocaleString('en-US', { maximumFractionDigits: n > 0 && n < 1e-4 ? 20 : 8 });
 
 /** Reads a line, `;` and all; what it will do, in words, or why it cannot. */
 export function read(input: string, ctx: Ctx): Read {
@@ -193,7 +201,8 @@ function readOne(raw: string, ctx: Ctx): Read {
     }
     const key = normalKey(name);
     if (!key) return { error: `${nameRaw}: a key is like alt+1, ctrl+shift+b or f2` };
-    if (TAKEN[key]) return { error: `${key} is taken: ${TAKEN[key]}` };
+    const taken = TAKEN[key] ?? (actionOf(key.replace(/(^|\+)([a-z])$/, (_, p, c) => `${p}Key${c.toUpperCase()}`).replace(/(^|\+)(\d)$/, '$1Digit$2').replace(/enter$/, 'Enter').replace(/f(\d+)$/, 'F$1')) && 'a shortcut in Settings');
+    if (taken) return { error: `${key} is taken: ${taken}` };
     return { actions: [{ kind: 'bind', key, text: rest!.trim() }], label: `${key} runs “${rest!.trim()}”` };
   }
   const unbind = /^unbind\s+(\S+)$/i.exec(raw.trim());
@@ -217,7 +226,9 @@ function readOne(raw: string, ctx: Ctx): Read {
   if (cond) {
     const inner = readOne(cond[4]!, ctx);
     if ('error' in inner) return inner;
-    const act = inner.actions[0];
+    const does = inner.actions[0];
+    if (does?.kind === 'reverse' && ctx.twoSided?.(does.account)) return { error: 'This account holds a long and a short of a coin apart: a condition cannot reverse one' };
+    const act = does?.kind === 'reverse' ? { ...does, kind: 'order' as const } : does;
     if (inner.actions.length !== 1 || !act || (act.kind !== 'order' && act.kind !== 'algo') || (act.kind === 'algo' && act.spec.kind === 'when')) return { error: 'After the colon: one order or one algorithm' };
     const text = cond[2] ?? `time ${cond[3]}`;
     const join: 'and' | 'or' = /\s+or\s+/i.test(text) ? 'or' : 'and';
@@ -251,7 +262,11 @@ function readOne(raw: string, ctx: Ctx): Read {
   const known = ctx.markets(a);
   const coinWord = (w: string) => {
     if (!known) return null;
-    const base = w.toUpperCase().replace(/[-_]?(PERP)$/, '').replace(/(USDT|USDC|USD)$/, '');
+    // `btc/usdt` is the spot market, where the exchange's spot is traded; `btc` and `btcusdt` the perpetual.
+    if (w.includes('/')) return known.has(w.toUpperCase()) ? w.toUpperCase() : null;
+    const base = w.toUpperCase().replace(/[-_]?(PERP)$/, '').replace(/[-_]?(USDT|USDC|USD)$/, '');
+    // `btcusdc` is the one priced in USDC, where the exchange has it.
+    if (/usdc$/i.test(w) && known.has(usdcPerp(base))) return usdcPerp(base);
     if (known.has(base)) return base;
     const k = `k${base.replace(/^1000/, '')}`;
     if (base.startsWith('1000') || base.startsWith('K')) {
@@ -339,9 +354,9 @@ function readOne(raw: string, ctx: Ctx): Read {
       const share = pctOf(words.find((w) => w.endsWith('%')));
       if (share !== null && share < 100) {
         const fraction = Math.max(0, share) / 100;
-        return { actions: [{ kind: 'close', account: a, coin: coin!, fraction, buy: p.size < 0, size: Math.abs(p.size) * fraction }], label: `Close ${share}% of the ${coin} ${p.size > 0 ? 'long' : 'short'} (${fmt(Math.abs(p.size) * fraction)} ${coin}) at the market${where}` };
+        return { actions: [{ kind: 'close', account: a, coin: coin!, fraction, buy: p.size < 0, size: Math.abs(p.size) * fraction }], label: `Close ${share}% of the ${coin} ${p.size > 0 ? 'long' : 'short'} (${fmt(Math.abs(p.size) * fraction)} ${baseOf(coin!)}) at the market${where}` };
       }
-      return { actions: [{ kind: 'flatten', account: a, coin: coin! }], label: `Close the ${coin} ${p.size > 0 ? 'long' : 'short'} at the market, and its TP / SL${where}` };
+      return { actions: [{ kind: 'flatten', account: a, coin: coin!, long: p.size > 0 }], label: `Close the ${coin} ${p.size > 0 ? 'long' : 'short'} at the market, and its TP / SL${where}` };
     }
     case 'flat':
     case 'flatten':
@@ -357,7 +372,7 @@ function readOne(raw: string, ctx: Ctx): Read {
       const p = ctx.position(a, coin!);
       if (!p) return { error: `No ${coin} position to reverse${where}` };
       const ref = book ? (p.size < 0 ? book.ask : book.bid) : p.entry;
-      return { actions: [{ kind: 'order', account: a, req: { coin: coin!, buy: p.size < 0, size: Math.abs(p.size) * 2, kind: 'market' }, worth: Math.abs(p.size) * 2 * ref }], label: `Reverse the ${coin} ${p.size > 0 ? 'long into a short' : 'short into a long'}: ${fmt(Math.abs(p.size) * 2)} ${coin} at the market${where}` };
+      return { actions: [{ kind: 'reverse', account: a, req: { coin: coin!, buy: p.size < 0, size: Math.abs(p.size) * 2, kind: 'market' }, worth: Math.abs(p.size) * 2 * ref }], label: `Reverse the ${coin} ${p.size > 0 ? 'long into a short' : 'short into a long'}: ${fmt(Math.abs(p.size))} ${coin} closed, and as much opened, at the market${where}` };
     }
     case 'cancel': {
       const all = words[1] === 'all' || !coin;
@@ -453,7 +468,8 @@ function readOne(raw: string, ctx: Ctx): Read {
 
 const coinIn = (w: string, known: Map<string, MarketInfo> | undefined) => {
   if (!known) return null;
-  const base = w.toUpperCase().replace(/(USDT|USDC|USD)$/, '');
+  const base = w.toUpperCase().replace(/[-_]?(USDT|USDC|USD)$/, '');
+  if (/usdc$/i.test(w) && known.has(usdcPerp(base))) return usdcPerp(base);
   return [...known.keys()].find((c) => c.toUpperCase() === base || c.toUpperCase() === `K${base.replace(/^1000/, '')}`) ?? null;
 };
 
@@ -499,10 +515,6 @@ export function describeCondition(c: Condition): string {
 
 /** tradoor's own keys, which a binding may not take. */
 const TAKEN: Record<string, string> = {
-  ...Object.fromEntries(['t', 'h', 'j', 'r', 'c', 'f', 'n', 'm', 'l', 's', 'b', 'p'].map((c) => [`alt+${c}`, 'a drawing tool'])),
-  'alt+g': 'the magnet',
-  'alt+k': 'the chart picture',
-  'alt+enter': 'the chart alone',
   'ctrl+z': 'undo',
   'ctrl+y': 'redo',
   'ctrl+shift+z': 'redo',

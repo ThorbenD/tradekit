@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * When a price alert fires, and how it is named — the usual conditions and
  * wording: `ETHFIUSDT.P Crossing 0.6223`.

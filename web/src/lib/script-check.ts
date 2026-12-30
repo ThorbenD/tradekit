@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * Script alerts weighed in the page: a Frost Script's `alert(…)` calls, run by
  * the formula module (crates/frost-script-wasm) here in the page, loaded only

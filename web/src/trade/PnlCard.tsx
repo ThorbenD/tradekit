@@ -1,13 +1,18 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * A position, or a trade closed, as a picture to share: the coin, which way and how levered, its
  * return in large figures, the money (or not), its entry and mark (or exit), the exchange with its
  * mark, and the day — 1200 × 630, the size a post shows whole. Copied to the clipboard or saved as a
- * PNG, made in this browser.
+ * PNG (lib/save-picture), made in this browser.
  */
 import { createEffect, createSignal, onMount } from 'solid-js';
+import { readJson, writePref } from '../lib/prefs';
+import { savePicture } from '../lib/save-picture';
 import { toast } from '../lib/toasts';
 import { price } from './format';
-import { VENUE_NAME, type Venue } from './protocol';
+import { isUsdc, VENUE_NAME, type Venue } from './protocol';
 import type { ExchangeMark } from '../lib/exchange-marks';
 import { tl } from '../lib/i18n';
 
@@ -31,6 +36,8 @@ export interface Shot {
 
 const W = 1200;
 const H = 630;
+/** The two ticks as last left, in this browser. */
+const TICKS = 'pnlCard';
 
 function css(name: string, fallback: string) {
   const v = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
@@ -114,12 +121,13 @@ function draw(c: HTMLCanvasElement, p: Shot, showMoney: boolean, showPrices: boo
   // The coin, the side, the leverage.
   ctx.fillStyle = text;
   ctx.font = `700 64px ${font}`;
-  ctx.fillText(`${p.coin}-PERP`, 64, 230);
+  const name = isUsdc(p.coin) ? p.coin : `${p.coin}-PERP`;
+  ctx.fillText(name, 64, 230);
   const side = long ? 'LONG' : 'SHORT';
   ctx.font = `700 26px ${font}`;
   const sw = ctx.measureText(side).width + 36;
   ctx.font = `700 64px ${font}`;
-  const x0 = 64 + ctx.measureText(`${p.coin}-PERP`).width + 28;
+  const x0 = 64 + ctx.measureText(name).width + 28;
   ctx.fillStyle = long ? bull : bear;
   ctx.fillRect(x0, 186, sw, 48);
   ctx.fillStyle = '#070907';
@@ -157,22 +165,29 @@ function draw(c: HTMLCanvasElement, p: Shot, showMoney: boolean, showPrices: boo
 
 export function PnlCard(props: { shot: Shot; onClose: () => void }) {
   let canvas!: HTMLCanvasElement;
-  const [money, setMoney] = createSignal(true);
-  const [prices, setPrices] = createSignal(true);
+  // The money is off until it is ticked; both ticks are kept as they change, picture saved or not.
+  const kept = readJson(TICKS) as { money?: unknown; prices?: unknown } | null;
+  const [money, setMoney] = createSignal(kept?.money === true);
+  const [prices, setPrices] = createSignal(kept?.prices !== false);
+  const keep = () => writePref(TICKS, JSON.stringify({ money: money(), prices: prices() }));
   const [logo, setLogo] = createSignal<HTMLImageElement | null>(null);
   const [mark, setMark] = createSignal<ExchangeMark | null>(null);
   onMount(() => {
     const img = new Image();
     img.onload = () => setLogo(img);
     img.src = '/logo.svg';
-    // Trade venues are named as the exchanges are: hyperliquid, lighter, bitget, gate.
+    // Trade venues are named as the exchanges are: hyperliquid, bybit, okx.
     void import('../lib/exchange-marks').then((m) => setMark((m.MARKS as Record<string, (typeof m.MARKS)[keyof typeof m.MARKS]>)[props.shot.venue] ?? null));
   });
-  createEffect(() => draw(canvas, props.shot, money(), prices(), logo(), mark()));
-  const blob = () => new Promise<Blob | null>((r) => canvas.toBlob(r, 'image/png'));
+  // Its file is made as it is drawn, so it is in hand at the press: a phone's share sheet and clipboard are only given then.
+  let file!: Promise<Blob | null>;
+  createEffect(() => {
+    draw(canvas, props.shot, money(), prices(), logo(), mark());
+    file = new Promise((r) => canvas.toBlob(r, 'image/png'));
+  });
   const copy = async () => {
     try {
-      const b = await blob();
+      const b = await file;
       if (!b) throw new Error('No picture');
       await navigator.clipboard.write([new ClipboardItem({ 'image/png': b })]);
       toast({ tone: 'info', title: 'Copied', body: 'The picture is on the clipboard' }, 4000);
@@ -181,14 +196,8 @@ export function PnlCard(props: { shot: Shot; onClose: () => void }) {
     }
   };
   const save = async () => {
-    const b = await blob();
-    if (!b) return;
-    const url = URL.createObjectURL(b);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `tradoor ${props.shot.coin} ${props.shot.long ? 'long' : 'short'}.png`;
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(url), 5000);
+    const b = await file;
+    if (b) savePicture(b, `tradoor ${props.shot.coin} ${props.shot.long ? 'long' : 'short'}.png`);
   };
   return (
     <div class="backdrop" onPointerDown={() => props.onClose()}>
@@ -205,10 +214,10 @@ export function PnlCard(props: { shot: Shot; onClose: () => void }) {
         <footer>
           <span class="om-card-opts">
             <label class="om-check">
-              <input type="checkbox" checked={money()} onChange={(e) => setMoney(e.currentTarget.checked)} /> {tl('The money')}
+              <input type="checkbox" checked={money()} onChange={(e) => (setMoney(e.currentTarget.checked), keep())} /> {tl('The money')}
             </label>
             <label class="om-check">
-              <input type="checkbox" checked={prices()} onChange={(e) => setPrices(e.currentTarget.checked)} /> {props.shot.closed ? tl('Entry and exit') : tl('Entry and mark')}
+              <input type="checkbox" checked={prices()} onChange={(e) => (setPrices(e.currentTarget.checked), keep())} /> {props.shot.closed ? tl('Entry and exit') : tl('Entry and mark')}
             </label>
           </span>
           <span class="om-card-acts">

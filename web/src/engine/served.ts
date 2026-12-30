@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * What the tradoor server records, read by a Frost Script as it reads another
  * market: `close("oi")`, `close("funding:ETH")`, `volume("liquidations-usd")`.
@@ -45,10 +48,10 @@
  */
 import { coinOf, OI_VENUES } from './open-interest';
 
-export type ServedKind = 'oi' | 'funding' | 'liquidations' | 'liquidations-usd' | 'longshort' | 'longshort-binance' | 'longshort-bybit' | 'longshort-okx' | 'volume' | 'volume-usd' | 'premium' | 'premium-usd' | 'cvd' | 'dvol' | 'basis';
+export type ServedKind = 'oi' | 'funding' | 'liquidations' | 'liquidations-usd' | 'longshort' | 'longshort-binance' | 'longshort-bybit' | 'longshort-okx' | 'volume' | 'volume-usd' | 'premium' | 'premium-usd' | 'cvd' | 'dvol' | 'basis' | `depth-${string}`;
 type Aggregation = 'avg' | 'oi' | 'front' | 'next';
 
-const NAME = /^(oi|funding|(?:liquidations|volume|premium)(?:-usd)?|longshort(?:-(?:binance|bybit|okx))?|cvd|dvol|basis)(?::([A-Z0-9]+))?(?:@([a-z,-]+))?(?:~(avg|oi|front|next))?$/;
+const NAME = /^(oi|funding|(?:liquidations|volume|premium)(?:-usd)?|longshort(?:-(?:binance|bybit|okx))?|cvd|dvol|basis|depth-[a-z0-9.+-]+)(?::([A-Z0-9]+))?(?:@([a-z,-]+))?(?:~(avg|oi|front|next))?$/;
 const MARKET_ID = /^[a-z]+-[a-z]+$/;
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
@@ -134,7 +137,7 @@ export function stepsOf(kind: ServedKind, got: Record<string, (number | null)[] 
     const ratio = long.map((l) => (l < 100 ? l / (100 - l) : NaN));
     return { time, cols: [ratio, ratio, ratio, ratio, long, none], since: -Infinity };
   }
-  return { time, cols: [col('open'), col('high'), col('low'), col('close'), col('mean'), none], since: -Infinity };
+  return { time, cols: [col('open'), col('high'), col('low'), col('close'), col(kind === 'funding' ? 'mean' : 'volume'), col('buy')], since: -Infinity };
 }
 
 /** `newer` in place of `older` from its first step on, read as `newer` is (per venue, counted). */
@@ -179,6 +182,11 @@ export function foldSteps(kind: ServedKind, steps: Steps, time: Float64Array, ou
     }
     const count = j - first;
     const put = (f: number, value: number) => (out[at + f * n + i] = value);
+    if (kind.startsWith('depth')) {
+      // The last book by the bar's end, for at most a bar and five minutes.
+      if (j && start - stamps[j - 1]! <= (time[1] ?? time[0]!) - time[0]! + 5 * MINUTE) cols.forEach((c, f) => put(f, c[j - 1]!));
+      continue;
+    }
     if (counted) {
       // The server emits a row only when it has observations, including in its first partial bucket.
       if (count === 0) continue;
@@ -327,7 +335,7 @@ export class Served {
         : kind.startsWith('longshort') ? 'long-short'
         : kind.startsWith('liq') ? 'liquidation-history'
         : kind.split('-')[0];
-      const markets = (venues ? `&venues=${venues}` : '') + (agg ? `&${kind === 'basis' ? 'tenor' : 'agg'}=${agg}` : '') + (kind === 'premium-usd' ? '&measure=usd' : '');
+      const markets = path === 'depth' ? `&of=${encodeURIComponent(kind)}` : (venues ? `&venues=${venues}` : '') + (agg ? `&${kind === 'basis' ? 'tenor' : 'agg'}=${agg}` : '') + (kind === 'premium-usd' ? '&measure=usd' : '');
       const url = `/api/${path}?coin=${encodeURIComponent(coin)}&step=${step}${markets}`;
       const key = kind === 'oi' ? url : '';
       let feed = oiHeld.get(key);

@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 //! tradoor-limits — one request budget per exchange, so this address is never banned.
 //!
 //! The server, the recorder and a backfill all ask the exchanges from the same
@@ -103,9 +106,9 @@ pub fn bucket(host: &str) -> Option<Bucket> {
         "dapi.binance.com" => BinanceCoin,
         "fapi.asterdex.com" | "sapi.asterdex.com" => Aster,
         "api.bybit.com" => Bybit,
-        "www.okx.com" => Okx,
+        "www.okx.com" | "openapi.okx.com" => Okx,
         "api.bitget.com" => Bitget,
-        "open-api.bingx.com" | "bingx.com" => Bingx,
+        "open-api.bingx.com" | "open-api-vst.bingx.com" | "bingx.com" => Bingx,
         "api.hyperliquid.xyz" => Hyperliquid,
         "api.kraken.com" => KrakenSpot,
         "futures.kraken.com" => KrakenFutures,
@@ -233,6 +236,10 @@ pub fn weight(bucket: Bucket, path: &str, query: &str, body: &[u8]) -> f64 {
             "price" | "bookTicker" if !has("symbol") => 5.0,
             "premiumIndex" if !has("symbol") => 10.0,
             "aggTrades" | "trades" => 20.0,
+            // An account's own, carried for the order system.
+            "openOrders" | "openAlgoOrders" if !has("symbol") => 40.0,
+            "income" => 30.0,
+            "account" | "positionRisk" | "symbolConfig" | "accountConfig" | "allOrders" | "userTrades" => 5.0,
             _ => 1.0,
         },
         Bucket::BinanceSpot => match path.rsplit('/').next().unwrap_or("") {
@@ -493,6 +500,13 @@ impl From<reqwest::Error> for Error {
     fn from(e: reqwest::Error) -> Self {
         Error::Http(e)
     }
+}
+
+/// How many requests like `url` this process may send its exchange a minute, where that counts them.
+pub fn requests_per_minute(url: &str) -> Option<f64> {
+    let url = reqwest::Url::parse(url).ok()?;
+    let bucket = bucket(url.host_str()?)?;
+    Some(book().1.budget(bucket) / weight(bucket, url.path(), url.query().unwrap_or(""), &[]).max(1.0))
 }
 
 /// Send a request within this process's share of its exchange's allowance,

@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 //! Poloniex spot (`BTC_USDT`) and USDT perpetuals (`BTC_USDT_PERP`, sized in
 //! contracts of `ctVal` coins). Its REST answers no page, so charts come
 //! through the server's relay; its sockets take one.

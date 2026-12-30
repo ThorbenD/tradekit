@@ -1,3 +1,7 @@
+// SPDX-License-Identifier: AGPL-3.0-only AND Apache-2.0
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+// Ported in part from elliottech/lighter-go and elliottech/poseidon_crypto, Apache-2.0: LICENSE-APACHE beside this file.
+
 //! Lighter's signing, in Rust: what tradoor's order system signs on Lighter and
 //! nothing more. Ported from Lighter's own Go library (elliottech/lighter-go and
 //! poseidon_crypto, Apache-2.0), which it is checked against byte for byte: the

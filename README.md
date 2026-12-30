@@ -9,7 +9,7 @@
 
 <p align="center">
   <b>A high-performance, open-source trading terminal in the browser.</b><br>
-  Charts, market profile, footprints, an order book heatmap, a DOM, alerts, your own indicators and backtests, drawn by a Rust engine in WebAssembly, live from twenty-six exchanges.
+  Charts, market profile, footprints, an order book and its heatmap, a DOM, a screener, alerts, your own indicators, backtests and an order ticket, drawn by a Rust engine in WebAssembly, live from twenty-six exchanges.
 </p>
 
 <p align="center">
@@ -45,8 +45,10 @@
   <a href="#frost-script">Frost Script</a> ·
   <a href="#run-it">Run it</a> ·
   <a href="#self-hosting">Self-hosting</a> ·
+  <a href="#keeping-your-keys-safe">Key safety</a> ·
   <a href="#security">Security</a> ·
   <a href="#disclaimer">Disclaimer</a> ·
+  <a href="#license">License</a> ·
   <a href="docs/architecture.md">Architecture</a> ·
   <a href="https://github.com/tradoor-terminal/tradoor/discussions">Discussions</a> ·
   <a href="https://discord.gg/zCaWsFpXq4">Discord</a> ·
@@ -57,7 +59,7 @@ https://github.com/user-attachments/assets/b2c01779-4422-43ef-a779-b952d131a8eb
 
 **⚡ Light and fast.** The chart engine is Rust in a Web Worker, drawing with WebGL2 on an OffscreenCanvas, so the page thread never touches a candle. A minute chart with months behind it costs what one opened today does.
 
-**📊 Order flow and market profile.** A DOM and a tape on every exchange, an order book heatmap under the candles, TPO profiles by session, footprints with bid and ask at every price, liquidations and net taker flow.
+**📊 Order flow and market profile.** A DOM and a tape on every exchange, an order book that adds several exchanges together, its heatmap under the candles, TPO profiles by session, footprints with bid and ask at every price, liquidations and net taker flow.
 
 **🔥 Live from the source.** Twenty-six exchanges streamed straight to the browser: trades fold into the forming bar and order books fill the DOM, from one-second bars to a year.
 
@@ -69,11 +71,13 @@ https://github.com/user-attachments/assets/b2c01779-4422-43ef-a779-b952d131a8eb
 
 **✏️ 62 drawing tools.** Fibonacci, channels, pitchforks, Gann, anchored VWAP, volume profiles, long and short positions, kept with the market on every chart of it.
 
+**🎯 Orders from the chart.** A ticket, the chart, the DOM and hotkeys send your orders to your own exchange account. They are signed in your browser, and a secret key you paste never leaves it.
+
 **📓 Journal and training.** Every position you draw becomes a trade that price settles, and a paper account trades Binance's perpetuals at live prices.
 
 **🔓 Free and open.** AGPL-3.0, and one Docker image to host it yourself.
 
-> **A tool, not advice.** tradoor terminal charts market data and works out technical studies from it. It is not a financial adviser or a broker, and every trade you make is your own decision. Read the [disclaimer](#disclaimer).
+> **Tradoor Terminal is software.** It is not a financial service. It gives no advice, holds no money, manages no account and makes no decision for you: what to trade, when, and whether to trade at all is yours alone. Read the [disclaimer](#disclaimer).
 
 ## Features
 
@@ -85,13 +89,24 @@ https://github.com/user-attachments/assets/b2c01779-4422-43ef-a779-b952d131a8eb
 
 - Up to 20 charts at once; symbol, interval, crosshair and time kept in step
 - Panels split, tab and dock by drag; layouts saved by name
-- One second to a year, and timeframes of your own (7m, 3h, 5D, 18M…); linear, log or inverted, bar replay on any chart
-- Panes that move, fold and maximize, the price scale on either side, a watermark, grid and candle colours of your own
+- One second to a year, tick and range bars, and timeframes of your own (7m, 3h, 5D, 18M…); linear, log or inverted, bar replay on any chart
+- Panes that move, fold and maximize, the price scale on either side with every label and line to show or hide, a watermark, grid and candle colours of your own
 - Drawings belong to the market and show on every chart and timeframe of it
-- Watchlists, 24 themes, a US economic calendar
+- Ctrl+Z brings back a drawing, or an indicator taken off a chart with its settings
+- Watchlists with columns of your choice, 25 themes, a US economic calendar, and shortcuts you can change
 - The same workspace on every device after signing in with Telegram, Discord or [Pocket ID on a configured server](deploy/pi/auth/README.md)
 - tradoor messenger: one public room for everyone on the site, with how many are online
 - Thirteen languages, chosen in Settings: English, Spanish, French, Portuguese, Russian, Turkish, Chinese, Japanese, Korean, Thai, Vietnamese, Indonesian and Malay
+
+### Dock
+
+<p align="center">
+  <img src="docs/screenshots/dock.webp" alt="Two BTCUSDT charts, candles with RSI and a footprint, with the dock at the right edge: an icon each for the watchlist, DOM, tape, liquidations and screener, and the liquidations panel slid out over the charts" width="100%">
+</p>
+
+- Put any panel in the dock and it becomes an icon at the edge, the charts taking its room
+- A click slides it out over the charts, another puts it away; it goes back to its place in the layout whenever you like
+- Left, right or bottom, with an icon you pick
 
 ### Desktops
 
@@ -111,15 +126,82 @@ https://github.com/user-attachments/assets/b2c01779-4422-43ef-a779-b952d131a8eb
   <img src="docs/screenshots/themes.webp" alt="The same BTCUSDT 4h chart in six themes: Ink on Paper, a white chart with white and black candles on a dark page; Cobalt Night, black with white and blue candles; Hyperliquid; Daylight, all white with green and red candles; Sketchbook, white with green and rose candles outlined in charcoal; and Binance" width="100%">
 </p>
 
-24 themes, each picked whole in Settings: dark, light, light charts on a dark page, black and white candles, and the looks of the Binance, Bybit, Hyperliquid and trade.xyz apps. Every colour can be changed after, and the theme is kept with the workspace, so it follows your account.
+25 themes, each picked whole in Settings: dark, light, light charts on a dark page, black and white candles, and the looks of the Binance, Bybit, Hyperliquid and trade.xyz apps. Every colour can be changed after, and the theme is kept with the workspace, so it follows your account.
 
 ### Twenty-six exchanges
 
 <p align="center">
-  <img src="docs/screenshots/exchanges.webp" alt="The symbol search for BTC: the seventeen exchanges with how many markets each lists, then BTC's spot and perpetual markets on every exchange, Binance, OKX, Bybit, Hyperliquid, Bitget, Gate, Bitunix, Coinbase and on, with price, change and volume, the busiest first, and tabs for crypto, stocks, ETFs, indices, forex and commodities" width="100%">
+  <img src="docs/screenshots/exchanges.webp" alt="The symbol search for BTC: its spot and perpetual markets on Binance, OKX, Bybit, Gate, MEXC, Deribit, Hyperliquid, Bitget and on, each with its price, change and volume, the busiest first, with tabs for crypto, stocks, ETFs, indices, forex and commodities" width="100%">
 </p>
 
 Binance, Bybit, OKX, Bitget, Kraken, Hyperliquid, Lighter, Gate, Aster, HTX, Bitfinex, Deribit, Coinbase, Bitstamp, BingX, BloFin, Bitunix, Upbit, Bithumb, KuCoin, Crypto.com, HashKey, MEXC, WOOFi Pro, Nado and Poloniex: some 25,500 spot and perpetual markets in one search, grouped as crypto, stocks, ETFs, indices, forex and commodities. Also TOTAL, TOTAL2, TOTAL3, BTC.D and the other market measures, the VIX, Indonesia's IHSG, and the S&amp;P 500 and Nasdaq-100 as trade.xyz perpetuals.
+
+### Trade on your own account
+
+<table>
+  <tr><th align="left">Exchange</th><th align="left">Status</th><th align="left">Trade</th><th align="left">Connect with</th><th align="left">Fee offer</th></tr>
+  <tr>
+    <td><a href="https://www.bybit.com/invite?ref=EWPZAPL"><img src="docs/exchanges/bybit.svg" alt="" width="22" height="22" align="top"></a> <a href="https://www.bybit.com/invite?ref=EWPZAPL"><b>Bybit</b></a></td>
+    <td><img src="docs/exchanges/badges/partner.svg" alt="Partner" height="20"></td>
+    <td><img src="docs/exchanges/badges/perps.svg" alt="Perps" height="20"> <img src="docs/exchanges/badges/spot.svg" alt="Spot" height="20"></td>
+    <td><img src="docs/exchanges/badges/oauth.svg" alt="OAuth" height="20"> <img src="docs/exchanges/badges/api-key.svg" alt="API key" height="20"></td>
+    <td>–</td>
+  </tr>
+  <tr>
+    <td><a href="https://www.gate.com/signup?ref=SFNBQMGEFT&amp;invite_uid=63950620"><img src="docs/exchanges/gate.svg" alt="" width="22" height="22" align="top"></a> <a href="https://www.gate.com/signup?ref=SFNBQMGEFT&amp;invite_uid=63950620"><b>Gate</b></a></td>
+    <td><img src="docs/exchanges/badges/partner.svg" alt="Partner" height="20"></td>
+    <td><img src="docs/exchanges/badges/perps.svg" alt="Perps" height="20"> <img src="docs/exchanges/badges/spot.svg" alt="Spot" height="20"></td>
+    <td><img src="docs/exchanges/badges/api-key.svg" alt="API key" height="20"></td>
+    <td>–</td>
+  </tr>
+  <tr>
+    <td><a href="https://partner.bitget.com/bg/tradoorr"><img src="docs/exchanges/bitget.svg" alt="" width="22" height="22" align="top"></a> <a href="https://partner.bitget.com/bg/tradoorr"><b>Bitget</b></a></td>
+    <td><img src="docs/exchanges/badges/partner.svg" alt="Partner" height="20"></td>
+    <td><img src="docs/exchanges/badges/perps.svg" alt="Perps" height="20"> <img src="docs/exchanges/badges/spot.svg" alt="Spot" height="20"></td>
+    <td><img src="docs/exchanges/badges/api-key.svg" alt="API key" height="20"> <img src="docs/exchanges/badges/passphrase.svg" alt="Passphrase" height="20"></td>
+    <td><a href="https://partner.bitget.com/bg/tradoorr"><img src="docs/exchanges/badges/fee-10.svg" alt="Fee 10% back" height="20"></a></td>
+  </tr>
+</table>
+
+<sub>The links to exchanges here are referral links: tradoor may earn a share of the fees. The offer is for accounts opened through the link. Listing an exchange is not a recommendation. <a href="https://tradoorterminal.com/doc.html#connect">How to connect, step by step</a>.</sub>
+
+**Charts from twenty-three more**
+
+<p>
+  <img src="docs/exchanges/binance.svg" alt="Binance" title="Binance" width="28" height="28">
+  <a href="https://www.okx.com/join/XVG7SEEM"><img src="docs/exchanges/okx.svg" alt="OKX" title="OKX" width="28" height="28"></a>
+  <img src="docs/exchanges/kraken.svg" alt="Kraken" title="Kraken" width="28" height="28">
+  <img src="docs/exchanges/hyperliquid.svg" alt="Hyperliquid" title="Hyperliquid" width="28" height="28">
+  <a href="https://app.lighter.xyz/?referral=TRADOOR&amp;source=tradoor"><img src="docs/exchanges/lighter.svg" alt="Lighter" title="Lighter" width="28" height="28"></a>
+  <img src="docs/exchanges/aster.svg" alt="Aster" title="Aster" width="28" height="28">
+  <img src="docs/exchanges/htx.svg" alt="HTX" title="HTX" width="28" height="28">
+  <img src="docs/exchanges/bitfinex.svg" alt="Bitfinex" title="Bitfinex" width="28" height="28">
+  <img src="docs/exchanges/deribit.svg" alt="Deribit" title="Deribit" width="28" height="28">
+  <img src="docs/exchanges/coinbase.svg" alt="Coinbase" title="Coinbase" width="28" height="28">
+  <img src="docs/exchanges/bitstamp.svg" alt="Bitstamp" title="Bitstamp" width="28" height="28">
+  <a href="https://bingxdao.com/partner/TRADOOR/"><img src="docs/exchanges/bingx.svg" alt="BingX" title="BingX" width="28" height="28"></a>
+  <a href="https://blofin.com/register?referral_code=4CYzt5"><img src="docs/exchanges/blofin.svg" alt="BloFin" title="BloFin" width="28" height="28"></a>
+  <a href="https://www.bitunix.com/register?vipCode=tradoor"><img src="docs/exchanges/bitunix.svg" alt="Bitunix" title="Bitunix" width="28" height="28"></a>
+  <img src="docs/exchanges/upbit.svg" alt="Upbit" title="Upbit" width="28" height="28">
+  <img src="docs/exchanges/bithumb.svg" alt="Bithumb" title="Bithumb" width="28" height="28">
+  <img src="docs/exchanges/kucoin.svg" alt="KuCoin" title="KuCoin" width="28" height="28">
+  <img src="docs/exchanges/cryptocom.svg" alt="Crypto.com" title="Crypto.com" width="28" height="28">
+  <img src="docs/exchanges/hashkey.svg" alt="HashKey" title="HashKey" width="28" height="28">
+  <img src="docs/exchanges/mexc.svg" alt="MEXC" title="MEXC" width="28" height="28">
+  <img src="docs/exchanges/woofi.svg" alt="WOOFi Pro" title="WOOFi Pro" width="28" height="28">
+  <a href="https://app.nado.xyz?join=tradoor"><img src="docs/exchanges/nado.svg" alt="Nado" title="Nado" width="28" height="28"></a>
+  <img src="docs/exchanges/poloniex.svg" alt="Poloniex" title="Poloniex" width="28" height="28">
+</p>
+
+### Screener
+
+<p align="center">
+  <img src="docs/screenshots/screener.webp" alt="The screener: 1,800 markets with a day's sparkline, price, 5-minute, 1-hour and 24-hour change, volume, open interest and its change, and funding, beside a BTCUSDT and an ETHUSDT chart" width="100%">
+</p>
+
+- 1,800 perpetuals on Binance, Bybit, OKX, Bitget and Hyperliquid, crypto and stocks, indices and commodities, at live prices
+- Sort by any column: change over 5 minutes, an hour or a day, volume, open interest and its change, funding
+- Click a row and the linked charts follow it
 
 ### Indicators
 
@@ -129,25 +211,54 @@ Binance, Bybit, OKX, Bitget, Kraken, Hyperliquid, Lighter, Gate, Aster, HTX, Bit
 
 Built-in, Community and My scripts in one searchable picker, and New Frost Script to write your own. EMA ribbon, EMA 200, RSI, Stoch RSI, MACD, Bollinger Bands, Keltner, Ichimoku, VWAP and VWAP levels, anchored VWAP, volume delta, cumulative volume delta (CVD) and CVD aggregated across exchanges, on-balance volume (OBV), volume profile, key levels, swing structure map, sessions, moon phases and open interest, each with its own settings, and those saved as the default it starts with. VWAP takes its anchor, price source, offset, bands in deviations or percent, and a timeframe of its own.
 
+### Aggregated indicators
+
+<p align="center">
+  <img src="docs/screenshots/aggregated.webp" alt="BTCUSDT on 1h over four panes: volume, liquidations and funding added up across exchanges, and the Coinbase premium" width="100%">
+</p>
+
+One pane for the whole market instead of one exchange:
+
+- **Aggregated Volume, CVD, Liquidations and Funding**, added up over the exchanges you tick, with their settings in coins or dollars
+- **OB Depth**: whether bids or asks weigh more within 1%, 2.5% or 5% of the price, over up to fifteen order books, for BTC, ETH and SOL
+- **Coinbase Premium** and **Long/Short Ratio**
+- Written in Frost Script, so you can open the source and change a copy
+
 ### Drawing tools
 
 <p align="center">
   <img src="docs/screenshots/drawings.webp" alt="A Fibonacci retracement drawn over BTCUSDT's fall on the hourly chart, each level shaded and priced, with the drawing tools down the left side" width="100%">
 </p>
 
-- 46 kinds: lines, rays, channels, pitchforks, Fibonacci retracement, extension, fan and time zones, Gann box and fan, shapes, brushes, arrows, notes, price and date ranges, forecasts and bar patterns
+- 62 kinds: lines, rays, channels, pitchforks, Fibonacci retracement, extension, fan and time zones, Gann box and fan, shapes, brushes, arrows, notes, price and date ranges, forecasts and bar patterns
 - Anchored VWAP with bands, a fixed range volume profile with delta and up to 1,000 rows, and an anchored volume profile
 - Long and short positions with targets and stops, each one a journal trade
 - An object tree to hide, clone, group and delete them; styles saved by name, and a favourites bar
 - Drawn in indicator panes too, on their own values; a drawing belongs to its market and shows on every chart and timeframe of it
 
+### Order Book
+
+<p align="center">
+  <img src="docs/screenshots/order-book-basic.webp" alt="The Basic view for BTCUSDT on Binance: sellers in red over buyers in green, the price large in the middle beside a small chart of what was just bought and sold and three gauges" width="194">
+  <img src="docs/screenshots/order-book-standard.webp" alt="The Standard view: a price ladder with wide bars for what waits at each price on the left, and what traded there in the last minute on the right" width="202">
+  <img src="docs/screenshots/order-book-advanced.webp" alt="The Advanced view: six books added together with size, value and total at each price, lines at $50M, $100M and $150M, and a column each for Binance, OKX, Bybit and Hyperliquid" width="414">
+</p>
+
+Who is waiting to buy and to sell, in three views from simple to detailed, drawn in Rust on a thread of its own:
+
+- **Basic**: sellers over buyers with the price in the middle, what was just bought and sold, and which side is heavier
+- **Standard**: a price ladder, what waits at each price on one side and what traded there on the other
+- **Advanced**: up to twelve books added together with a column for each, lines showing how far the price goes for round sums such as $50M, and a map of the book out to ±5%
+- **?** explains every part of the view on screen in plain words, and pointing at a row shows how far it is, how much it takes to get there and the average price
+- Columns and their order, price group, bars, colours, gauges and exchanges are all settings, kept for each view
+
 ### DOM and tape
 
 <p align="center">
-  <img src="docs/screenshots/dom-tape.webp" alt="The DOM for BTCUSDT on Binance, centred on the last price: volume, bids, sold, bought, asks and pull/stack at each price, beside the tape with its big trades lit" width="100%">
+  <img src="docs/screenshots/dom-tape.webp" alt="The DOM for BTCUSDT on Binance with its columns filled: volume, bids, sold, price, bought, asks and Pull/Stack at each price with totals under them, between a 5-minute footprint and the tape with its big trades lit" width="100%">
 </p>
 
-The order book by price on every exchange: bids, asks, what traded at each price, a volume profile and Pull/Stack. The tape prints every trade and lights the big ones, and can fold in the same coin's trades from other exchanges, spot, perpetual or both, each row with its exchange's mark.
+The order book by price on every exchange: bids, asks, what traded at each price, a volume profile and Pull/Stack. Columns go in any order, and the whole session's profile can be added with its POC, value area, VWAP and open. The tape prints every trade and lights the big ones, and can fold in the same coin's trades from other exchanges, spot, perpetual or both, each row with its exchange's mark.
 
 ### Order book heatmap
 
@@ -172,7 +283,8 @@ The order book by price on every exchange: bids, asks, what traded at each price
 </p>
 
 - TPO profiles by day, week, month or session, with value area, POC, single prints and poor highs and lows
-- Footprints as delta, bid and ask, volume, cluster or ladder, with a per-bar table
+- Footprints as delta, bid and ask, two-sided bars, volume, cluster or ladder, with the candle beside the cells or between them, and a per-bar table
+- Imbalances ringed at a ratio, a minimum and a stack length of your own; naked POCs and stacks carried to the right until price trades back in them
 - Footprint history kept on the server for BTC and ETH; any other coin is recorded in your own browser, and a right-click fills an empty bar from Binance's trade history
 
 ### Bar replay
@@ -202,14 +314,15 @@ The order book by price on every exchange: bids, asks, what traded at each price
 ### Liquidations, flow and signals
 
 <p align="center">
-  <img src="docs/screenshots/liquidations.webp" alt="The liquidations panel for BTCUSDT: totals and a tape of each liquidation" width="440">
+  <img src="docs/screenshots/liquidations.webp" alt="BTCUSDT on 1h with liquidations added up across exchanges under it, beside the liquidation map, an estimate of where leveraged positions would be closed by price and exchange, and the liquidations panel with its totals and tape" width="100%">
 </p>
 
 - Liquidations from every perpetual exchange that publishes them, as a tape, totals and a feed on the chart
+- A liquidation map: an estimate, from open interest and assumed leverage, of where positions would be liquidated. It is a model, not a reading of anyone's positions
 - Net taker flow per exchange, spot and perpetual: BTC and ETH on 24 markets from the server, any other coin counted in your browser
 - A screener for three-drive patterns across 200 coins, with Telegram alerts
 
-### Journal and training
+### Journal
 
 <p align="center">
   <img src="docs/screenshots/journal.webp" alt="The journal's dashboard: net P&L, win rate, equity curve, P&L calendar and the latest trades" width="100%">
@@ -217,13 +330,37 @@ The order book by price on every exchange: bids, asks, what traded at each price
 
 - Every long or short position you draw is a journal trade, settled by price
 - A dashboard: P&amp;L, win rate, equity curve, calendar in money or R, by pair, side or strategy
-- Paper trading: 100,000 USDT on Binance's BTC, ETH and SOL perpetuals at live prices, from the chart or the DOM
-- Training mode: trade on 1m and read the trend on a timeframe you choose, 5m to 1D
+
+### Order system
+
+<p align="center">
+  <img src="docs/screenshots/order.webp" alt="The order ticket on the Training paper account: a Scale ladder of seven buys and seven sells with its average entry and what it loses if stopped, beside the DOM, and a BTCUSDT chart with the position, its take profit, its stop and a resting order drawn on it" width="100%">
+</p>
+
+<p align="center"><sub>Shown on the paper account of Training, not on real money.</sub></p>
+
+- Market, limit and stop orders, and Chase, TWAP, Scale, Swarm and Basket, each explained in the ticket before you use it
+- Sent from the ticket, the chart, the DOM or hotkeys; positions, orders, TP and SL are lines you drag
+- Limits you set for yourself: the most one order may be worth, how far from the price, how much slippage; a kill switch and a circuit breaker that cancel your orders and close your positions at the market
+- Accounts are yours, on the exchange. On tradoorterminal.com, signed-in readers can connect Bybit, Gate and Bitget; Hyperliquid and Lighter are open on a server you [run yourself](#local-mode)
+- Every order starts with you: a click, a key, an algo you started or a protection you turned on. Algos run in your open tab and stop when it closes
+
+tradoor passes your order to the exchange and shows what the exchange answers. It does not choose or recommend trades. Orders are real money: try them in Training first, and read [Keeping your keys safe](#keeping-your-keys-safe) before you connect an account.
+
+### Training
+
+<p align="center">
+  <img src="docs/screenshots/training.webp" alt="Training: a 5-minute BTCUSDT chart with a long position, its take profit, stop and a limit order as lines, the order ticket beside it, and the open positions under it, all on a 100,000 USDT paper account" width="100%">
+</p>
+
+- 100,000 USDT of paper money on any of Binance's USDT perpetuals, at live prices, with fees, funding and liquidation
+- The same ticket, DOM and order lines the real accounts use, so you learn them with nothing at stake
+- Paper results say nothing about real ones: a real order can fill worse, or not at all
 
 ### Strategy tester
 
 <p align="center">
-  <img src="docs/screenshots/strategy.webp" alt="The strategy tester under a 4-hour ETHUSDT chart: MACD with the trend over two years, its shorts and closes drawn on the chart, and the summary: net profit +90.81% against buy and hold -64.73%, drawdown, profit factor, win rate, expectancy, Sharpe, CAGR and costs" width="100%">
+  <img src="docs/screenshots/strategy.webp" alt="The strategy tester under a 1-hour BTCUSDT chart: an EMA crossover, its entries and exits as arrows with price and result, and the summary: net profit -20.28% against buy and hold -45.43%, drawdown, profit factor, win rate, expectancy, Sharpe, CAGR and costs" width="100%">
 </p>
 
 <p align="center">
@@ -276,7 +413,7 @@ tradoor's own language for indicators.
 - **Built-ins as source:** most built-ins are written in Frost Script, EMA Cross and SMA Cross with their alerts among them. Open one's settings and the Source tab shows it, giving the same numbers. The five that need more than candles and their buyers say why.
 - **Strategies:** `long`, `short`, `exit`, `stop` and `target` make a script a strategy for the strategy tester.
 - **From Pine Script v6:** the editor copies instructions for an AI chat (Claude, ChatGPT, Gemini…) that converts a Pine v6 indicator or strategy. A conversion pasted with its line breaks lost, or with Pine left in it, is mended on the spot.
-- **Community:** share a script under a username chosen once, with a description. Every public one is drawn live on the [showcase](https://tradoorterminal.com/community.html).
+- **Community:** share a script under your username, with a description. Every public one has its chart on the [showcase](https://tradoorterminal.com/community.html).
 - **Docs:** the [reference](https://tradoorterminal.com/doc.html) has the whole language.
 
 A script can only draw on its chart. It runs in a WebAssembly module that imports nothing, has no way to reach the network, the page or an account, and is held to limits on depth, memory and work. The worst a script can do is draw a wrong line. How it is built: [crates/frost-script](crates/frost-script/README.md).
@@ -402,7 +539,7 @@ Reload the page afterwards. If a tab still shows the old version, a hard reload 
 
 **Bots are optional.** With `TRADOOR_TELEGRAM_TOKEN` or the Discord keys set, Telegram or Discord can be linked to your account in Settings to receive alerts. They are never used to sign in. Browser push alerts need no keys.
 
-**Trading keys** for the order system never reach the server, in local mode or not. They are encrypted in the browser that added them, and the browser only allows that on HTTPS or on `localhost`/`127.0.0.1`. A phone opening the server as `http://192.168.x.x` can chart but cannot add a trading account; HTTPS in front fixes that.
+**Secret keys you paste and wallet keys** for the order system never reach the server, in local mode or not. The one exception is a key made with Connect with Bybit, which the server hands to your browser once and does not keep. Bitget and Gate requests pass through it with the API key and, for Bitget, its passphrase; it keeps neither. The keys are encrypted in the browser that added them, and the browser only allows that on HTTPS or on `localhost`/`127.0.0.1`. A phone opening the server as `http://192.168.x.x` can chart but cannot add a trading account; HTTPS in front fixes that.
 
 ## How it's built
 
@@ -421,6 +558,7 @@ crates/store         the data directory and PostgreSQL metadata
 crates/ingest        archive and REST sync
 crates/render        the chart as a pure model
 crates/wasm          the browser engine
+crates/book-wasm     the Order Book panel's books and drawing
 crates/frost-script  Frost Script
 bins/server          API, /data and the web app
 bins/backfill        download history
@@ -462,6 +600,10 @@ sudo ln -s /etc/nginx/sites-available/tradoor /etc/nginx/sites-enabled/
 sudo nginx -t && sudo systemctl reload nginx
 sudo certbot --nginx -d tradoor.example.com
 ```
+
+`docker compose exec recorder tradoor-recorder --check` lists the markets that are not kept current, and those whose backfill stored nothing.
+
+`docker compose run --rm server tradoor-backfill bitget-perp --mend --count` says how many minutes are missing from inside an exchange's stored files; without `--count` they are asked for again and filled in. It can be stopped at any time and run again to go on.
 
 Migrations run when the server starts. To update, load a new image and run `docker compose up -d`. Without Docker, `deploy/systemd` runs the binaries directly.
 
@@ -523,6 +665,35 @@ ssh user@server 'bash -s' < scripts/export-signals.sh > signals.tar.gz   # the s
 
 </details>
 
+## Keeping your keys safe
+
+<p align="center">
+  <img src="docs/screenshots/keys.webp" alt="Settings, Trading accounts: choosing an exchange to connect, Hyperliquid, Lighter, Bitget or Gate, each saying what its key can and cannot do" width="70%">
+</p>
+
+You only need a key to trade from tradoor. Charts, alerts, the journal and Training work without one.
+
+**What tradoor does with a key**
+
+- It is kept in your browser, encrypted, and only the part of the page that signs orders can open it. It is opened for one signature and wiped again.
+- Unlocking it takes this browser and your signed-in tradoor account together. A lock password of your own can be added on top; nobody can recover that password, us included.
+- **A secret you paste never leaves your browser.** tradoor's server never receives it and cannot place an order without you. With Connect with Bybit, Bybit gives the new key to the server, which hands it to your browser once and keeps nothing.
+- Bitget and Gate do not accept orders straight from a web page, and a Bybit key made for tradoor works from tradoor's server alone, so the signed request passes through tradoor's server. It carries the API key's id, Bitget's passphrase and a signature good for that one request, never the secret. The server passes it on and keeps none of it.
+- Hyperliquid's agent key cannot withdraw, and tradoor's Lighter signer cannot sign a withdrawal or a transfer.
+
+**What you should do**
+
+1. **Make a new key for tradoor only**, never one another app uses.
+2. **Turn withdrawals and transfers off.** Allow only what you trade: futures, and spot if you use it.
+3. **Use a sub-account** with only the money you are ready to trade.
+4. **Set a lock password** in Settings → Trading accounts → Keys, and a short auto-lock.
+5. **Use your own device and browser**, up to date, with few extensions: an extension that can read pages can read what you type into one.
+6. **Check the address** is `tradoorterminal.com` before you paste a key, or run tradoor [yourself](#local-mode).
+7. **Never send a secret, a passphrase or a seed phrase to anyone.** Nobody from tradoor will ask for one, and tradoor never needs a seed phrase.
+8. **Delete the key on the exchange** when you stop using it, or at once if you think someone saw it. Removing it from tradoor alone does not cancel it.
+
+No storage is perfectly safe: malware on your device can get past all of this. Keeping a key safe, and what is done with it, is your responsibility.
+
 ## Security
 
 - **Sessions:** a Telegram sign-in gives the browser a random token, and the server keeps only its hash. `/signout` to the bot ends every session.
@@ -567,17 +738,43 @@ charted and traded the same way.
 
 ## Disclaimer
 
-tradoor terminal ([tradoorterminal.com](https://tradoorterminal.com/)) is software: a tool that charts market data and works out technical studies from it. It is not a financial adviser, an investment adviser, a broker or an exchange, and it is not licensed or registered as any of them.
+**Tradoor Terminal is software.** It charts market data, works out figures from it, and passes on the orders you send to your own exchange account.
 
-- **Not advice.** Nothing tradoor terminal shows is investment advice or a recommendation to buy, sell or hold anything: not its charts, indicators, market profile, signals, alerts or backtests, not the training account, and not the scripts people share in the Community. Signals and backtests tell you what a set of rules found in past data, and the past promises nothing about the future.
-- **Your money stays with you.** tradoor terminal never holds your funds and is not a party to any trade you make on an exchange.
-- **Data as the exchanges send it.** Prices, order books, trades and liquidations come straight from the exchanges and can be late, incomplete or wrong, and the site itself can be slow or unavailable.
-- **Your decisions, your risk.** Trading crypto can lose all you put in, and with leverage it can happen fast. Every decision and every trade is yours, and so is its result. tradoor terminal and its authors are not liable for any loss or damage that comes from using it.
-- **Where you live.** Not every exchange or product is allowed in every country. Making sure you may use them is up to you.
-- **As is.** The software comes with no warranty of any kind, as sections 15 and 16 of the [license](LICENSE) set out.
+**It is not a financial service.** Tradoor Terminal and its authors are not a broker, dealer, exchange, custodian, bank, payment service, fund, portfolio manager or financial, investment, tax or legal adviser. They are not licensed, registered or supervised as any of them, and do not act as one.
+
+**It is neutral.** It has no view on any market, coin, exchange or trade, and does not know your situation, your goals or what you can afford to lose. **Every financial decision is yours**, from what to look at to whether to trade at all.
+
+- **Not advice.** Nothing it shows is advice, an offer, or a recommendation to buy, sell or hold anything: not its charts, indicators, colours, arrows, signals, alerts, screener, liquidation map or backtests, not Training, not the scripts, layouts and messages people share, and not any screenshot or example here.
+- **It manages nothing.** It never holds, moves or manages your funds. Your money and your positions are at your exchange, under your agreement with that exchange. Tradoor Terminal is not a party to your trades.
+- **Orders are yours.** Each one is sent on your instruction, including those an algo, a hotkey, a stop or a protection setting sends after you turned it on. Any of them can fail, arrive late, fill in part or fill at another price. Stops and liquidation protection do not guarantee a price or prevent a loss. Check your orders and positions at the exchange itself: if tradoor shows something different, the exchange is right.
+- **Some tools need the page open.** Chase, TWAP and liquidation protection run in your browser. They stop when the tab closes or reloads, the device sleeps or the connection drops, and can leave you part filled or with an order still resting at the exchange.
+- **Connected accounts are live.** Unless you use Training or an exchange's test network, every order uses real money. Some requests pass through tradoor's server on their way to the exchange, so an outage there can delay or stop them.
+- **Your keys are yours.** You decide which keys to make, what they may do and where to keep them, and you answer for their use. Never give tradoor a key that can withdraw, and delete a key at the exchange when you stop using it. See [Keeping your keys safe](#keeping-your-keys-safe).
+- **The past promises nothing.** Signals, backtests and paper trades describe what a set of rules did with past or pretend orders. They are not a forecast.
+- **Data as it comes.** Prices, order books, trades and liquidations come from the exchanges and others, and can be late, incomplete or wrong. Some figures are estimates. The software can have bugs, and the site can be slow or unavailable, also while you have a position open.
+- **Your risk.** Trading crypto and derivatives can lose everything you put in, and with leverage it can happen in seconds. Do not trade what you cannot afford to lose. If you need advice, ask a licensed professional.
+- **Links are not endorsements.** An exchange being listed, connected or linked, by a referral link too, does not mean it is recommended, checked or safe. Exchange names and logos belong to their owners. Referral links, and orders sent through tradoor on some exchanges, may earn tradoor a share of the fees.
+- **Adults only, and where you live.** tradoor is not meant for anyone under 18. Not every exchange or product is allowed in every country. Knowing and following the laws, exchange terms and taxes that apply to you is up to you.
+- **No warranty, no liability.** The software comes as is, with no warranty of any kind. To the extent the law allows, its authors are not liable for any loss or damage from using it or being unable to use it, as sections 15 and 16 of the [license](LICENSE) set out.
+
+The [Terms of Service](https://tradoorterminal.com/terms.html) and the [Privacy Policy](https://tradoorterminal.com/privacy.html) apply to tradoorterminal.com as well.
+
+If you do not agree with this, do not use Tradoor Terminal to trade.
 
 ## License
 
-[GNU Affero General Public License, version 3](LICENSE). If you run a modified version for others over a network, you must offer them its source.
+Tradoor Terminal is under the [GNU Affero General Public License, version 3](LICENSE) (AGPL-3.0), with two added terms: keep the credit, and use your own name and logo. Open source does not mean free of conditions: the code is copyrighted, and whoever breaks these terms loses the right to use it.
+
+- **You may make your own version**, as long as everyone who gets it, buys it or uses it over a network can have its complete source under the AGPL-3.0.
+- **Credit Tradoor Terminal.** Every version you share or host keeps this line, in its README and in its interface: "Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor".
+- **Give your version its own name and logo.** "Tradoor Terminal", "tradoor" and the owl are not part of the license, and a changed version may not pass for the original. The only official site is [tradoorterminal.com](https://tradoorterminal.com/).
+- **Closed or private versions need permission.** To sell, hand out or host a changed version without its source, ask the owner first. The [Business License](LICENSING.md#business-license) is there for that, through [GitHub Sponsors](https://github.com/sponsors/rsalianto).
+
+Two things the license does not require, and the owner asks of you:
+
+- **Leave the exchange referral links and partner codes as they are.** They cost your users nothing extra, and they are part of what pays for tradoor's servers and development. Swapping them for your own takes that income from the project you are building on.
+- **Talk to the owner before you sell a version**, also when its source is open.
+
+What is allowed and what is not, case by case: [LICENSING.md](LICENSING.md). Sending a change: [CONTRIBUTING.md](CONTRIBUTING.md). For AI agents and coding assistants: [AGENTS.md](AGENTS.md).
 
 Copyright © 2026 rsalianto.

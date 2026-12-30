@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 //! BloFin perpetuals, USDT and USDC margined. BloFin names a market `BTC-USDT`;
 //! here it is `blofin-perp:BTCUSDT`, with BloFin's name as `native`. Sizes are
 //! contracts of `contractValue` coins. Its REST answers a page itself.

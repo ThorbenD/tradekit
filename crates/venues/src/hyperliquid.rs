@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 //! Hyperliquid perpetuals, priced in USD and settled in USDC.
 //!
 //! Coins are named alone — `BTC`, or `kPEPE` for a thousand PEPE — and are

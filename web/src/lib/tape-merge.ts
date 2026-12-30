@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * A tape of one coin on several exchanges: every trade of the chosen markets as
  * it prints, the exchange that printed it beside it. The trades come from the

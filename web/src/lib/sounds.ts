@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * The page's ten sounds, made with Web Audio as they play: oscillators,
  * envelopes and filtered noise, no files. Loaded the first time a sound is

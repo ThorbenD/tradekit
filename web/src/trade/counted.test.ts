@@ -1,6 +1,9 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /// <reference lib="deno.ns" />
 import { assert, assertEquals } from 'jsr:@std/assert@1';
-import { fillRows, LIGHTER_TAG, ours } from './counted.ts';
+import { accountRow, fillRows, LIGHTER_TAG, ours, takenOut } from './counted.ts';
 import type { AccountRef, Fill } from './protocol.ts';
 
 Deno.test('tradoor knows its own orders on each exchange', () => {
@@ -29,4 +32,12 @@ Deno.test('a fill goes under the exchange’s own id, the same on every load', (
   const f: Fill = { coin: 'BTC', price: 100, size: 1, buy: true, time: 1, dir: 'Open Long', pnl: 0, fee: 0, oid: 1, tid: 3, xid: '1234567890123', crossed: false, cloid: 'td1' };
   assertEquals(fillRows(a, [f])[0]!.tid, '1234567890123');
   assertEquals(fillRows(a, [{ ...f, xid: undefined }])[0]!.tid, '3');
+});
+
+Deno.test('a browser says which of its accounts were taken out, and nothing of those it never had', () => {
+  const [gate, bitget, bybit] = (['gate', 'bitget', 'bybit'] as const).map((venue) => accountRow({ venue, network: 'mainnet', owner: 'ABC', accountIndex: 0 } as AccountRef));
+  assertEquals(takenOut([gate!, bitget!], [gate!, bitget!]), []);
+  assertEquals(takenOut([gate!, bitget!], [gate!, bybit!]), [bitget]);
+  assertEquals(takenOut([], [bybit!]), []);
+  assertEquals(takenOut([gate!], []), [gate]);
 });

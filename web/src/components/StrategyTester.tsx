@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * The strategy tester, under a chart: a strategy backtested over the chart's
  * bars in a worker of its own (lib/backtest-live), again as each bar closes, and
@@ -23,7 +26,6 @@ import { BacktestSetup } from './BacktestSetup';
 import './strategy-tester.css';
 import { tl, tlf } from '../lib/i18n';
 import { Tabs } from './controls';
-import { tradingOpen } from '../trade/present';
 
 export interface TesterProps {
   sid: string;
@@ -104,7 +106,7 @@ export function StrategyTester(props: TesterProps) {
   const next = () => {
     const r = ok();
     if (!r || r.next === 0) return null;
-    const at = Number.isFinite(r.nextLimit) && r.next !== 2 ? ` · limit ${r.nextLimit.toFixed(props.precision)}` : '';
+    const at = Number.isFinite(r.nextLimit) && r.next !== 2 ? ` · ${tlf('limit {0}', r.nextLimit.toFixed(props.precision))}` : '';
     return r.next === 1 ? tlf('Next open: long{0}', at) : r.next === -1 ? tlf('Next open: short{0}', at) : tl('Next open: exit');
   };
 
@@ -149,11 +151,9 @@ export function StrategyTester(props: TesterProps) {
         <button class="iconbtn" classList={{ on: props.state.alerts }} aria-label={tl('Notify on the strategy\'s orders')} data-tip={props.state.alerts ? 'A notice whenever a bar closes with an order, while tradoor is open · click to stop' : 'Tell me when a bar closes with an order, while tradoor is open'} onClick={() => void toggleAlerts(props)}>
           <Icon name="alarm" size={13} />
         </button>
-        <Show when={tradingOpen()}>
-          <button class="tb bt-live" classList={{ on: liveOpen() }} data-tip="Trade this strategy on an account as its bars close" onClick={() => setLiveOpen(!liveOpen())}>
-            {tl('Live')}
-          </button>
-        </Show>
+        <button class="tb bt-live" classList={{ on: liveOpen() }} data-tip="Trade this strategy on an account as its bars close" onClick={() => setLiveOpen(!liveOpen())}>
+          {tl('Live')}
+        </button>
         <Show when={!mobile()}>
           <button class="iconbtn" aria-label={props.beside ? tl('Put the tester under the chart') : tl('Put the tester beside the chart')} data-tip={props.beside ? 'Under the chart' : 'Beside the chart: the chart and the settings side by side'} onClick={() => props.onChange({ dock: props.beside ? 'bottom' : 'right' })}>
             <Icon name={props.beside ? 'splitDown' : 'splitRight'} size={13} />
@@ -162,11 +162,11 @@ export function StrategyTester(props: TesterProps) {
         <button class="iconbtn" aria-label={tl('Copy a link to this strategy')} data-tip="Copy a link: this strategy and account, for anyone to test in their own browser" onClick={() => void share()}>
           <Icon name="link" size={13} />
         </button>
-        <button class="iconbtn" aria-label={tl('Close the strategy tester')} data-tip="Close the tester — the strategy is kept" onClick={() => props.onClose()}>
+        <button class="iconbtn" aria-label={tl('Close the strategy tester')} data-tip={props.state.draw ? 'Close the tester · its signals stay on the chart, the bin in its legend row takes them off' : 'Close the tester — the strategy is kept'} onClick={() => props.onClose()}>
           <Icon name="close" size={13} />
         </button>
       </header>
-      <Show when={liveOpen() && tradingOpen()}>
+      <Show when={liveOpen()}>
         <StrategyLive market={props.market} timeframe={props.timeframe} onOn={() => !props.state.alerts && props.onChange({ alerts: true })} />
       </Show>
       <Tabs class="bt-tabs" items={TABS.map((t) => ({ id: t.id, label: tl(t.label) }))} value={props.state.tab} onChange={(tab) => props.onChange({ tab })} />
@@ -188,7 +188,7 @@ export function StrategyTester(props: TesterProps) {
           </Match>
           <Match when={!ok()}>
             <p class="bt-empty">
-              <Show when={failed()} fallback={props.result === null ? 'Working it out on the chart’s bars…' : 'No result yet.'}>
+              <Show when={failed()} fallback={tl(props.result === null ? 'Working it out on the chart’s bars…' : 'No result yet.')}>
                 {(f) => (
                   <>
                     {tl('The strategy does not run:')} {f().line > 0 ? tlf('line {0}, column {1}: ', f().line, f().col) : ''}
@@ -249,20 +249,20 @@ function Figures(props: { s: Stats }) {
   return (
     <div class="bt-figs">
       <Figure label="Net profit" value={money(s().net)} sub={pct(s().netPct)} tone={tone(s().net)} />
-      <Figure label="Buy and hold" value={pct(s().buyHoldPct)} sub="the coin itself" tone={tone(s().buyHoldPct)} tip="What holding the coin from the first bar to the last made" />
-      <Figure label="Max drawdown" value={pct(-s().maxDdPct)} sub={`${money(-s().maxDd)} · longest ${span(s().ddLongest)}`} tone="bear" tip="The deepest fall of the equity from a high, and the longest it stayed under one" />
+      <Figure label="Buy and hold" value={pct(s().buyHoldPct)} sub={tl('the coin itself')} tone={tone(s().buyHoldPct)} tip="What holding the coin from the first bar to the last made" />
+      <Figure label="Max drawdown" value={pct(-s().maxDdPct)} sub={tlf('{0} · longest {1}', money(-s().maxDd), span(s().ddLongest))} tone="bear" tip="The deepest fall of the equity from a high, and the longest it stayed under one" />
       <Figure label="Profit factor" value={ratio(s().profitFactor)} sub={`${money(s().grossProfit)} / ${money(-s().grossLoss)}`} tip="What the winners made over what the losers lost: above 1 made money" />
-      <Figure label="Win rate" value={pct(s().winRate, false)} sub={`${s().wins} won · ${s().losses} lost`} />
-      <Figure label="Expectancy" value={money(s().expectancy)} sub={`${pct(s().expectancyPct)} a trade${Number.isFinite(s().avgR) ? ` · ${ratio(s().avgR)}R` : ''}`} tone={tone(s().expectancy)} tip="What a trade made on average, after its costs" />
+      <Figure label="Win rate" value={pct(s().winRate, false)} sub={tlf('{0} won · {1} lost', s().wins, s().losses)} />
+      <Figure label="Expectancy" value={money(s().expectancy)} sub={`${tlf('{0} a trade', pct(s().expectancyPct))}${Number.isFinite(s().avgR) ? ` · ${ratio(s().avgR)}R` : ''}`} tone={tone(s().expectancy)} tip="What a trade made on average, after its costs" />
       <Figure label="Sharpe" value={ratio(s().sharpe)} sub={`Sortino ${ratio(s().sortino)}`} tip="The equity's daily return over its spread, a year of 365 days; Sortino counts only the falls" />
-      <Figure label="CAGR" value={pct(s().cagr)} sub={`recovery ${ratio(s().recovery)}`} tone={tone(s().cagr)} tip="The yearly growth the result comes to; recovery is the net profit over the deepest drawdown" />
-      <Figure label="Trades" value={String(s().trades)} sub={`${s().longs} long ${pct(s().longWinRate, false)} · ${s().shorts} short ${pct(s().shortWinRate, false)}`} tip="Closed longs and shorts, and how many of each won" />
-      <Figure label="Avg win / loss" value={`${money(s().avgWin)} / ${money(s().avgLoss)}`} sub={`payoff ${ratio(s().payoff)}`} />
-      <Figure label="Largest" value={`${money(s().largestWin)} / ${money(s().largestLoss)}`} sub={`streaks ${s().winStreak} won · ${s().lossStreak} lost`} />
-      <Figure label="In the market" value={pct(s().exposure, false)} sub={`${ratio(s().avgBars, 1)} bars a trade`} />
-      <Figure label="Costs" value={money(-s().fees - s().funding)} sub={`fees ${money(-s().fees)} · funding ${money(-s().funding)}`} tone="bear" tip="Fees paid, and funding paid (or taken where it was positive for the position)" />
+      <Figure label="CAGR" value={pct(s().cagr)} sub={tlf('recovery {0}', ratio(s().recovery))} tone={tone(s().cagr)} tip="The yearly growth the result comes to; recovery is the net profit over the deepest drawdown" />
+      <Figure label="Trades" value={String(s().trades)} sub={tlf('{0} long {1} · {2} short {3}', s().longs, pct(s().longWinRate, false), s().shorts, pct(s().shortWinRate, false))} tip="Closed longs and shorts, and how many of each won" />
+      <Figure label="Avg win / loss" value={`${money(s().avgWin)} / ${money(s().avgLoss)}`} sub={tlf('payoff {0}', ratio(s().payoff))} />
+      <Figure label="Largest" value={`${money(s().largestWin)} / ${money(s().largestLoss)}`} sub={tlf('streaks {0} won · {1} lost', s().winStreak, s().lossStreak)} />
+      <Figure label="In the market" value={pct(s().exposure, false)} sub={tlf('{0} bars a trade', ratio(s().avgBars, 1))} />
+      <Figure label="Costs" value={money(-s().fees - s().funding)} sub={tlf('fees {0} · funding {1}', money(-s().fees), money(-s().funding))} tone="bear" tip="Fees paid, and funding paid (or taken where it was positive for the position)" />
       <Show when={s().liquidations > 0}>
-        <Figure label="Liquidated" value={String(s().liquidations)} sub="the whole margin lost each time" tone="bear" />
+        <Figure label="Liquidated" value={String(s().liquidations)} sub={tl('the whole margin lost each time')} tone="bear" />
       </Show>
     </div>
   );

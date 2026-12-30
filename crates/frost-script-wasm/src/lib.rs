@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 //! Frost Script in the browser, behind the plainest interface there is: the page
 //! writes bytes and numbers into this module's memory, calls one function, and
 //! reads bytes and numbers back. The module imports nothing — it cannot call
@@ -9,7 +12,7 @@
 //! follow in the values, in the same order:
 //!
 //! ```text
-//! pane    1
+//! pane    1                                       0 over the candles, 1 in a pane of its own, 2 behind the candles
 //! plot    line  4278190335  15  0  0  0  RSI    kind, colour, width in tenths, style, offset, coloured a bar each, title
 //!                                                 + a value a bar, then a colour a bar where it is coloured so
 //! candles 0     1    0  0  Shifted              bars (ohlc), body coloured, wicks, borders, title
@@ -31,6 +34,8 @@
 //! read    okx-spot:ETHUSDT                        one it was given and read
 //! alert   3     1     Up at 61,204               an alert(…): its mark (its hits the bars it held on),
 //!                                                 whether it held on the newest bar, its text there
+//! compare top 100  16711680  15  0  10  0          fx_describe alone: coins, colour (red, green, blue), width in
+//!                                                 tenths, counted from, lines named, bold
 //! error   3     12    ema(…) …                    line, column, message
 //! ```
 //!
@@ -44,7 +49,7 @@
 //! `TRADE` a trade (see `trade`), the equity a bar, and the bars decided as stopped.
 use std::cell::RefCell;
 
-use tradoor_frost_script::{backtest, describe, run_frames, Bars, FrameBars, Frames, Other, Session, Error, Exit, Funding, Inner, InputKind, Output, PlotKind, PlotStyle, Report, Settings, Size, Trade};
+use tradoor_frost_script::{backtest, describe_with, run_frames, Bars, FrameBars, Frames, Other, Session, Error, Exit, Funding, Inner, InputKind, Output, PlotKind, PlotStyle, Report, Settings, Size, Trade};
 use tradoor_core::studies::DRAWING_KINDS;
 
 #[derive(Default)]
@@ -66,12 +71,21 @@ pub const TRADE: usize = 17;
 /// A text on one field of a line: no tab, line break or other control character
 /// of a script's can end the field, or the line, or split a list of choices.
 fn clean(s: &str) -> String {
-    s.chars().map(|c| if c.is_control() { ' ' } else { c }).collect()
+    tidy(s, ' ')
 }
 
 /// A text that keeps its line breaks, as ␟, and no other control character.
 fn multiline(s: &str) -> String {
-    s.chars().map(|c| if c == '\n' { '\u{1f}' } else if c.is_control() { ' ' } else { c }).collect()
+    tidy(s, '\u{1f}')
+}
+
+fn tidy(s: &str, line_break: char) -> String {
+    s.chars().map(|c| if c == '\n' { line_break } else if c.is_control() { ' ' } else { c }).collect()
+}
+
+/// A colour a bar, among the numbers.
+fn paint(values: &mut Vec<f64>, colours: &[u32]) {
+    values.extend(colours.iter().map(|c| f64::from(*c)));
 }
 
 fn colour(c: Option<u32>) -> String {
@@ -121,6 +135,11 @@ fn row(t: &mut String, head: &str, fields: &[&dyn std::fmt::Display]) {
     t.push('\n');
 }
 
+/// Where it is drawn: 0 over the candles, 1 in a pane of its own, 2 behind the candles.
+fn pane(own: bool, behind: bool) -> u8 {
+    if own { 1 } else { 2 * u8::from(behind) }
+}
+
 fn error(e: &Error) -> String {
     let mut t = String::new();
     row(&mut t, "error", &[&e.line, &e.col, &clean(&e.message)]);
@@ -161,16 +180,17 @@ unsafe fn numbers<'a>(ptr: *const f64, len: usize) -> &'a [f64] {
     if ptr.is_null() || len == 0 { &[] } else { unsafe { std::slice::from_raw_parts(ptr, len) } }
 }
 
-/// What a script draws, as the text and numbers the chart engine reads.
-fn drawing(out: &Output, n: usize) -> (String, Vec<f64>) {
+/// What a script draws, as the text and numbers the chart engine reads (the
+/// server's too, for the Community's cards: bins/server showcase).
+pub fn drawing(out: &Output, n: usize) -> (String, Vec<f64>) {
     let mut t = String::new();
-    row(&mut t, "pane", &[&u8::from(out.own_pane)]);
+    row(&mut t, "pane", &[&pane(out.own_pane, out.behind)]);
     let mut values = Vec::with_capacity((out.plots.len() + out.marks.len()) * n);
     for p in &out.plots {
         row(&mut t, "plot", &[&kind(p.kind), &colour(p.color), &tenths(p.width), &style(p.style), &p.offset, &u8::from(p.colors.is_some()), &clean(&p.title)]);
         values.extend_from_slice(&p.values);
         if let Some(c) = &p.colors {
-            values.extend(c.iter().map(|c| f64::from(*c)));
+            paint(&mut values, c);
         }
     }
     if let Some(k) = &out.candles {
@@ -180,7 +200,7 @@ fn drawing(out: &Output, n: usize) -> (String, Vec<f64>) {
             values.extend(k.bars.iter().map(|b| b[j]));
         }
         for c in k.paint.iter().flatten() {
-            values.extend(c.iter().map(|c| f64::from(*c)));
+            paint(&mut values, c);
         }
     }
     for f in &out.fills {
@@ -192,27 +212,36 @@ fn drawing(out: &Output, n: usize) -> (String, Vec<f64>) {
     }
     for b in &out.backgrounds {
         t += "bg\n";
-        values.extend(b.iter().map(|c| f64::from(*c)));
+        paint(&mut values, b);
     }
     if let Some(b) = &out.bar_colors {
         t += "bars\n";
-        values.extend(b.iter().map(|c| f64::from(*c)));
+        paint(&mut values, b);
     }
-    for l in &out.lines {
-        row(&mut t, if l.on_price { "price-line" } else { "line" }, &[&l.color, &tenths(l.width), &l.style, &l.extend]);
-        values.extend([l.x1, l.y1, l.x2, l.y2]);
-    }
-    for l in &out.labels {
-        row(&mut t, if l.on_price { "price-label" } else { "label" }, &[&l.color, &l.text_color, &l.place, &l.size, &u8::from(l.plain), &multiline(&l.text)]);
-        values.extend([l.x, l.y]);
-    }
-    for b in &out.boxes {
-        row(&mut t, if b.on_price { "price-box" } else { "box" }, &[&b.fill, &b.border, &tenths(b.width)]);
-        values.extend([b.x1, b.y1, b.x2, b.y2]);
-    }
-    for d in &out.drawings {
-        row(&mut t, "drawing", &[&DRAWING_KINDS[usize::from(d.kind)].0, &d.points.len(), &d.color, &tenths(d.width), &d.style, &multiline(&d.text), &clean(&d.options)]);
-        values.extend(d.points.iter().flat_map(|(x, y)| [*x, *y]));
+    // Those on the other side of the candles than their script come first, a row after them to say so.
+    let under = out.behind && !out.own_pane;
+    for other in [true, false] {
+        let here = |behind: Option<bool>| (behind == Some(!under)) == other;
+        let from = t.len();
+        for l in out.lines.iter().filter(|l| here(l.behind)) {
+            row(&mut t, if l.on_price { "price-line" } else { "line" }, &[&l.color, &tenths(l.width), &l.style, &l.extend]);
+            values.extend([l.x1, l.y1, l.x2, l.y2]);
+        }
+        for l in out.labels.iter().filter(|l| here(l.behind)) {
+            row(&mut t, if l.on_price { "price-label" } else { "label" }, &[&l.color, &l.text_color, &l.place, &l.size, &u8::from(l.plain), &multiline(&l.text)]);
+            values.extend([l.x, l.y]);
+        }
+        for b in out.boxes.iter().filter(|b| here(b.behind)) {
+            row(&mut t, if b.on_price { "price-box" } else { "box" }, &[&b.fill, &b.border, &tenths(b.width)]);
+            values.extend([b.x1, b.y1, b.x2, b.y2]);
+        }
+        for d in out.drawings.iter().filter(|d| here(d.behind)) {
+            row(&mut t, "drawing", &[&DRAWING_KINDS[usize::from(d.kind)].0, &d.points.len(), &d.color, &tenths(d.width), &d.style, &multiline(&d.text), &clean(&d.options)]);
+            values.extend(d.points.iter().flat_map(|(x, y)| [*x, *y]));
+        }
+        if other && t.len() > from {
+            t += "other\n";
+        }
     }
     if let Some(table) = &out.table {
         row(&mut t, if table.on_price { "price-table" } else { "table" }, &[&table.down, &table.across]);
@@ -501,12 +530,12 @@ pub extern "C" fn fx_report_len() -> usize {
 /// # Safety
 /// As `fx_run`.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn fx_describe(src: *const u8, src_len: usize) -> u32 {
-    let src = unsafe { text(src, src_len) };
-    let (text, ok) = match describe(src) {
+pub unsafe extern "C" fn fx_describe(src: *const u8, src_len: usize, inputs: *const f64, inputs_len: usize) -> u32 {
+    let (src, inputs) = unsafe { (text(src, src_len), numbers(inputs, inputs_len)) };
+    let (text, ok) = match describe_with(src, inputs) {
         Ok(d) => {
             let mut t = String::new();
-            row(&mut t, "pane", &[&u8::from(d.own_pane)]);
+            row(&mut t, "pane", &[&pane(d.own_pane, d.behind)]);
             // Written by tradoor's own printer: the standard one weighs some 20 kB of wasm.
             let num = tradoor_core::format::plain;
             let opt = |v: Option<f64>| v.map_or(String::new(), num);
@@ -528,6 +557,10 @@ pub unsafe extern "C" fn fx_describe(src: *const u8, src_len: usize) -> u32 {
             }
             if d.alerts > 0 {
                 row(&mut t, "alerts", &[&d.alerts]);
+            }
+            for c in &d.compares {
+                let [color, width, since, names, bold] = c.look;
+                row(&mut t, "compare", &[&clean(&c.coins), &colour((!color.is_nan()).then_some(color as u32 >> 8)), &tenths(width as f32), &(since as u32), &(names as u32), &(bold as u32)]);
             }
             (t, 1)
         }

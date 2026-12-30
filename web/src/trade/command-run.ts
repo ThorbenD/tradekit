@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * Trading commands against the accounts: the palette's rows for a typed line
  * (what it will do, in words), and doing it — orders, algorithms, closes,
@@ -7,7 +10,7 @@ import { parseMarket } from '../lib/markets';
 import { readJson, writePref } from '../lib/prefs';
 import { toast } from '../lib/toasts';
 import { focusedPanel, marketOf, targetChart } from '../workspace/store';
-import { cancel, coinOfMarket, exits, flatten, follow, leverage, move, order, placeOf, runAlgo, start, trade } from './client';
+import { cancel, coinOfMarket, exits, flatten, follow, leverage, move, order, pickedAccount, placeOf, reverse, runAlgo, spotMarket, spotRead, start, trade } from './client';
 import { aliases, define, expand, read, TRADING_WORDS, type Action, type Ctx } from './commands';
 import './trade.css';
 
@@ -18,7 +21,7 @@ export function context(): Ctx {
   // The account a line trades on unless it names one: the focused Trade panel's, else one on the
   // exchange the focused panel shows, else the last used. (The first in the list, a Hyperliquid
   // account, took a line typed over a Lighter ticket.)
-  const panelAccount = focus?.type === 'trade' ? (readJson(`tradePanel:${focus.id}`) as { account?: string } | null)?.account : undefined;
+  const panelAccount = focus?.type === 'trade' ? pickedAccount(focus.id) : undefined;
   const venue = focus ? parseMarket(marketOf(focus))?.venue : undefined;
   const sameVenue = trade.accounts().find((a) => a.mode === 'trade' && `${a.venue}-perp` === venue)?.id;
   return {
@@ -27,13 +30,15 @@ export function context(): Ctx {
     markets: (a) => trade.markets()[placeOf(a)],
     book: (a, coin) => trade.books()[placeOf(a)]?.[coin],
     position: (a, coin) => trade.states()[a.id]?.positions.find((p) => p.coin === coin && p.size !== 0),
+    twoSided: (a) => !!trade.states()[a.id]?.twoSided,
     orders: (a) => trade.states()[a.id]?.orders ?? [],
     maxSize: (a, coin, buy) => {
       const d = trade.states()[a.id]?.assetData[coin];
       return d ? (buy ? d.maxBuy : d.maxSell) : 0;
     },
     market: focus ? marketOf(focus) : null,
-    coinOf: coinOfMarket,
+    // On a spot chart of an exchange with both, a line that names no coin could mean either: it asks. Named, it is the perpetual.
+    coinOf: (market, known) => (spotMarket(market) && spotRead(known) ? null : coinOfMarket(market, known)),
     guards: trade.guards(),
   };
 }
@@ -80,8 +85,10 @@ async function perform(a: Action): Promise<string | null> {
       return order(a.account.id, a.req);
     case 'algo':
       return runAlgo(a.spec);
+    case 'reverse':
+      return reverse(a.account, a.req.coin, !a.req.buy);
     case 'flatten':
-      return flatten(a.account.id, a.coin);
+      return flatten(a.account.id, a.coin, a.long);
     case 'close':
       return order(a.account.id, { coin: a.coin, buy: a.buy, size: a.size, kind: 'market', reduceOnly: true });
     case 'cancel':

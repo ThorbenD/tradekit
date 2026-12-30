@@ -1,11 +1,14 @@
 <!doctype html>
+<!-- SPDX-License-Identifier: AGPL-3.0-only
+     Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md) -->
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="color-scheme" content="dark" />
-    <!-- Before anything of the app: on the old address, on to tradoorterminal.com (public/moved.js). -->
-    <script src="/moved.js"></script>
+    <!-- On the old address, on to tradoorterminal.com (public/moved.js). Nothing waits for it: the app does
+         not start on that address (main.tsx), and here the script has nothing to do. -->
+    <script src="/moved.js" async></script>
     <meta name="theme-color" content="#070907" />
     <title>Tradoor Terminal — high-performance order flow trading terminal, open source</title>
     <meta name="description" content="Footprint charts, TPO market profile, order book heatmap, CVD, DOM and tape, drawn by a Rust and WebAssembly engine. Free and open source, live from 26 exchanges." />
@@ -16,16 +19,16 @@
     <meta property="og:site_name" content="Tradoor Terminal" />
     <meta property="og:title" content="Tradoor Terminal — high-performance trading terminal, open source" />
     <meta property="og:description" content="Order flow in the browser: footprint, TPO, order book heatmap, CVD, liquidations, DOM and tape, alerts and backtests. A Rust engine in WebAssembly, live from 26 exchanges. Free and open source." />
-    <meta property="og:image" content="/og.png?v=3" />
+    <meta property="og:image" content="/og.png?v=5" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
     <meta property="og:image:alt" content="Tradoor Terminal: the owl mark and the name" />
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:title" content="Tradoor Terminal — high-performance trading terminal, open source" />
     <meta name="twitter:description" content="Order flow in the browser: footprint, TPO, order book heatmap, CVD, liquidations, DOM and tape. Live from 26 exchanges, free and open source." />
-    <meta name="twitter:image" content="/og.png?v=3" />
-    <link rel="icon" href="/favicon.svg?v=4" type="image/svg+xml" />
-    <link rel="apple-touch-icon" href="/apple-touch-icon.png?v=3" />
+    <meta name="twitter:image" content="/og.png?v=5" />
+    <link rel="icon" href="/favicon.svg?v=5" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png?v=4" />
     <link rel="manifest" href="/site.webmanifest" />
     <script type="application/ld+json">
       {

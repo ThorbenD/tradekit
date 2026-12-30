@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 // Tradoor Terminal's service worker: it shows the alerts the server pushes and
 // opens the site when one is tapped. Nothing else. It has no fetch handler on
 // purpose, so it never caches or serves a page: loading stays the network's.
@@ -15,7 +18,7 @@ self.addEventListener('push', (event) => {
   event.waitUntil(
     self.registration.showNotification(data.title || 'Tradoor Terminal', {
       body: data.body || '',
-      icon: '/icon-192.png?v=3',
+      icon: '/icon-192.png?v=4',
       data: { url: data.url || '/' },
       // Each alert is its own: a newer one never replaces an unread one.
       timestamp: Date.now(),

@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * A wasm module of ours with no imports, its exports typed as `T`: compiled as
  * it downloads, or, where the server's type stops that, from the whole bytes.

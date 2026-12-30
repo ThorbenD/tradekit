@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * What an AI conversion of a Pine Script v6 script tends to leave behind,
  * written as Frost Script: `ta.` and `math.` names, `color.new`, `:=`, `var`

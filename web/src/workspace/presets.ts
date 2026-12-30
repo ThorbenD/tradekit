@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * Layouts to start from, in the Layouts menu: Classic, the first visit's;
  * Multi-timeframe, one ticker at four timeframes; Order flow, the footprint
@@ -18,11 +21,8 @@ export interface LayoutPreset {
   name: string;
   /** What it is, for the menu. */
   note: string;
-  /** The order system's: listed only where it is open. */
-  trading?: boolean;
   build(): Pick<WorkspaceDoc, 'root' | 'panels' | 'links' | 'sync'>;
 }
-
 
 const split = (dir: 'row' | 'column', sizes: number[], children: LayoutNode[]): LayoutNode => ({ kind: 'split', id: uid('split'), dir, sizes, children });
 const links = (green: LinkState): Record<LinkColor, LinkState> => Object.fromEntries(LINK_COLORS.map((c) => [c, c === 'green' ? green : { market: DEFAULT_MARKET, timeframe: '1h' }])) as Record<LinkColor, LinkState>;
@@ -60,7 +60,7 @@ export const LAYOUTS: readonly LayoutPreset[] = [
         ]),
         panels: byId(...charts, watchlist, flow, signals, alerts, liquidations),
         links: links(green),
-        sync: { symbol: true, interval: false, crosshair: true, time: false },
+        sync: { symbol: true, interval: false, crosshair: true, time: false, zoom: false },
       };
     },
   },
@@ -86,7 +86,7 @@ export const LAYOUTS: readonly LayoutPreset[] = [
         ]),
         panels: byId(footprint, tpo, flow, liquidations, watchlist, values, signals, alerts),
         links: links(green),
-        sync: { symbol: true, interval: false, crosshair: true, time: true },
+        sync: { symbol: true, interval: false, crosshair: true, time: true, zoom: false },
       };
     },
   },
@@ -115,7 +115,7 @@ export const LAYOUTS: readonly LayoutPreset[] = [
         ]),
         panels: byId(chart, dom, tape, liquidations, flow, watchlist, values, signals, alerts),
         links: links(green),
-        sync: { symbol: true, interval: false, crosshair: false, time: false },
+        sync: { symbol: true, interval: false, crosshair: false, time: false, zoom: false },
       };
     },
   },
@@ -123,7 +123,6 @@ export const LAYOUTS: readonly LayoutPreset[] = [
     id: 'trading',
     name: 'Trading',
     note: 'A five-minute chart over your positions, the order ticket beside it, with the watchlist, tape and liquidations under the ticket',
-    trading: true,
     build: () => {
       // All on the green link: a ticker picked anywhere is the one charted and traded.
       const green = { market: DEFAULT_MARKET, timeframe: '5m' };
@@ -142,7 +141,7 @@ export const LAYOUTS: readonly LayoutPreset[] = [
         ]),
         panels: byId(chart, positions, alerts, trade, watchlist, tape, liquidations),
         links: links(green),
-        sync: { symbol: true, interval: false, crosshair: false, time: false },
+        sync: { symbol: true, interval: false, crosshair: false, time: false, zoom: false },
       };
     },
   },
@@ -150,8 +149,7 @@ export const LAYOUTS: readonly LayoutPreset[] = [
     id: 'trading-advanced',
     name: 'Trading advanced',
     note: 'A five-minute chart beside a fifteen-minute footprint, over your positions; the DOM to click orders on, and the order ticket over the tape',
-    trading: true,
-    build: () => ({ ...tradingAdvanced(), links: links({ market: DEFAULT_MARKET, timeframe: '5m' }), sync: { symbol: true, interval: false, crosshair: false, time: false } }),
+    build: () => ({ ...tradingAdvanced(), links: links({ market: DEFAULT_MARKET, timeframe: '5m' }), sync: { symbol: true, interval: false, crosshair: false, time: false, zoom: false } }),
   },
 ];
 
@@ -162,7 +160,7 @@ export function applyLayout(doc: WorkspaceDoc, preset: LayoutPreset): void {
   keepWatchlists(doc, lists);
 }
 
-type List = Pick<WatchlistPanelState, 'markets' | 'collapsed' | 'flags'>;
+type List = Pick<WatchlistPanelState, 'markets' | 'collapsed' | 'flags' | 'cols'>;
 
 /** The watchlist panels, in the order the layout shows them. */
 function placedWatchlists(doc: WorkspaceDoc): WatchlistPanelState[] {
@@ -173,8 +171,8 @@ function placedWatchlists(doc: WorkspaceDoc): WatchlistPanelState[] {
   });
 }
 
-/** The watchlists' markets, sections, folds and flags, copied. */
-export const watchlists = (doc: WorkspaceDoc): List[] => placedWatchlists(doc).map((p) => ({ markets: [...p.markets], collapsed: [...p.collapsed], flags: { ...p.flags } }));
+/** The watchlists' markets, sections, folds, flags and columns, copied. */
+export const watchlists = (doc: WorkspaceDoc): List[] => placedWatchlists(doc).map((p) => ({ markets: [...p.markets], collapsed: [...p.collapsed], flags: { ...p.flags }, cols: p.cols && [...p.cols] }));
 
 /**
  * A reader's lists are theirs, not the layout's: whatever layout comes in —
@@ -184,6 +182,6 @@ export const watchlists = (doc: WorkspaceDoc): List[] => placedWatchlists(doc).m
 export function keepWatchlists(doc: WorkspaceDoc, lists: readonly List[]): void {
   placedWatchlists(doc).forEach((p, i) => {
     const list = lists[i];
-    if (list) Object.assign(p, { markets: [...list.markets], collapsed: [...list.collapsed], flags: { ...list.flags } });
+    if (list) Object.assign(p, { markets: [...list.markets], collapsed: [...list.collapsed], flags: { ...list.flags }, cols: list.cols && [...list.cols] });
   });
 }

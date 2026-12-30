@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * The trades the server keeps a day of for a few busy markets
  * (bins/server/src/tape.rs), an hour a file: `TDT1`, the price and size

@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /** A market is `venue:SYMBOL` — the same spelling the server, the data
  *  directory and the drawings table use. BTCUSDT exists on many venues at many
  *  prices, so the venue is part of the identity. The symbol is this app's

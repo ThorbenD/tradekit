@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * The trading journal, over the workspace: every long or short position drawn
  * on a chart lands here as a trade, and price decides how it went (see
@@ -22,7 +25,7 @@ import { VenueTag } from '../lib/exchanges';
 import { Icon } from '../lib/icons';
 import { isMarket, symbolOf, venueLabel } from '../lib/markets';
 import { activate, tabsOf, type ChartPanelState } from '../workspace/model';
-import { doc, focusPanel, marketOf, setPanelMarket, setPanelTimeframe, targetChart, update } from '../workspace/store';
+import { doc, focusPanel, marketOf, setPanelMarket, setPanelTimeframe, targetChart, update, onShow } from '../workspace/store';
 import { smoothPath } from './curve';
 import { frameFor, marketOf as marketOfTrades, summaryOf, tradePicture } from './picture';
 import { cents, coinsFor, figures, figuresOf, fits, lossPerCoin, marginFor, type DrawnLeg } from './legs';
@@ -93,7 +96,7 @@ export function Journal() {
     const used = targetChart();
     if (used && !used.tpo) return used;
     const charts = Object.values(doc.panels).filter((p): p is ChartPanelState => p.type === 'chart' && !p.tpo);
-    return charts.find((p) => tabsOf(doc.root, p.id)?.active === p.id) ?? charts[0] ?? used;
+    return charts.find(onShow) ?? charts[0] ?? used;
   };
   const showOnChart = (list: Trade[]) => {
     const chart = candleChart();
@@ -1214,9 +1217,9 @@ function Editor(props: {
   const qtyOf = (q: number) => `${Number(q.toPrecision(4))} ${coin()}`;
   const timeline = () => {
     const x = t();
-    const parts = x.synced ? [] : [`Drawn ${stamp(x.startAt)}`];
-    if (x.openedAt !== null) parts.push(`opened ${stamp(x.openedAt)}`);
-    if (x.closedAt !== null && !isLive(x)) parts.push(`closed ${stamp(x.closedAt)}${x.openedAt !== null ? ` · held ${held(x.closedAt - x.openedAt)}` : ''}`);
+    const parts = x.synced ? [] : [tlf('Drawn {0}', stamp(x.startAt))];
+    if (x.openedAt !== null) parts.push(tlf('opened {0}', stamp(x.openedAt)));
+    if (x.closedAt !== null && !isLive(x)) parts.push(tlf('closed {0}', stamp(x.closedAt)) + (x.openedAt !== null ? ` · ${tlf('held {0}', held(x.closedAt - x.openedAt))}` : ''));
     const line = parts.join(' · ');
     return x.synced ? line.charAt(0).toUpperCase() + line.slice(1) : line;
   };
@@ -1225,7 +1228,7 @@ function Editor(props: {
     const x = t();
     const m = (x.qty * x.entry) / (x.leverage > 0 ? x.leverage : 1);
     const made = pnl(x);
-    return made === null || !(m > 0) ? '' : `${made >= 0 ? '+' : ''}${((made / m) * 100).toFixed(2)}% on margin`;
+    return made === null || !(m > 0) ? '' : tlf('{0}% on margin', `${made >= 0 ? '+' : ''}${((made / m) * 100).toFixed(2)}`);
   };
   const modes = (): [Mode, string][] => [
     ['auto', t().tracked ? 'Price decides' : 'Still open'],
@@ -1299,7 +1302,7 @@ function Editor(props: {
               <For each={modes()}>
                 {([id, label]) => (
                   <button classList={{ on: mode() === id, [id]: true }} onClick={() => setMode(id)}>
-                    {label}
+                    {tl(label)}
                   </button>
                 )}
               </For>
@@ -1315,7 +1318,7 @@ function Editor(props: {
                 </label>
               </div>
             </Show>
-            <p class="jd-hint dim">{modeHint()}</p>
+            <p class="jd-hint dim">{tl(modeHint())}</p>
           </section>
           </Show>
 
@@ -1367,7 +1370,7 @@ function Editor(props: {
           </Show>
         </div>
         <footer class="jd-foot">
-          <Show when={(dirty() && problem()) || error()}>{(e) => <p class="bear jd-error">{e()}</p>}</Show>
+          <Show when={(dirty() && problem()) || error()}>{(e) => <p class="bear jd-error">{tl(e())}</p>}</Show>
           <div class="jd-actions">
             <button class="jd-save" disabled={busy() || !dirty() || problem() !== null} onClick={save}>
               {busy() ? tl('Saving…') : tl('Save')}
@@ -1531,7 +1534,7 @@ function AddTrade(props: { onClose: () => void; onAdd: (t: Trade) => void }) {
             <textarea class="jr-in" rows={3} value={notes()} onInput={(e) => setNotes(e.currentTarget.value)} />
           </label>
           <p class="dim jr-note">{closed() ? tl('Kept as you set it.') : tl('Price decides it from when it was entered, where this market’s prices are read.')}</p>
-          <Show when={error()}>{(e) => <p class="bear">{e()}</p>}</Show>
+          <Show when={error()}>{(e) => <p class="bear">{tl(e())}</p>}</Show>
           <div class="jr-actions">
             <button class="tb on" type="submit" disabled={busy()}>
               {tl('Add to the journal')}
@@ -1599,8 +1602,8 @@ function ReviewTab(props: { trades: Trade[] }) {
       </nav>
       <div class="jr-review-body">
         <div class="jr-cards">
-          <Card label={`${current().start} – ${current().end}`} value={money(s().totalPnl)} tone={tone(s().totalPnl)} sub={`${s().closed} closed · ${s().total} in all`} />
-          <Card label="Win rate" value={`${s().winRate.toFixed(0)}%`} sub={`${s().wins} won · ${s().losses} lost`} />
+          <Card label={`${current().start} – ${current().end}`} value={money(s().totalPnl)} tone={tone(s().totalPnl)} sub={tlf('{0} closed · {1} in all', s().closed, s().total)} />
+          <Card label="Win rate" value={`${s().winRate.toFixed(0)}%`} sub={tlf('{0} won · {1} lost', s().wins, s().losses)} />
           <Card label="Total R" value={rText(s().totalR)} tone={tone(s().totalR)} />
         </div>
         <For each={QUESTIONS}>
@@ -1623,7 +1626,7 @@ function ReviewTab(props: { trades: Trade[] }) {
             </label>
           )}
         </For>
-        <Show when={error()}>{(e) => <p class="bear">{e()}</p>}</Show>
+        <Show when={error()}>{(e) => <p class="bear">{tl(e())}</p>}</Show>
         <div class="jr-actions">
           <button class="tb on" disabled={state() === 'saving'} onClick={() => void save()}>
             {state() === 'saving' ? tl('Saving…') : tl('Save the review')}

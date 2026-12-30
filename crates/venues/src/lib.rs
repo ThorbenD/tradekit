@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 //! tradoor-venues — what each exchange's public API looks like.
 //!
 //! URLs and parsers only. The server binaries do the fetching, and keeping the

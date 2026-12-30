@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /** Read off a formula run's text, apart from the module so a test can read it too. */
 
 /** The markets a run asked for and was not given (`want`), and the ones given that it read (`read`). */

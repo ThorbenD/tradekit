@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * Signing in to a server in local mode (bins/server local): it keeps one
  * account, its owner's, and gives a browser a session of it — at once on the
@@ -60,7 +63,7 @@ function Screen(props: { first: Answer }) {
               {busy() ? tl('Signing in…') : tl('Sign in')}
             </button>
           </Show>
-          <Show when={error()}>{(e) => <div class="warn">▲ {e()}</div>}</Show>
+          <Show when={error()}>{(e) => <div class="warn">▲ {tl(e())}</div>}</Show>
         </div>
       </form>
     </div>

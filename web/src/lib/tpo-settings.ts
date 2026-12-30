@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * TPO settings as a chart keeps them: only what differs from the defaults —
  * colours left to the theme — which are listed here and are the
@@ -37,6 +40,7 @@ export const TPO_DEFAULTS: Readonly<Record<string, string>> = {
   pocColor: THEMED,
   pocRayColor: THEMED,
   nakedPoc: flag(false),
+  pocScale: flag(true),
   // Value area
   vaPct: '70',
   vaColor: THEMED,

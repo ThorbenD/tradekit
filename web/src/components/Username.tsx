@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * Choosing or changing the account's username: a field and a button. Settings
  * shows it, and the Frost Script editor when a script is first shared. A name
@@ -57,7 +60,7 @@ export function UsernameClaim(props: { button?: string; current?: string | null 
           <span>{props.current ? tl('Change') : tl('Choose')}</span>
         </button>
       </div>
-      <Show when={problem() ?? error()}>{(m) => <span class="warn">▲ {m()}</span>}</Show>
+      <Show when={problem() ?? error()}>{(m) => <span class="warn">▲ {tl(m())}</span>}</Show>
       <Show when={done()}>{(n) => <span class="uname-done">{tl('You go by')} @{n()} {tl('from now on.')}</span>}</Show>
     </div>
   );

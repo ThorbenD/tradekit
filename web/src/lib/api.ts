@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /** The tradoor server: the market catalogue, drawings and workspaces. Candles
  *  do not come through here — they are files under /data and exchange REST. */
 import type { DrawingPoint } from '../engine/protocol';
@@ -624,6 +627,8 @@ export interface AccountStatus {
   local?: { password: boolean } | null;
   /** Whether the order system is open to this account: for now the admin's alone. */
   trader?: boolean;
+  /** Those still being tried out, too: the admin's on tradoor's own site. */
+  trying?: boolean;
   /** The account and how many browsers are signed in to it. */
   account: {
     name: string | null;
@@ -671,8 +676,8 @@ export interface Announcement {
   body: string;
   link: string | null;
   tone: 'info' | 'warn';
-  /** A strip atop the app, or a banner in the middle; absent from a server before banners. */
-  place?: 'bar' | 'centre';
+  /** A strip atop the app, a banner in the middle, or a popup at the bottom centre; absent from a server before banners. */
+  place?: 'bar' | 'centre' | 'popup';
   /** A banner's picture: an https address or one of the site's files. */
   image?: string | null;
 }
@@ -844,7 +849,8 @@ export const api = {
   flow: (coin: string) => json<FlowState>(`/api/flow?coin=${encodeURIComponent(coin)}`),
   flowFollow: (coin: string, span: FlowSpan = 'day') => json<FlowCoin & { markets: string[] }>(`/api/flow/coins/${encodeURIComponent(coin)}?for=${span}`, { method: 'PUT' }),
   flowUnfollow: (coin: string) => json<{ coin: string }>(`/api/flow/coins/${encodeURIComponent(coin)}`, { method: 'DELETE' }),
-  flowMinutes: (market: string) => json<{ market: string; thresholdUsd: number; minutes: FlowMinute[] }>(`/api/flow/minutes?market=${encodeURIComponent(market)}`),
+  /** `query`: the market, and the least flow the chart itself asks for (lib/flow `flowQuery`). */
+  flowMinutes: (query: string) => json<{ market: string; thresholdUsd: number | null; minutes: FlowMinute[] }>(`/api/flow/minutes?${query}`),
   flowWatch: (market: string, watch: { thresholdUsd: number; notify: boolean }) => json<FlowWatch>(`/api/flow/${encodeURIComponent(market)}`, { method: 'PUT', body: watch }),
   /** With `have`, the version the page holds: while it is still the server's, no doc comes back. */
   workspace: (id: string, have?: number) => json<{ id: string; name?: string; doc?: unknown; version: number }>(`/api/workspaces/${id}${have ? `?have=${have}` : ''}`),
@@ -867,7 +873,8 @@ export const api = {
   },
 
   /** Hours of history added up into bars of `bar` ms by the server, on one grid
-   *  of rows — `ticks` of them a row, or 0 to fit — with each bar's delta extremes. */
+   *  of rows — `ticks` of them a row, or 0 to fit — with each bar's delta extremes.
+   *  `held` is the last answer's `mark`: only the bars `after` it come where all before them stand. */
   async footprintHistory(
     market: string,
     from: number,
@@ -875,9 +882,10 @@ export const api = {
     bar: number,
     unit: 'coins' | 'usd',
     ticks: number,
-  ): Promise<{ grid: number; fitted: boolean; bars: { time: number; levels: [number, number, number][]; maxDelta: number; minDelta: number }[] }> {
-    const { status, body } = await request<{ grid: number; fitted: boolean; bars: { time: number; levels: [number, number, number][]; maxDelta: number; minDelta: number }[] }>(
-      `/api/footprint/history?market=${encodeURIComponent(market)}&from=${Math.round(from)}&to=${Math.round(to)}&bar=${Math.round(bar)}&unit=${unit}&ticks=${Math.max(0, Math.round(ticks))}`,
+    held?: string | null,
+  ): Promise<{ grid: number; fitted: boolean; mark?: string | null; after?: number; bars: { time: number; levels: [number, number, number][]; maxDelta: number; minDelta: number }[] }> {
+    const { status, body } = await request<{ grid: number; fitted: boolean; mark?: string | null; after?: number; bars: { time: number; levels: [number, number, number][]; maxDelta: number; minDelta: number }[] }>(
+      `/api/footprint/history?market=${encodeURIComponent(market)}&from=${Math.round(from)}&to=${Math.round(to)}&bar=${Math.round(bar)}&unit=${unit}&ticks=${Math.max(0, Math.round(ticks))}${held ? `&held=${held}` : ''}`,
     );
     if (status >= 400 || !body) throw new ApiError(status, `no footprint history for ${market}`);
     return body;

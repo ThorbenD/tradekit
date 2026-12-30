@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * Price alerts as a list: every alert with its state — Active,
  * or Stopped once it has triggered — and a log of what fired. An alert is made
@@ -35,7 +38,7 @@ import {
 import { api, errorText, type Alert, type AlertCondition, type AlertKind, type AlertScript } from '../lib/api';
 import { useDismiss } from '../lib/dismiss';
 import { ExchangeLogo, exchangeOfVenue } from '../lib/exchanges';
-import { formatPrice } from '../lib/format';
+import { formatPrice, inFull } from '../lib/format';
 import { Icon } from '../lib/icons';
 import { parseMarket, symbolOf } from '../lib/markets';
 import { formatAlertTime } from '../lib/timezone';
@@ -163,7 +166,7 @@ export function AlertsPanel(props: { panel: AlertsPanelState }) {
     const chart = targetChart();
     const chartId = chart && marketOf(chart) === a.market ? chart.id : null;
     if (onClose(a.condition)) setForm({ id: a.id, kind: a.condition === 'script' ? 'script' : 'rule', market: a.market, condition: 'crossing', price: '', message: a.message ?? '', chartId, timeframe: a.timeframe ?? '1h', rule: a.rule ?? null, repeat: !!a.repeat, markets: a.markets ?? null, script: a.script ?? null });
-    else setForm({ id: a.id, kind: 'price', market: a.market, condition: a.condition as AlertCondition, price: String(a.price), message: a.message ?? '', chartId, timeframe: chart ? timeframeOf(chart) : '1h', rule: null, repeat: !!a.repeat, markets: null, script: null });
+    else setForm({ id: a.id, kind: 'price', market: a.market, condition: a.condition as AlertCondition, price: inFull(a.price), message: a.message ?? '', chartId, timeframe: chart ? timeframeOf(chart) : '1h', rule: null, repeat: !!a.repeat, markets: null, script: null });
   };
   /** What the rule form last wrote, null while it writes nothing. */
   const [ruleValue, setRuleValue] = createSignal<RuleFormValue | null>(null);
@@ -241,14 +244,14 @@ export function AlertsPanel(props: { panel: AlertsPanelState }) {
     f().catch(failed(what));
   };
   const triggered = (n: number) => tlf(n === 1 ? '{0} triggered alert' : '{0} triggered alerts', n);
-  const entries = (n: number) => `${n} log ${n === 1 ? 'entry' : 'entries'}`;
+  const entries = (n: number) => tlf(n === 1 ? '{0} log entry' : '{0} log entries', n);
   const restartTriggered = run(restartAllAlerts, 'Alerts not restarted');
   const deleteTriggered = () => {
     if (confirm(tlf('Delete {0}?', triggered(stopped())))) run(() => clearAlerts('stopped'), 'Alerts not deleted')();
     else setMenu(false);
   };
   const clearLog = () => {
-    if (confirm(`Clear ${entries(alertState.log.length)}?`)) run(clearAlertLog, 'Log not cleared')();
+    if (confirm(tlf('Clear {0}?', entries(alertState.log.length)))) run(clearAlertLog, 'Log not cleared')();
     else setMenu(false);
   };
 
@@ -299,7 +302,7 @@ export function AlertsPanel(props: { panel: AlertsPanelState }) {
         <Show when={tab() === 'alerts'}>
           <button
             class="iconbtn"
-            data-tip={tlf('Sort: {0}', SORTS.find((s) => s.value === props.panel.sort)?.label)}
+            data-tip={tlf('Sort: {0}', tl(SORTS.find((s) => s.value === props.panel.sort)?.label))}
             onClick={() => patchPanel(id, { sort: SORTS[(SORTS.findIndex((s) => s.value === props.panel.sort) + 1) % SORTS.length]!.value })}
           >
             <Icon name="sort" size={13} />

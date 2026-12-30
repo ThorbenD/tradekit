@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 //! Signatures checked against hyperliquid-python-sdk's own tests (tests/signing_test.py),
 //! whose key and expected `r`, `s`, `v` are copied here.
 

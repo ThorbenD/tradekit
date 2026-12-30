@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * What a first visit opens, kept apart from the Layouts menu's presets so the
  * page starts without them: two desktops, "Trading" laid out as Trading
@@ -33,6 +36,10 @@ export function firstWorkspace(): WorkspaceDoc {
   const doc = defaultWorkspace();
   const main = doc.desktops[0]!;
   Object.assign(doc, tradingAdvanced());
+  // A visitor's footprints, on either desktop: a bar a side of the candle, its naked levels carried on.
+  for (const p of [doc.panels, main.panels].flatMap((panels) => Object.values(panels ?? {}))) {
+    if (p.type === 'chart') Object.assign(p, { footprintMode: 'sides', footprintMore: { centre: true, nakedPoc: true, nakedStacks: true } });
+  }
   doc.links.green = { market: DEFAULT_MARKET, timeframe: '5m' };
   doc.sync.symbol = true;
   doc.desktops = [{ id: uid('desk'), name: 'Trading', savedAt: 0, root: doc.root, panels: doc.panels, theme: doc.theme }, { ...main, name: 'Main', theme: {} }];

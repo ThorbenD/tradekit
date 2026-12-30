@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * The owner's announcement as a banner in the middle of the screen: a new
  * feature shown off, with its picture. Its button opens its link — here, where

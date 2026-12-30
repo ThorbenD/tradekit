@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 import { render } from 'solid-js/web';
 import { App } from './app/App';
 import { warmEngine } from './engine/client';
@@ -7,7 +10,7 @@ import { installTooltips } from './lib/tooltip';
 import { startLang } from './lib/i18n';
 import { collectDiscord, keepSessionInCookie, LOCAL_SIGN_IN } from './lib/owner';
 
-// On the old address public/moved.js, read before this, is already sending the visitor on: nothing to start.
+// On the old address public/moved.js, loading beside this, sends the visitor on: nothing to start.
 const leaving = ['tradoor.rsalianto.com', 'www.tradoorterminal.com'].includes(location.hostname);
 if (!leaving) start();
 

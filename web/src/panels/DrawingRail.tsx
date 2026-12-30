@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * The drawing tools down a chart's left edge: one button for each group of
  * tools, showing the one last used, with the whole group a click on its corner
@@ -9,7 +12,8 @@
 import { createSignal, For, Show } from 'solid-js';
 import { pointerDrag } from '../lib/drag';
 import { useDismiss } from '../lib/dismiss';
-import { armedTool, chartView, cycleMagnet, layersOpen, magnet, setArmedTool, setChartView, setLayersOpen, TOOL_KEYS, type ChartController, type ChartView, type MagnetMode } from '../app/ui';
+import { keyLabel, withKey } from '../lib/keys';
+import { armedTool, chartView, cycleMagnet, layersOpen, magnet, setArmedTool, setChartView, setLayersOpen, type ChartController, type ChartView, type MagnetMode } from '../app/ui';
 import { Icon, type IconName } from '../lib/icons';
 import { tl, tlf } from '../lib/i18n';
 import { readJson, readPref, writePref } from '../lib/prefs';
@@ -89,12 +93,12 @@ export const TOOLS: { kind: string; icon: IconName; title: string }[] = [
   { kind: 'flag', icon: 'flag', title: 'Flag — one click' },
 ];
 
-/** The tool's name with its Alt shortcut: `Trendline (Alt+T) — click the two ends…`. */
+/** The tool's name with its shortcut: `Trendline (Alt+T) — click the two ends…`. */
 const toolTip = (t: { kind: string; title: string }): string => {
-  const key = Object.entries(TOOL_KEYS).find(([, kind]) => kind === t.kind)?.[0];
-  if (!key) return t.title;
-  const [name, ...rest] = t.title.split(' — ');
-  return [`${name} (Alt+${key.slice(3)})`, ...rest].join(' — ');
+  const key = toolKey(t.kind);
+  const said = tl(t.title);
+  // Where the name ends: a dash, or the colon some languages write instead.
+  return key ? said.replace(/ — |——|\s?: /, (end) => ` (${key})${end}`) : said;
 };
 
 /** The tools in groups, for the rail's buttons and a phone's sheet (DrawingSheet). */
@@ -128,11 +132,8 @@ const showIn = (group: string, kind: string) => {
   writePref('railShown', JSON.stringify(next));
 };
 
-/** The tool's Alt shortcut, `Alt+T`, if it has one. */
-export const toolKey = (kind: string): string | undefined => {
-  const key = Object.entries(TOOL_KEYS).find(([, k]) => k === kind)?.[0];
-  return key ? `Alt+${key.slice(3)}` : undefined;
-};
+/** The tool's shortcut, `Alt+T`, if it has one. */
+export const toolKey = (kind: string): string | undefined => keyLabel(kind) || undefined;
 
 /** The tool's own name, the words before its description. */
 export const toolName = (kind: string): string => TOOLS.find((t) => t.kind === kind)?.title.split(' — ')[0] ?? kind;
@@ -157,15 +158,64 @@ export const MAGNET_TIP: Record<MagnetMode, string> = {
   strong: 'Strong magnet (Alt+G) — anchors always take the nearest open, high, low or close. Click to turn it off',
 };
 
+/** The rail is put away from its right-click menu; the strip left in its place brings it back. */
+export const [railHidden, setRailHidden] = createSignal(readPref('railHidden') === '1');
+export const hideRail = (hide: boolean) => {
+  setRailHidden(hide);
+  writePref('railHidden', hide ? '1' : '0');
+  setFlyout(null);
+};
+/** Down the right instead of the left, from the same menu: its lists then open to its left. */
+const [railRight, setRailRight] = createSignal(readPref('railRight') === '1');
+const moveRail = () => {
+  setRailRight(!railRight());
+  writePref('railRight', railRight() ? '1' : '0');
+  setFlyout(null);
+};
+const beside = (r: DOMRect): number => (railRight() ? r.left - 4 : r.right + 4);
+const spot = (at: { x: number; y: number }) => ({ [railRight() ? 'right' : 'left']: `${railRight() ? innerWidth - at.x : at.x}px`, top: `${at.y}px` });
+
 /** `target`: the chart the undo, delete and clear act on — its own, or the one in use. */
 export function DrawingRail(props: { target: () => ChartController | undefined }) {
+  return (
+    <Show when={railHidden()} fallback={<Rail target={props.target} />}>
+      <button class="rail-show" classList={{ right: railRight() }} aria-label={tl('Show drawing tools')} data-tip={withKey(tl('Show drawing tools (Alt+D)'), 'rail')} onClick={() => hideRail(false)}>
+        <Icon name="chevron" size={10} />
+      </button>
+    </Show>
+  );
+}
+
+function Rail(props: { target: () => ChartController | undefined }) {
   useDismiss(flyout, () => setFlyout(null));
   /** This rail, so a chart's own rail and another's open their lists apart. */
   const rail = {};
   const offline = () => props.target()?.offline() ?? null;
   const count = () => props.target()?.drawingCount() ?? 0;
   return (
-    <div class="rail">
+    <div
+      class="rail"
+      classList={{ right: railRight() }}
+      onContextMenu={(e) => {
+        // Lock and Hide open their own lists.
+        if (e.defaultPrevented || (e.target as Element).closest('.menu')) return;
+        e.preventDefault();
+        setFlyout({ rail, group: 'rail', x: e.clientX, y: Math.min(e.clientY, innerHeight - 80) });
+      }}
+    >
+      <Show when={flyout()?.group === 'rail' && flyout()?.rail === rail && flyout()}>
+        {(at) => (
+          <div class="menu rflyout" style={spot(at())} onPointerDown={(e) => e.stopPropagation()}>
+            <button onClick={moveRail}>
+              <span class="grow">{tl(railRight() ? 'Move to the left' : 'Move to the right')}</span>
+            </button>
+            <button onClick={() => hideRail(true)}>
+              <span class="grow">{tl('Hide drawing tools')}</span>
+              <Show when={keyLabel('rail')}>{(key) => <kbd>{key()}</kbd>}</Show>
+            </button>
+          </div>
+        )}
+      </Show>
       <button classList={{ on: armedTool() === '' }} data-tip={toolTip(TOOLS[0]!)} onClick={() => setArmedTool('')}>
         <Icon name="pointer" />
       </button>
@@ -189,7 +239,7 @@ export function DrawingRail(props: { target: () => ChartController | undefined }
         <Icon name="star" fill={favsOnChart()} />
       </button>
       <hr />
-      <button class="magnet" classList={{ on: magnet() !== 'off', strong: magnet() === 'strong' }} data-tip={MAGNET_TIP[magnet()]} onClick={cycleMagnet}>
+      <button class="magnet" classList={{ on: magnet() !== 'off', strong: magnet() === 'strong' }} data-tip={withKey(tl(MAGNET_TIP[magnet()]), 'magnet')} onClick={cycleMagnet}>
         <Icon name="magnet" />
       </button>
       <ViewButton rail={rail} menu={LOCK_MENU} />
@@ -202,14 +252,7 @@ export function DrawingRail(props: { target: () => ChartController | undefined }
         <Icon name="redo" />
       </button>
       <hr />
-      <button
-        class="del"
-        disabled={props.target()?.selected() == null}
-        data-tip={props.target()?.selected() == null ? 'Select a drawing on the chart first' : 'Delete the selected drawing (Delete)'}
-        onClick={() => props.target()?.deleteSelected()}
-      >
-        <Icon name="trash" />
-      </button>
+      <DeleteButton rail={rail} target={props.target} />
       {/* Nothing left to clear, and a set cleared within the day: the same place puts it back. */}
       <Show
         when={count() === 0 && (props.target()?.clearedCount() ?? 0) > 0}
@@ -278,7 +321,7 @@ function ViewButton(props: { rail: object; menu: ViewMenu }) {
   const show = () => {
     if (open()) return setFlyout(null);
     const r = box.getBoundingClientRect();
-    setFlyout({ rail: props.rail, group: props.menu.name, x: r.right + 4, y: Math.max(8, Math.min(r.top, innerHeight - props.menu.rows.length * 31 - 24)) });
+    setFlyout({ rail: props.rail, group: props.menu.name, x: beside(r), y: Math.max(8, Math.min(r.top, innerHeight - props.menu.rows.length * 31 - 24)) });
   };
   let box!: HTMLDivElement;
   return (
@@ -305,7 +348,7 @@ function ViewButton(props: { rail: object; menu: ViewMenu }) {
       />
       <Show when={open()}>
         {(at) => (
-          <div class="menu rflyout" style={{ left: `${at().x}px`, top: `${at().y}px` }} onPointerDown={(e) => e.stopPropagation()} onContextMenu={(e) => e.preventDefault()}>
+          <div class="menu rflyout" style={spot(at())} onPointerDown={(e) => e.stopPropagation()} onContextMenu={(e) => e.preventDefault()}>
             <For each={props.menu.rows}>
               {(row) => (
                 <button classList={{ cur: all(row.keys) }} onClick={() => turn(row.keys)}>
@@ -313,6 +356,57 @@ function ViewButton(props: { rail: object; menu: ViewMenu }) {
                 </button>
               )}
             </For>
+          </div>
+        )}
+      </Show>
+    </div>
+  );
+}
+
+/** Deletes the drawing selected; on its corner, or a right click, every drawing, every indicator or both. */
+function DeleteButton(props: { rail: object; target: () => ChartController | undefined }) {
+  const open = () => (flyout()?.group === 'delete' && flyout()?.rail === props.rail ? flyout() : null);
+  const none = () => props.target()?.selected() == null;
+  const drawn = () => props.target()?.drawingCount() ?? 0;
+  const studied = () => props.target()?.indicatorCount() ?? 0;
+  const run = (drawings: boolean, indicators: boolean) => {
+    setFlyout(null);
+    if (drawings) props.target()?.clearDrawings();
+    if (indicators) props.target()?.clearIndicators(drawings);
+  };
+  const show = () => {
+    if (open()) return setFlyout(null);
+    const r = box.getBoundingClientRect();
+    setFlyout({ rail: props.rail, group: 'delete', x: beside(r), y: Math.max(8, Math.min(r.top, innerHeight - 3 * 31 - 24)) });
+  };
+  let box!: HTMLDivElement;
+  return (
+    <div
+      class="rgroup"
+      ref={box}
+      onContextMenu={(e) => {
+        e.preventDefault();
+        if (!(e.target as Element).closest('.menu')) show();
+      }}
+    >
+      <button class="del" disabled={none()} data-tip={none() ? 'Select a drawing on the chart first' : 'Delete the selected drawing (Delete)'} onClick={() => props.target()?.deleteSelected()}>
+        <Icon name="trash" />
+      </button>
+      <button class="rmore" classList={{ open: open() !== null }} aria-label={tl('Delete options')} aria-expanded={open() !== null} onPointerDown={(e) => e.stopPropagation()} onClick={show} />
+      <Show when={open()}>
+        {(at) => (
+          <div class="menu rflyout" style={spot(at())} onPointerDown={(e) => e.stopPropagation()}>
+            <button disabled={drawn() === 0} onClick={() => run(true, false)}>
+              <span class="grow">{tl('Remove all drawings')}</span>
+              <kbd>{drawn()}</kbd>
+            </button>
+            <button disabled={studied() === 0} onClick={() => run(false, true)}>
+              <span class="grow">{tl('Remove all indicators')}</span>
+              <kbd>{studied()}</kbd>
+            </button>
+            <button disabled={drawn() === 0 || studied() === 0} onClick={() => run(true, true)}>
+              <span class="grow">{tl('Remove drawings and indicators')}</span>
+            </button>
           </div>
         )}
       </Show>
@@ -340,7 +434,7 @@ function RailGroup(props: { rail: object; group: { name: string; kinds: string[]
       <button
         classList={{ on: props.group.kinds.includes(armedTool()) }}
         disabled={props.offline() !== null}
-        data-tip={props.offline() ? tlf('{0} — unavailable: drawings are saved on the tradoor server ({1})', toolName(kind()), props.offline()) : toolTip(tool())}
+        data-tip={props.offline() ? tlf('{0} — unavailable: drawings are saved on the tradoor server ({1})', tl(toolName(kind())), props.offline()) : toolTip(tool())}
         onClick={() => setArmedTool(armedTool() === kind() ? '' : kind())}
       >
         <Icon name={tool().icon} />
@@ -356,13 +450,13 @@ function RailGroup(props: { rail: object; group: { name: string; kinds: string[]
             const r = box.getBoundingClientRect();
             // Beside its button, lifted where a long list would run off the bottom.
             const rows = props.group.kinds.length + Object.keys(props.group.heads ?? {}).length;
-            setOpen(open() ? null : { x: r.right + 4, y: Math.max(8, Math.min(r.top, innerHeight - (rows * 31 + 74) - 8)) });
+            setOpen(open() ? null : { x: beside(r), y: Math.max(8, Math.min(r.top, innerHeight - (rows * 31 + 74) - 8)) });
           }}
         />
       </Show>
       <Show when={open()}>
         {(at) => (
-          <div class="menu rflyout" style={{ left: `${at().x}px`, top: `${at().y}px` }} onPointerDown={(e) => e.stopPropagation()}>
+          <div class="menu rflyout" style={spot(at())} onPointerDown={(e) => e.stopPropagation()}>
             <Show when={!props.group.heads}>
               <div class="cap">{tl(props.group.name)}</div>
             </Show>

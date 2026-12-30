@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * The order system on the charts. On a chart of an account's own exchange and
  * coin (an order on Lighter's BTC shows on Lighter's BTC chart, not another
@@ -27,18 +30,16 @@ import { isTestnetMarket } from '../lib/markets';
 import { CHART_THEME } from '../lib/theme';
 import { doc } from '../workspace/store';
 import { chartPrefs, liqOf, placeOf, trade, type FillMarks } from './client';
+import { coinsOf, standIns } from './names';
 import { isGuard } from './protect';
-import { positionFills } from './position-fills';
+import { markedFills, positionFills } from './position-fills';
 import { coins, pct, price, usd } from './format';
-import { isExit, VENUE_INFO, VENUE_LIST, type AccountRef, type AlgoState, type Fill } from './protocol';
+import { heldDecimals, isExit, SPOT_QUOTE, spotPair, VENUE_INFO, VENUE_LIST, type AccountRef, type AlgoState, type Fill } from './protocol';
 
 type Shape = ShownTrades['parts'][number];
 
 /** How far a line still open runs past now. */
 const AHEAD = 30 * 60_000;
-/** Fills marked: the last ones, of the last day. */
-const FILLS = 40;
-const DAY = 86_400_000;
 /** The size of the lines' words on a phone (the chart's are its font less one; a tag's a size up from that). */
 const PHONE_TEXT = 7.5;
 
@@ -47,12 +48,13 @@ const PHONE_TEXT = 7.5;
  * stop, a scale's orders, a basket's legs, drawn dashed as previews on the
  * coin's chart. A line dragged moves the field it came from (`move`).
  */
-/** `box`: its words in a box of its colour, as a position's are (a ladder's average). `tag: false`: no price on the axis. */
-export type DraftLine = { price: number; label: string; tone: 'entry' | 'tp' | 'sl' | 'buy' | 'sell'; field?: string; box?: boolean; tag?: boolean };
-export type Draft = { account: AccountRef; coin: string; lines: DraftLine[]; move?: (field: string, price: number) => void };
+/** `box`: its words in a box of its colour, as a position's are (a ladder's average). `tag: false`: no price on the axis.
+ *  `drop`: a finger's ✕ on the chart, so named, takes away this line's side (`dropDraft`). */
+export type DraftLine = { price: number; label: string; tone: 'entry' | 'tp' | 'sl' | 'buy' | 'sell'; field?: string; box?: boolean; tag?: boolean; drop?: string };
+export type Draft = { account: AccountRef; coin: string; lines: DraftLine[]; move?: (field: string, price: number) => void; drop?: (side: string) => void };
 const [drafts, setDrafts] = createSignal<Record<string, Draft>>({});
 
-const sameLines = (x: DraftLine[], y: DraftLine[]) => x.length === y.length && x.every((l, i) => { const m = y[i]!; return l.price === m.price && l.label === m.label && l.tone === m.tone && l.field === m.field && l.box === m.box && l.tag === m.tag; });
+const sameLines = (x: DraftLine[], y: DraftLine[]) => x.length === y.length && x.every((l, i) => { const m = y[i]!; return l.price === m.price && l.label === m.label && l.tone === m.tone && l.field === m.field && l.box === m.box && l.tag === m.tag && l.drop === m.drop; });
 
 /** A form's preview, by the form's own key; null takes it away. */
 export function setDraft(key: string, d: Draft | null): void {
@@ -60,7 +62,7 @@ export function setDraft(key: string, d: Draft | null): void {
   const all = { ...untrack(drafts) };
   // The same lines again (a price tick that moved nothing drawn) are not taken: each new set redraws every chart's lines at once.
   const had = all[key];
-  if (d && had && had.account.id === d.account.id && had.coin === d.coin && sameLines(had.lines, d.lines)) return void (had.move = d.move);
+  if (d && had && had.account.id === d.account.id && had.coin === d.coin && sameLines(had.lines, d.lines)) return void ((had.move = d.move), (had.drop = d.drop));
   if (d && d.lines.length) all[key] = d;
   else if (key in all) delete all[key];
   else return;
@@ -79,10 +81,13 @@ export function holdMove(oid: string, price: number | null): void {
   redraw?.();
 }
 
-/** A preview line let go somewhere: its form's field takes the price. */
+/** A preview's line moved, at each step of its drag: its form's field takes the price. */
 export function moveDraft(key: string, field: string, price: number): void {
   drafts()[key]?.move?.(field, price);
 }
+
+/** A preview's ✕ on the chart pressed: its form takes that side away. */
+export const dropDraft = (key: string, side: string): void => drafts()[key]?.drop?.(side);
 
 /** The theme's colours the lines are drawn from: a theme picked draws them again. */
 const THEMED = ['fontPx', 'background', 'text', 'bull', 'bear', 'ui.primary', 'ui.bull', 'ui.bear', 'ui.bg'];
@@ -96,15 +101,21 @@ export function startChartLive(): void {
     // The catalog's markets of each exchange the order system trades (all of VENUE_LIST), by coin: where its shapes go.
     const [index, setIndex] = createSignal(new Map<string, string[]>());
     const traded = new Set(VENUE_LIST.map((v) => VENUE_INFO[v].chart));
+    // An exchange's spot charts, under its perpetuals' name: there a pair (`BTC/USDT`) is told from a coin already.
+    const spots = new Map(VENUE_LIST.flatMap((v) => (VENUE_INFO[v].spot ? [[VENUE_INFO[v].spot!, VENUE_INFO[v].chart] as const] : [])));
     void catalog().then((c) => {
       const m = new Map<string, string[]>();
       for (const p of c.products) {
+        const of = p.quote === SPOT_QUOTE ? spots.get(p.venue) : undefined;
+        if (of) m.set(`${of}|${spotPair(p.base)}|mainnet`, [p.market]);
         if (!traded.has(p.venue)) continue;
         // A testnet account's shapes go on its coin's testnet chart and its mainnet one (`chartsOf`),
         // a mainnet account's never on a testnet chart.
         const net = isTestnetMarket(p.market) ? 'testnet' : 'mainnet';
-        for (const coin of new Set([p.base, `k${p.base}`])) m.set(`${p.venue}|${coin}|${net}`, [...(m.get(`${p.venue}|${coin}|${net}`) ?? []), p.market]);
+        for (const coin of coinsOf(p)) m.set(`${p.venue}|${coin}|${net}`, [...(m.get(`${p.venue}|${coin}|${net}`) ?? []), p.market]);
       }
+      // One priced in USDC with no chart of its own exchange's: its shapes go where it is shown.
+      for (const p of standIns(c.products)) for (const v of traded) for (const coin of coinsOf(p)) if (!m.has(`${v}|${coin}|mainnet`)) m.set(`${v}|${coin}|mainnet`, [p.market]);
       setIndex(m);
     });
     // A clock for what moves with time: lines running to now, a TWAP's next slice.
@@ -184,7 +195,7 @@ function lineKey(): string {
   }
   for (const a of trade.algos()) key += `a${a.id},${a.status}|`;
   // A fill picked in Trades is drawn however old.
-  return `${key}t${fillOnChart()?.tid ?? ''}`;
+  return `${key}t${fillOnChart()?.account ?? ''}|${fillOnChart()?.tid ?? ''}`;
 }
 
 /** One of the chart's own colours, as the workspace has it. */
@@ -357,7 +368,7 @@ function drawn(index: Map<string, string[]>): Record<string, Shape[]> {
       if (l.tag === false) shape.style = { ...shape.style, priceLabels: false };
       // `under`: a resting order's line beside a preview's is the one a press takes (the Scale tab's preview
       // follows the pointer, so it was always the nearest, and a placed ladder could not be dragged).
-      return handle(shape, { live: 'draft', draft: key, field: l.field ?? '', under: 1 });
+      return handle(shape, { live: 'draft', draft: key, field: l.field ?? '', under: 1, ...(l.drop ? { drop: l.drop, side: l.tone } : {}) });
     });
     for (const m of markets) (out[m] ??= []).push(...list);
   }
@@ -371,44 +382,63 @@ function drawn(index: Map<string, string[]>): Record<string, Shape[]> {
     const who = accounts.filter((x) => x.venue === a.venue).length > 1 ? ` · ${a.label}` : '';
     const net = a.venue === 'paper' ? ' · training' : a.network === 'testnet' ? ' · testnet' : '';
     const mine = algos.filter((x) => x.spec.account === a.id);
-    // The last day's, and one picked in the Trades tab however old: it is looked for on the chart.
-    const picked = fillOnChart();
-    const pick = new Set([picked?.tid, ...(picked?.tids ?? [])].filter((t): t is string => !!t));
-    // And the fills of a position still held, however old: its opening arrow stays while it is open.
-    const held = new Set(s.positions.filter((p) => p.size !== 0).flatMap((p) => [...positionFills(s.fills, p.coin, p.size)]));
-    const recent = s.fills.filter((f) => now - f.time < DAY || pick.has(String(f.tid)) || held.has(f.tid));
-    const coinSet = new Set([...s.positions.filter((p) => p.size !== 0).map((p) => p.coin), ...s.orders.map((o) => o.coin), ...recent.slice(0, FILLS).map((f) => f.coin), ...recent.filter((f) => pick.has(String(f.tid))).map((f) => f.coin), ...mine.map((x) => x.spec.coin)]);
+    const marks = chartPrefs().noFills ? new Map<string, Fill[]>() : marksOf(a.id, s);
+    const coinSet = new Set([...s.positions.filter((p) => p.size !== 0).map((p) => p.coin), ...s.orders.map((o) => o.coin), ...marks.keys(), ...mine.map((x) => x.spec.coin)]);
     for (const coin of coinSet) {
       const markets = chartsOf(index, venue, coin, a.network, a.venue === 'paper');
       if (!markets.length) continue;
-      const list = shapesOf(a, coin, s, recent, held, mine, { now, bull, bear, warn, accent, who, net, ground });
+      const list = shapesOf(a, coin, s, marks.get(coin) ?? [], mine, { now, bull, bear, warn, accent, who, net, ground });
       for (const m of markets) (out[m] ??= []).push(...list);
     }
   }
   return out;
 }
 
+type State = NonNullable<ReturnType<typeof trade.states>[string]>;
+
+/**
+ * The fills marked on each coin's chart, by coin: its newest with the whole of the trade the oldest is part of, those
+ * of a position still held, and one picked in the Trades tab, each however old. Worked out again only when the
+ * fills, a position's size or the pick change: the lines are drawn four times a second.
+ */
+function marksOf(account: string, s: State): Map<string, Fill[]> {
+  const on = fillOnChart();
+  const picked = on?.account === account ? on : null;
+  const pick = new Set([picked?.tid, ...(picked?.tids ?? [])]);
+  const key = `${s.positions.map((p) => `${p.coin}:${p.size}`).join()}|${[...pick].join()}`;
+  const had = marksHad.get(account);
+  if (had?.fills === s.fills && had.key === key) return had.marks;
+  const byCoin = new Map<string, Fill[]>();
+  for (const f of s.fills) byCoin.get(f.coin)?.push(f) ?? byCoin.set(f.coin, [f]);
+  const marks = new Map<string, Fill[]>();
+  for (const [coin, fills] of byCoin) {
+    const open = s.positions.filter((p) => p.coin === coin && p.size !== 0);
+    const held = new Set(open.flatMap((p) => [...positionFills(fills, coin, p.size)]));
+    const shown = new Set(markedFills(fills, open.reduce((sum, p) => sum + p.size, 0)));
+    marks.set(coin, fills.filter((f) => shown.has(f) || held.has(f.tid) || pick.has(String(f.tid))));
+  }
+  marksHad.set(account, { fills: s.fills, key, marks });
+  return marks;
+}
+const marksHad = new Map<string, { fills: Fill[]; key: string; marks: Map<string, Fill[]> }>();
+
 function shapesOf(
   a: AccountRef,
   coin: string,
-  s: NonNullable<ReturnType<typeof trade.states>[string]>,
-  recent: Fill[],
-  held: Set<number>,
+  s: State,
+  marked: Fill[],
   algos: AlgoState[],
   c: { now: number; bull: string; bear: string; warn: string; accent: string; who: string; net: string; ground: string },
 ): Shape[] {
   const out: Shape[] = [];
-  const dec = trade.markets()[placeOf(a)]?.get(coin)?.szDecimals ?? 4;
-  const { fills, hide, noFills } = chartPrefs();
+  const dec = heldDecimals(a.venue, coin, trade.markets()[placeOf(a)]?.get(coin));
+  const { fills, hide } = chartPrefs();
   const amt = (sz: number) => (hide ? HIDDEN : coins(sz, dec));
   const ahead = c.now + AHEAD;
   // Fills first, so the lines are drawn over them: each one alone, with its side, size and account, for
   // each chart to stack them up their bar or make them one mark a bar (lib/fill-marks, its right-click menu).
   // Off from the chart's right-click menu: none at all.
-  const f0 = fillOnChart();
-  const picked = new Set([f0?.tid, ...(f0?.tids ?? [])]);
-  const mine = recent.filter((x) => x.coin === coin);
-  for (const f of noFills ? [] : [...mine.slice(0, FILLS), ...mine.slice(FILLS).filter((x) => picked.has(String(x.tid)) || held.has(x.tid))]) {
+  for (const f of marked) {
     const mark = arrow(f.time, f.price, f.buy, f.buy ? c.bull : c.bear, fills);
     out.push({ ...mark, style: { ...mark.style, fill: f.buy ? 'b' : 's', size: f.size, account: a.id, tid: String(f.tid), coin, n: 1 } });
   }

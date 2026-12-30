@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * The indicators, in three tabs: tradoor's built-ins (starred ones first, then by
  * what they are for), the Community's public Frost Scripts under their authors'
@@ -260,7 +263,7 @@ function Indicators(props: PickerProps) {
         <span class="spacer" />
         {/* A script the moderator removed says so, on the chart or not. */}
         <Show when={!shown() || e.where === 'removed'}>
-          <span class="where">{e.layer && !removed().includes(e.id) ? tl('hidden') : e.where}</span>
+          <span class="where">{e.layer && !removed().includes(e.id) ? tl('hidden') : tl(e.where)}</span>
         </Show>
         <Show
           when={e.layer}
@@ -454,7 +457,7 @@ function Indicators(props: PickerProps) {
         </Show>
       </div>
       <footer class="ind-about">
-        <span>{tl(current()?.about) ?? blurb()}</span>
+        <span>{tl(current()?.about ?? blurb())}</span>
         <button class="dbtn fx-write" data-tip="An indicator of your own, in a few lines of Frost Script" onClick={() => write()}>
           <Icon name="ice" size={12} /> {tl('New Frost Script')}
         </button>

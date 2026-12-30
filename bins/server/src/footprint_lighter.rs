@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 //! Lighter's trades, for its footprint. Its stream gives each trade on a
 //! `trade/{market}` channel (the server's other Lighter feed carries only the
 //! last price), and its REST pages back through them a hundred at a time from

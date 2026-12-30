@@ -1,3 +1,7 @@
+// SPDX-License-Identifier: AGPL-3.0-only AND Apache-2.0
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+// Ported in part from elliottech/lighter-go and elliottech/poseidon_crypto, Apache-2.0: LICENSE-APACHE beside this file.
+
 //! ECgFp5, the curve Lighter's keys are on (Pornin's y^2 = x(x^2 + 2x + 263z)
 //! over GF(p^5), with its complete (x, z, u, t) formulas), its scalars modulo
 //! the group's order n, and the Schnorr signature Lighter signs with.

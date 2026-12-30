@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * The strategy tester's working: the settings as the backtest reads them, the
  * rule builder's rules written as Frost Script, example strategies, and every
@@ -7,6 +10,7 @@
 import type { BacktestResult, StrategyRun } from '../engine/protocol';
 import { TRADE_SIZE } from '../engine/protocol';
 import type { BacktestSettings, BacktestState, Condition, Operand, RuleSet, Rules } from './backtest-state';
+import { inFull } from './format';
 import { parseMarket, symbolOf } from './markets';
 
 export { defaultBacktest, readBacktest } from './backtest-state';
@@ -148,7 +152,8 @@ export function operandLabel(o: Operand): string {
 }
 
 const whole = (v: number, lo = 1, hi = 5000) => Math.min(hi, Math.max(lo, Math.round(v)));
-const plain = (v: number) => (Number.isFinite(v) ? String(Number(v.toFixed(8))) : '0');
+// Eight decimals drop a sum's float noise; of a coin's price under 0.0001, eight figures.
+const plain = (v: number) => (Number.isFinite(v) ? inFull(Number(Math.abs(v) < 1e-4 ? v.toPrecision(8) : v.toFixed(8))) : '0');
 
 /** Where in the rules a setting of their script came from: a set, a rule, its side, and the field. */
 export interface RulePlace {
@@ -756,7 +761,7 @@ export function runOf(t: BacktestState, market: string, script: { source: string
   const source = t.source === 'rules' ? rulesSource(t.rules) : t.source === 'code' ? t.code : (script?.source ?? '');
   if (!source.trim()) return null;
   const name = t.source === 'rules' ? 'Rules' : t.source === 'code' ? 'Code' : (script?.name ?? 'Script');
-  return { name, source, inputs: t.source === 'rules' ? [] : [...t.inputs], settings: settingsOf(t.settings, market, Date.now()), draw: t.draw, funding: t.settings.funding, magnify: t.settings.magnify };
+  return { name, source, inputs: t.source === 'rules' ? [] : [...t.inputs], settings: settingsOf(t.settings, market, Date.now()), draw: t.draw, parts: t.parts, funding: t.settings.funding, magnify: t.settings.magnify };
 }
 
 /**

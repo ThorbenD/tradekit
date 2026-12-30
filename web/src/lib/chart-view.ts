@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * A chart's zoom and right offset as the workspace keeps them, `spacing,right`:
  * pixels a bar, so candles keep their width however wide the chart, and bars of

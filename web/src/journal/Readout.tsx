@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /** What a position's numbers come to, worked out as they change: the chart's settings and the journal's forms show the same four. */
 import { Show } from 'solid-js';
 import { money } from './model';

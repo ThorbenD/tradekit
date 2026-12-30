@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * The account's username: what it goes by where others see it — the chat and
  * the Frost Scripts it shares — in place of its Telegram name, which it need
@@ -8,14 +11,12 @@
 import { createSignal } from 'solid-js';
 import { api } from './api';
 import { identity, session } from './owner';
-import { readJson, writePref } from './prefs';
+import { readJson, readPref, writePref } from './prefs';
 import { toast } from './toasts';
 import { setOverlay, setSettingsSection } from '../app/ui';
 
 const KEY = 'username';
 
-/** Pictures of a chart carry the username, in this browser: Settings, Chart. */
-export const CAPTURE_NAME = 'captureName';
 
 function held(): string | null {
   const raw = readJson(KEY) as { who?: unknown; name?: unknown } | null;
@@ -38,6 +39,16 @@ const ASKED = 'usernameAsked';
 const [telegramNamed, setTelegramNamed] = createSignal(false);
 /** Whether the username is the account's Telegram name, giving it away. */
 export { telegramNamed };
+
+/** Whether pictures of a chart say who made them, as chosen in this browser: Settings, Chart. */
+const SIGNS = 'captureName';
+const [signs, setSigns] = createSignal(readPref(SIGNS));
+/** They do unless told not to; a username that is the Telegram name only when told to. */
+export const signsPictures = (): boolean => signs() === '1' || (signs() !== '0' && !telegramNamed());
+export function signPictures(on: boolean): void {
+  setSigns(on ? '1' : '0');
+  writePref(SIGNS, on ? '1' : '0');
+}
 
 /** The account as `/api/account` tells it: its name, and a notice, once a day, while it is the Telegram name. */
 export function noteAccount(a: { username?: string | null; asTelegram?: boolean } | null): void {

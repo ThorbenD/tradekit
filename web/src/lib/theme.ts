@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /** Colours a workspace can override. Chart keys go to the engine; `ui.*` keys
  *  set the page's CSS tokens. Defaults mirror tradoor-render's Theme and styles.css. */
 
@@ -50,6 +53,15 @@ export function readableOn(color: string, background: string): boolean {
  */
 export const CANDLE_PARTS = { body: 'candleBody', border: 'candleBorder', wick: 'candleWick', previous: 'candlePrev', last: 'lastLine' } as const;
 
+/**
+ * What a chart writes or draws beside its bars, in the order of the engine's bits
+ * (`NO_LAST` and on in tradoor-render): each `0` once turned off, those after the
+ * first eight `1` once turned on. What each is, chart-labels.ts says.
+ */
+const LABEL_KEYS = ['lastLabel', 'countdown', 'edgeValues', 'alertLabels', 'crossPrice', 'crossTime', 'timeLabels', 'crossLines', 'labelOverlap', 'indValues', 'indEdges', 'highLow', 'highLowLines', 'dayClose', 'dayCloseLine', 'indNames', 'bidAsk', 'bidAskLines', 'weekDays'] as const;
+export type LabelKey = (typeof LABEL_KEYS)[number];
+const labelBits = (theme: Record<string, string | undefined>): number => LABEL_KEYS.reduce((bits, key, i) => bits | (+(theme[key] === (i < 8 ? '0' : '1')) << i), 0);
+
 /** The style entries the engine draws the candles' parts and the grid from (`price/…`, `chart/grid`): none where all are as they always were. */
 export function candleStyles(theme: Record<string, string | undefined>): string {
   const on = (key: string, fallback: string) => (theme[key] ?? fallback) === '1';
@@ -61,19 +73,35 @@ export function candleStyles(theme: Record<string, string | undefined>): string 
   if (on(CANDLE_PARTS.previous, '0')) out.push('price/prev=1');
   // The last price: its line across the chart on or off, its colours the candles' until set.
   if (!on(CANDLE_PARTS.last, '1')) out.push('price/lastLine=,1,1');
-  // Scrolled back, the outlined values at the plot's right edge on the axis: hidden with `edgeValues` 0.
-  if (theme.edgeValues === '0') out.push('price/edgeValues=,1,1');
+  const labels = labelBits(theme);
+  if (labels) out.push(`chart/labels=${labels}`);
   if (theme.lastUp || theme.lastDown) out.push(`price/lastUp=${theme.lastUp ?? ''},1`, `price/lastDown=${theme.lastDown ?? ''},1`);
   // The grid: off unless `grid` is 1, in `gridColor` or the grid and borders' own;
   // both ways, or (`gridAxes`) only the level lines (1) or only the upright ones (2).
   if (theme.grid === '1') out.push(`chart/grid=${theme.gridColor ?? ''},1`, `chart/gridAxes=${theme.gridAxes ?? 0}`);
   // The price pane's room above and below the bars (%), the empty bars right of the last, and the lines between panes.
-  for (const key of ['marginTop', 'marginBottom', 'rightBars']) if (theme[key]) out.push(`chart/${key}=${theme[key]}`);
+  for (const key of ['marginTop', 'marginBottom', 'rightBars', 'minSpacing']) if (theme[key]) out.push(`chart/${key}=${theme[key]}`);
   if (theme.separatorOff === '1') out.push('chart/separator=,1,1');
   else if (theme.separator) out.push(`chart/separator=${theme.separator},1`);
   // The background fading from its own colour at the top to `gradientColor` at the foot (Settings sets one with the switch).
   if (theme.gradient === '1') out.push(`chart/gradient=${theme.gradientColor},1`);
   return out.join(';');
+}
+
+/** The least room a bar takes as a chart is zoomed out: set beside the margins in Settings and in the minimap's menu. The engine has its own while there is none (`LEAST_BAR_SPACING`). */
+export const SPACING = {
+  name: 'minSpacing',
+  /** Any number above zero, as the engine's `LEAST_BAR_SPACING`. */
+  least: 0.0001,
+  most: 50,
+  /** What an arrow of its field adds: a whole pixel would pass both ends. */
+  step: 0.01,
+  tip: 'How far the charts zoom out: the least room a bar takes, in pixels. 0.05 shows ten times as many bars as 0.5, and has more to draw. Left empty: 0.5, and at most 1,500 bars at once on 15m and shorter',
+};
+/** What was typed, as the theme keeps it, past either end the nearest there is; null where it is no number. */
+export function numberIn(typed: string, least: number, most: number): string | null {
+  const v = typed.trim() === '' ? Number.NaN : Number(typed);
+  return Number.isFinite(v) ? String(Math.min(most, Math.max(least, v))) : null;
 }
 
 export const FONT_PX = { name: 'fontPx', value: '11' };

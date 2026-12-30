@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * The screener's rows as the server sends them (bins/server/src/screener.rs),
  * the query asking for a page of them, and the pages a scrolled window needs.

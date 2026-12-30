@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * The terminal layout: splits with draggable gutters, tab groups, and docking
  * by dragging a tab onto another group's centre or edge — or onto a tab
@@ -13,13 +16,13 @@ import { unread } from '../lib/alerts';
 import { Icon } from '../lib/icons';
 import { symbolOf } from '../lib/markets';
 import { tfLabel } from '../lib/timeframes';
-import { ChartPanel } from '../panels/ChartPanel';
-import { activate, addPanel, bareChart, LINK_COLORS, movePanel, newPanel, PANEL_TITLE, PANEL_TYPES, removePanel, setSizes, tabsOf, type DropZone, type LayoutNode, type Panel, type PanelType, type SplitNode, type TabsNode } from './model';
-import { doc, focusedPanelId, focusPanel, marketOf, maximized, setMaximized, setPanelLink, targetChart, timeframeOf, update } from './store';
-import { tl, tlf } from '../lib/i18n';
-import { mayAdd, tradingOpen } from '../trade/present';
+import { ChartPanel, Minimap } from '../panels/ChartPanel';
+import { activate, addPanel, bareChart, inDock, LINK_COLORS, movePanel, newPanel, PANEL_TITLE, PANEL_TYPES, removePanel, setSizes, shares, tabsOf, type DropZone, type LayoutNode, type Panel, type PanelType, type SplitNode, type TabsNode } from './model';
+import { doc, focusedPanelId, focusPanel, FOOT, marketOf, maximized, minimapAt, setMaximized, setPanelLink, targetChart, timeframeOf, update } from './store';
+import { tl, tlf, tlx } from '../lib/i18n';
 
 // A phone's shell: only a phone needs it, so the wide screen's first download does not carry it.
+const Dock = lazy(() => import('./PanelDock').then((m) => ({ default: m.Dock })));
 const MobileShell = lazy(() => import('./MobileShell').then((m) => ({ default: m.MobileShell })));
 // Side panels, fetched when a layout shows one: the chart and watchlist come first.
 const EconPanel = lazy(() => import('../panels/EconPanel').then((m) => ({ default: m.EconPanel })));
@@ -32,6 +35,7 @@ const LiqMapPanel = lazy(() => import('../panels/LiqMapPanel').then((m) => ({ de
 const LiquidationsPanel = lazy(() => import('../panels/LiquidationsPanel').then((m) => ({ default: m.LiquidationsPanel })));
 const FlowPanel = lazy(() => import('../panels/FlowPanel').then((m) => ({ default: m.FlowPanel })));
 const SignalsPanel = lazy(() => import('../panels/SignalsPanel').then((m) => ({ default: m.SignalsPanel })));
+const BookPanel = lazy(() => import('../panels/BookPanel').then((m) => ({ default: m.BookPanel })));
 const DomPanel = lazy(() => import('../panels/DomPanel').then((m) => ({ default: m.DomPanel })));
 const TapePanel = lazy(() => import('../panels/TapePanel').then((m) => ({ default: m.TapePanel })));
 
@@ -46,7 +50,7 @@ export function panelTitle(p: Panel): string {
   if (p.type === 'signals') return tl('Signal');
   if (p.type === 'econ' || p.type === 'positions' || p.type === 'screener') return tl(PANEL_TITLE[p.type]);
   // Every trade and the book now: no timeframe to them.
-  if (p.type === 'dom' || p.type === 'tape' || p.type === 'trade' || p.type === 'liqmap') return `${tl(PANEL_TITLE[p.type])} · ${symbolOf(marketOf(p))}`;
+  if (p.type === 'book' || p.type === 'dom' || p.type === 'tape' || p.type === 'trade' || p.type === 'liqmap') return `${tl(PANEL_TITLE[p.type])} · ${symbolOf(marketOf(p))}`;
   const label = `${symbolOf(marketOf(p))} ${tfLabel(timeframeOf(p))}`;
   if (p.type === 'chart') return p.tpo ? `TPO · ${label}` : label;
   return `${tl(PANEL_TITLE[p.type])} · ${label}`;
@@ -67,8 +71,11 @@ function useMedia(query: string): () => boolean {
 }
 
 /** Charts on screen: a tab group shows the one panel it has open. */
+const shownGroups = (node: LayoutNode): number => (node.kind === 'tabs' ? (node.dock ? 0 : 1) : node.children.reduce((n, child) => n + shownGroups(child), 0));
 const shownCharts = (node: LayoutNode): number =>
-  node.kind === 'tabs' ? (doc.panels[node.active]?.type === 'chart' ? 1 : 0) : node.children.reduce((n, child) => n + shownCharts(child), 0);
+  node.kind === 'tabs' ? (!node.dock && doc.panels[node.active]?.type === 'chart' ? 1 : 0) : node.children.reduce((n, child) => n + shownCharts(child), 0);
+
+const anyDocked = (node: LayoutNode): boolean => (node.kind === 'tabs' ? !!node.dock : node.children.some(anyDocked));
 
 export function Layout() {
   const narrow = useMedia(MOBILE_QUERY);
@@ -81,7 +88,8 @@ export function Layout() {
   // Nothing left to fill the workspace over: its panel closed, another layout opened, or a phone.
   createEffect(() => {
     const m = maximized();
-    if (m !== null && (narrow() || doc.root.kind !== 'split' || !tabsOf(doc.root, m))) setMaximized(null);
+    const tabs = m !== null && tabsOf(doc.root, m);
+    if (m !== null && (narrow() || doc.root.kind !== 'split' || !tabs || tabs.dock)) setMaximized(null);
   });
   return (
     <div class="workspace" classList={{ mobile: narrow(), covered: covered(), 'has-max': maximized() !== null }}>
@@ -91,9 +99,17 @@ export function Layout() {
       <Show
         when={narrow()}
         fallback={
-          <div class="wsroot">
-            <NodeView node={doc.root} />
-          </div>
+          <>
+            <div class="wsroot">
+              <NodeView node={doc.root} />
+            </div>
+            <Show when={anyDocked(doc.root) || dragging()}>
+              <Dock />
+            </Show>
+            <Show when={minimapAt(FOOT)}>
+              <Minimap />
+            </Show>
+          </>
         }
       >
         <MobileShell />
@@ -106,7 +122,7 @@ function NodeView(props: { node: LayoutNode }) {
   return (
     <Switch>
       <Match when={props.node.kind === 'split' && (props.node as SplitNode)}>{(node) => <SplitView node={node()} />}</Match>
-      <Match when={props.node.kind === 'tabs' && (props.node as TabsNode)}>{(node) => <TabsView node={node()} />}</Match>
+      <Match when={props.node.kind === 'tabs' && !props.node.dock && (props.node as TabsNode)}>{(node) => <TabsView node={node()} />}</Match>
     </Switch>
   );
 }
@@ -116,27 +132,32 @@ function SplitView(props: { node: SplitNode }) {
   /** Sizes while a gutter is being dragged; committed once, on release. */
   const [live, setLive] = createSignal<number[] | null>(null);
   const [active, setActive] = createSignal(-1);
-  const sizes = () => live() ?? props.node.sizes;
+  const sizes = () => shares(props.node, live() ?? props.node.sizes);
+  /** The child on show before this one: a gutter stands between the two. */
+  const before = (i: number) => sizes().findLastIndex((s, j) => j < i && s > 0);
 
-  const startDrag = (index: number, e: PointerEvent) => {
+  const startDrag = (index: number, next: number, e: PointerEvent) => {
+    // The main button alone: a right click (Ctrl + click on a Mac) opens a menu that keeps the release.
+    if (e.button || e.ctrlKey) return;
     e.preventDefault();
     const gutter = e.currentTarget as HTMLElement;
     gutter.setPointerCapture(e.pointerId);
     const row = props.node.dir === 'row';
     const rect = el.getBoundingClientRect();
-    const total = row ? rect.width : rect.height;
+    // What is on show fills the split; the shares of those in the dock are kept beside them.
+    const total = (row ? rect.width : rect.height) / props.node.children.reduce((n, c, i) => n + (inDock(c) ? 0 : (props.node.sizes[i] ?? 1)), 0);
     const start = row ? e.clientX : e.clientY;
     const initial = [...props.node.sizes];
-    const pair = initial[index]! + initial[index + 1]!;
+    const pair = initial[index]! + initial[next]!;
     const min = Math.min(pair / 2, MIN_CELL / total);
     setActive(index);
     const move = (ev: PointerEvent) => {
       const delta = ((row ? ev.clientX : ev.clientY) - start) / total;
       const a = Math.max(min, Math.min(pair - min, initial[index]! + delta));
-      const next = [...initial];
-      next[index] = a;
-      next[index + 1] = pair - a;
-      setLive(next);
+      const sizes = [...initial];
+      sizes[index] = a;
+      sizes[next] = pair - a;
+      setLive(sizes);
     };
     const end = () => {
       const final = live();
@@ -152,10 +173,10 @@ function SplitView(props: { node: SplitNode }) {
       <For each={props.node.children}>
         {(child, i) => (
           <>
-            <Show when={i() > 0}>
-              <div class="gutter" classList={{ active: active() === i() - 1 }} onPointerDown={(e) => startDrag(i() - 1, e)} />
+            <Show when={sizes()[i()] && before(i()) >= 0}>
+              <div class="gutter" classList={{ active: active() === before(i()) }} onPointerDown={(e) => startDrag(before(i()), i(), e)} />
             </Show>
-            <div class="cell" style={{ flex: `${sizes()[i()] ?? 1} 1 0` }}>
+            <div class="cell" style={{ flex: `${sizes()[i()]} 1 0`, display: sizes()[i()] ? undefined : 'none' }}>
               <NodeView node={child} />
             </div>
           </>
@@ -184,11 +205,19 @@ function zoneAt(e: DragEvent, el: HTMLElement): DropZone {
   return edge === y ? 'top' : 'bottom';
 }
 
-function TabsView(props: { node: TabsNode }) {
+export function TabsView(props: { node: TabsNode }) {
   const [zone, setZone] = createSignal<DropZone | null>(null);
   /** Over the tab strip: the place among the tabs a tab let go would take, and where to mark it. */
   const [slot, setSlot] = createSignal<{ at: number; x: number } | null>(null);
   let list!: HTMLDivElement;
+  let group!: HTMLDivElement;
+  /** Into the dock at the size it stands, or back to its place in the layout. */
+  const toggleDock = () => {
+    const box = group.getBoundingClientRect();
+    void import('./dock').then((m) => update((d) => m.toggleDock(d, props.node.id, box)));
+  };
+  /** The last group on show stays: a layout is never empty. */
+  const mayDock = () => props.node.dock || shownGroups(doc.root) > 1;
   const slotAt = (e: DragEvent) => {
     const box = list.getBoundingClientRect();
     const tabs = [...list.querySelectorAll<HTMLElement>(':scope > .tab')].map((t) => t.getBoundingClientRect());
@@ -225,7 +254,7 @@ function TabsView(props: { node: TabsNode }) {
   };
 
   return (
-    <div class="tabs" classList={{ focused: focused(), maximized: props.node.panels.includes(maximized() ?? '') }} onPointerDown={() => focusPanel(props.node.active)}>
+    <div ref={group} class="tabs" classList={{ focused: focused(), maximized: props.node.panels.includes(maximized() ?? '') }} onPointerDown={() => focusPanel(props.node.active)}>
       <div
         class="tabstrip"
         onDragOver={(e) => {
@@ -256,9 +285,14 @@ function TabsView(props: { node: TabsNode }) {
           <button class="iconbtn" data-tip="Split down" onClick={() => addHere(active()?.type ?? 'chart', 'bottom')}>
             <Icon name="splitDown" size={12} />
           </button>
+          <Show when={mayDock()}>
+            <button class="iconbtn" data-tip={props.node.dock ? 'Back to its place in the layout' : 'Collapse to the dock, or drag its tab there'} onClick={toggleDock}>
+              <Icon name={props.node.dock ? 'undock' : 'dock'} size={12} />
+            </button>
+          </Show>
           <Show when={adding()}>
             <div class="menu" style={{ right: '0', top: '21px' }} onPointerDown={(e) => e.stopPropagation()}>
-              <For each={PANEL_TYPES.filter(mayAdd)}>
+              <For each={PANEL_TYPES}>
                 {(type) => (
                   <button onClick={() => addHere(type, 'center')}>
                     {tl(PANEL_TITLE[type])}
@@ -352,7 +386,7 @@ function LinkButton(props: { panel: Panel }) {
       class="linkbtn"
       classList={{ linked: props.panel.link !== null }}
       style={props.panel.link ? { color: `var(--link-${props.panel.link})` } : undefined}
-      data-tip={props.panel.link ? tlf('Linked to the {0} group — click for the next group', props.panel.link) : 'Not linked — click to join a group that shares one market'}
+      data-tip={props.panel.link ? tlf('Linked to the {0} group — click for the next group', tlx('link', props.panel.link)) : 'Not linked — click to join a group that shares one market'}
       onClick={(e) => {
         e.stopPropagation();
         setPanelLink(props.panel.id, next());
@@ -384,6 +418,8 @@ export function PanelView(props: { panel: Panel }) {
       return <SignalsPanel panel={p} />;
     case 'alerts':
       return <AlertsPanel panel={p} />;
+    case 'book':
+      return <BookPanel panel={p} />;
     case 'dom':
       return <DomPanel panel={p} />;
     case 'tape':
@@ -392,11 +428,6 @@ export function PanelView(props: { panel: Panel }) {
       return <EconPanel panel={p} />;
     case 'trade':
     case 'positions':
-      // Open to the admin's account only for now; a layout that has one keeps it, and shows this meanwhile.
-      return (
-        <Show when={tradingOpen()} fallback={<div class="empty">{tl('Trading is not open yet.')}</div>}>
-          <Trading panel={p} />
-        </Show>
-      );
+      return <Trading panel={p} />;
   }
 }

@@ -1,3 +1,6 @@
+/* SPDX-License-Identifier: AGPL-3.0-only
+   Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md) */
+
 /* A chart's object tree (LayersPanel): beside the rail on a wide screen, a sheet on a phone. */
 .layers { position: fixed; top: 64px; left: 46px; z-index: 45; display: flex; flex-direction: column; width: 300px; max-height: calc(100vh - 96px); max-height: calc(100dvh - 96px); border: 1px solid var(--border); border-radius: 8px; background: var(--surface); box-shadow: 0 10px 30px #000a; color: var(--text); font-size: .75rem; }
 .layers > header { display: flex; align-items: center; gap: 8px; flex: none; height: 38px; padding: 0 6px 0 12px; border-bottom: 1px solid var(--border); }

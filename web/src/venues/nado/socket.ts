@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * Nado: perpetuals named by product number (`2`), prices and sizes integers
  * scaled by 10^18. Its socket sends compressed frames only, which the server's

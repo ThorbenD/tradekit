@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * The built-in indicators written as formulas (crates/frost-script/sources, which
  * the formula crate's tests hold to the indicators' own numbers), and the new
@@ -34,6 +37,7 @@ import keltner from '../../../crates/frost-script/sources/keltner.frost?raw';
 import keylevels from '../../../crates/frost-script/sources/keylevels.frost?raw';
 import macd from '../../../crates/frost-script/sources/macd.frost?raw';
 import moon from '../../../crates/frost-script/sources/moon.frost?raw';
+import obdepth from '../../../crates/frost-script/sources/obdepth.frost?raw';
 import obv from '../../../crates/frost-script/sources/obv.frost?raw';
 import anchorlevels from '../../../crates/frost-script/sources/anchorlevels.frost?raw';
 import pvsra from '../../../crates/frost-script/sources/pvsra.frost?raw';
@@ -41,6 +45,7 @@ import ribbon from '../../../crates/frost-script/sources/ribbon.frost?raw';
 import rsi from '../../../crates/frost-script/sources/rsi.frost?raw';
 import sessions from '../../../crates/frost-script/sources/sessions.frost?raw';
 import sma from '../../../crates/frost-script/sources/sma.frost?raw';
+import spaghetti from '../../../crates/frost-script/sources/spaghetti.frost?raw';
 import smacross from '../../../crates/frost-script/sources/smacross.frost?raw';
 import stochrsi from '../../../crates/frost-script/sources/stochrsi.frost?raw';
 import supertrend from '../../../crates/frost-script/sources/supertrend.frost?raw';
@@ -79,6 +84,12 @@ export const SOURCES: Record<string, { name: string; source: string }> = {
  * (an id with a dot is never one the server gives): what the picker lists, and their text.
  */
 export const BUILT_IN: Record<string, { name: string; about: string; keywords: string; where: string }> = {
+  'tradoor.spaghetti': {
+    name: 'Spaghetti Chart',
+    where: 'own pane',
+    about: 'Up to 150 coins at once, a line each on one scale of per cent, from the first bar on screen or the day’s, week’s or month’s start: the busiest perpetuals, your watchlist, or coins you pick, each in a colour of its own, and BTC always among them. The strongest and the weakest are named; point at a line to pick it out. A Frost Script: its lines are compare("top 100").',
+    keywords: 'spaghetti compare comparison coins percent performance relative strength strongest weakest overlay basket alts altcoins top 50 100 150 watchlist sector leaders laggards frost script',
+  },
   'tradoor.cvdaggregated': {
     name: 'CVD Aggregated',
     where: 'under candles',
@@ -163,6 +174,12 @@ export const BUILT_IN: Record<string, { name: string; about: string; keywords: s
     about: 'Accounts long over accounts short on Binance, Bybit and OKX perpetuals, averaged or one exchange, or the share long in percent. Recorded by the tradoor server every five minutes and kept from the day it began. A Frost Script: close("longshort").',
     keywords: 'long short ratio accounts positioning sentiment crowd longs shorts binance bybit okx frost script',
   },
+  'tradoor.obdepth': {
+    name: 'OB Depth',
+    where: 'own pane',
+    about: 'How the order book leans: dollars bid less dollars asked within 1%, 2.5% or 5% of the price, over the two together, on up to 12 exchanges added up. Add it once for each depth. Recorded by the tradoor server every minute for BTC, ETH and SOL, from the day it began. A Frost Script: close("depth-1").',
+    keywords: 'ob depth order book orderbook imbalance delta skew bids asks liquidity resting walls exchanges aggregated binance okx coinbase kraken hyperliquid frost script',
+  },
   'tradoor.coinbasepremium': {
     name: 'Coinbase Premium',
     where: 'own pane',
@@ -178,7 +195,7 @@ export const BUILT_IN: Record<string, { name: string; about: string; keywords: s
   'tradoor.flowmarks': {
     name: 'Net Taker Flow Marks',
     where: 'on candles',
-    about: 'Bars whose net taker flow in dollars ran past a size, marked where they closed, the dot larger each time the flow doubles it: from each bar’s own buyers, so as far back as the chart goes, on any market. A Frost Script to copy and change: add another exchange’s flow with delta("bybit-perp").',
+    about: 'Bars whose net taker flow, in dollars or coins, ran past a size, marked where they closed with how much it was, the dot larger each time the flow doubles it: from each bar’s own buyers, so as far back as the chart goes, on any market. A Frost Script to copy and change: add another exchange’s flow with delta("bybit-perp").',
     keywords: 'flow net taker marks delta buyers sellers orderflow aggressor big minute dots frost script',
   },
   'tradoor.fvg': {
@@ -225,7 +242,7 @@ export const BUILT_IN: Record<string, { name: string; about: string; keywords: s
   },
 };
 
-export const SCRIPTS: Record<string, string> = { 'tradoor.cvdaggregated': cvdaggregated, 'tradoor.wavetrendmtf': wavetrendmtf, 'tradoor.aggregatedvolume': aggregatedvolume, 'tradoor.velovolume': velovolume, 'tradoor.velofunding': velofunding, 'tradoor.velopremium': velopremium, 'tradoor.htflevels': htflevels, 'tradoor.marketstate': marketstate, 'tradoor.cvdsplit': cvdsplit, 'tradoor.volbasis': volbasis, 'tradoor.veloliquidations': veloliquidations, 'tradoor.aggregatedliquidations': aggregatedliquidations, 'tradoor.aggregatedfunding': aggregatedfunding, 'tradoor.longshortratio': longshortratio, 'tradoor.coinbasepremium': coinbasepremium, 'tradoor.fedspread': fedspread, 'tradoor.flowmarks': flowmarks, 'tradoor.fvg': fvg, 'tradoor.orderblocks': orderblocks, 'tradoor.anchorlevels': anchorlevels, 'tradoor.pvsra': pvsra, 'tradoor.obv': obv, 'tradoor.emacross': emacross, 'tradoor.smacross': smacross };
+export const SCRIPTS: Record<string, string> = { 'tradoor.spaghetti': spaghetti, 'tradoor.obdepth': obdepth, 'tradoor.cvdaggregated': cvdaggregated, 'tradoor.wavetrendmtf': wavetrendmtf, 'tradoor.aggregatedvolume': aggregatedvolume, 'tradoor.velovolume': velovolume, 'tradoor.velofunding': velofunding, 'tradoor.velopremium': velopremium, 'tradoor.htflevels': htflevels, 'tradoor.marketstate': marketstate, 'tradoor.cvdsplit': cvdsplit, 'tradoor.volbasis': volbasis, 'tradoor.veloliquidations': veloliquidations, 'tradoor.aggregatedliquidations': aggregatedliquidations, 'tradoor.aggregatedfunding': aggregatedfunding, 'tradoor.longshortratio': longshortratio, 'tradoor.coinbasepremium': coinbasepremium, 'tradoor.fedspread': fedspread, 'tradoor.flowmarks': flowmarks, 'tradoor.fvg': fvg, 'tradoor.orderblocks': orderblocks, 'tradoor.anchorlevels': anchorlevels, 'tradoor.pvsra': pvsra, 'tradoor.obv': obv, 'tradoor.emacross': emacross, 'tradoor.smacross': smacross };
 
 /** One of them, as the Community gives a script; not found, as it says so. */
 export function builtIn(id: string): CommunityScript & { source: string } {
@@ -244,7 +261,7 @@ export const UNWRITTEN: Record<string, string> = {
 };
 
 /** To start from in the editor: the built-ins, and tradoor's own scripts. */
-export const EXAMPLES: { name: string; source: string }[] = [...Object.values(SOURCES), { name: 'CVD Aggregated', source: cvdaggregated }, { name: 'WaveTrend MTF', source: wavetrendmtf }, { name: 'Aggregated Volume', source: aggregatedvolume }, { name: 'Aggregated Liquidations', source: aggregatedliquidations }, { name: 'Aggregated Funding', source: aggregatedfunding }, { name: 'Long/Short Ratio', source: longshortratio }, { name: 'Coinbase Premium', source: coinbasepremium }, { name: 'Fed Target less 2Y Yield', source: fedspread }, { name: 'On-Balance Volume', source: obv }, { name: 'FVG Order Blocks', source: fvg }, { name: 'Anchor Levels', source: anchorlevels }, { name: 'PVSRA', source: pvsra }, { name: 'EMA Cross', source: emacross }, { name: 'SMA Cross', source: smacross }];
+export const EXAMPLES: { name: string; source: string }[] = [...Object.values(SOURCES), { name: 'Spaghetti Chart', source: spaghetti }, { name: 'OB Depth', source: obdepth }, { name: 'CVD Aggregated', source: cvdaggregated }, { name: 'WaveTrend MTF', source: wavetrendmtf }, { name: 'Aggregated Volume', source: aggregatedvolume }, { name: 'Aggregated Liquidations', source: aggregatedliquidations }, { name: 'Aggregated Funding', source: aggregatedfunding }, { name: 'Long/Short Ratio', source: longshortratio }, { name: 'Coinbase Premium', source: coinbasepremium }, { name: 'Fed Target less 2Y Yield', source: fedspread }, { name: 'On-Balance Volume', source: obv }, { name: 'FVG Order Blocks', source: fvg }, { name: 'Anchor Levels', source: anchorlevels }, { name: 'PVSRA', source: pvsra }, { name: 'EMA Cross', source: emacross }, { name: 'SMA Cross', source: smacross }];
 
 export const NEW_FORMULA = `// My indicator
 // Lines that start with // are notes. Each line below is worked out on every bar.

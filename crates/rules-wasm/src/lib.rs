@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 //! Alert rules (`tradoor_core::rules`) weighed over a market's closed bars, in
 //! the page, for its rule alerts and the alert form's look back
 //! (web/src/lib/rule-check.ts).

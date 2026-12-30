@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 //! Hyperliquid's liquidations, which it does not stream (see
 //! `tradoor_venues::hyperliquid`): one socket for the followed coins' trades
 //! and the liquidator vault's fills, and a few questions a minute about the

@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * The themes lifted off pure black, and the one move of a workspace stored on their old
  * colours. Fetched by the page only for a workspace on pure black (lib/old-black says which).

@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto and contributors, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 //! Indicators a reader adds to the chart.
 //!
 //! Studies sharing a `group` share a pane: a pane has one price scale, and mixing
@@ -5,6 +8,7 @@
 
 use crate::format::{fixed, plain};
 use crate::indicators::{self, Series};
+use crate::line::Line;
 use crate::time::{london, new_york, weekday, week_index, month_index, year_of, DAY, HOUR, MINUTE};
 use crate::Candle;
 
@@ -244,9 +248,19 @@ pub struct StudySpec {
     pub params: Vec<f64>,
 }
 
+/// A name and its numbers, each after a `mark`: `ema:50`, `EMA 50`.
+fn listed(name: &str, numbers: &[f64], mark: char) -> String {
+    let mut out = name.to_string();
+    for v in numbers {
+        out.push(mark);
+        out += &plain(*v);
+    }
+    out
+}
+
 impl StudySpec {
     fn def(&self) -> &'static StudyDefinition {
-        STUDIES.iter().find(|d| d.kind == self.kind).expect("every kind has a definition")
+        STUDIES.iter().find(|d| d.kind == self.kind).unwrap()
     }
 
     /// Its `i`th parameter, or the definition's default.
@@ -271,7 +285,7 @@ impl StudySpec {
         while n > kept && defaults.get(n - 1).is_some_and(|d| d.default == self.params[n - 1]) {
             n -= 1;
         }
-        std::iter::once(self.kind.as_str().to_string()).chain(self.params[..n].iter().map(|v| plain(*v))).collect::<Vec<_>>().join(":")
+        listed(self.kind.as_str(), &self.params[..n], ':')
     }
 
     /// `EMA 50`, `Stoch RSI 14 14 3 3`.
@@ -299,7 +313,7 @@ impl StudySpec {
             return label;
         }
         if self.kind == StudyKind::VisibleProfile {
-            return format!("{short} {}", self.param(0));
+            return listed(short, &[self.param(0) as f64], ' ');
         }
         if self.kind == StudyKind::SessionProfile {
             return if self.param(0) == 1 { format!("{short} sessions") } else { short.to_string() };
@@ -309,7 +323,7 @@ impl StudySpec {
         }
         // Its length and multiplier: the source and the ATR's working are in its settings.
         if self.kind == StudyKind::Supertrend {
-            return format!("{short} {} {}", self.param(0), plain(self.number(1)));
+            return listed(short, &[self.param(0) as f64, self.number(1)], ' ');
         }
         if self.kind == StudyKind::Vwap {
             let mut label = format!("{short} ");
@@ -334,7 +348,7 @@ impl StudySpec {
         if self.params.is_empty() || self.kind == StudyKind::VwapLevels {
             short.to_string()
         } else {
-            format!("{short} {}", self.params.iter().map(|v| plain(*v)).collect::<Vec<_>>().join(" "))
+            listed(short, &self.params, ' ')
         }
     }
 
@@ -412,7 +426,7 @@ pub struct StudyLine {
     pub key: &'static str,
     pub label: String,
     pub kind: LineType,
-    pub values: Series,
+    pub values: Line,
     pub style: LineStyle,
     pub pattern: Pattern,
     /// Fixed colour for lines told apart BY colour; otherwise the chart's palette.
@@ -430,7 +444,7 @@ pub struct StudyLine {
 
 impl StudyLine {
     fn line(key: &'static str, label: impl Into<String>, values: Series) -> Self {
-        Self { key, label: label.into(), kind: LineType::Line, values, style: LineStyle::Solid, pattern: Pattern::Solid, color: None, width: 1.0, badge: true, rgba: None, bar_rgba: None, dots: false }
+        Self { key, label: label.into(), kind: LineType::Line, values: values.into(), style: LineStyle::Solid, pattern: Pattern::Solid, color: None, width: 1.0, badge: true, rgba: None, bar_rgba: None, dots: false }
     }
 
     fn inked(key: &'static str, label: &'static str, values: Series, color: &'static str) -> Self {
@@ -491,6 +505,8 @@ pub struct StudyMarker {
     pub plot: &'static str,
     /// A ring, not a disc.
     pub hollow: bool,
+    /// A fill's slim arrow at the bar, not a dot.
+    pub arrow: bool,
     /// Where it sits, where not off the bar's high or low: a dot there and its text boxed beyond it.
     pub price: Option<f64>,
 }
@@ -569,6 +585,10 @@ pub struct FormulaArt {
     pub cells: Vec<ArtCell>,
     /// `overlay(height, gap)`: drawn in the candle pane along its foot, this share of it tall, the candles kept the gap above.
     pub overlay: Option<(f32, f32)>,
+    /// `behind()`: the candles are drawn over it, unless its reader has it otherwise.
+    pub behind: bool,
+    /// How many of its boxes, lines, drawings and labels, the first ones, are on the other side of the candles.
+    pub other: [usize; 4],
     /// The study's own candles drawn as bars: `ohlc(…)`.
     pub ohlc: bool,
     /// Its own candles' colours a bar each, where the script gives them (0 none): body, wick, border.
@@ -603,7 +623,8 @@ pub struct ArtLabel {
     pub text_color: u32,
     /// 0 above, 1 below, 2 left of, 3 right of, 4 on its point.
     pub place: u8,
-    /// 0 tiny to 3 large.
+    /// 0 tiny to 3 large. Past 3 a trade's note, beyond its arrow: and four times the bars to
+    /// the next one on its side, left out while it is wider than those; a line from `+` or `-` in `color`, from `@` in plain ink.
     pub size: u8,
     /// Its text alone, no box.
     pub plain: bool,
@@ -829,7 +850,7 @@ fn supertrend(candles: &[Candle], spec: &StudySpec) -> (Vec<StudyLine>, Vec<Stud
         // The first bar with a stop has no trend before it to turn from.
         if trend != was && up_prev.is_some() {
             let buy = trend == 1;
-            markers.push(StudyMarker { time: c.open_time, above: !buy, text: (if buy { "Buy" } else { "Sell" }).to_string(), tone: Tone::Ink(if buy { ST_UP } else { ST_DOWN }), plot: if buy { "buy" } else { "sell" }, hollow: false, price: Some(if buy { up } else { down }) });
+            markers.push(StudyMarker { time: c.open_time, above: !buy, text: (if buy { "Buy" } else { "Sell" }).to_string(), tone: Tone::Ink(if buy { ST_UP } else { ST_DOWN }), plot: if buy { "buy" } else { "sell" }, hollow: false, arrow: false, price: Some(if buy { up } else { down }) });
         }
         (up_prev, down_prev) = (Some(up), Some(down));
     }
@@ -932,7 +953,7 @@ fn moon_marks(candles: &[Candle]) -> Vec<StudyMarker> {
         .map(|(at, full)| {
             let i = candles.partition_point(|c| c.open_time <= at) - 1;
             let (plot, ink) = if full { ("full", "#f5efc8") } else { ("new", "#9aa0a6") };
-            StudyMarker { time: candles[i].open_time, above: full, text: String::new(), tone: Tone::Ink(ink), plot, hollow: !full, price: None }
+            StudyMarker { time: candles[i].open_time, above: full, text: String::new(), tone: Tone::Ink(ink), plot, hollow: !full, arrow: false, price: None }
         })
         .collect()
 }
@@ -1085,7 +1106,7 @@ pub fn open_interest_live(spec: &StudySpec, study: &mut ComputedStudy, candles: 
     let bar = bar.map(|b| if spec.param(1) == 1 { b.map(|v| v * close) } else { b });
     for line in &mut study.lines {
         let k = ["open", "high", "low", "close"].iter().position(|key| *key == line.key).unwrap_or(3);
-        line.values[n - 1] = bar.map(|b| b[k]);
+        line.values.change(n - 1)[n - 1] = bar.map(|b| b[k]);
     }
     if let Some(last) = study.candles.last_mut() {
         *last = bar;
@@ -1327,7 +1348,7 @@ fn anchored_vwap(candles: &[Candle]) -> Vec<StudyLine> {
     let colored = |key, label, anchor, color, width| StudyLine { color: Some(color), width, ..StudyLine::line(key, label, anchored(candles, anchor).0) };
     let mut session = colored("session", "Session", 0, "#2962ff", 1.0);
     if !intraday {
-        session.values.fill(None);
+        session.values.change(0).fill(None);
     }
     vec![session, colored("weekly", "Weekly", 1, "#ffa726", 2.0), colored("monthly", "Monthly", 2, "#e040fb", 2.0), colored("yearly", "Yearly", 3, "#e8e8e8", 2.0)]
 }
@@ -1518,7 +1539,7 @@ fn swing_map(candles: &[Candle], left: usize, right: usize) -> (Vec<StudyLine>, 
                 zigzag[prev.index + k] = Some(prev.price + (p.price - prev.price) * k as f64 / span as f64);
             }
         }
-        markers.push(StudyMarker { time: p.time, above: p.high, text, tone: if p.high { Tone::Bear } else { Tone::Bull }, plot: "labels", hollow: false, price: None });
+        markers.push(StudyMarker { time: p.time, above: p.high, text, tone: if p.high { Tone::Bear } else { Tone::Bull }, plot: "labels", hollow: false, arrow: false, price: None });
     }
 
     let avg = |xs: &[f64]| (!xs.is_empty()).then(|| xs.iter().sum::<f64>() / xs.len() as f64);

@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * Every trade with the side that took it, and the order book, for the DOM and
  * tape panels and footprints recorded in the browser: sockets of their own, so
@@ -84,9 +87,15 @@ export class OrderFlowHub {
       conn = new Connection(make());
       this.connections.set(socket, conn);
     }
+    const topic = conn.topic({ kind, symbol }, venue);
+    // This exchange does not stream it, a book mostly: asked for, it would take the trades down with it.
+    if (topic === '') {
+      listener.state('stalled', false);
+      return () => {};
+    }
     // Quiet: a market nobody trades pushes nothing for minutes, and any frame
     // at all — the answer to a subscription, a pong — shows the socket is up.
-    return conn.add(conn.topic({ kind, symbol }, venue), listener, true);
+    return conn.add(topic, listener, true);
   }
 
   /** `go` once the sockets are here, and again a few seconds on if they could not be fetched. */

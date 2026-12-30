@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * The workspace: a tree of splits and tab groups, the panels in it, the link
  * groups that make panels follow one market, and theme overrides. Stored whole
@@ -9,21 +12,23 @@
 import { DEFAULT_MARKET, isChartMarket, isMarket, VENUES, type Venue } from '../lib/markets';
 import { readStudyPanes, readStyles, type StudyStyles } from '../lib/study-style';
 import { parseView } from '../lib/chart-view';
-import { FLAGS, isSection, SECTION_NAME_MAX, sectionName } from '../lib/watchlist';
+import { FLAGS, isSection, readCols, SECTION_NAME_MAX, sectionName, type WlCol } from '../lib/watchlist';
 
 const isSectionItem = (v: unknown): v is string => typeof v === 'string' && isSection(v) && v.length > 1 && v.length <= SECTION_NAME_MAX + 1;
 import { allTimeframes, FAVORITE_TIMEFRAMES, isChartTimeframe, TIMEFRAMES, tfLonger, tfMs } from '../lib/timeframes';
 
 /** What a new panel can be. `tpo` is a preset: a chart drawn as TPO profiles. */
-export type PanelType = 'chart' | 'watchlist' | 'screener' | 'tpo' | 'values' | 'liquidations' | 'liqmap' | 'flow' | 'signals' | 'alerts' | 'dom' | 'tape' | 'econ' | 'trade' | 'positions';
+export type PanelType = 'chart' | 'watchlist' | 'screener' | 'tpo' | 'values' | 'liquidations' | 'liqmap' | 'flow' | 'signals' | 'alerts' | 'book' | 'dom' | 'tape' | 'econ' | 'trade' | 'positions';
 
 /** How a footprint level reads, named as every footprint chart names them. */
 export const FOOTPRINT_MODES: readonly { value: string; label: string }[] = [
+  { value: 'bidask', label: 'Bid × Ask' },
   { value: 'delta', label: 'Delta' },
   { value: 'split', label: 'Split' },
   { value: 'total', label: 'Total' },
   { value: 'cluster', label: 'Cluster' },
   { value: 'ladder', label: 'Ladder' },
+  { value: 'sides', label: 'Two-sided' },
 ];
 
 /** What a footprint column carries besides its cells. */
@@ -32,6 +37,69 @@ export const FOOTPRINT_EXTRAS: readonly { key: 'footprintValueArea' | 'footprint
   { key: 'footprintStats', label: 'Stats', tip: 'A table under the bars: each one’s volume, delta, delta %, and the most and least its delta reached, read at each minute’s close. Drag its top edge to make it taller or shorter' },
   { key: 'footprintProfile', label: 'Profile', tip: 'Every visible bar summed by price, against the right edge' },
 ];
+
+/** A footprint's own settings (components/FootprintMenu), each left out while it is at its default. */
+export interface FootprintMore {
+  /** The candle between what was sold and what was bought, where the mode tells the two apart. */
+  centre?: boolean;
+  imbalancesOff?: boolean;
+  /** How many times the other side a side must take to be an imbalance. */
+  ratio?: number;
+  /** The least a side must have traded for that, in what the chart counts in. */
+  minUsd?: number;
+  minCoins?: number;
+  /** Imbalances in a row that make a stack. */
+  stack?: number;
+  /** Points of control and stacks carried on until price is back. */
+  nakedPoc?: boolean;
+  nakedStacks?: boolean;
+  /** No box round each bar's busiest row. */
+  pocOff?: boolean;
+  /** What is written under each candle: a bit for each of `FOOTPRINT_STATS`. */
+  under?: number;
+}
+export const FOOTPRINT_LIMITS = { ratio: [1, 100], minUsd: [0, 1e12], minCoins: [0, 1e12], stack: [1, 20], under: [1, 127] } as const;
+
+function readFootprintMore(raw: unknown): FootprintMore | undefined {
+  if (!isObj(raw)) return undefined;
+  const out: Record<string, unknown> = {};
+  for (const k of ['centre', 'imbalancesOff', 'nakedPoc', 'nakedStacks', 'pocOff']) if (raw[k] === true) out[k] = true;
+  for (const [k, [least, most]] of Object.entries(FOOTPRINT_LIMITS)) if (Number(raw[k]) >= least && Number(raw[k]) <= most) out[k] = Number(raw[k]);
+  return out;
+}
+
+/** The same as the engine reads them (`set_footprint_options`): an empty place is the default. */
+export function footprintMoreText(p: Pick<ChartPanelState, 'footprintUnit' | 'footprintMore'>): string {
+  const m = p.footprintMore ?? {};
+  return [m.centre ? 1 : '', m.imbalancesOff ? 0 : m.ratio, p.footprintUnit === 'usd' ? m.minUsd : m.minCoins, m.stack, (m.nakedPoc ? 1 : 0) + (m.nakedStacks ? 2 : 0) + (m.pocOff ? 4 : 0), m.under].join(';');
+}
+
+/** The rows of that table, top to bottom, as the engine draws them: `TABLE_ROWS` in footprint.rs. */
+export const FOOTPRINT_STATS: readonly { key: string; label: string }[] = [
+  { key: 'vol', label: 'Volume' },
+  { key: 'delta', label: 'Delta' },
+  { key: 'pct', label: 'Delta %' },
+  { key: 'max', label: 'Delta Max ≈' },
+  { key: 'min', label: 'Delta Min ≈' },
+  { key: 'buy', label: 'Bought' },
+  { key: 'sell', label: 'Sold' },
+];
+/** The table's rows left out until they are picked. */
+const extra = (key: string): boolean => key === 'buy' || key === 'sell';
+
+/** Whether a row of a footprint's table is shown. */
+export const footprintStatOn = (p: Pick<ChartPanelState, 'footprintStats' | 'footprintStatsOff'>, key: string): boolean => p.footprintStats && !!p.footprintStatsOff?.includes(key) === extra(key);
+
+/** That row shown or hidden. The last one hidden turns the table off, so turning it on again shows those it starts with. */
+export function toggleFootprintStat(p: Pick<ChartPanelState, 'footprintStats' | 'footprintStatsOff'>, key: string): { footprintStats: boolean; footprintStatsOff: string[] } {
+  const keys = FOOTPRINT_STATS.map((s) => s.key);
+  const on = keys.filter((k) => footprintStatOn(p, k) !== (k === key));
+  return { footprintStats: on.length > 0, footprintStatsOff: on.length > 0 ? keys.filter((k) => on.includes(k) === extra(k)) : [] };
+}
+
+/** Whether the figure `i` of `FOOTPRINT_STATS` is written under each candle, and that turned on or off. */
+export const footprintUnder = (p: Pick<ChartPanelState, 'footprintMore'>, i: number): boolean => (((p.footprintMore?.under ?? 0) >> i) & 1) === 1;
+export const toggleFootprintUnder = (p: Pick<ChartPanelState, 'footprintMore'>, i: number): { footprintMore: FootprintMore } => ({ footprintMore: { ...p.footprintMore, under: ((p.footprintMore?.under ?? 0) ^ (1 << i)) || undefined } });
 
 /**
  * How long a TPO profile runs, its session period: a UTC day,
@@ -65,8 +133,8 @@ export function tpoFits(period: string, timeframe: string): boolean {
 export type LinkColor = 'green' | 'blue' | 'red' | 'yellow';
 
 export const LINK_COLORS: readonly LinkColor[] = ['green', 'blue', 'red', 'yellow'];
-export const PANEL_TYPES: readonly PanelType[] = ['chart', 'watchlist', 'screener', 'tpo', 'values', 'dom', 'tape', 'trade', 'positions', 'liquidations', 'liqmap', 'flow', 'signals', 'alerts', 'econ'];
-export const PANEL_TITLE: Record<PanelType, string> = { chart: 'Chart', watchlist: 'Watchlist', screener: 'Screener', tpo: 'TPO', values: 'Values', liquidations: 'Liquidations', liqmap: 'Liquidation Map', flow: 'Flow', signals: 'Signal', alerts: 'Alerts', dom: 'DOM', tape: 'Tape', econ: 'US Economic Calendar', trade: 'Trade', positions: 'Positions' };
+export const PANEL_TYPES: readonly PanelType[] = ['chart', 'watchlist', 'screener', 'tpo', 'values', 'book', 'dom', 'tape', 'trade', 'positions', 'liquidations', 'liqmap', 'flow', 'signals', 'alerts', 'econ'];
+export const PANEL_TITLE: Record<PanelType, string> = { chart: 'Chart', watchlist: 'Watchlist', screener: 'Screener', tpo: 'TPO', values: 'Values', liquidations: 'Liquidations', liqmap: 'Liquidation Map', flow: 'Flow', signals: 'Signal', alerts: 'Alerts', book: 'Order Book', dom: 'DOM', tape: 'Tape', econ: 'US Economic Calendar', trade: 'Trade', positions: 'Positions' };
 
 interface PanelBase {
   id: string;
@@ -74,6 +142,8 @@ interface PanelBase {
   link: LinkColor | null;
   market: string;
   timeframe: string;
+  /** Its icon in the dock, where changed. */
+  icon?: string;
 }
 
 export interface ChartPanelState extends PanelBase {
@@ -91,6 +161,12 @@ export interface ChartPanelState extends PanelBase {
   invert?: boolean;
   /** The price scale at the chart's left edge. */
   axisLeft?: boolean;
+  /** The scale says how the bars stand to the first on screen, in per cent or with that at 100; never with `log`. */
+  scaleAs?: 'percent' | 'indexed';
+  /** Auto scale fits the bars alone, whatever the indicators over them reach. */
+  barsOnly?: boolean;
+  /** Prices zoom with time, so the bars keep their shape. */
+  ratioLock?: boolean;
   /** `price:3,pct:1`. */
   paneWeights: string;
   /** Zoom and right offset, `spacing,right` (see chart-view.ts): the chart opens at them again. */
@@ -102,7 +178,7 @@ export interface ChartPanelState extends PanelBase {
   tpo: string;
   /** Volume by price in place of the candles, where the server records it. */
   footprint: boolean;
-  /** How a footprint level reads: `split`, `delta` or `total`. */
+  /** How a footprint level reads: one of `FOOTPRINT_MODES`. */
   footprintMode: string;
   /** What a footprint counts in: `coins` or `usd`. */
   footprintUnit: string;
@@ -114,8 +190,11 @@ export interface ChartPanelState extends PanelBase {
   footprintStats: boolean;
   /** How tall a row of that table stands, once its top edge has been dragged. */
   footprintStatsRow?: number;
+  /** The rows of that table not as they start, by their `FOOTPRINT_STATS` key: left out, or `buy` and `sell` shown. */
+  footprintStatsOff?: string[];
   /** Every visible bar summed by price, against the right edge. */
   footprintProfile: boolean;
+  footprintMore?: FootprintMore;
   /** TPO options changed from the defaults; see lib/tpo-settings. */
   tpoSettings: Record<string, string>;
   /** Profiles expanded, merged and split by hand, `e=t,t;m=t;s=t`; see lib/tpo-edits. */
@@ -137,6 +216,8 @@ export interface ChartPanelState extends PanelBase {
   /** The order book heatmap under the candles, and its settings, `key=value;…` (lib/heatmap). */
   heat?: boolean;
   heatSettings?: string;
+  /** The coins added to the Spaghetti Chart, taken off it or given a colour (lib/spaghetti readOwn). */
+  spaghetti?: string;
   /** The strategy tester under the chart, where it has been opened: kept as stored, and read
    *  with every value checked by lib/backtest-state readBacktest before anything uses it. */
   backtest?: unknown;
@@ -152,6 +233,8 @@ export interface WatchlistPanelState extends PanelBase {
   flags: Record<string, string>;
   /** False: the price's glow goes off at once rather than fading out. */
   fade?: boolean;
+  /** Columns shown after the symbol, where changed (lib/watchlist WL_COLS). */
+  cols?: WlCol[];
 }
 
 export interface ValuesPanelState extends PanelBase {
@@ -196,6 +279,12 @@ export interface LiqMapPanelState extends PanelBase {
   lev: number;
   /** Exchanges left out. */
   off: string[];
+  /** Drawn over time, as a heatmap, rather than as bars by price. */
+  heat?: boolean;
+  /** The heatmap's brightest colour starts at this share of its largest cell; see lib/liq-heat's HEAT_TOP. */
+  top?: number;
+  /** How much of what waits around a level is taken off it before colouring; see HEAT_FOCUS. */
+  focus?: number;
 }
 
 /** What the DOM and tape count trades in. */
@@ -209,12 +298,26 @@ export interface DomPanelState extends PanelBase {
   /** Orders smaller than this, in dollars, are left out of what traded. */
   minUsd: number;
   unit: SizeUnit;
-  /** Columns left out: `profile`, `pulls`. */
+  /** Columns left out: `profile`, `pulls`; read only until `columns` is set. */
   hidden: string;
+  /** The columns shown, left to right (lib/dom-view); unset, the standard ones. */
+  columns?: string;
+  /** The book's columns filled in their side's colour. */
+  solid?: boolean;
+  /** A row of totals under the columns. */
+  totals?: boolean;
   /** Minutes after which Bought and Sold start again, on the clock; 0, never. */
   resetTrades: number;
   /** Minutes after which the volume profile starts again, on the clock — 1440, each UTC day; 0, never. */
   resetProfile: number;
+}
+
+/** The order book, from a plain list of prices to every exchange's side by side; see panels/BookPanel. */
+export interface BookPanelState extends PanelBase {
+  type: 'book';
+  view: 'basic' | 'standard' | 'advanced';
+  /** What was changed from each view; checked where it is used (lib/book-settings): this is start-up code. */
+  sets: object;
 }
 
 /** Every trade as it prints; see panels/TapePanel. */
@@ -276,7 +379,7 @@ export interface PositionsPanelState extends PanelBase {
   type: 'positions';
 }
 
-export type Panel = ChartPanelState | WatchlistPanelState | ScreenerPanelState | ValuesPanelState | LiquidationsPanelState | LiqMapPanelState | FlowPanelState | SignalsPanelState | AlertsPanelState | DomPanelState | TapePanelState | EconPanelState | TradePanelState | PositionsPanelState;
+export type Panel = ChartPanelState | WatchlistPanelState | ScreenerPanelState | ValuesPanelState | LiquidationsPanelState | LiqMapPanelState | FlowPanelState | SignalsPanelState | AlertsPanelState | BookPanelState | DomPanelState | TapePanelState | EconPanelState | TradePanelState | PositionsPanelState;
 
 export interface SplitNode {
   kind: 'split';
@@ -292,6 +395,8 @@ export interface TabsNode {
   id: string;
   panels: string[];
   active: string;
+  /** Collapsed to the dock (workspace/PanelDock): its place in the tree and its share kept, not shown there. Its width and height slid out. */
+  dock?: [number, number];
 }
 
 export type LayoutNode = SplitNode | TabsNode;
@@ -311,6 +416,8 @@ export interface SyncState {
   crosshair: boolean;
   /** Every chart scrolled to the time the one moved ends at, each at its own zoom. */
   time: boolean;
+  /** Every chart zoomed to show as much time as the one zoomed, whatever its timeframe. */
+  zoom: boolean;
 }
 
 export interface WorkspaceDoc {
@@ -332,6 +439,8 @@ export interface WorkspaceDoc {
   ownTimeframes: true;
   /** By indicator kind, the inputs and styles one starts with when added; read through lib/study-defaults. */
   studyDefaults: Record<string, unknown>;
+  /** The order ticket's saved orders; read through trade/order-boxes. */
+  orderBoxes: unknown[];
   /**
    * The reader's desktops, each a layout of its own, the first's mirrored in
    * `root` and `panels` as stored. In the page the one on screen lives in
@@ -388,13 +497,13 @@ export function newPanel(type: PanelType, from?: Partial<Pick<PanelBase, 'link' 
   const base = { id: uid(type), link: from?.link ?? null, market: from?.market ?? DEFAULT_MARKET, timeframe: from?.timeframe ?? DEFAULT_TIMEFRAME };
   switch (type) {
     case 'chart':
-      return { ...base, type, studies: DEFAULT_STUDIES, hidden: '', removed: '', studyStyles: {}, log: false, paneWeights: '', tpo: '', footprint: false, footprintMode: 'delta', footprintUnit: 'coins', footprintTicks: 0, footprintValueArea: true, footprintStats: true, footprintProfile: true, tpoSettings: {}, tpoEdits: '', legendShut: false };
+      return { ...base, type, studies: DEFAULT_STUDIES, hidden: '', removed: '', studyStyles: {}, log: false, paneWeights: '', tpo: '', footprint: false, footprintMode: 'bidask', footprintUnit: 'usd', footprintTicks: 0, footprintValueArea: true, footprintStats: true, footprintProfile: true, tpoSettings: {}, tpoEdits: '', legendShut: false };
     case 'watchlist':
       return { ...base, type, markets: [...DEFAULT_WATCHLIST], collapsed: [], flags: {} };
     case 'tpo':
       // Profiles read cleanest bare: no studies under them,
       // and daily profiles of 30-minute brackets, the usual daily TPO.
-      return { ...base, timeframe: from?.timeframe ?? '30m', id: uid('chart'), type: 'chart', studies: '', hidden: '', removed: '', studyStyles: {}, log: false, paneWeights: '', tpo: '1d', footprint: false, footprintMode: 'delta', footprintUnit: 'coins', footprintTicks: 0, footprintValueArea: true, footprintStats: true, footprintProfile: true, tpoSettings: {}, tpoEdits: '', legendShut: false };
+      return { ...base, timeframe: from?.timeframe ?? '30m', id: uid('chart'), type: 'chart', studies: '', hidden: '', removed: '', studyStyles: {}, log: false, paneWeights: '', tpo: '1d', footprint: false, footprintMode: 'bidask', footprintUnit: 'usd', footprintTicks: 0, footprintValueArea: true, footprintStats: true, footprintProfile: true, tpoSettings: {}, tpoEdits: '', legendShut: false };
     case 'values':
       return { ...base, type, basis: 'volume' };
     case 'liquidations':
@@ -409,6 +518,8 @@ export function newPanel(type: PanelType, from?: Partial<Pick<PanelBase, 'link' 
       return { ...base, type, side: 'all', view: 'list' };
     case 'alerts':
       return { ...base, type, tab: 'alerts', sort: 'newest' };
+    case 'book':
+      return { ...base, type, view: 'basic', sets: {} };
     case 'dom':
       return { ...base, type, ticks: 0, minUsd: 0, unit: 'usd', hidden: '', resetTrades: 0, resetProfile: 0 };
     case 'tape':
@@ -472,9 +583,10 @@ export function defaultWorkspace(): WorkspaceDoc {
     theme: {},
     timeframes: [...FAVORITE_TIMEFRAMES],
     customTimeframes: [],
-    sync: { symbol: false, interval: false, crosshair: false, time: false },
+    sync: { symbol: false, interval: false, crosshair: false, time: false, zoom: false },
     ownTimeframes: true,
     studyDefaults: {},
+    orderBoxes: [],
     desktops: [],
     desktopsAt: 0,
   };
@@ -503,6 +615,7 @@ export function readPanel(id: string, raw: unknown): Panel | null {
     timeframe: isChartTimeframe(raw.timeframe) ? raw.timeframe : DEFAULT_TIMEFRAME,
   });
   p.id = id;
+  if (typeof raw.icon === 'string' && /^[a-zA-Z]{1,20}$/.test(raw.icon)) p.icon = raw.icon;
   if (p.type === 'econ') p.scope = raw.scope === 'core' ? 'core' : 'all';
   if (p.type === 'chart') {
     p.studies = str(raw.studies, p.studies);
@@ -512,6 +625,9 @@ export function readPanel(id: string, raw: unknown): Panel | null {
     p.log = raw.log === true;
     p.invert = raw.invert === true || undefined;
     p.axisLeft = raw.axisLeft === true || undefined;
+    p.scaleAs = !p.log && (raw.scaleAs === 'percent' || raw.scaleAs === 'indexed') ? raw.scaleAs : undefined;
+    p.barsOnly = raw.barsOnly === true || undefined;
+    p.ratioLock = raw.ratioLock === true || undefined;
     p.legendShut = raw.legendShut === true;
     p.pctApart = raw.pctApart === true;
     p.studyPanes = readStudyPanes(raw.studyPanes);
@@ -522,6 +638,7 @@ export function readPanel(id: string, raw: unknown): Panel | null {
     p.heat = raw.heat === true;
     // Every setting and every exchange of Aggregate: some 300 characters, with room.
     if (typeof raw.heatSettings === 'string' && raw.heatSettings.length <= 2_000) p.heatSettings = raw.heatSettings;
+    if (typeof raw.spaghetti === 'string' && raw.spaghetti.length <= 8_000) p.spaghetti = raw.spaghetti;
     p.paneWeights = str(raw.paneWeights, '');
     p.view = parseView(raw.view as string | undefined) ? (raw.view as string) : undefined;
     p.viewTpo = parseView(raw.viewTpo as string | undefined) ? (raw.viewTpo as string) : undefined;
@@ -532,7 +649,7 @@ export function readPanel(id: string, raw: unknown): Panel | null {
     if (raw.type === 'chart') {
       p.footprint = raw.footprint === true;
       if (FOOTPRINT_MODES.some((m) => m.value === raw.footprintMode)) p.footprintMode = raw.footprintMode as string;
-      if (raw.footprintUnit === 'usd') p.footprintUnit = 'usd';
+      if (raw.footprintUnit === 'usd' || raw.footprintUnit === 'coins') p.footprintUnit = raw.footprintUnit;
       const ticks = Number(raw.footprintTicks);
       if (Number.isFinite(ticks) && ticks >= 0 && ticks <= 1_000) p.footprintTicks = Math.round(ticks);
       for (const extra of FOOTPRINT_EXTRAS) {
@@ -540,7 +657,10 @@ export function readPanel(id: string, raw: unknown): Panel | null {
         if (typeof on === 'boolean') p[extra.key] = on;
       }
       const row = Number(raw.footprintStatsRow);
-      if (Number.isFinite(row) && row >= 12 && row <= 40) p.footprintStatsRow = row;
+      if (Number.isFinite(row) && row >= 10 && row <= 40) p.footprintStatsRow = row;
+      const off = raw.footprintStatsOff;
+      if (Array.isArray(off)) p.footprintStatsOff = FOOTPRINT_STATS.map((s) => s.key).filter((k) => off.includes(k));
+      p.footprintMore = readFootprintMore(raw.footprintMore);
       if (isObj(raw.backtest) && JSON.stringify(raw.backtest).length <= 64_000) p.backtest = raw.backtest;
     }
     else p.tpo = '1w';
@@ -552,7 +672,8 @@ export function readPanel(id: string, raw: unknown): Panel | null {
     }
     if (typeof raw.tpoEdits === 'string' && raw.tpoEdits.length <= 4_000 && /^[0-9es=m;,-]*$/.test(raw.tpoEdits)) p.tpoEdits = raw.tpoEdits;
   } else if (p.type === 'watchlist') {
-    if (Array.isArray(raw.markets)) p.markets = [...new Set(raw.markets.filter((m: unknown) => isMarket(m) || isSectionItem(m)))].slice(0, 200);
+    if (Array.isArray(raw.markets)) p.markets = [...new Set(raw.markets.filter((m: unknown) => isChartMarket(m) || isSectionItem(m)))].slice(0, 200);
+    p.cols = readCols(raw.cols);
     const names = new Set(p.markets.filter(isSection).map(sectionName));
     if (Array.isArray(raw.collapsed)) p.collapsed = raw.collapsed.filter((n: unknown): n is string => typeof n === 'string' && names.has(n));
     if (isObj(raw.flags)) {
@@ -570,6 +691,9 @@ export function readPanel(id: string, raw: unknown): Panel | null {
       const ticks = Number(raw.ticks);
       if (Number.isInteger(ticks) && ticks >= 0 && ticks <= 100_000) p.ticks = ticks;
       p.hidden = str(raw.hidden, '').slice(0, 40);
+      if (raw.columns) p.columns = str(raw.columns, '').slice(0, 90);
+      p.solid = raw.solid === true;
+      p.totals = raw.totals === true;
       for (const key of ['resetTrades', 'resetProfile'] as const) {
         const m = Number(raw[key]);
         if (Number.isInteger(m) && m > 0 && m <= 1440) p[key] = m;
@@ -588,6 +712,9 @@ export function readPanel(id: string, raw: unknown): Panel | null {
     const lev = Number(raw.lev);
     if (Number.isInteger(lev) && lev > 0 && lev < 64) p.lev = lev;
     if (Array.isArray(raw.off)) p.off = raw.off.filter((v: unknown): v is string => typeof v === 'string' && /^[a-z]{2,20}$/.test(v)).slice(0, 20);
+    // Checked where they are used (panels/LiqHeat): this is start-up code.
+    const { heat, top, focus } = raw as Partial<LiqMapPanelState>;
+    Object.assign(p, { heat, top, focus });
   } else if (p.type === 'flow') {
     if (typeof raw.coin === 'string' && /^[A-Z0-9]{1,20}$/.test(raw.coin)) p.coin = raw.coin;
     if (Array.isArray(raw.order)) p.order = [...new Set(raw.order.filter((c: unknown): c is string => typeof c === 'string' && /^[A-Z0-9]{1,20}$/.test(c)))].slice(0, 20);
@@ -596,11 +723,16 @@ export function readPanel(id: string, raw: unknown): Panel | null {
   } else if (p.type === 'signals') {
     if (raw.side === 'bear' || raw.side === 'bull') p.side = raw.side;
     if (raw.view === 'record') p.view = 'record';
+  } else if (p.type === 'book') {
+    const { view, sets } = raw as Partial<BookPanelState>;
+    Object.assign(p, { view, sets });
   } else if (p.type === 'values' && raw.basis === 'tpo') {
     p.basis = 'tpo';
   }
   return p;
 }
+
+const isDock = (v: unknown): v is [number, number] => Array.isArray(v) && v.length === 2 && v.every((n) => n >= 100 && n <= 9_999);
 
 function readNode(raw: unknown, panels: Record<string, Panel>, placed: Set<string>): LayoutNode | null {
   if (!isObj(raw) || typeof raw.id !== 'string') return null;
@@ -608,7 +740,7 @@ function readNode(raw: unknown, panels: Record<string, Panel>, placed: Set<strin
     const ids = Array.isArray(raw.panels) ? raw.panels.filter((p): p is string => typeof p === 'string' && p in panels && !placed.has(p)) : [];
     for (const id of ids) placed.add(id);
     if (ids.length === 0) return null;
-    return { kind: 'tabs', id: raw.id, panels: ids, active: typeof raw.active === 'string' && ids.includes(raw.active) ? raw.active : ids[0]! };
+    return { kind: 'tabs', id: raw.id, panels: ids, active: typeof raw.active === 'string' && ids.includes(raw.active) ? raw.active : ids[0]!, ...(isDock(raw.dock) ? { dock: raw.dock } : {}) };
   }
   if (raw.kind !== 'split' || !Array.isArray(raw.children)) return null;
   const rawSizes = Array.isArray(raw.sizes) ? raw.sizes : [];
@@ -635,6 +767,7 @@ function readLayout(rawRoot: unknown, rawPanels: unknown, taken: Set<string>): {
   const placed = new Set<string>();
   const root = readNode(rawRoot, panels, placed);
   if (!root) return null;
+  settle(root);
   for (const id of Object.keys(panels)) {
     if (placed.has(id)) taken.add(id);
     else delete panels[id];
@@ -696,8 +829,8 @@ export function validate(raw: unknown): WorkspaceDoc | null {
   const customTimeframes = Array.isArray(raw.customTimeframes) ? customTimeframesOf(raw.customTimeframes) : [];
   const timeframes = Array.isArray(raw.timeframes) ? allTimeframes(customTimeframes).filter((tf) => (raw.timeframes as unknown[]).includes(tf)) : [...FAVORITE_TIMEFRAMES];
   const on = (key: keyof SyncState): boolean => isObj(raw.sync) && raw.sync[key] === true;
-  const sync = { symbol: on('symbol'), interval: on('interval'), crosshair: on('crosshair'), time: on('time') };
-  return { v: 1, name: str(raw.name, '').slice(0, 120) || 'Default', savedAt: Number.isFinite(savedAt) ? savedAt : 0, root, panels, links, theme, timeframes, customTimeframes, sync, ownTimeframes: true, studyDefaults: isObj(raw.studyDefaults) ? raw.studyDefaults : {}, desktops, desktopsAt: Number.isFinite(Number(raw.desktopsAt)) ? Number(raw.desktopsAt) : 0 };
+  const sync = { symbol: on('symbol'), interval: on('interval'), crosshair: on('crosshair'), time: on('time'), zoom: on('zoom') };
+  return { v: 1, name: str(raw.name, '').slice(0, 120) || 'Default', savedAt: Number.isFinite(savedAt) ? savedAt : 0, root, panels, links, theme, timeframes, customTimeframes, sync, ownTimeframes: true, studyDefaults: isObj(raw.studyDefaults) ? raw.studyDefaults : {}, orderBoxes: Array.isArray(raw.orderBoxes) ? raw.orderBoxes : [], desktops, desktopsAt: Number.isFinite(Number(raw.desktopsAt)) ? Number(raw.desktopsAt) : 0 };
 }
 
 // ---------------------------------------------------------------- the tree
@@ -734,6 +867,21 @@ export function normalize(node: LayoutNode): LayoutNode | null {
   return node;
 }
 
+/** Whether nothing of a node shows in the layout: every group in it is in the dock. */
+export const inDock = (node: LayoutNode): boolean => (node.kind === 'tabs' ? !!node.dock : node.children.every(inDock));
+
+/** Each child's share of a split, those in the dock given none. */
+export function shares(node: SplitNode, sizes: readonly number[] = node.sizes): number[] {
+  const out = node.children.map((c, i) => (inDock(c) ? 0 : (sizes[i] ?? 1)));
+  const total = out.reduce((a, b) => a + b, 0) || 1;
+  return out.map((s) => s / total);
+}
+
+/** A layout always shows something: with every group in the dock, the first comes back out. */
+function settle(root: LayoutNode): void {
+  if (inDock(root)) delete firstTabs(root).dock;
+}
+
 export function findNode(node: LayoutNode, id: string): LayoutNode | null {
   if (node.id === id) return node;
   if (node.kind === 'split') {
@@ -745,7 +893,7 @@ export function findNode(node: LayoutNode, id: string): LayoutNode | null {
   return null;
 }
 
-function findParent(node: LayoutNode, id: string): SplitNode | null {
+export function findParent(node: LayoutNode, id: string): SplitNode | null {
   if (node.kind !== 'split') return null;
   for (const child of node.children) {
     if (child.id === id) return node;
@@ -764,8 +912,9 @@ export function tabsOf(node: LayoutNode, panelId: string): TabsNode | null {
   return null;
 }
 
+/** The first group on show, or the first of all. */
 export function firstTabs(node: LayoutNode): TabsNode {
-  return node.kind === 'tabs' ? node : firstTabs(node.children[0]!);
+  return node.kind === 'tabs' ? node : firstTabs(node.children.find((c) => !inDock(c)) ?? node.children[0]!);
 }
 
 function insert(doc: WorkspaceDoc, panelId: string, targetId: string | null, zone: DropZone, at?: number): void {
@@ -805,6 +954,7 @@ export function removePanel(doc: WorkspaceDoc, panelId: string): void {
   delete doc.panels[panelId];
   const root = normalize(doc.root);
   if (root) {
+    settle(root);
     doc.root = root;
     return;
   }
@@ -835,6 +985,7 @@ export function movePanel(doc: WorkspaceDoc, panelId: string, targetId: string, 
   if (!root) return;
   doc.root = root;
   insert(doc, panelId, targetId, zone, at);
+  settle(doc.root);
 }
 
 export function activate(doc: WorkspaceDoc, tabsId: string, panelId: string): void {

@@ -1,13 +1,16 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 //! Drawing tools: what each kind is, how it is styled, and how it is painted.
 
 use tradoor_core::num::Within;
-use tradoor_core::format::fixed;
+use tradoor_core::format::{fixed, letters};
 use tradoor_core::format::{format_billions, format_compact, format_price};
 use tradoor_core::studies::Group;
 use tradoor_core::ChartTimeframe;
 
 use crate::color::Color;
-use crate::geometry::{distance_to_drawing, distance_to_segment};
+use crate::geometry::{distance_to_drawing, distance_to_segment, polyline_distance};
 use crate::paint::{Align, Baseline, Frame, Rect};
 use crate::scale::PriceScale;
 use crate::theme::Theme;
@@ -600,6 +603,9 @@ pub struct DrawingStyle {
     /// Picked up only with nothing else in reach: an order form's preview, which follows the pointer and
     /// would otherwise always be the line under it, gives way to a resting order's line beside it.
     pub under: bool,
+    /// Sent to the back: drawn under the candles, and picked up through them all the same. Never a tagged
+    /// trading line (`compact`), which stands over all.
+    pub behind: bool,
     /// The lower pane it is drawn in, by its group (`pct` for RSI and Stoch
     /// RSI, `oi`…), on that pane's values; `None` in the price pane.
     pub pane: Option<Group>,
@@ -702,6 +708,7 @@ impl DrawingStyle {
             "alwaysStats" => self.always_stats = flag(),
             "locked" => self.locked = flag(),
             "under" => self.under = flag(),
+            "behind" => self.behind = flag(),
             "source" => self.source = num().map_or(0, |v| v.within(0.0, 7.0) as u8),
             "bandMode" => self.band_percent = value == "pct",
             "bands" => self.bands = Some(Level::parse_list(value).into_iter().take(3).collect()),
@@ -802,7 +809,7 @@ pub fn significant(value: f64) -> String {
     } else if abs == 0.0 {
         "0".into()
     } else {
-        let decimals = (2 - abs.log10().floor() as i32).max(0) as usize;
+        let decimals = (2 - tradoor_core::num::magnitude(abs)).max(0) as usize;
         fixed(value, decimals)
     }
 }
@@ -1299,10 +1306,6 @@ fn sine_points(a: (f32, f32), b: (f32, f32), plot: Rect) -> Vec<(f32, f32)> {
         .collect()
 }
 
-fn polyline_distance(pts: &[(f32, f32)], cursor: (f32, f32)) -> f32 {
-    pts.windows(2).map(|w| distance_to_segment(cursor, w[0], w[1])).fold(f32::INFINITY, f32::min)
-}
-
 /// A fib time zone's lines: the Fibonacci numbers of its first span on from
 /// its start, as far as the plot reaches.
 fn fib_times(x0: f32, span: f32, plot: Rect) -> impl Iterator<Item = (u32, f32)> {
@@ -1363,6 +1366,12 @@ fn extend(a: (f32, f32), b: (f32, f32), plot: Rect, left: bool, right: bool) -> 
     let at = |x: f32| (x, a.1 + (x - a.0) * slope);
     let (l, r) = if a.0 <= b.0 { (a, b) } else { (b, a) };
     (if left { at(plot.x) } else { l }, if right { at(plot.right()) } else { r })
+}
+
+/// A fill's slim arrow, its tip at (x, y): up from below (`s` 1) or down from above (-1), 16 pixels long.
+pub(crate) fn fill_arrow(frame: &mut Frame, x: f32, y: f32, s: f32, color: Color) {
+    frame.triangle((x, y), (x - 4.5, y + 7.0 * s), (x + 4.5, y + 7.0 * s), color);
+    frame.smooth_line(x, y + 6.0 * s, x, y + 16.0 * s, 1.5, color);
 }
 
 fn stroke(frame: &mut Frame, a: (f32, f32), b: (f32, f32), width: f32, color: Color, dash: Dash) {
@@ -1510,6 +1519,7 @@ fn qty_text(qty: f64, decimals: Option<usize>) -> String {
 }
 
 /// A trading line's tag (`compact`, on a level): its height, its box's left edge and its width, or None for no tag.
+#[inline(never)]
 pub fn tag_box(d: &Placed<'_>, theme: &Theme) -> Option<(f32, f32, f32)> {
     let style = &d.shape.style;
     if !(style.compact && d.shape.kind == DrawingKind::Horizontal) {
@@ -1519,9 +1529,16 @@ pub fn tag_box(d: &Placed<'_>, theme: &Theme) -> Option<(f32, f32, f32)> {
         return None;
     }
     let text = d.tag_text.as_ref().or(d.shape.label.as_ref()).filter(|t| !t.is_empty())?;
-    let (h, w) = tag_size(style, theme, text.chars().count());
+    let (h, w) = tag_size(style, theme, letters(&text));
     let (left, right) = span(style.part, d.plot);
     Some((h, if style.flip { right - 12.0 - w } else { left + 12.0 }, w))
+}
+
+/// What a trading line's tag covers, its point included.
+pub fn tag_rect(d: &Placed<'_>, theme: &Theme) -> Option<Rect> {
+    let (h, x, w) = tag_box(d, theme)?;
+    let y = d.tag_y.unwrap_or(d.points.first()?.1);
+    Some(Rect { x: if d.shape.style.flip { x - h / 2.0 } else { x }, y: y - h / 2.0, w: w + h / 2.0, h })
 }
 
 /// A tag's height and width for words of `chars` characters.
@@ -1669,7 +1686,7 @@ pub fn paint(frame: &mut Frame, d: &Placed<'_>, plot: Rect, theme: &Theme) {
                         (Some(text), true) => {
                             // A shield: a box, then a point the box's width toward the bar; its words in the box.
                             let (s, h) = (if up { 1.0 } else { -1.0 }, font + 4.0);
-                            let w = text.chars().count() as f32 * font * 0.62 + 8.0;
+                            let w = letters(&text) as f32 * font * 0.62 + 8.0;
                             let (edge, top) = (y + 5.0 * s, if up { y + 5.0 } else { y - 5.0 - h });
                             frame.rect(x - w / 2.0, top, w, h, c);
                             frame.triangle((x - w / 2.0, edge), (x + w / 2.0, edge), (x, y), c);
@@ -1683,9 +1700,7 @@ pub fn paint(frame: &mut Frame, d: &Placed<'_>, plot: Rect, theme: &Theme) {
                             frame.triangle((x, y + 2.0 * s), (x - 6.5, y + 12.0 * s), (x + 6.5, y + 12.0 * s), c);
                         }
                         _ => {
-                            let s = if up { 1.0 } else { -1.0 };
-                            frame.triangle((x, y), (x - 4.5, y + 7.0 * s), (x + 4.5, y + 7.0 * s), c);
-                            stroke(frame, (x, y + 6.0 * s), (x, y + 16.0 * s), 1.5, c, Dash::Solid);
+                            fill_arrow(frame, x, y, if up { 1.0 } else { -1.0 }, c);
                         }
                     }
                 }
@@ -1736,7 +1751,8 @@ pub fn paint(frame: &mut Frame, d: &Placed<'_>, plot: Rect, theme: &Theme) {
                 // Centred in its box: the font drawn may be narrower than the 0.6 a character the box allows.
                 // A canvas's middle is its em box's, which sets capitals and figures about 0.09 of the size
                 // high (measured at 10 to 13 px): set that much lower, they sit in the box's middle.
-                frame.text(x0 + w / 2.0, ty + font * 0.09, text, ink, Align::Center, Baseline::Middle, font, None, Some(plot));
+                // The words bring the box with them, over any words already there (a note's, a fill's letter).
+                frame.text(x0 + w / 2.0, ty + font * 0.09, text, ink, Align::Center, Baseline::Middle, font, Some(bg.over(theme.background)), Some(plot));
                 if let Some(t) = frame.texts.last_mut() {
                     t.bold = true;
                 }
@@ -2164,7 +2180,10 @@ pub fn paint(frame: &mut Frame, d: &Placed<'_>, plot: Rect, theme: &Theme) {
         }
         _ => {}
     }
+}
 
+/// The dots a selected drawing is held by.
+pub fn paint_handles(frame: &mut Frame, d: &Placed<'_>, theme: &Theme) {
     // The order system's lines (named at the right, or a tag at the left) are picked only while held: no handle
     // dot; the page draws their grip in the middle (trade/LiveGrip).
     if d.selected && !d.shape.style.label_right && !(d.shape.style.compact && d.shape.kind == DrawingKind::Horizontal) {
@@ -2346,6 +2365,16 @@ fn span(part: f32, plot: Rect) -> (f32, f32) {
     }
 }
 
+/// How far the nearest of these points is.
+fn nearest(points: &[(f32, f32)], at: (f32, f32)) -> f32 {
+    points.iter().map(|p| (at.0 - p.0).hypot(at.1 - p.1)).fold(f32::INFINITY, f32::min)
+}
+
+/// How far a place is from a box, none inside it.
+fn outside(at: (f32, f32), (left, top): (f32, f32), (right, bottom): (f32, f32)) -> f32 {
+    (left - at.0).max(at.0 - right).max(0.0).hypot((top - at.1).max(at.1 - bottom).max(0.0))
+}
+
 pub fn distance(d: &Placed<'_>, cursor: (f32, f32), plot: Rect) -> f32 {
     let style = &d.shape.style;
     let kind = d.shape.kind;
@@ -2353,14 +2382,7 @@ pub fn distance(d: &Placed<'_>, cursor: (f32, f32), plot: Rect) -> f32 {
     match kind {
         DrawingKind::Long | DrawingKind::Short => match d.position_box() {
             Some((left, right, _, stop, target)) => {
-                let (top, bottom) = (stop.min(target), stop.max(target));
-                if cursor.0 >= left && cursor.0 <= right && cursor.1 >= top && cursor.1 <= bottom {
-                    0.0
-                } else {
-                    let dx = (left - cursor.0).max(cursor.0 - right).max(0.0);
-                    let dy = (top - cursor.1).max(cursor.1 - bottom).max(0.0);
-                    dx.hypot(dy)
-                }
+                outside(cursor, (left, stop.min(target)), (right, stop.max(target)))
             }
             None => f32::INFINITY,
         },
@@ -2386,6 +2408,18 @@ pub fn distance(d: &Placed<'_>, cursor: (f32, f32), plot: Rect) -> f32 {
             }
             best
         }
+        // All of it, not the place before its first letter alone: a finger lands on the words.
+        DrawingKind::Text => {
+            let (x, y) = d.points[0];
+            let size = style.text_size.unwrap_or(12.0);
+            let (mut lines, mut wide, mut widest) = (1, 0, 0);
+            for c in d.shape.label.as_deref().unwrap_or_default().chars() {
+                wide = if c == '\n' { 0 } else { wide + 1 };
+                lines += i32::from(c == '\n');
+                widest = widest.max(wide);
+            }
+            outside(cursor, (x, y - 2.0 - lines as f32 * (size + 4.0)), (x + 6.0 + widest as f32 * size * 0.6, y))
+        }
         k if k.is_pattern() => pattern_distance(d, cursor, plot),
         DrawingKind::CyclicLines if d.points.len() >= 2 => cycle_xs(d.points[0], d.points[1], plot).into_iter().map(|x| (cursor.0 - x).abs()).fold(f32::INFINITY, f32::min),
         DrawingKind::TimeCycles if d.points.len() >= 2 => time_arcs(d.points[0], d.points[1], plot).iter().map(|arc| polyline_distance(arc, cursor)).fold(distance_to_segment(cursor, d.points[0], d.points[1]), f32::min),
@@ -2410,33 +2444,27 @@ pub fn distance(d: &Placed<'_>, cursor: (f32, f32), plot: Rect) -> f32 {
         }
         DrawingKind::Disk | DrawingKind::Ellipse | DrawingKind::Triangle | DrawingKind::RotRect | DrawingKind::Arc | DrawingKind::Curve | DrawingKind::DCurve => match outline(kind, &d.points) {
             Some((pts, closed)) => {
-                let n = pts.len();
-                let edges = if closed { n } else { n - 1 };
-                let near = (0..edges).map(|i| distance_to_segment(cursor, pts[i], pts[(i + 1) % n])).fold(f32::INFINITY, f32::min);
+                let near = polyline_distance(&pts, cursor).min(if closed { distance_to_segment(cursor, pts[pts.len() - 1], pts[0]) } else { f32::INFINITY });
                 if closed && style.fill_on.unwrap_or(true) && inside_convex(&pts, cursor) { 0.0 } else { near }
             }
             None => f32::INFINITY,
         },
-        DrawingKind::BarsPattern => d.series.chunks(2).filter_map(|p| p.first()).map(|&(x, h, l)| if cursor.1 >= h && cursor.1 <= l { (cursor.0 - x).abs() } else { f32::INFINITY }).fold(f32::INFINITY, f32::min).min(d.points.iter().map(|p| (cursor.0 - p.0).hypot(cursor.1 - p.1)).fold(f32::INFINITY, f32::min)),
-        DrawingKind::AnchoredVwap => d.series.windows(2).map(|w| distance_to_segment(cursor, (w[0].0, w[0].1), (w[1].0, w[1].1))).fold(((cursor.0 - d.points[0].0).hypot(cursor.1 - d.points[0].1) - 4.0).max(0.0), f32::min),
+        DrawingKind::BarsPattern => d.series.chunks(2).filter_map(|p| p.first()).map(|&(x, h, l)| if cursor.1 >= h && cursor.1 <= l { (cursor.0 - x).abs() } else { f32::INFINITY }).fold(nearest(&d.points, cursor), f32::min),
+        DrawingKind::AnchoredVwap => d.series.windows(2).map(|w| distance_to_segment(cursor, (w[0].0, w[0].1), (w[1].0, w[1].1))).fold((nearest(&d.points[..1], cursor) - 4.0).max(0.0), f32::min),
         DrawingKind::VolumeProfile | DrawingKind::AnchoredProfile => match &d.profile {
             Some(pr) => {
                 // An anchored one's rows stand against the price scale: picked up there too.
                 let x1 = if kind == DrawingKind::AnchoredProfile && style.profile.right.unwrap_or(true) { plot.right() } else { pr.x1 };
                 let (x0, t, b) = (pr.x0, pr.top(), pr.bottom());
-                let near = d.points.first().map_or(f32::INFINITY, |p| (cursor.0 - p.0).hypot(cursor.1 - p.1));
+                let near = nearest(&d.points[..1], cursor);
                 if cursor.0 >= x0 && cursor.0 <= x1 && cursor.1 >= t && cursor.1 <= b { 0.0 } else { near.min(distance_to_segment(cursor, (x0, t), (x0, b))).min(distance_to_segment(cursor, (x1, t), (x1, b))) }
             }
-            None => d.points.iter().map(|p| (cursor.0 - p.0).hypot(cursor.1 - p.1)).fold(f32::INFINITY, f32::min),
+            None => nearest(&d.points, cursor),
         },
         DrawingKind::FibCircles if d.points.len() >= 2 => {
             let (a, b) = (d.points[0], d.points[1]);
             let (r, at) = ((b.0 - a.0).hypot(b.1 - a.1), (cursor.0 - a.0).hypot(cursor.1 - a.1));
             RING_RATIOS.iter().map(|k| (at - r * k).abs()).fold(f32::INFINITY, f32::min)
-        }
-        DrawingKind::Signpost | DrawingKind::Comment => {
-            let (x, y) = d.points[0];
-            ((cursor.0 - x).hypot(cursor.1 - (y - 22.0)) - 18.0).max(0.0)
         }
         DrawingKind::Regression | DrawingKind::Flat | DrawingKind::Disjoint | DrawingKind::Pitchfork | DrawingKind::Schiff | DrawingKind::ModSchiff | DrawingKind::FibFan | DrawingKind::GannBox | DrawingKind::GannFan => match figure(d) {
             Some((lines, band)) => {
@@ -2448,19 +2476,21 @@ pub fn distance(d: &Placed<'_>, cursor: (f32, f32), plot: Rect) -> f32 {
             }
             None => f32::INFINITY,
         },
-        DrawingKind::MarkUp | DrawingKind::MarkDown | DrawingKind::Flag | DrawingKind::Pin | DrawingKind::PriceLabel => {
-            let (x, y) = d.points[0];
-            let at = match kind {
-                DrawingKind::MarkUp => (x, y + 11.0),
-                DrawingKind::MarkDown => (x, y - 11.0),
-                DrawingKind::Flag => (x + 6.0, y - 18.0),
-                _ => (x, y - 14.0),
+        // Round ones: where their middle is from their point, and how far they reach.
+        DrawingKind::Circle | DrawingKind::Signpost | DrawingKind::Comment | DrawingKind::MarkUp | DrawingKind::MarkDown | DrawingKind::Flag | DrawingKind::Pin | DrawingKind::PriceLabel => {
+            let (x, y, reach) = match kind {
+                DrawingKind::Circle => (0.0, 0.0, CIRCLE_PX),
+                DrawingKind::Signpost | DrawingKind::Comment => (0.0, -22.0, 18.0),
+                DrawingKind::MarkUp => (0.0, 11.0, 12.0),
+                DrawingKind::MarkDown => (0.0, -11.0, 12.0),
+                DrawingKind::Flag => (6.0, -18.0, 12.0),
+                _ => (0.0, -14.0, 12.0),
             };
-            ((cursor.0 - at.0).hypot(cursor.1 - at.1) - 12.0).max(0.0)
+            (nearest(&[(d.points[0].0 + x, d.points[0].1 + y)], cursor) - reach).max(0.0)
         }
         DrawingKind::Marker | DrawingKind::PriceNote | DrawingKind::Callout if d.points.len() >= 2 => {
             let (a, b) = (d.points[0], d.points[1]);
-            let tag = if kind == DrawingKind::Marker { f32::INFINITY } else { ((cursor.0 - b.0).hypot(cursor.1 - b.1) - 16.0).max(0.0) };
+            let tag = if kind == DrawingKind::Marker { f32::INFINITY } else { (nearest(&[b], cursor) - 16.0).max(0.0) };
             distance_to_segment(cursor, a, b).min(tag)
         }
         // A level over part of the plot is not there to pick up beside it.
@@ -2470,7 +2500,6 @@ pub fn distance(d: &Placed<'_>, cursor: (f32, f32), plot: Rect) -> f32 {
         }
         DrawingKind::Vertical => (cursor.0 - d.points[0].0).abs(),
         DrawingKind::Cross => (cursor.0 - d.points[0].0).abs().min((cursor.1 - d.points[0].1).abs()),
-        DrawingKind::Circle => ((cursor.0 - d.points[0].0).hypot(cursor.1 - d.points[0].1) - CIRCLE_PX).max(0.0),
         _ => distance_to_drawing(kind, &d.points, cursor, &FIB_LEVELS),
     }
 }

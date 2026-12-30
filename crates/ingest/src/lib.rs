@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 //! tradoor-ingest — keeping candle history on disk.
 //!
 //! Minutes are the source of truth. They come from Binance's published archives
@@ -6,6 +9,9 @@
 //! written. Hours and days are rolled up from the stored minutes, never fetched
 //! separately, so the three bases cannot disagree with each other.
 #![forbid(unsafe_code)]
+
+mod mend;
+mod stale;
 
 use std::collections::HashMap;
 use std::io::Read;
@@ -19,6 +25,9 @@ use tradoor_store::{DataDir, Db};
 use tradoor_venues::kline::to_ticks;
 use tradoor_venues::source::{kline_source, native_name, served_since, Keeps, Request};
 use tradoor_venues::{binance, gate, Exchange, MarketRef, OwnedKline, Venue};
+
+pub use mend::Mended;
+pub use stale::{stale_markets, Stale};
 
 const MINUTE: i64 = 60_000;
 
@@ -221,6 +230,17 @@ impl Ingest {
         &self.data
     }
 
+    /// Whether a backfilled market goes to the recorder after `result`: also
+    /// when it failed, if anything of it is stored. Charts read what is stored
+    /// whether or not the backfill finished, and only the recorder adds the days
+    /// since and asks again for what was refused.
+    pub fn hands_over(&self, market: &MarketRef, result: &Result<SyncStats, IngestError>) -> bool {
+        match result {
+            Ok(_) | Err(IngestError::Periods(_)) => true,
+            Err(_) => tradoor_store::BASES.iter().any(|&base| self.data.periods(market, base).is_ok_and(|p| !p.is_empty())),
+        }
+    }
+
     /// GET within this process's share of the exchange (tradoor_limits), with
     /// retries on server errors and dropped connections only. A refusal (429,
     /// a ban) is never asked again here: the limiter has paused the exchange,
@@ -329,6 +349,7 @@ impl Ingest {
         let native = self.native(market).await;
         let mut parts = Vec::new();
         let mut cursor = from;
+        let mut full = false;
         while cursor < to {
             let end = (cursor + i64::from(source.page) * step).min(to);
             let Some(mut request) = (source.request)(market, &native, interval, cursor, end - 1, source.page) else {
@@ -347,6 +368,9 @@ impl Ingest {
                 stats.rest_requests += 1;
                 let body = self.ask(&request).await?.ok_or_else(|| IngestError::Http(format!("404 from {}", request.url())))?;
                 match (source.parse)(market.venue, &String::from_utf8_lossy(&body)) {
+                    // None at all right after a full page is asked once more: Bitunix
+                    // answers so now and then, and 200 minutes it had were left out.
+                    Ok(read) if read.is_empty() && full => full = false,
                     Ok(read) => {
                         klines = read;
                         break;
@@ -360,6 +384,7 @@ impl Ingest {
             }
             klines.retain(|k| k.open_time >= cursor && k.open_time < end);
             dedupe(&mut klines);
+            full = klines.len() as i64 * step == end - cursor;
             let dropped = drop_misaligned(interval, &mut klines);
             if dropped > 0 {
                 tracing::warn!(%market, from = cursor, dropped, "REST bars off the interval dropped");
@@ -585,8 +610,7 @@ impl Ingest {
             month = next_month(month);
         }
 
-        let bases: &[Interval] = if keeps.is_some() { &KEPT_AS_SERVED } else { &[Interval::H1, Interval::D1] };
-        for &base in bases {
+        for &base in Self::rolled_up(market) {
             self.roll_up(market, base, from, today, now, &mut stats)?;
         }
 
@@ -760,6 +784,11 @@ impl Ingest {
         Ok(TickCandles::merge(&parts)?)
     }
 
+    /// The lengths rolled up from a market's minutes.
+    fn rolled_up(market: &MarketRef) -> &'static [Interval] {
+        if kline_source(market.venue).is_some_and(|s| s.keeps.is_some()) { &KEPT_AS_SERVED } else { &[Interval::H1, Interval::D1] }
+    }
+
     /// Hours and days from the stored minutes: a year file per closed year, a
     /// month file per closed month of this year, a day file per closed day of
     /// this month — and the finer files a coarser one replaces are removed.
@@ -887,6 +916,21 @@ mod tests {
         assert_eq!(ingest.waiting(key, 59 * MINUTE), Some(2));
         ingest.settle(key, false, 60 * MINUTE);
         assert_eq!(ingest.waiting(key, 60 * MINUTE), None);
+    }
+
+    #[test]
+    fn a_failed_backfill_with_bars_stored_still_goes_to_the_recorder() {
+        let dir = std::env::temp_dir().join(format!("tradoor-ingest-handover-{}", std::process::id()));
+        let ingest = Ingest::new(DataDir::new(&dir), Config::default()).unwrap();
+        let market = MarketRef::parse("okx-perp:ETHUSDT").unwrap();
+        let broken = || Err(IngestError::Codec(tradoor_codec::CodecError::Truncated));
+        assert!(ingest.hands_over(&market, &Ok(SyncStats::default())));
+        assert!(ingest.hands_over(&market, &Err(IngestError::Periods("2026-01: refused".into()))));
+        assert!(!ingest.hands_over(&market, &broken()), "nothing of it stored: nothing to keep current");
+        let day = Period::Day(2026, 12, 9);
+        ingest.data.write(&market, Interval::M1, day, &minutes(&[day.start() / MINUTE])).unwrap();
+        assert!(ingest.hands_over(&market, &broken()), "its minutes are stored and charts read them");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     fn hours(from: i64, n: i64, price: i64) -> TickCandles {

@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 //! Training: paper trading on Binance's BTC, ETH and SOL perpetuals at their
 //! live prices, for an account (a browser signed in with Telegram).
 //!
@@ -470,6 +473,11 @@ struct WatchedOrder {
 }
 
 impl WatchedOrder {
+    /// The price it waits for: a stop's trigger, a limit's own.
+    fn level(&self) -> f64 {
+        self.trigger.map_or(self.price, |(at, _)| at)
+    }
+
     /// Whether a trade at `price` reaches it: a limit's price traded through, a stop's trigger crossed.
     fn reached(&self, price: f64) -> bool {
         match self.trigger {
@@ -508,7 +516,8 @@ enum Trigger {
     Exit { owner: String, symbol: String, level: f64, fill: f64, reason: &'static str },
 }
 
-/// The open orders and positions, as last read.
+/// The open orders and positions, as last read: the orders oldest first, the positions by account and coin, so
+/// the same prices always give the same fills. Read as the rows happen to lie, they changed places as others were written.
 #[derive(Clone, Debug, Default)]
 struct Watch {
     orders: Vec<WatchedOrder>,
@@ -521,7 +530,7 @@ impl Watch {
     async fn load(pool: &deadpool_postgres::Pool) -> anyhow::Result<Self> {
         let client = pool.get().await?;
         let orders = client
-            .query("SELECT id, symbol, side, price, kind, trig, above FROM training_order", &[])
+            .query("SELECT id, symbol, side, price, kind, trig, above FROM training_order ORDER BY id", &[])
             .await?
             .iter()
             .map(|r| {
@@ -531,7 +540,7 @@ impl Watch {
                 WatchedOrder { id: r.get(0), symbol: r.get(1), buy: r.get::<_, String>(2) == "buy", price, trigger }
             })
             .collect();
-        let rows = client.query(&format!("SELECT {POSITION_COLUMNS}, owner, symbol, (SELECT wallet FROM training_account a WHERE a.owner = p.owner) FROM training_position p"), &[]).await?;
+        let rows = client.query(&format!("SELECT {POSITION_COLUMNS}, owner, symbol, (SELECT wallet FROM training_account a WHERE a.owner = p.owner) FROM training_position p ORDER BY owner, symbol"), &[]).await?;
         let mut wallets = HashMap::new();
         let positions = rows
             .iter()
@@ -554,9 +563,11 @@ impl Watch {
     }
 
     /// What a trade at `price` reaches: orders it trades through or triggers, and take
-    /// profits and stop losses — a stop first, should one price reach both.
+    /// profits and stop losses — a stop first, should one price reach both. In an exchange's order, price then
+    /// time: what the price met first on its way here, so has gone furthest past, then the oldest at one price,
+    /// its orders before the exits there.
     fn due(&self, symbol: &str, price: f64) -> Vec<Trigger> {
-        let orders = self.orders.iter().filter(|o| o.symbol == symbol && o.reached(price)).map(|o| Trigger::Order { id: o.id, print: price });
+        let orders = self.orders.iter().filter(|o| o.symbol == symbol && o.reached(price)).map(|o| (o.level(), Trigger::Order { id: o.id, print: price }));
         let exits = self.positions.iter().filter(|p| p.symbol == symbol).filter_map(|w| {
             let p = &w.pos;
             let dir = p.side.dir();
@@ -567,9 +578,11 @@ impl Watch {
             } else {
                 return None;
             };
-            Some(Trigger::Exit { owner: w.owner.clone(), symbol: w.symbol.clone(), level, fill: price, reason })
+            Some((level, Trigger::Exit { owner: w.owner.clone(), symbol: w.symbol.clone(), level, fill: price, reason }))
         });
-        orders.chain(exits).collect()
+        let mut due: Vec<(f64, Trigger)> = orders.chain(exits).collect();
+        due.sort_by(|a, b| (b.0 - price).abs().total_cmp(&(a.0 - price).abs()));
+        due.into_iter().map(|(_, t)| t).collect()
     }
 
     /// Positions the marks have carried to their liquidation prices: any coin's, as one coin's mark moves where a
@@ -723,7 +736,7 @@ fn exit_of_oid(oid: i64, held: &[String]) -> Option<(String, bool)> {
 /// order only, the oldest first — the rest of it puts up its own margin.
 /// A stop or a reduce-only order takes none until it fills.
 async fn available(tx: &tokio_postgres::Transaction<'_>, owner: &str, account: &Account) -> Result<f64, tokio_postgres::Error> {
-    let positions = tx.query("SELECT symbol, side, qty, margin FROM training_position WHERE owner = $1", &[&owner]).await?;
+    let positions = tx.query("SELECT symbol, side, qty, margin FROM training_position WHERE owner = $1 ORDER BY symbol", &[&owner]).await?;
     let mut left: HashMap<String, (bool, f64)> = positions.iter().map(|r| (r.get::<_, String>(0), (r.get::<_, String>(1) == "long", r.get::<_, f64>(2)))).collect();
     let mut used: f64 = positions.iter().map(|r| r.get::<_, f64>(3)).sum();
     let orders = tx.query("SELECT symbol, side, price, qty FROM training_order WHERE owner = $1 AND kind = 'limit' AND NOT reduce_only ORDER BY id", &[&owner]).await?;
@@ -1182,29 +1195,30 @@ async fn act(pool: &deadpool_postgres::Pool, live: &Live, trigger: &Trigger) {
 /// A funding time passed: every position held over it pays or takes it.
 async fn settle(pool: &deadpool_postgres::Pool, live: &Live, symbol: &str, rate: f64, mark: f64, at: i64) -> anyhow::Result<()> {
     let mut client = pool.get().await?;
-    let owners: Vec<String> = client
-        .query("SELECT owner FROM training_position WHERE symbol = $1 AND opened_at <= $2", &[&symbol, &at])
-        .await?
-        .iter()
-        .map(|r| r.get(0))
-        .collect();
-    for owner in owners {
-        let tx = client.transaction().await?;
-        if let Some(account) = lock(&tx, &owner).await?
-            && let Some(p) = position(&tx, &owner, symbol).await?.filter(|p| p.opened_at <= at)
-        {
-            let paid = funding_of(p.side, p.qty, mark, rate);
-            tx.execute("UPDATE training_position SET funding = funding + $3 WHERE owner = $1 AND symbol = $2", &[&owner, &symbol, &paid]).await?;
-            tx.execute("UPDATE training_account SET wallet = wallet + $2 WHERE owner = $1", &[&owner, &paid]).await?;
-            let signed = p.qty * p.side.dir();
-            tx.execute("INSERT INTO training_funding (owner, run, symbol, at, amount, rate, qty) VALUES ($1, $2, $3, $4, $5, $6, $7)", &[&owner, &account.run, &symbol, &at, &paid, &rate, &signed])
-                .await?;
-            tx.commit().await?;
-            live.bump(&owner);
-        } else {
-            tx.commit().await?;
-        }
+    for owner in held_over(&client, symbol, at).await? {
+        fund(&mut client, live, &owner, symbol, rate, mark, at).await?;
     }
+    Ok(())
+}
+
+/// The accounts holding a coin since before a funding time.
+async fn held_over(client: &tokio_postgres::Client, symbol: &str, at: i64) -> Result<Vec<String>, tokio_postgres::Error> {
+    Ok(client.query("SELECT owner FROM training_position WHERE symbol = $1 AND opened_at <= $2", &[&symbol, &at]).await?.iter().map(|r| r.get(0)).collect())
+}
+
+/// One account's position paying or taking a funding, if it still holds it.
+async fn fund(client: &mut tokio_postgres::Client, live: &Live, owner: &str, symbol: &str, rate: f64, mark: f64, at: i64) -> anyhow::Result<()> {
+    let tx = client.transaction().await?;
+    let Some(account) = lock(&tx, owner).await? else { return Ok(()) };
+    let Some(p) = position(&tx, owner, symbol).await?.filter(|p| p.opened_at <= at) else { return Ok(()) };
+    let paid = funding_of(p.side, p.qty, mark, rate);
+    tx.execute("UPDATE training_position SET funding = funding + $3 WHERE owner = $1 AND symbol = $2", &[&owner, &symbol, &paid]).await?;
+    tx.execute("UPDATE training_account SET wallet = wallet + $2 WHERE owner = $1", &[&owner, &paid]).await?;
+    let signed = p.qty * p.side.dir();
+    tx.execute("INSERT INTO training_funding (owner, run, symbol, at, amount, rate, qty) VALUES ($1, $2, $3, $4, $5, $6, $7)", &[&owner, &account.run, &symbol, &at, &paid, &rate, &signed])
+        .await?;
+    tx.commit().await?;
+    live.bump(owner);
     Ok(())
 }
 
@@ -1945,7 +1959,7 @@ pub async fn history(State(state): State<AppState>, headers: HeaderMap, Query(q)
 }
 
 #[cfg(test)]
-mod scenarios;
+pub(crate) mod scenarios;
 
 #[cfg(test)]
 mod tests {
@@ -2051,6 +2065,10 @@ mod tests {
         assert_eq!(w.due("BTCUSDT", 89.0).last(), Some(&exit(90.0, 89.0, "sl")));
         assert!(w.due("BTCUSDT", 92.5).contains(&Trigger::Order { id: 4, print: 92.5 }), "a sell stop under the price");
         assert_eq!(w.due("ETHUSDT", 89.0), vec![]);
+        // One trade through several: the price it met first, the oldest at one price, the stop loss in its place.
+        let queue = Watch { orders: vec![order(5, true, 89.5, None), order(6, true, 95.0, None), order(7, true, 95.0, None)], ..w.clone() };
+        let by = |id| Trigger::Order { id, print: 89.0 };
+        assert_eq!(queue.due("BTCUSDT", 89.0), vec![by(6), by(7), exit(90.0, 89.0, "sl"), by(5)]);
         let at = |m: f64| move |s: &str| (s == "BTCUSDT").then_some(m);
         assert_eq!(w.liquidations(at(liq + 0.5)), vec![]);
         assert_eq!(w.liquidations(at(liq)).len(), 1);

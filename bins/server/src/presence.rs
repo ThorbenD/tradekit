@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 //! Who has tradoor on screen, and how the server is doing, for its owner alone.
 //!
 //! A tab says it is here once a minute while it is shown (`POST /api/presence`):
@@ -20,6 +23,12 @@
 //! first, the key second. A server in local mode has one account, its owner's,
 //! and skips the account check.
 //!
+//! Online is on screen within the last ten minutes, signed in or not. Bots that
+//! say what they are (`is_bot`) are told the count and not counted.
+//!
+//! Ids are free to make up, so one address may only say so many are here: its
+//! pings a minute are limited, and more tightly the ids not yet seen today.
+//!
 //! For the page's graph, the most here at once in each five minutes is kept in
 //! `presence_sample` for a week: a count, never who.
 use std::collections::{HashMap, HashSet};
@@ -35,10 +44,10 @@ use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
 use crate::api::{owner, ApiResult, AppState};
-use crate::limits::{self, Rate};
+use crate::limits::{self, Limits, Rate};
 
-/// On screen within this long counts as here now.
-const ONLINE_MS: i64 = 2 * 60_000;
+/// On screen within this long counts as online.
+const ONLINE_MS: i64 = 10 * 60_000;
 const RECENT_MS: i64 = 15 * 60_000;
 const DAY_MS: i64 = 86_400_000;
 /// Browsers held at most: past this, new ones are not counted rather than held.
@@ -54,6 +63,11 @@ const MIN_KEY: usize = 32;
 /// Wrong keys from one address, and from every address together.
 const WRONG_KEY: Rate = Rate { name: "admin-wrong", per_min: 3.0, burst: 10.0 };
 const WRONG_KEYS: Rate = Rate { name: "admin-wrong-all", per_min: 20.0, burst: 40.0 };
+/// Pings from one address: a browser sends one a minute, two at most, and a
+/// home, an office or a phone network may have many behind one address.
+const PINGS: Rate = Rate { name: "presence", per_min: 40.0, burst: 40.0 };
+/// Browsers from one address not seen before today.
+const NEW_BROWSERS: Rate = Rate { name: "presence-new", per_min: 1.0, burst: 30.0 };
 
 pub struct Presence {
     seen: Mutex<HashMap<String, i64>>,
@@ -62,7 +76,7 @@ pub struct Presence {
     key: Option<String>,
     started: i64,
     up: Instant,
-    /// How many are here now, as last worked out: what every page is told.
+    /// How many are online, as last worked out: what every page is told.
     online: AtomicUsize,
     /// The five minutes being sampled, from when, and the most here in them so far.
     sample: Mutex<(i64, usize)>,
@@ -134,6 +148,18 @@ impl Presence {
         }
     }
 
+    /// Whether this browser was already seen within a day, a restart included.
+    fn knows(&self, id: &str, now: i64) -> bool {
+        self.seen.lock().is_ok_and(|s| s.contains_key(id)) || self.day.lock().is_ok_and(|d| d.0 == now.div_euclid(DAY_MS) && d.1.contains(&hash(id)))
+    }
+
+    /// Whether a ping of `id` from `ip` is within its address's limits. With no
+    /// address (development) there is none, as in `limits`.
+    fn within(&self, limits: &Limits, ip: Option<&str>, id: &str, now: i64) -> bool {
+        let Some(from) = ip else { return true };
+        limits.take(PINGS, from) && (self.knows(id, now) || limits.take(NEW_BROWSERS, from))
+    }
+
     /// `h` counted in `day`: true when it is new there. A later day starts the
     /// count again; an earlier one is past.
     fn mark(&self, day: i64, h: Hash) -> bool {
@@ -203,7 +229,7 @@ impl Presence {
         Counts { online: online_ids.len(), recent: seen.values().filter(|at| now - **at < RECENT_MS).count(), today, online_ids }
     }
 
-    /// How many have tradoor on screen now, worked out at the last tick: a number, never who.
+    /// How many had tradoor on screen in the last ten minutes, worked out at the last tick: a number, never who.
     pub fn online(&self) -> usize {
         self.online.load(Ordering::Relaxed)
     }
@@ -317,12 +343,38 @@ fn now_ms() -> i64 {
 }
 
 /// `POST /api/presence`: this browser has tradoor on screen. Answered with how
-/// many have it on screen now, for the count beside the messenger, and when
-/// tradoor's developer last wrote in it, for the dot on its button.
-pub async fn ping(State(state): State<AppState>, headers: HeaderMap) -> ApiResult<Json<Value>> {
+/// many are online, for the count beside the messenger, and when
+/// tradoor's developer last wrote in it, for the dot on its button. Past its
+/// address's limits it is refused, and not counted.
+pub async fn ping(State(state): State<AppState>, headers: HeaderMap) -> ApiResult<Response> {
     let id = owner(&headers)?;
-    state.presence.here(&id, now_ms());
-    Ok(Json(json!({ "online": state.presence.online().max(1), "dev": state.messenger.dev_at() })))
+    let now = now_ms();
+    if is_bot(&headers) {
+        return Ok(answer(&state));
+    }
+    if !state.presence.within(&state.limits, limits::client(&headers).as_deref(), &id, now) {
+        return Ok(limits::too_many("presence calls"));
+    }
+    state.presence.here(&id, now);
+    Ok(answer(&state))
+}
+
+fn answer(state: &AppState) -> Response {
+    Json(json!({ "online": state.presence.online().max(1), "dev": state.messenger.dev_at() })).into_response()
+}
+
+/// Whether the caller says it is no reader: a crawler, a link preview, a
+/// browser run by a script, a bare HTTP client, or nothing at all. One that
+/// passes for a browser is not told apart here; the limits hold it.
+fn is_bot(headers: &HeaderMap) -> bool {
+    const NAMES: [&str; 18] = [
+        "crawler", "spider", "slurp", "facebookexternalhit", "preview", "embedly", "headless", "phantomjs", "lighthouse", "puppeteer", "playwright", "selenium",
+        "curl/", "wget/", "python", "go-http-client", "node-fetch", "okhttp",
+    ];
+    let agent = headers.get(header::USER_AGENT).and_then(|v| v.to_str().ok()).unwrap_or("").to_ascii_lowercase();
+    // `Googlebot/2.1`, `bingbot;`, `AdsBot-Google`; not a Cubot, which is a phone.
+    let bot = agent.split(|c: char| !c.is_ascii_alphanumeric()).any(|word| word.ends_with("bot") && word != "cubot");
+    agent.trim().is_empty() || bot || NAMES.iter().any(|n| agent.contains(n))
 }
 
 /// The admin account's username: the only account the status page answers,
@@ -341,7 +393,11 @@ fn admin_by(local: bool, username: Option<&str>, via: Option<&str>) -> bool {
 
 /// The exchanges of the order system open to every signed-in account; the
 /// others are the admin's alone for now.
-pub const OPEN_EXCHANGES: [&str; 1] = ["bitget"];
+pub const OPEN_EXCHANGES: [&str; 3] = ["bybit", "gate", "bitget"];
+/// The exchanges still being tried out: the admin's on tradoor's own site and
+/// nobody else's, not the owner's of a server run elsewhere (local mode), who
+/// has every other. The page's `TRIED_VENUES`.
+pub const TRIED_EXCHANGES: [&str; 4] = ["binance", "okx", "bingx", "bitunix"];
 
 /// The signed-in account this request is a live session of, if any.
 pub fn signed_in(state: &AppState, headers: &HeaderMap) -> Option<String> {
@@ -352,13 +408,18 @@ pub fn signed_in(state: &AppState, headers: &HeaderMap) -> Option<String> {
 
 /// Whether this request may use the order system: on `exchange`, or with
 /// `None`, its parts every exchange shares (the journal's sync, counts,
-/// notes to oneself). Any signed-in account on an open exchange; the admin on all.
+/// notes to oneself). Any signed-in account on an open exchange; the admin on all;
+/// local mode's owner on all but those still being tried out.
 pub async fn may_trade(state: &AppState, headers: &HeaderMap, exchange: Option<&str>) -> bool {
     if state.local.is_some() {
-        return true;
+        return !tried(exchange);
     }
     let open = exchange.is_none_or(|x| OPEN_EXCHANGES.contains(&x));
     (open && signed_in(state, headers).is_some()) || admin_session(state, headers).await
+}
+
+fn tried(exchange: Option<&str>) -> bool {
+    exchange.is_some_and(|x| TRIED_EXCHANGES.contains(&x))
 }
 
 /// Whether this request comes from a live Telegram session of the admin
@@ -578,16 +639,34 @@ mod tests {
         assert!(admin_by(true, None, None), "local mode's one account");
     }
 
+    #[test]
+    fn an_exchange_being_tried_out_is_not_open_and_no_other_is_held_back() {
+        assert!(TRIED_EXCHANGES.iter().all(|x| tried(Some(x)) && !OPEN_EXCHANGES.contains(x)));
+        assert!(!["bybit", "gate", "bitget"].iter().any(|x| tried(Some(x))));
+        assert!(!tried(None), "what every exchange shares");
+    }
+
+    #[test]
+    fn the_page_offers_what_the_server_takes() {
+        let page = include_str!("../../../web/src/trade/protocol.ts");
+        let listed = |name: &str| -> Vec<&str> {
+            let list = page.split(&format!("export const {name}: readonly Venue[] = [")).nth(1).unwrap().split(']').next().unwrap();
+            list.split(',').map(|v| v.trim().trim_matches('\'')).collect()
+        };
+        assert_eq!(listed("OPEN_VENUES"), OPEN_EXCHANGES);
+        assert_eq!(listed("TRIED_VENUES"), TRIED_EXCHANGES);
+    }
+
     fn presence(key: Option<&str>) -> Presence {
         Presence::new(key.map(str::to_string))
     }
 
     #[test]
-    fn a_browser_on_screen_counts_as_here_for_two_minutes_and_today_for_the_day() {
+    fn a_browser_on_screen_counts_as_online_for_ten_minutes_and_today_for_the_day() {
         let p = presence(None);
         let now = 20_000 * DAY_MS + 12 * 3_600_000;
-        p.here("a", now - 60_000);
-        p.here("b", now - 5 * 60_000);
+        p.here("a", now - 9 * 60_000);
+        p.here("b", now - 11 * 60_000);
         p.here("c", now - 11 * 3_600_000);
         p.here("d", now - 13 * 3_600_000);
         let c = p.counts(now);
@@ -648,6 +727,62 @@ mod tests {
         let seen = p.seen.lock().unwrap();
         assert_eq!(seen.len(), MAX_BROWSERS);
         assert_eq!(seen.get("id0"), Some(&3), "one already held still counts");
+    }
+
+    #[test]
+    fn bots_are_told_apart_from_browsers() {
+        let bot = |agent: &str| {
+            let mut h = HeaderMap::new();
+            h.insert(header::USER_AGENT, agent.parse().unwrap());
+            is_bot(&h)
+        };
+        assert!(is_bot(&HeaderMap::new()), "no name at all");
+        for agent in [
+            "",
+            "Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko; compatible; Googlebot/2.1; +http://www.google.com/bot.html) Chrome/140.0.0.0 Safari/537.36",
+            "Mozilla/5.0 (compatible; bingbot/2.0; +http://www.bing.com/bingbot.htm)",
+            "AdsBot-Google (+http://www.google.com/adsbot.html)",
+            "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/140.0.0.0 Safari/537.36",
+            "facebookexternalhit/1.1",
+            "curl/8.9.1",
+            "python-requests/2.32",
+        ] {
+            assert!(bot(agent), "{agent}");
+        }
+        for agent in [
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36",
+            "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1",
+            "Mozilla/5.0 (Linux; Android 14; CUBOT KINGKONG STAR) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Mobile Safari/537.36",
+            "Mozilla/5.0 (X11; Linux x86_64; rv:140.0) Gecko/20100101 Firefox/140.0",
+        ] {
+            assert!(!bot(agent), "{agent}");
+        }
+    }
+
+    #[test]
+    fn one_address_makes_up_only_so_many_browsers() {
+        let (p, limits, now) = (presence(None), Limits::default(), 20_000 * DAY_MS + 3_600_000);
+        let ping = |ip: Option<&str>, id: &str| {
+            let ok = p.within(&limits, ip, id, now);
+            if ok {
+                p.here(id, now);
+            }
+            ok
+        };
+        let a = Some("203.0.113.9");
+        let new = NEW_BROWSERS.burst as usize;
+        assert!((0..new).all(|i| ping(a, &format!("id{i}"))));
+        assert!(!ping(a, "one-more"), "its new browsers are spent");
+        assert_eq!(p.counts(now).online, new, "a refused one is not counted");
+        assert!(ping(a, "id0"), "a browser already seen is still heard");
+        assert!(ping(Some("203.0.113.10"), "one-more"), "another address has its own");
+        assert!((0..PINGS.burst as usize).any(|_| !ping(a, "id0")), "and its pings run out too");
+        assert!((0..100).all(|i| ping(None, &format!("dev{i}"))), "no address, no limit");
+
+        let after = presence(None);
+        after.mark(now.div_euclid(DAY_MS), hash("id0"));
+        assert!(after.knows("id0", now), "known from before a restart");
+        assert!(!after.knows("id0", now + DAY_MS));
     }
 
     #[test]

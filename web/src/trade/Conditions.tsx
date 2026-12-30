@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * "Only when…": the conditions an order or an algorithm waits for, edited in
  * the ticket — a price, one coin in another, a candle's close or volume, a

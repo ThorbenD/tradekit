@@ -8,6 +8,8 @@ rust-version.workspace = true
 [dependencies]
 tradoor-core.workspace = true
 tradoor-frost-script.workspace = true
+tradoor-frost-script-wasm.workspace = true
+tradoor-render.workspace = true
 getrandom = "0.3.4"
 tradoor-codec = { workspace = true, features = ["gzip", "manifest"] }
 tradoor-venues.workspace = true
@@ -22,6 +24,8 @@ reqwest = { version = "0.13.5", features = ["gzip"] }
 sha2 = "0.11.0"
 subtle = "2.6.1"
 ring = "0.17.14"
+# Already here for TLS; ring opens nothing sealed with RSA.
+aws-lc-rs = { version = "1.19.0", default-features = false, features = ["aws-lc-sys", "alloc"] }
 base64 = "0.22.1"
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.151"

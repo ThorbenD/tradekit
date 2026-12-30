@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * Nado: perpetuals named by product number, prices and sizes scaled by 10^18.
  * Its candles are a POST a page may not make, so they come through the

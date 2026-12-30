@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * How an alert's line is drawn: its colour and opacity, thickness and dash,
  * as a drawing's are set. The chart shows each change as it is made; Ok, or a

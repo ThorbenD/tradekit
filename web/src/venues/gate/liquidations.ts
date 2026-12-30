@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * Gate: spot and USDT perpetuals. A perpetual's sizes are contracts
  * (`quanto_multiplier` coins each), turned into coins by the reader.

@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 //! The last day of every trade on a few busy markets (BTC, ETH, SOL and gold
 //! on Binance futures): what tick and range charts are cut from. No exchange
 //! serves a day of trades back, so a chart of them otherwise starts empty at

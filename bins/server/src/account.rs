@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 //! Accounts keep drawings, layouts, watchlists and alerts under their owner ID.
 //! A browser signs in with one of the account's keys and receives a session (see
 //! `session`). An account's ID alone opens nothing.
@@ -56,8 +59,8 @@ pub async fn opened(pool: &deadpool_postgres::Pool, code: &str, user: i64) -> an
 
 /// What a yes in the chat came to.
 pub enum Confirmed {
-    /// Signed in: the account's id, for the browser to collect.
-    SignedIn(String),
+    /// Signed in: the account's id, for the browser to collect, and whether this made the account.
+    SignedIn(String, bool),
     /// Telegram is now another key to the account the asking browser is signed in to.
     Linked,
     /// This Telegram already opens another account: the browser is offered to join them.
@@ -81,6 +84,13 @@ pub async fn confirm(pool: &deadpool_postgres::Pool, code: &str, user: i64, chat
     let (mode, session_hash): (String, Option<String>) = (row.get(3), row.get(4));
     let subject = user.to_string();
     if mode == "link" {
+        // The session that asked must still be this account's: one signed out since adds no key
+        // to it, and its code is spent. Held until the key is in, so a sign-out waits for it.
+        if tx.query_opt("SELECT 1 FROM account_session WHERE token_hash = $1 AND owner = $2 FOR SHARE", &[&session_hash, &asker]).await?.is_none() {
+            tx.execute("DELETE FROM account_signin WHERE code = $1", &[&code]).await?;
+            tx.commit().await?;
+            return Ok(None);
+        }
         let held: Option<String> = tx.query_opt("SELECT owner FROM account WHERE provider = 'telegram' AND subject = $1", &[&subject]).await?.map(|r| r.get(0));
         let outcome = match held {
             Some(other) if other != asker => {
@@ -109,15 +119,15 @@ pub async fn confirm(pool: &deadpool_postgres::Pool, code: &str, user: i64, chat
         tracing::info!(owner = crate::api::short_owner(&asker), elsewhere, "telegram linked to an account");
         return Ok(Some(if elsewhere { Confirmed::Elsewhere } else { Confirmed::Linked }));
     }
-    let owner: String = tx
+    let row = tx
         .query_one(
             "INSERT INTO account (provider, subject, telegram_user, owner, name, since) VALUES ('telegram', $1, $2, $3, $4, $5)
              ON CONFLICT (provider, subject) DO UPDATE SET name = COALESCE(EXCLUDED.name, account.name)
-             RETURNING owner",
+             RETURNING owner, since = $5",
             &[&subject, &user, &asker, &name, &now_ms()],
         )
-        .await?
-        .get(0);
+        .await?;
+    let (owner, new): (String, bool) = (row.get(0), row.get(1));
     tx.execute(
         "INSERT INTO telegram_chat (owner, chat_id, name, linked_at, utc_offset, zone) VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT (owner, chat_id) DO NOTHING",
         &[&owner, &chat_id, &name, &now_ms(), &offset, &zone],
@@ -126,7 +136,7 @@ pub async fn confirm(pool: &deadpool_postgres::Pool, code: &str, user: i64, chat
     tx.execute("UPDATE account_signin SET owner = $2 WHERE code = $1", &[&code, &owner]).await?;
     tx.commit().await?;
     tracing::info!(owner = crate::api::short_owner(&owner), "signed in with telegram");
-    Ok(Some(Confirmed::SignedIn(owner)))
+    Ok(Some(Confirmed::SignedIn(owner, new)))
 }
 
 /// An offer to join the account a session is signed in to with another one,
@@ -212,8 +222,10 @@ pub async fn status(State(state): State<AppState>, headers: HeaderMap) -> ApiRes
         "pocketId": pocket_id,
         // Local mode: the server's own account, and whether other devices need its password.
         "local": state.local.as_ref().map(|l| json!({ "password": l.has_password() })),
-        // Every exchange of the order system is the admin's alone for now; the page offers the others Bitget alone.
+        // Every exchange of the order system is the admin's alone for now; the page offers the others the open ones (`OPEN_EXCHANGES`).
         "trader": account.is_some() && admin,
+        // Those still being tried out: the admin's on this site, not the owner's of a server run elsewhere.
+        "trying": account.is_some() && admin && state.local.is_none(),
         // Whose trading keys this browser may open: the account's, never the
         // browser's own id (which alone opens its drawings), one-way.
         "holder": account.map(|_| trade_holder(&owner)),
@@ -386,7 +398,8 @@ pub async fn merge_offer(State(state): State<AppState>, headers: HeaderMap, Path
 
 /// `POST /api/account/merge/{offer}`: `{keep: "this" | "other"}`. Every key of
 /// the other account moves to the kept one, with its Telegram chats, Discord
-/// messages and push devices; the things of the one not kept stay under its
+/// messages, push devices and pictures shared by link, which anyone may be
+/// looking at; the other things of the one not kept stay under its
 /// id, untouched and unreadable (`account_merged`). Every browser signed in to
 /// it is signed out. Keeping the other one signs this browser in to it.
 pub async fn merge(State(state): State<AppState>, headers: HeaderMap, Path(token): Path<String>, Json(body): Json<Value>) -> ApiResult<Response> {
@@ -413,6 +426,8 @@ pub async fn merge(State(state): State<AppState>, headers: HeaderMap, Path(token
     tx.execute("UPDATE discord_user d SET owner = $1 WHERE owner = $2 AND NOT EXISTS (SELECT 1 FROM discord_user k WHERE k.owner = $1 AND k.user_id = d.user_id)", &[&keep, &drop]).await?;
     tx.execute("DELETE FROM discord_user WHERE owner = $1", &[&drop]).await?;
     tx.execute("UPDATE push_device SET owner = $1 WHERE owner = $2", &[&keep, &drop]).await?;
+    // Still seen by whoever has the link: somebody has to be able to take them down.
+    tx.execute("UPDATE snapshot SET owner = $1 WHERE owner = $2", &[&keep, &drop]).await?;
     tx.execute("UPDATE account_username SET owner = $1 WHERE owner = $2 AND NOT EXISTS (SELECT 1 FROM account_username WHERE owner = $1)", &[&keep, &drop]).await?;
     // The joined account's names, past and the one it went by, stay the kept account's.
     tx.execute("UPDATE account_username_past SET owner = $1 WHERE owner = $2", &[&keep, &drop]).await?;
@@ -435,6 +450,7 @@ pub async fn merge(State(state): State<AppState>, headers: HeaderMap, Path(token
     // This browser was signed in to the one not kept: it gets a session of the kept one.
     if keep == other {
         let agent = headers.get(axum::http::header::USER_AGENT).and_then(|v| v.to_str().ok());
+        // The key that proved it, as the server saw it: an admin's page asks how a session was opened.
         let session = state.sessions.open(&keep, &via, None, agent).await.map_err(|e| {
             tracing::error!(error = %e, "opening a session after joining");
             ApiError(axum::http::StatusCode::SERVICE_UNAVAILABLE, "joined: sign in again to open it here".into())
@@ -514,20 +530,59 @@ mod tests {
         assert!(!a.contains("0123456789abcdef"));
     }
 
-    fn signed_in(c: Option<Confirmed>) -> Option<String> {
+    fn signed_in(c: Option<Confirmed>) -> Option<(String, bool)> {
         match c {
-            Some(Confirmed::SignedIn(owner)) => Some(owner),
+            Some(Confirmed::SignedIn(owner, new)) => Some((owner, new)),
             _ => None,
         }
     }
 
-    /// Needs a Postgres at DATABASE_URL with the schema applied; run with
-    /// `cargo test -p tradoor-server -- --ignored`.
+    /// On the scenarios' database, which CI has.
     #[tokio::test]
-    #[ignore = "needs a Postgres at DATABASE_URL"]
+    async fn a_link_code_adds_no_key_once_the_session_that_asked_is_signed_out() {
+        let Some(pool) = crate::training::scenarios::database().await else { return };
+        let owner = format!("link-test-{}", now_ms());
+        let user = now_ms();
+        let client = pool.get().await.unwrap();
+        client.execute("INSERT INTO account (provider, subject, owner, name, since) VALUES ('discord', $1, $1, 'dee', 0)", &[&owner]).await.unwrap();
+        let sessions = crate::session::Sessions::load(pool.clone()).await.unwrap();
+        let asked = |token: String| {
+            let (pool, owner) = (pool.clone(), owner.clone());
+            async move { mint(&pool, &owner, 0, None, Some(&crate::session::hash(&token))).await.unwrap() }
+        };
+        let keys = || async { client.query_one("SELECT count(*) FROM account WHERE owner = $1 AND provider = 'telegram'", &[&owner]).await.unwrap().get::<_, i64>(0) };
+        let chats = || async { client.query_one("SELECT count(*) FROM telegram_chat WHERE owner = $1", &[&owner]).await.unwrap().get::<_, i64>(0) };
+
+        // Asked for from a session, then every browser signed out: the code is worth nothing.
+        let code = asked(sessions.open(&owner, "discord", None, None).await.unwrap()).await;
+        assert!(opened(&pool, &code, user).await.unwrap().is_some());
+        sessions.close_all(&owner).await.unwrap();
+        assert!(confirm(&pool, &code, user, user, Some("thief")).await.unwrap().is_none());
+        assert_eq!((keys().await, chats().await), (0, 0), "no key and no chat");
+        assert_eq!(collect(&pool, &code, &owner).await.unwrap(), Collected::Gone, "and it is spent");
+
+        // Another account's live session is not this one's.
+        let other = sessions.open("link-test-other", "discord", None, None).await.unwrap();
+        let code = asked(other).await;
+        assert!(opened(&pool, &code, user).await.unwrap().is_some());
+        assert!(confirm(&pool, &code, user, user, None).await.unwrap().is_none());
+
+        // From a session still open, it links.
+        let code = asked(sessions.open(&owner, "discord", None, None).await.unwrap()).await;
+        assert!(opened(&pool, &code, user).await.unwrap().is_some());
+        assert!(matches!(confirm(&pool, &code, user, user, Some("dee")).await.unwrap(), Some(Confirmed::Linked)));
+        assert_eq!((keys().await, chats().await), (1, 1));
+        assert_eq!(collect(&pool, &code, &owner).await.unwrap(), Collected::Linked(json!({ "state": "linked" })));
+
+        client.execute("DELETE FROM account_session WHERE owner = ANY($1)", &[&vec![owner.as_str(), "link-test-other"]]).await.unwrap();
+        client.execute("DELETE FROM telegram_chat WHERE owner = $1", &[&owner]).await.unwrap();
+        client.execute("DELETE FROM account WHERE owner = $1", &[&owner]).await.unwrap();
+    }
+
+    /// On the scenarios' database, which CI has.
+    #[tokio::test]
     async fn a_sign_in_hands_the_account_to_the_browser_that_asked_once_confirmed() {
-        let url = std::env::var("DATABASE_URL").expect("DATABASE_URL");
-        let pool = deadpool_postgres::Config { url: Some(url), ..Default::default() }.create_pool(Some(deadpool_postgres::Runtime::Tokio1), tokio_postgres::NoTls).unwrap();
+        let Some(pool) = crate::training::scenarios::database().await else { return };
         const FIRST: &str = "zz-test-account-first";
         const LATER: &str = "zz-test-account-later";
         let (user, stranger) = (4_242_424_201_i64, 4_242_424_202_i64);
@@ -541,7 +596,7 @@ mod tests {
         assert!(opened(&pool, &code, user).await.unwrap().is_some());
         assert!(opened(&pool, &code, stranger).await.unwrap().is_none(), "only the one who opened it is asked");
         assert!(confirm(&pool, &code, stranger, stranger, None).await.unwrap().is_none(), "nor can another confirm it");
-        assert_eq!(signed_in(confirm(&pool, &code, user, user, Some("ricky")).await.unwrap()).as_deref(), Some(FIRST));
+        assert_eq!(signed_in(confirm(&pool, &code, user, user, Some("ricky")).await.unwrap()), Some((FIRST.into(), true)), "a new account");
         assert_eq!(collect(&pool, &code, LATER).await.unwrap(), Collected::Gone, "another browser cannot collect it");
         assert_eq!(collect(&pool, &code, FIRST).await.unwrap(), Collected::Done(FIRST.into(), Some("ricky".into()), user));
         assert_eq!(collect(&pool, &code, FIRST).await.unwrap(), Collected::Gone, "and it is handed over once");
@@ -552,7 +607,7 @@ mod tests {
         client.execute("INSERT INTO account (provider, subject, owner, name, since) VALUES ('discord', 'zz-test-discord', $1, 'dee', 0)", &[&FIRST]).await.unwrap();
         let code = mint(&pool, LATER, 0, None, None).await.unwrap();
         assert!(opened(&pool, &code, user).await.unwrap().is_some());
-        assert_eq!(signed_in(confirm(&pool, &code, user, user, Some("ricky")).await.unwrap()).as_deref(), Some(FIRST));
+        assert_eq!(signed_in(confirm(&pool, &code, user, user, Some("ricky")).await.unwrap()), Some((FIRST.into(), false)), "the account there was");
         assert_eq!(collect(&pool, &code, LATER).await.unwrap(), Collected::Done(FIRST.into(), Some("ricky".into()), user));
 
         // A no spends the code and changes nothing.

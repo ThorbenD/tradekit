@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * The live workspace. Kept in localStorage so the page opens instantly and
  * offline, and on the server so it follows the reader to another browser.
@@ -106,11 +109,39 @@ export function toggleMaximized(id: string): void {
   setMaximized((m) => (m !== null && tabsOf(doc.root, m)?.panels.includes(id) ? null : id));
 }
 
+/** Along the workspace's foot, of whichever chart is in use. */
+export const FOOT = '1';
+/** Where minimaps stand (workspace/Minimap), by this browser: the foot, or under each chart whose id is here. */
+const [minimaps, setMinimaps] = createSignal((readPref('minimap') ?? '').split(' ').filter((w) => w && w !== '0'));
+const keepMinimaps = (at: string[]): void => writePref('minimap', setMinimaps(at.slice(-40)).join(' ') || '0');
+/** Whether one stands there: at the foot, or under that chart. */
+export const minimapAt = (where: string): boolean => minimaps().includes(where);
+/** The charts here with one of their own. */
+export const minimapCharts = (): string[] => minimaps().filter((w) => doc.panels[w]);
+/** One put there or taken away. The foot's is of the chart in use, which would have two of the same with one of its own: it is there or under charts. */
+export const showMinimap = (where: string, on: boolean): void => {
+  const rest = minimaps().filter((w) => w !== where && w !== FOOT);
+  keepMinimaps(!on ? rest : where === FOOT ? [FOOT] : [...rest, where]);
+};
+/** Whether any is to be seen: under a chart since closed, or of another desktop, none is. */
+export const minimapOn = (): boolean => minimapAt(FOOT) || minimapCharts().length > 0;
+/** For a switch of them all: every one here taken away, or the foot's put there. */
+export const switchMinimap = (on = !minimapOn()): void => (on ? showMinimap(FOOT, true) : keepMinimaps(minimaps().filter((w) => w !== FOOT && !doc.panels[w])));
+
 /** Out of sight behind a maximized group. */
 export function behindMaximized(id: string): boolean {
   const m = maximized();
   return m !== null && !tabsOf(doc.root, m)?.panels.includes(id);
 }
+
+/** The tab its group has open, in the layout rather than the dock. */
+export function onShow(p: Panel): boolean {
+  const tabs = tabsOf(doc.root, p.id);
+  return tabs?.active === p.id && !tabs.dock;
+}
+
+/** The docked group slid out over the layout, by its id (workspace/PanelDock). */
+export const [dockOpen, setDockOpen] = createSignal<string | null>(null);
 
 /** The chart a watchlist that is not linked should drive: the last one used. */
 export function targetChart(): ChartPanelState | null {
@@ -119,7 +150,7 @@ export function targetChart(): ChartPanelState | null {
   if (last?.type === 'chart') return last;
   const charts = Object.values(doc.panels).filter((p): p is ChartPanelState => p.type === 'chart');
   // Before one is used, the first on screen: a chart behind another tab has drawn nothing, not even a price.
-  return charts.find((p) => tabsOf(doc.root, p.id)?.active === p.id) ?? charts[0] ?? null;
+  return charts.find(onShow) ?? charts[0] ?? null;
 }
 
 export const marketOf = (p: Panel): string => (p.link ? doc.links[p.link].market : p.market);

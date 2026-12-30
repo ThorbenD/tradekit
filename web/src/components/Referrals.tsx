@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * The partners to sign up with through tradoor's referral links: a
  * dialog anyone can open from the top bar or the phone's menu, and the card
@@ -62,8 +65,8 @@ const PARTNERS: readonly Partner[] = [
     Logo: NadoLogo,
     url: 'https://app.nado.xyz?join=tradoor',
   },
-  { name: 'Bybit', Logo: exchangeLogo('bybit'), url: 'https://www.bybitglobal.com/invite?ref=EWPZAPL&medium=referral&utm_campaign=evergreen' },
-  { name: 'OKX', Logo: exchangeLogo('okx'), url: 'https://okx.ac/join/XVG7SEEM' },
+  { name: 'Bybit', Logo: exchangeLogo('bybit'), url: 'https://www.bybit.com/invite?ref=EWPZAPL' },
+  { name: 'OKX', Logo: exchangeLogo('okx'), url: 'https://www.okx.com/join/XVG7SEEM' },
 ];
 
 /** The marks in the ways to give: one stroke, one size, so none outweighs the others. */

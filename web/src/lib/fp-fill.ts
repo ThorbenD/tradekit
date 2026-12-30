@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * The gaps in a browser's footprint recording filled from Binance's trade
  * history: the hours no tab had a market open, newest first, a capped number

@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 //! Hyperliquid's "L1 actions" — orders, cancels, changes, leverage — signed as
 //! its own SDK signs them (hyperliquid-python-sdk `sign_l1_action`).
 //!

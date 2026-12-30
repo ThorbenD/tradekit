@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * A canvas's size in the screen's own pixels. At 125% or 150% Windows scaling,
  * or in a layout that splits the page into fractional widths, a box measured in

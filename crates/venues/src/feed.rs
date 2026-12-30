@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 //! What every exchange module lays out for its public trade stream, so the
 //! server's readers (the alert watcher, the flow collector) speak to every
 //! exchange the same way: `trades(venue)` hands back the exchange's `TRADES`.

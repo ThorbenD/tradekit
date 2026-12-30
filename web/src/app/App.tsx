@@ -1,9 +1,14 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * The shell: a command bar, the workspace, a status line, and the dialogs.
  * Keyboard shortcuts go to the focused panel.
  */
 import { Brand } from '../components/Brand';
-import { drawFavs, FavBar, favsOnChart } from '../panels/DrawingRail';
+import { actionAt, keyFor, keyLabel } from '../lib/keys';
+import { scaleAs } from '../lib/price-scale';
+import { drawFavs, FavBar, favsOnChart, hideRail, railHidden } from '../panels/DrawingRail';
 import { createEffect, createSignal, For, onCleanup, onMount, Show } from 'solid-js';
 import { onOldBlack } from '../lib/old-black';
 import { lazy } from '../lib/lazy';
@@ -15,13 +20,13 @@ import { useDismiss } from '../lib/dismiss';
 import { Icon } from '../lib/icons';
 import { tabTitle } from '../lib/tab-title';
 import { CHART_THEME, FONT_BOLD, FONT_PX, readableOn, SCHEME, TEXT_SCALE, UI_THEME } from '../lib/theme';
-import { allTimeframes, stepTimeframe, tfLabel, tfName } from '../lib/timeframes';
+import { allTimeframes, stepTimeframe, tfLabel } from '../lib/timeframes';
+import { tfSay } from '../lib/timeframe-say';
 import { loadMarks } from '../lib/exchanges';
 import { pageOnlyAlerts, showAlertsPanel, startAlerts, unread } from '../lib/alerts';
 import { Toasts } from '../components/Toasts';
 import { toast } from '../lib/toasts';
 import { session, takeNotice } from '../lib/owner';
-import { readPref, writePref } from '../lib/prefs';
 import { insertMarket, isSection, visible } from '../lib/watchlist';
 import { referralCard, startReferral } from '../lib/referral';
 import { promo, promoVisible, startPromos } from '../lib/promo';
@@ -32,7 +37,7 @@ import { AnnouncementBar } from '../components/AnnouncementBar';
 import { devUnread, online, tellPresence } from '../lib/presence';
 import { Layout, panelTitle } from '../workspace/Layout';
 import { ChartPanel } from '../panels/ChartPanel';
-import { addPanel, LINK_COLORS, newPanel, PANEL_TITLE, PANEL_TYPES, removePanel, tabsOf, TPO_SPLITS, type ChartPanelState, type DropZone, type LayoutNode, type Panel, type PanelType, type WatchlistPanelState } from '../workspace/model';
+import { addPanel, LINK_COLORS, newPanel, PANEL_TITLE, PANEL_TYPES, removePanel, shares, tabsOf, TPO_SPLITS, type ChartPanelState, type DropZone, type LayoutNode, type Panel, type PanelType, type WatchlistPanelState } from '../workspace/model';
 import {
   desktopKey,
   detached,
@@ -40,6 +45,7 @@ import {
   focusedPanel,
   focusPanel,
   marketOf,
+  minimapOn,
   patchPanel,
   resetWorkspace,
   saveNow,
@@ -48,15 +54,15 @@ import {
   setPanelMarket,
   setLinkMarket,
   setPanelTimeframe,
+  switchMinimap,
   syncWithServer,
   targetChart,
   timeframeOf,
   toggleMaximized,
   update,
 } from '../workspace/store';
-import { CAPTURE_KEY, chartControllers, closeOverlay, covered, cycleMagnet, isTypingTarget, journalOpen, MAGNET_KEY, mobile, mobileMenu, openChartPicker, overlay, panelSteps, ready, setJournalOpen, setOverlay, setTrainingOpen, TOOL_KEYS, TRAINING_CHART, trainingOpen } from './ui';
+import { chartControllers, closeOverlay, covered, cycleMagnet, isTypingTarget, journalOpen, mobile, mobileMenu, openChartPicker, overlay, panelSteps, ready, setJournalOpen, setOverlay, setTrainingOpen, TRAINING_CHART, trainingOpen } from './ui';
 import { tl, tlf, tlx } from '../lib/i18n';
-import { mayAdd, tradingOpen } from '../trade/present';
 
 // Dialogs opened now and then load when first opened: nobody needs them to see a chart.
 const TradeTop = lazy(() => import('../trade/TradeTop'));
@@ -104,14 +110,14 @@ function commands(): Command[] {
   const list: Command[] = [];
   if (focus && focus.type !== 'watchlist') {
     list.push({ group: 'Panel', label: 'Change symbol…', hint: 'a–z', run: () => setOverlay({ kind: 'symbol', panelId: focus.id, initial: '' }) });
-    for (const tf of allTimeframes(doc.customTimeframes)) list.push({ group: 'Timeframe', label: tfName(tf), hint: tfLabel(tf), run: () => setPanelTimeframe(focus.id, tf) });
+    for (const tf of allTimeframes(doc.customTimeframes)) list.push({ group: 'Timeframe', label: tfSay(tf), hint: tfLabel(tf), run: () => setPanelTimeframe(focus.id, tf) });
   }
   if (focus?.type === 'chart') {
     const chart = focus;
     list.push(
       { group: 'Chart', label: 'Add indicator…', run: () => openChartPicker(chart.id) },
-      { group: 'Chart', label: chart.log ? 'Linear price scale' : 'Logarithmic price scale', run: () => patchPanel(chart.id, { log: !chart.log }) },
-      { group: 'Chart', label: chart.invert ? 'Price scale the right way up' : 'Invert price scale', hint: 'Alt+I', run: () => patchPanel(chart.id, { invert: !chart.invert }) },
+      { group: 'Chart', label: chart.log ? 'Linear price scale' : 'Logarithmic price scale', run: () => patchPanel(chart.id, scaleAs(chart.log ? 'regular' : 'log')) },
+      { group: 'Chart', label: chart.invert ? 'Price scale the right way up' : 'Invert price scale', hint: keyLabel('invert'), run: () => patchPanel(chart.id, { invert: !chart.invert }) },
       { group: 'Chart', label: 'Reset chart view', run: () => chartControllers.get(chart.id)?.resetView() },
       { group: 'Chart', label: 'Show all loaded history', run: () => chartControllers.get(chart.id)?.showRange(null) },
       { group: 'Chart style', label: 'Candles', run: () => patchPanel(chart.id, { tpo: '' }) },
@@ -124,22 +130,24 @@ function commands(): Command[] {
     ['right', 'split right'],
     ['bottom', 'split down'],
   ];
-  for (const type of PANEL_TYPES.filter(mayAdd)) for (const [zone, where] of zones) list.push({ group: 'New panel', label: `${tl(PANEL_TITLE[type])} — ${tl(where)}`, run: () => addNear(type, zone) });
+  for (const type of PANEL_TYPES) for (const [zone, where] of zones) list.push({ group: 'New panel', label: `${tl(PANEL_TITLE[type])} — ${tl(where)}`, run: () => addNear(type, zone) });
   if (focus) {
     list.push({ group: 'Link', label: 'Unlink this panel', run: () => setPanelLink(focus.id, null) });
     for (const color of LINK_COLORS) list.push({ group: 'Link', label: tlf('Link this panel to {0}', tlx('color', color)), run: () => setPanelLink(focus.id, color) });
-    list.push({ group: 'Panel', label: `Close ${panelTitle(focus)}`, run: () => update((d) => removePanel(d, focus.id)) });
+    list.push({ group: 'Panel', label: tlf('Close {0}', panelTitle(focus)), run: () => update((d) => removePanel(d, focus.id)) });
   }
   list.push(
     { group: 'App', label: 'Settings and colours…', run: () => setOverlay({ kind: 'settings' }) },
     { group: 'App', label: 'Frost Script — write an indicator of your own', run: () => setEditing({ panelId: targetChart()?.id }) },
+    { group: 'App', label: railHidden() ? 'Show drawing tools' : 'Hide drawing tools', hint: keyLabel('rail'), run: () => hideRail(!railHidden()) },
+    { group: 'App', label: minimapOn() ? 'Hide the minimap' : 'Minimap: see where you are in the history and jump to a date', run: () => switchMinimap() },
     { group: 'App', label: 'Keyboard shortcuts', hint: '?', run: () => setOverlay({ kind: 'help' }) },
     { group: 'App', label: 'Support tradoor', run: () => setOverlay({ kind: 'referrals' }) },
     {
       group: 'App',
       label: 'Reset workspace to default',
       run: () => {
-        if (confirm('Replace this workspace with the default layout?')) resetWorkspace();
+        if (confirm(tl('Replace this workspace with the default layout?'))) resetWorkspace();
       },
     },
   );
@@ -173,62 +181,40 @@ function onKeyDown(e: KeyboardEvent): void {
   // The training view's chart takes the drawing keys; the workspace's wait behind it.
   const training = trainingOpen();
   const inUse = (chart: ChartPanelState | null) => chartControllers.get(training ? TRAINING_CHART : (chart?.id ?? ''));
-  if (!training && (e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+  if (!training && (e.metaKey || e.ctrlKey) && !e.altKey && e.key.toLowerCase() === 'k') {
     e.preventDefault();
     setOverlay(overlay()?.kind === 'palette' ? null : { kind: 'palette' });
     return;
   }
   // Alt + a digit: that desktop.
   if (!training && !overlay() && !isTypingTarget(e.target) && desktopKey(e)) return;
-  // Alt + a letter: a drawing tool on the chart in use, or the magnet.
-  if (e.altKey && !e.ctrlKey && !e.metaKey && !overlay() && !isTypingTarget(e.target)) {
-    // The physical key; some input sources report only the letter.
-    const code = e.code || (/^[a-z]$/i.test(e.key) ? `Key${e.key.toUpperCase()}` : '');
-    if (code === MAGNET_KEY) {
-      e.preventDefault();
-      cycleMagnet();
-      return;
-    }
-    const kind = TOOL_KEYS[code];
+  // The keys of Settings, Shortcuts: a drawing tool on the chart in use, or one of the page's own.
+  const action = overlay() || isTypingTarget(e.target) ? undefined : actionAt(e);
+  if (action) {
     const focus = focusedPanel();
-    const control = inUse(focus?.type === 'chart' ? focus : targetChart());
-    // The chart in use alone, and back; with one thing on screen there is nothing to fill.
-    if (code === 'Enter' || code === 'NumpadEnter') {
-      const chart = focus?.type === 'chart' ? focus : targetChart();
-      if (chart && !mobile() && doc.root.kind === 'split') {
-        e.preventDefault();
-        toggleMaximized(chart.id);
-      }
-      return;
-    }
-    // The chart in use back to its last bars, every axis autoscaling.
-    if (code === 'KeyR' && control) {
+    const chart = focus?.type === 'chart' ? focus : targetChart();
+    const control = inUse(chart);
+    const does: Record<string, false | undefined | null | (() => void)> = {
+      magnet: cycleMagnet,
+      rail: !mobile() && (() => hideRail(!railHidden())),
+      // The chart in use alone, and back; with one thing on screen there is nothing to fill.
+      alone: chart && !mobile() && doc.root.kind === 'split' && (() => toggleMaximized(chart.id)),
+      // The chart in use back to its last bars, every axis autoscaling.
+      reset: control && (() => control.resetView()),
+      invert: chart && (() => patchPanel(chart.id, { invert: !chart.invert })),
+      // A picture of the chart in use: shift saves the file instead of copying.
+      picture: control && (() => control.capture(e.shiftKey && !keyFor('picture').includes('shift') ? 'save' : 'copy')),
+      pictureSave: control && (() => control.capture('save')),
+      pictureLink: control && (() => control.capture('link')),
+    };
+    const run = action in does ? does[action] : control && (() => control.tool(action));
+    if (run) {
       e.preventDefault();
-      control.resetView();
-      return;
-    }
-    // The chart in use upside down, and back.
-    if (code === 'KeyI') {
-      const chart = focus?.type === 'chart' ? focus : targetChart();
-      if (chart) {
-        e.preventDefault();
-        patchPanel(chart.id, { invert: !chart.invert });
-      }
-      return;
-    }
-    // A picture of the chart in use: shift saves the file instead of copying.
-    if (code === CAPTURE_KEY && control) {
-      e.preventDefault();
-      control.capture(e.shiftKey);
-      return;
-    }
-    if (kind && control) {
-      e.preventDefault();
-      control.tool(kind);
+      run();
       return;
     }
   }
-  // Ctrl+Z / Ctrl+Shift+Z / Ctrl+Y: undo and redo drawings on the chart in use.
+  // Ctrl+Z / Ctrl+Shift+Z / Ctrl+Y: undo and redo drawings, and indicators taken off, on the chart in use.
   const mod = e.metaKey || e.ctrlKey;
   const k = e.key.toLowerCase();
   if (mod && !e.altKey && (k === 'z' || k === 'y') && !overlay() && !isTypingTarget(e.target)) {
@@ -301,7 +287,9 @@ function onKeyDown(e: KeyboardEvent): void {
   }
   if (panel.type !== 'watchlist' && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
     e.preventDefault();
-    setPanelTimeframe(panel.id, stepTimeframe(timeframeOf(panel), e.key === 'ArrowLeft' ? -1 : 1, allTimeframes(doc.customTimeframes)));
+    // The favourites, as the chart's bar has them; every one where none is starred.
+    const list = doc.timeframes.length ? doc.timeframes : allTimeframes(doc.customTimeframes);
+    setPanelTimeframe(panel.id, stepTimeframe(timeframeOf(panel), e.key === 'ArrowLeft' ? -1 : 1, list));
     return;
   }
   // Letters only: typing a ticker opens the search with that letter already in it.
@@ -433,8 +421,10 @@ function LayoutIcon() {
     const walk = (n: LayoutNode, x: number, y: number, w: number, h: number) => {
       if (n.kind === 'tabs') return void out.push([x, y, w, h, doc.panels[n.active]?.type === 'chart']);
       let at = 0;
+      const of = shares(n);
       n.children.forEach((child, i) => {
-        const size = n.sizes[i] ?? 0;
+        const size = of[i]!;
+        if (!size) return;
         if (n.dir === 'row') walk(child, x + at * w, y, size * w, h);
         else walk(child, x, y + at * h, w, size * h);
         at += size;
@@ -526,7 +516,7 @@ function Overlays() {
                 initial={o.initial}
                 title={o.title ?? (panel?.type === 'watchlist' ? tl('Add to watchlist') : tl('Symbol'))}
                 current={panel && panel.type !== 'watchlist' ? marketOf(panel) : undefined}
-                ratios={panel?.type !== 'watchlist' && !o.exchange}
+                ratios={!o.exchange}
                 exchange={o.exchange}
                 perp={o.perp}
                 timeframe={panel && panel.type !== 'watchlist' ? timeframeOf(panel) : undefined}
@@ -588,7 +578,7 @@ export function App() {
   useDismiss(topMenu, () => setTopMenu(null));
   const toggle = (menu: 'layouts' | 'grid') => setTopMenu(topMenu() === menu ? null : menu);
   // The engine keeps the charts' crosshairs and time in step itself, as the layout's switches say.
-  createEffect(() => send({ t: 'sync', crosshair: doc.sync.crosshair, time: doc.sync.time }));
+  createEffect(() => send({ t: 'sync', crosshair: doc.sync.crosshair, time: doc.sync.time, zoom: doc.sync.zoom }));
   applyTheme();
   // The chart last used names the browser tab, with its live price. A search
   // engine's crawler keeps the page's own title, which says what the site is.
@@ -610,11 +600,6 @@ export function App() {
     // Signed out by the server or another browser: said once, with the way back.
     const notice = takeNotice();
     if (notice) toast({ tone: 'info', title: 'Signed out', body: notice, action: () => setOverlay({ kind: 'settings' }) }, 30_000);
-    // Signed in on the old address (public/moved.js marks it): here once more, and the account brings the rest.
-    if (readPref('movedSignedIn') && !session()) {
-      writePref('movedSignedIn', '');
-      toast({ tone: 'info', title: 'tradoor moved to tradoorterminal.com', body: 'Sign in with Telegram again here: your account brings your layouts, drawings, journal and scripts along.', action: () => setOverlay({ kind: 'settings' }) }, 30_000);
-    }
     // A username that is the Telegram name: a notice, once a day, to change it (lib/username).
     if (session()) api.account().then((s) => noteAccount(s.account), () => {});
     if (!IS_CRAWLER) {
@@ -677,7 +662,7 @@ export function App() {
             <LayoutPicker onClose={() => setTopMenu(null)} />
           </Show>
         </span>
-        <Show when={tradingOpen() && Object.values(doc.panels).some((p) => p.type === 'trade')}>
+        <Show when={Object.values(doc.panels).some((p) => p.type === 'trade')}>
           <TradeTop />
         </Show>
         <Health />

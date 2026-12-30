@@ -252,6 +252,9 @@ plot(..., scale=left)                a range of its own on the other axis (Pine:
                                      scale.left); scale=none: own range, no axis
 history(6000, 2000)  work out the newest 6000 bars only (and 2000 of each timeframe): indicator(calc_bars_count=)
 pane own                                        overlay=false
+behind()                                        behind_chart=true: once, the whole script
+                                                under the candles; without it, over them
+                                                (one shape alone: behind=true, see SHAPES)
 Each plot, histogram and hline needs its own title (40 characters). At most
 64 lines, 16 fills, 16 marks, 4 backgrounds. plot(x, "T", color=na) draws
 nothing and keeps the values, as display=display.none.
@@ -281,24 +284,36 @@ barsheld                        bars since the entry (na while flat)
 SHAPES (anywhere, as Pine's line.*, label.* and box.*; x is a bar: bar,
 bar - 5, bar + 10 ahead; y a price)
 
-ln = line(x1, y1, x2, y2, color, width, style, extend)
+ln = line(x1, y1, x2, y2, color, width, style, extend, on_price, behind)
      style solid dashed dotted; extend none left right both
-lb = label(x, y, text, color, textcolor, place, size, box)
+lb = label(x, y, text, color, textcolor, place, size, box, on_price, behind)
      place above below left right center (label_down is above, label_up below);
      size tiny small normal large; box=false is style_none (text alone, in
      color or textcolor)
-on_price=true on line and label draws them on the candles from a "pane own"
+on_price=true on line, label and box draws them on the candles from a "pane own"
 script (Pine's force_overlay=true).
-bx = box(x1, y1, x2, y2, color, border, width)     y1 top, y2 bottom
+bx = box(x1, y1, x2, y2, color, border, width, on_price, behind)     y1 top, y2 bottom
 delete(id)
 set_x1 set_y1 set_x2 set_y2 (id, v)   set_xy1 set_xy2 (id, x, y)
 set_x set_y (id, v) for a label       set_xy(id, x, y)
 set_text(id, text) set_color(id, c) set_textcolor(id, c) set_width(id, w)
 get_x1 get_y1 get_x2 get_y2(id)  get_text(id)
+- behind, on line, label, box and drawing: behind=true draws that one under
+  the candles and leaves the rest over them; behind=false draws that one over
+  them in a script with behind(). Left out, it goes with the script. Always
+  write it by name. It may be a condition, settled as the shape is made.
+- Asked for some shapes behind the candles and not others: behind=true on
+  those, no behind(). Asked for the whole script behind: behind() alone.
+  Pine has only the whole script (behind_chart), so do not add it to a
+  conversion unless asked.
+- plot, histogram, hline, fill, mark and background have no behind: they go
+  with the script. To have a plot behind and a label over: behind() at the
+  top, behind=false on the label.
 
 DRAWING TOOLS (the chart's own, anywhere; a script's cannot be selected or saved)
 
-d = drawing(kind, x1, y1, x2, y2, ..., text, color, width, style, options)
+d = drawing(kind, x1, y1, x2, y2, ..., text, color, width, style, options,
+            behind)
 - kind first, a text written out; then its points, as many as the kind takes:
   1: horizontal vertical cross ray text circle markup markdown pricelabel flag
      pin signpost comment avwap avprofile

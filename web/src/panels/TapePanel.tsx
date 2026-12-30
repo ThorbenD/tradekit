@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * Time and sales: every trade of one market as it prints, newest on top,
  * green where a buyer took the offer and red where a seller hit the bid.
@@ -193,7 +196,7 @@ export function TapePanel(props: { panel: TapePanelState }) {
     ctx.fillStyle = c.border;
     ctx.fillRect(0, HEAD - 1, w, 1);
 
-    if (f.state.prints === 'none') return message(ctx, c, w, h, 'An index has no trades of its own.');
+    if (f.state.prints === 'none') return message(ctx, c, w, h, tl('An index has no trades of its own.'));
     if (groups.length === 0) {
       const venue = f.venue ? exchangeOfVenue(f.venue).name : 'the exchange';
       return message(ctx, c, w, h, f.state.prints === 'live' ? (min > 0 ? tlf('No order of {0} or more yet.', minLabel(min).slice(2)) : tl('Waiting for the next trade.')) : tlf('Connecting to {0}…', venue));
@@ -251,7 +254,8 @@ export function TapePanel(props: { panel: TapePanelState }) {
       <div class="toolbar">
         <MarketButton panelId={id} market={market()} />
         <button class="tb" classList={{ on: others().length > 0 }} data-tip="Print the same coin's trades from other exchanges here too" onPointerDown={(e) => e.stopPropagation()} onClick={openPicker}>
-          {others().length > 0 ? `+${others().length}` : tl('Exchanges')}
+          {/* Narrow, a plus: the word took the room of the size filter. */}
+          {others().length > 0 ? `+${others().length}` : <><span class="tape-ex-word">{tl('Exchanges')}</span><span class="tape-ex-plus">+</span></>}
         </button>
         <span class="spacer" />
         <Show when={STATE_LABEL[state()]}>{(label) => <span class={`conn ${state()}`}>{tl(label())}</span>}</Show>
@@ -262,7 +266,7 @@ export function TapePanel(props: { panel: TapePanelState }) {
           <For each={MIN_USD}>
             {(v) => (
               <option value={v} selected={props.panel.minUsd === v}>
-                {minLabel(v)}
+                {v === 0 ? tl('All sizes') : minLabel(v)}
               </option>
             )}
           </For>

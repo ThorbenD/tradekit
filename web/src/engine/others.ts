@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * The other markets a chart's Frost Scripts read — `cvd("bybit-perp")` and the
  * like — loaded the first time a script asks for one: found in the catalogue

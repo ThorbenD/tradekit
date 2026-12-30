@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 //! The order book heatmap before tradoor recorded it: Binance's own daily
 //! archive of its BTC, ETH and SOL perpetuals' depth (data.binance.vision, `bookDepth`),
 //! drawn as bands behind the recorded columns (bins/server/src/heatmap.rs).

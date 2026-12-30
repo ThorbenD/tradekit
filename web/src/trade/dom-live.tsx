@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * The DOM trading for real, as Training's paper account does it
  * (panels/DomTrade): a click on a bid rests a buy there, on an ask a sell; a
@@ -16,9 +19,9 @@ import { readJson, writePref } from '../lib/prefs';
 import { toast } from '../lib/toasts';
 import type { DomTrade } from '../panels/DomTrade';
 import type { Order, Position } from '../training/model';
-import { cancel, coinOfMarket, exits, flatten, follow, move, order, placeOf, resume, trade } from './client';
+import { cancel, coinOfMarket, exits, flatten, follow, move, order, placeOf, resume, reverse, trade } from './client';
 import { coins, price, usd } from './format';
-import { isExit, VENUE_INFO, VENUE_LIST, type Venue } from './protocol';
+import { heldDecimals, baseOf, isExit, VENUE_INFO, VENUE_LIST, type Venue } from './protocol';
 import { tl } from '../lib/i18n';
 import './trade.css';
 
@@ -116,7 +119,7 @@ export function liveDomTrade(market: Accessor<string>, panelId: string, bound: {
             <button class="tb dom-sell" disabled={busy()} data-tip="Sell at the market" onClick={() => atMarket(false)}>
               {tl('Sell')}
             </button>
-            <button class="tb" disabled={busy() || !pos()} data-tip="Close the position at the market, and its TP / SL; orders waiting to open stay" onClick={() => void act(() => flatten(id(), coin()))}>
+            <button class="tb" disabled={busy() || !pos()} data-tip="Close the position at the market, and its TP / SL; orders waiting to open stay" onClick={() => void act(() => flatten(id(), coin(), pos()!.size > 0))}>
               {tl('Flat')}
             </button>
             <button
@@ -125,7 +128,7 @@ export function liveDomTrade(market: Accessor<string>, panelId: string, bound: {
               data-tip="Close it and open as much the other way, at the market"
               onClick={() => {
                 const p = pos();
-                if (p) void act(() => order(id(), { coin: p.coin, buy: p.size < 0, size: Math.abs(p.size) * 2, kind: 'market' }));
+                if (p) void act(() => reverse(account()!, p.coin, p.size > 0));
               }}
             >
               {tl('Reverse')}
@@ -137,7 +140,7 @@ export function liveDomTrade(market: Accessor<string>, panelId: string, bound: {
             <Show when={pos()} fallback={<span class="dim" data-tip="Click your order to cancel it, drag it to move it; Shift-click a row for the stop, Ctrl-click for the take profit">{tl('Click a bid to buy, an ask to sell')}</span>}>
               {(p) => (
                 <span class="num">
-                  <span classList={{ bull: p().size > 0, bear: p().size < 0 }}>{p().size > 0 ? tl('Long') : tl('Short')}</span> {coins(p().size, dec())} {coin()} <span class="dim">@</span> {price(p().entry)}{' '}
+                  <span classList={{ bull: p().size > 0, bear: p().size < 0 }}>{p().size > 0 ? tl('Long') : tl('Short')}</span> {coins(p().size, heldDecimals(account()!.venue, coin()!, { szDecimals: dec() }))} {baseOf(coin()!)} <span class="dim">@</span> {price(p().entry)}{' '}
                   <span classList={{ bull: p().pnl > 0, bear: p().pnl < 0 }}>{usd(p().pnl, true)}</span>
                 </span>
               )}

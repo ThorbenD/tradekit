@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * Frost Script: the reader's own indicators, written in tradoor's small language
  * (crates/frost-script). A signed-in account writes them and
@@ -201,7 +204,7 @@ export async function formulaDefinition(kind: string): Promise<StudyDefinition |
     }
   };
   const params = d.ok ? d.inputs.map((i) => ({ name: i.name, default: i.default, min: range(i)[0], max: range(i)[1], step: i.kind === 'number' ? i.step : 1, kind: i.kind, options: i.options, tab: i.tab, section: i.section, hint: i.hint })) : [];
-  return { kind, short: f.name, group: d.ok && d.ownPane ? 'formula' : 'price', params };
+  return { kind, short: f.name, group: d.ok && d.ownPane ? 'formula' : 'price', params, behind: d.ok && d.behind };
 }
 
 /** Its settings' labels, as the formula writes them. */

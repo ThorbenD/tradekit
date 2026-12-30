@@ -1,4 +1,6 @@
 <!doctype html>
+<!-- SPDX-License-Identifier: AGPL-3.0-only
+     Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md) -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -102,6 +104,9 @@
   .pr-card .noimg { display: grid; place-items: center; color: var(--dim); font-size: 10px; }
   .pr-card .what { flex: 1; min-width: 0; }
   .pr-card .about { -webkit-line-clamp: 3; display: -webkit-box; -webkit-box-orient: vertical; overflow: hidden; }
+  .list .pr-card > .acts { flex: none; align-self: flex-start; width: auto; }
+  .list .pr-card > .acts button { display: inline-flex; align-items: center; height: 25px; padding: 0 9px; line-height: 1; }
+  .list .pr-card > .acts button span { text-box: trim-both cap alphabetic; }
   .pr-card .place { flex: none; display: flex; flex-direction: column; align-items: center; gap: 4px; width: 28px; }
   .pr-card .place b { color: var(--bull); font-size: 15px; font-variant-numeric: tabular-nums; }
   .pr-card .place button { width: 28px; padding: 2px 0; font-size: 11px; line-height: 1.2; }
@@ -142,30 +147,37 @@
   .tc-range label { display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: 11px; margin-left: 6px; }
   .tc-range input[type=date] { font: inherit; font-size: 11px; color: var(--text); background: var(--surface); border: 1px solid var(--border); padding: 2px 6px; color-scheme: dark; }
   .tc-span { color: var(--dim); font-size: 11px; margin-left: 6px; }
-  .tc-split { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .tc-split { display: grid; grid-template-columns: 1fr; gap: 12px; }
   .tc-side { padding: 12px 14px; border: 1px solid var(--border); background: var(--bg); }
   .tc-side.real { border-color: color-mix(in oklab, var(--bull) 30%, var(--border)); }
   .tc-side h3 { margin: 0 0 12px; font-size: 11px; font-weight: 400; }
-  .tc-stats { display: grid; grid-template-columns: 1fr 1fr; gap: 14px 16px; }
+  .tc-stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px 24px; }
+  @media (max-width: 640px) { .tc-stats { grid-template-columns: 1fr 1fr; } }
   .tc-stats span { display: block; color: var(--muted); font-size: 11px; }
   .tc-stats b { display: block; margin-top: 2px; font-size: 22px; line-height: 1.2; font-weight: 700; font-variant-numeric: tabular-nums; }
   .tc-side.real .tc-stats b { color: var(--bull); }
   .tc-side.test .tc-stats b { color: var(--text); }
   .tc-stats b.none { color: var(--dim) !important; }
   .tc-stats small { display: block; color: var(--dim); font-size: 11px; min-height: 1.5em; }
-  .tag { display: inline-flex; align-items: center; gap: 6px; padding: 2px 8px; border: 1px solid; border-radius: 10px; font-size: 10px; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; white-space: nowrap; }
+  .tag { display: inline-flex; align-items: center; gap: 6px; height: 20px; padding: 0 8px; box-sizing: border-box; border: 1px solid; border-radius: 10px; font-size: 10px; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; white-space: nowrap; }
+  .tag > span { margin-right: -.1em; text-box: trim-both cap alphabetic; }
   .tag::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
   .tag.real { color: var(--bull); border-color: color-mix(in oklab, var(--bull) 40%, transparent); background: color-mix(in oklab, var(--bull) 10%, transparent); }
   .tag.test { color: var(--warn); border-color: color-mix(in oklab, var(--warn) 40%, transparent); background: color-mix(in oklab, var(--warn) 8%, transparent); }
   .tc-table td, .tc-table th { padding-top: 8px; padding-bottom: 8px; white-space: nowrap; }
-  .tc-table .ex { display: inline-flex; align-items: center; gap: 8px; }
+  .tc-table .ex { display: inline-flex; align-items: center; gap: 8px; vertical-align: middle; }
+  .tc-table .ex > span:first-child { text-box: trim-both cap alphabetic; }
   .tc-table td.left, .tc-table th.left { text-align: left; }
-  .tc-table .tag { font-size: 9px; padding: 1px 6px; }
+  .tc-table .tag { height: 17px; padding: 0 6px; font-size: 9px; }
   .tc-table .sub { color: var(--dim); font-size: 11px; }
   .tc-bar { width: 120px; padding-left: 12px !important; }
   .tc-bar i { display: block; height: 8px; min-width: 2px; background: color-mix(in oklab, var(--bull) 55%, transparent); }
   .tc-bar i.test { background: color-mix(in oklab, var(--warn) 50%, transparent); }
   @media (max-width: 620px) { .tc-split { grid-template-columns: 1fr; } .tc-bar { width: 60px; } .tc-stats b { font-size: 20px; } }
+  /* Gate's own count: as the order system's card, the state beside its name in its own letters. */
+  #gc-state { letter-spacing: 0; text-transform: none; }
+  #gc .tc-table { margin-top: 12px; }
+  #gc a { color: var(--bull); }
   [hidden] { display: none !important; }
 </style>
 </head>
@@ -194,12 +206,13 @@
       <button type="button" role="tab" data-tab="scripts">Frost Script</button>
       <button type="button" role="tab" data-tab="alerts">Alerts</button>
       <button type="button" role="tab" data-tab="messenger">Messenger</button>
+      <button type="button" role="tab" data-tab="pictures">Pictures</button>
       <button type="button" role="tab" data-tab="sponsors">Sponsors</button>
       <button type="button" role="tab" data-tab="trading">Trading</button>
     </nav>
     <div class="tab" id="tab-dashboard">
     <div class="card">
-      <h2>On screen now</h2>
+      <h2>Online, last 10 minutes</h2>
       <div class="big"><span class="n" id="online">–</span><span class="of" id="online-of"></span></div>
       <div class="rows">
         <div><span>last 15 minutes</span><b id="recent">–</b></div>
@@ -207,8 +220,8 @@
         <div><span>peak today</span><b id="peak">–</b></div>
       </div>
       <div class="graph">
-        <svg id="graph" viewBox="0 0 700 150" preserveAspectRatio="none" aria-label="On screen over the last 24 hours"></svg>
-        <div class="tip" id="graph-tip">The most on screen at once in each five minutes, the last 24 hours.</div>
+        <svg id="graph" viewBox="0 0 700 150" preserveAspectRatio="none" aria-label="Online over the last 24 hours"></svg>
+        <div class="tip" id="graph-tip">The most online in each five minutes, the last 24 hours.</div>
       </div>
     </div>
     <div class="two">
@@ -271,7 +284,7 @@
         <input id="an-title" maxlength="80" placeholder="Title, 80 characters at most" required autocomplete="off">
         <textarea id="an-body" maxlength="400" rows="3" placeholder="Text, optional: 400 characters at most"></textarea>
         <div class="bar">
-          <select id="an-place" aria-label="Where"><option value="bar">Bar atop the app</option><option value="centre">Banner in the centre</option></select>
+          <select id="an-place" aria-label="Where"><option value="bar">Bar atop the app</option><option value="centre">Banner in the centre</option><option value="popup">Popup, bottom centre (owl + Bitget)</option></select>
           <input id="an-image" placeholder="Picture for the banner: /announce/….webp or https://, optional" autocomplete="off" spellcheck="false">
           <select id="an-days" aria-label="How long"><option value="0">Until taken down</option><option value="1">1 day</option><option value="3">3 days</option><option value="7">1 week</option><option value="14">2 weeks</option><option value="30">1 month</option><option value="92">3 months</option></select>
         </div>
@@ -282,7 +295,7 @@
           <button type="submit" class="go">Publish</button>
         </div>
       </form>
-      <p class="note" id="an-note">A bar shows atop tradoor until a reader closes it. A banner shows in the centre: once to a signed-in reader, and on every visit to one signed out, until it ends or is taken down. A new one shows again to all.</p>
+      <p class="note" id="an-note">A bar shows atop tradoor until a reader closes it. A banner shows in the centre: once to a signed-in reader, and on every visit to one signed out, until it ends or is taken down. A popup shows at the bottom a minute after the page opens, with the owl and Bitget linked by signals; a reader who closes it three times is not shown it again. Its button opens the link if there is one, else Settings → Trading. A new one shows again to all.</p>
     </div>
     </div>
     <div class="tab" id="tab-scripts" hidden>
@@ -366,6 +379,14 @@
       <p class="note">The newest 200, the newest first. Taken down, a message leaves every page within seconds; a muted sender is refused by browser and by address.</p>
     </div>
     </div>
+    <div class="tab" id="tab-pictures" hidden>
+    <div class="card">
+      <h2 id="pc-summary">Pictures shared by link</h2>
+      <div class="bar"><button type="button" id="pc-refresh">Refresh</button></div>
+      <div id="pc-list" class="list"></div>
+      <p class="note">The newest 100, the newest first. Taken down, a link shows nothing at once; a copy of the picture alone may stay in caches for a day.</p>
+    </div>
+    </div>
     <div class="tab" id="tab-sponsors" hidden>
     <div class="card">
       <h2 id="pr-head">New sponsor card</h2>
@@ -414,7 +435,7 @@
       </div>
       <div class="tc-split">
         <div class="tc-side real">
-          <h3><span class="tag real">Real money</span></h3>
+          <h3><span class="tag real"><span>Live</span></span></h3>
           <div class="tc-stats">
             <div><span>Accounts</span><b id="tc-r-accounts">–</b><small id="tc-r-accounts-sub"></small></div>
             <div><span>Fills</span><b id="tc-r-fills">–</b><small id="tc-r-fills-sub"></small></div>
@@ -431,7 +452,35 @@
         <thead><tr><th>exchange</th><th>accounts</th><th>active</th><th>fills</th><th>volume</th><th>fees</th><th>taker</th><th>first fill</th></tr></thead>
         <tbody id="tc-rows"><tr><td colspan="8" class="zero">–</td></tr></tbody>
       </table>
-      <p class="note">Active, fills, volume, fees and taker: in the days chosen above. Active: placed an order through tradoor in those days. Taker: the share of fills that took the book's price (the rest waited on it, as a maker).</p>
+      <p class="note">Active, fills, volume, fees and taker: in the days chosen above. Active: still connected, and placed an order through tradoor in those days. Fills, volume and fees keep those of accounts removed since. Taker: the share of fills that took the book's price (the rest waited on it, as a maker).</p>
+    </div>
+    <div class="card" id="gc">
+      <h2>Gate, by its own count <span id="gc-state"></span></h2>
+      <div id="gc-on" hidden>
+        <div class="tc-side real">
+          <div class="tc-stats">
+            <div><span>Paid back to you</span><b id="gc-rebate">–</b><small id="gc-rebate-sub"></small></div>
+            <div><span>Volume</span><b id="gc-volume">–</b><small id="gc-volume-sub"></small></div>
+            <div><span>Fees</span><b id="gc-fees">–</b><small id="gc-fees-sub"></small></div>
+            <div><span>Traders</span><b id="gc-traders">–</b><small id="gc-traders-sub"></small></div>
+          </div>
+        </div>
+        <p class="note" id="gc-check"></p>
+        <table class="days tc-table">
+          <thead><tr><th>market</th><th>traders</th><th>trades</th><th>volume</th><th>fees</th><th>paid back</th></tr></thead>
+          <tbody id="gc-rows"></tbody>
+        </table>
+        <details class="fold">
+          <summary>Each day, UTC</summary>
+          <table class="days tc-table">
+            <thead><tr><th>day</th><th>trades</th><th>volume</th><th>tradoor’s count</th><th>fees</th><th>paid back</th></tr></thead>
+            <tbody id="gc-days"></tbody>
+          </table>
+        </details>
+        <p class="note">For the days chosen above. Gate settles every hour, so the last hour or so is still missing. Its count well under tradoor’s means orders it does not credit; over it, orders from copies of tradoor run elsewhere, or from a browser that has not sent its fills. Fees and what is paid back fall on the day Gate paid; a fee taken in a coin is turned into dollars at Gate’s own rate. Gate does not say what a spot trade’s amount is in: it is read as dollars.</p>
+      </div>
+      <p class="note" id="gc-off" hidden>Not set up. On Gate, signed in to the account your channel id belongs to, make an API v4 key: read-only, no withdrawals, limited to this server’s address. Put it in the server’s .env as TRADOOR_GATE_KEY and TRADOOR_GATE_SECRET, then start the server again.</p>
+      <p class="note"><a href="https://www.gate.com/referral/broker" target="_blank" rel="noopener noreferrer">Gate’s own dashboard</a></p>
     </div>
     <div class="card">
       <h2>Volume a day, UTC</h2>

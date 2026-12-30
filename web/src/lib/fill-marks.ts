@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * The order system's fills on one chart: each its own mark, stacked up its bar
  * (the chart's right-click menu, "Stack every fill"), or one mark a bar and a
@@ -33,6 +36,12 @@ export function collapseFills<T extends Shape>(list: readonly T[], tf: string, s
   }
   return out.map((x) => (typeof x === 'string' ? merged(groups.get(x)!) : x));
 }
+
+/** The marks with one fill's (an account's `tid`) blinked off: not seen, its place kept. Left out, the rest of its bar's column closed
+ *  up over it, and the far end of the column blinked whichever fill was picked. */
+export const blinkedOff = <T extends Shape>(marks: readonly T[], f: { account: string; tid: string }): T[] =>
+  marks.map((s) => (s.style.account === f.account && String(s.style.tid ?? '').split(',').includes(f.tid) ? { ...s, style: { ...s.style, color: CLEAR, textColor: CLEAR } } : s));
+const CLEAR = '#00000000';
 
 function merged<T extends Shape>(list: T[]): T {
   const first = list[0]!;

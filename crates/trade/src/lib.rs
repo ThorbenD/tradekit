@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 //! Signing for tradoor's order system.
 //!
 //! An order on Hyperliquid (and on Aster, whose API wallets work the same way)
@@ -35,7 +38,7 @@ pub fn keccak_parts(parts: &[&[u8]]) -> [u8; 32] {
 /// that is not one (zero, or past the curve's order).
 pub fn address(key: &[u8; 32]) -> Option<[u8; 20]> {
     let signer = SigningKey::from_slice(key).ok()?;
-    let point = signer.verifying_key().to_encoded_point(false);
+    let point = signer.verifying_key().to_sec1_point(false);
     let hash = keccak(&point.as_bytes()[1..]);
     let mut out = [0u8; 20];
     out.copy_from_slice(&hash[12..]);
@@ -47,7 +50,7 @@ pub fn address(key: &[u8; 32]) -> Option<[u8; 20]> {
 /// the same signature, which is what lets it be checked against Hyperliquid's own.
 pub fn sign(digest: &[u8; 32], key: &[u8; 32]) -> Option<[u8; 65]> {
     let signer = SigningKey::from_slice(key).ok()?;
-    let (sig, recovery) = signer.sign_prehash_recoverable(digest).ok()?;
+    let (sig, recovery) = signer.sign_prehash_recoverable(digest);
     let mut out = [0u8; 65];
     out[..64].copy_from_slice(&sig.to_bytes());
     out[64] = 27 + recovery.to_byte();

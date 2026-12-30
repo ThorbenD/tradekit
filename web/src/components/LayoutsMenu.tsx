@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * Layouts: the recommended ones to start from, the reader's own saved by name
  * (an account's, so they follow it to every device), and a layout as a JSON
@@ -13,7 +16,6 @@ import { api, errorText } from '../lib/api';
 import { Icon } from '../lib/icons';
 import { session } from '../lib/owner';
 import { formatDateTime } from '../lib/timezone';
-import { tradingOpen } from '../trade/present';
 import { toast } from '../lib/toasts';
 import { validate, type WorkspaceDoc } from '../workspace/model';
 import { applyLayout, keepWatchlists, LAYOUTS, watchlists } from '../workspace/presets';
@@ -71,7 +73,7 @@ export function LayoutsMenu(props: { onClose?(): void; inSettings?: boolean }) {
   };
 
   const save = async () => {
-    const name = prompt('Save this layout as', doc.name)?.trim();
+    const name = prompt(tl('Save this layout as'), doc.name)?.trim();
     if (!name) return;
     const same = saved()?.layouts.find((l) => l.name === name);
     if (same && !confirm(tlf('Save over {0}?', name))) return;
@@ -130,10 +132,10 @@ export function LayoutsMenu(props: { onClose?(): void; inSettings?: boolean }) {
   return (
     <div class="layouts" classList={{ menu: !props.inSettings, 'layouts-menu': !props.inSettings }} onPointerDown={(e) => e.stopPropagation()}>
       <div class="cap">{tl('Recommended')}</div>
-      <For each={LAYOUTS.filter((l) => !l.trading || tradingOpen())}>
+      <For each={LAYOUTS}>
         {(l) => (
           <button class="lo-row" onClick={() => pick(l.id)}>
-            <span class="lo-name">{l.name}</span>
+            <span class="lo-name">{tl(l.name)}</span>
             <span class="lo-note">{tl(l.note)}</span>
           </button>
         )}

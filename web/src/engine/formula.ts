@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * The reader's formulas, run in this worker by the formula module
  * (crates/frost-script-wasm): loaded only when a chart first has one, given bytes
@@ -7,6 +10,7 @@
  */
 import formulaUrl from '../wasm/frost-script/frost-script.wasm?url';
 import type { FormulaDescription, FormulaInput } from './protocol';
+import { readCompared, type Compared } from '../lib/spaghetti';
 import { loadWasm } from '../lib/wasm-load';
 
 interface Exports {
@@ -16,7 +20,8 @@ interface Exports {
   fx_run(src: number, srcLen: number, inputs: number, inputsLen: number, bars: number, n: number, decimals: number, names: number, namesLen: number, others: number): number;
   fx_run_frames(src: number, srcLen: number, inputs: number, inputsLen: number, bars: number, n: number, decimals: number, names: number, namesLen: number, others: number, chart: number, chartLen: number, now: number, forming: number, spec: number, specLen: number, data: number, dataLen: number): number;
   fx_run_session(key: number, src: number, srcLen: number, inputs: number, inputsLen: number, bars: number, n: number, decimals: number, names: number, namesLen: number, others: number, chart: number, chartLen: number, now: number, forming: number, spec: number, specLen: number, data: number, dataLen: number): number;
-  fx_describe(src: number, srcLen: number): number;
+  /** With settings, for the coins they choose; without, as the script writes them. */
+  fx_describe(src: number, srcLen: number, inputs?: number, inputsLen?: number): number;
   fx_backtest(src: number, srcLen: number, inputs: number, inputsLen: number, bars: number, n: number, decimals: number, settings: number, settingsLen: number, inner: number, innerN: number, funding: number, fundingN: number): number;
   fx_report_ptr(): number;
   fx_report_len(): number;
@@ -216,16 +221,31 @@ export function runBacktest(x: Exports, src: string, inputs: readonly number[], 
   return result;
 }
 
+/** The coins a script draws as lines of per cent, its `compare(…)`s, read without running it; or its mistake. */
+export function compareFormula(x: Exports, src: string, inputs: readonly number[]): Compared[] | string {
+  const result = using(x, src, (sp, sl) => {
+    const ip = x.fx_alloc(inputs.length * 8);
+    try {
+      new Float64Array(x.memory.buffer, ip, inputs.length).set(inputs);
+      return { ok: x.fx_describe(sp, sl, ip, inputs.length) === 1, t: text(x) };
+    } finally {
+      x.fx_free(ip, inputs.length * 8);
+    }
+  });
+  if ('message' in result) return result.message;
+  return result.ok ? readCompared(result.t) : parseError(result.t).message;
+}
+
 /** A formula checked, and what it offers: its settings, lines and marks, or the first mistake in it. */
 export function describeFormula(x: Exports, src: string): FormulaDescription {
   const result = using(x, src, (sp, sl) => ({ ok: x.fx_describe(sp, sl) === 1, t: text(x) }));
   if ('message' in result) return { ok: false, ...result };
   if (!result.ok) return { ok: false, ...parseError(result.t) };
-  const d: FormulaDescription & { ok: true } = { ok: true, ownPane: false, inputs: [], plots: [], marks: [], draws: false, strategy: false };
+  const d: FormulaDescription & { ok: true } = { ok: true, ownPane: false, behind: false, inputs: [], plots: [], marks: [], draws: false, strategy: false };
   const kinds = new Set(['number', 'bool', 'colour', 'choice', 'time']);
   for (const row of result.t.split('\n')) {
     const f = row.split('\t');
-    if (f[0] === 'pane') d.ownPane = f[1] === '1';
+    if (f[0] === 'pane') (d.ownPane = f[1] === '1'), (d.behind = f[1] === '2');
     else if (f[0] === 'input') {
       const num = (s?: string) => (s === undefined || s === '' ? undefined : Number(s));
       const kind = (kinds.has(f[7] ?? '') ? f[7] : 'number') as FormulaInput['kind'];

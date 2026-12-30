@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 //! The order system's signer in the browser, behind the plain interface Frost
 //! Script's module has: the trade worker writes bytes into this module's
 //! memory, calls one function, and reads the answer from `tr_out`. It imports

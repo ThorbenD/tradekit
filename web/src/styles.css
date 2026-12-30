@@ -1,3 +1,6 @@
+/* SPDX-License-Identifier: AGPL-3.0-only
+   Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md) */
+
 /* tradoor — terminal chrome. Square, hairline borders, monospace, one accent.
    Bold is spent on data, never on labels. */
 
@@ -51,6 +54,12 @@ body {
 }
 /* A button's words are never selected, nor a checkbox's label or the order panels' words (Trade, Positions): a press held on one, on a phone above all, picked its text and brought up the copy menu. */
 button, [role^='menuitem'], [role='tab'], [role='option'], label:has(> input[type='checkbox']), label:has(> input[type='radio']), .tradepanel { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+/* By touch, nothing around a chart is: a finger held on one for its crosshair made an iPhone select the
+   nearest words it could, the version in the corner. What is read at length still is. */
+@media (pointer: coarse) {
+  .shell { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+  .dialog, .journal, .msgr-text { user-select: text; -webkit-user-select: text; -webkit-touch-callout: default; }
+}
 /* What is typed in stays selectable, inside a bar that is not. */
 input, textarea, [contenteditable='true'] { user-select: text; -webkit-user-select: text; }
 button { font: inherit; color: inherit; background: none; border: 0; padding: 0; margin: 0; cursor: pointer; }
@@ -102,6 +111,8 @@ kbd { border: 1px solid var(--border); background: var(--surface-2); padding: 0 
 .topbar button.item.on { color: var(--bg); background: var(--primary); }
 /* A button that is only an icon, or the help's question mark: square to the bar, its mark in the middle. */
 .topbar .item.icon { justify-content: center; min-width: 34px; padding: 0 8px; }
+/* As wide as a dock on the right (dock.css), whose edge goes on from its line. */
+.topbar > .item.icon:last-child { min-width: 37px; }
 /* A tablet held upright, a narrow window: the bar's buttons are their icons (their words kept for screen readers,
    out of sight), the clock without its zone; at full width the bar is ~950 px and Settings fell off its end. */
 @media (max-width: 1060px) {
@@ -200,7 +211,8 @@ kbd { border: 1px solid var(--border); background: var(--surface-2); padding: 0 
    see beside a chip's border. A browser without `text-box` keeps today's look. */
 .brand b, .brand i span, .topbar .item span, .topbar .item kbd, .statusbar span, .statusbar .ver, .tab span, .live .num, .live .state { text-box: trim-both cap alphabetic; }
 /* So does a label beside the icon it is centred with, and a chip's text in its border. */
-button:has(> svg) > span, .venue-name, .sig-score .div { text-box: trim-both cap alphabetic; }
+button:has(> svg) > span, .chart-type + .tb > span, .venue-name, .sig-score .div { text-box: trim-both cap alphabetic; }
+/* Trimmed, its letters no longer hold it as tall as the switches beside it. */
 .banner { padding: 3px 8px; border-bottom: 1px solid var(--border); background: color-mix(in oklab, var(--bear) 12%, transparent); color: var(--bear); font-size: .6875rem; }
 .workspace { position: relative; flex: 1; min-height: 0; min-width: 0; padding: 3px; display: flex; }
 /* Under the journal or training: kept as it is, sized, but not styled, laid out or painted. */
@@ -323,6 +335,16 @@ button:has(> svg) > span, .venue-name, .sig-score .div { text-box: trim-both cap
 .menu .tf-add .why { flex-basis: 100%; color: var(--warn); font-size: 11px; }
 /* A finger needs more than a mouse: the timeframes and their stars, larger to touch. */
 @media (pointer: coarse) { .menu .group button { padding: 7px 8px; } .menu .group .tf-pick button.num { padding-right: 3px; } .menu .group button.fav { padding: 7px 9px 7px 3px; } }
+/* The chart's own menu: an icon before each, or the tick of what is on. */
+.menu.ctx { max-height: 100%; padding: 4px 0; overflow-y: auto; }
+.menu.ctx > button { justify-content: flex-start; gap: 8px; padding: 6px 10px; line-height: 14px; }
+.menu.ctx > hr { margin: 4px 0; }
+.menu.ctx > button > svg { flex: none; color: var(--muted); }
+.menu.ctx > button:hover > svg, .menu.ctx > button[aria-checked] > svg { color: var(--primary); }
+.menu.ctx > button[aria-checked='false'] > svg { visibility: hidden; }
+.menu.ctx > button:disabled > svg { color: var(--dim); }
+.menu.ctx > button:not(:has(> svg)) { padding-left: 31px; }
+.menu.ctx > button > :is(.dim, .num) { margin-left: auto; padding-left: 12px; color: var(--muted); }
 .menu hr { border: 0; border-top: 1px solid var(--border); margin: 2px 0; }
 .backdrop { position: fixed; inset: 0; z-index: 50; display: flex; align-items: flex-start; justify-content: center; padding: 8vh 16px 16px; background: color-mix(in oklab, var(--bg) 82%, transparent); }
 .dialog { display: flex; flex-direction: column; width: 100%; max-width: 780px; max-height: 80vh; border: 1px solid var(--border); background: var(--surface); box-shadow: 0 16px 48px #000c; }
@@ -490,6 +512,16 @@ input.box:focus { border-color: var(--primary); outline: 0; }
 .set-row .grow > .box.wide, .set-row .grow > select.box { width: 100%; }
 .set-inline { display: flex; align-items: center; gap: 6px; }
 .set-inline .box.wide { flex: 1; min-width: 0; }
+/* Numbers typed in the exact middle of their box: a field's own text cannot be trimmed to its
+   digits, so the field stands on the baseline of a span that is, in a box that draws the border. */
+.set-field .field { display: inline-flex; align-items: center; width: 56px; height: 20px; padding: 0 4px; border: 1px solid var(--border); background: var(--surface-2); color: var(--text); font-size: .6875rem; cursor: text; }
+.set-field .field:focus-within { border-color: var(--primary); }
+/* Room for 0.0001 beside the arrows. */
+.set-field .field.wide { width: 84px; }
+.set-field .field > span { flex: 1; min-width: 0; }
+.set-field .field input { width: 100%; padding: 0; border: 0; outline: 0; background: none; color: inherit; font: inherit; }
+.set-row:has(> .grow > .set-field, > .grow > .set-check, > .grow > .seg) > .label, .set-row.short .tb > span, .set-check > span, .set-field > span, .set-field .field > span { text-box: trim-both cap alphabetic; }
+.set-row.short .tb { min-height: 20px; }
 .set-checks { display: flex; flex-wrap: wrap; gap: 4px 14px; }
 .set-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .set-check { display: flex; align-items: center; gap: 6px; }
@@ -505,6 +537,9 @@ input.box:focus { border-color: var(--primary); outline: 0; }
 .fp-used-row { display: grid; grid-template-columns: minmax(0, 1fr) 56px 70px 20px; align-items: center; gap: 8px; min-height: 22px; font-size: .6875rem; color: var(--muted); }
 .fp-used-row .sym { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .fp-used-row .num { text-align: right; }
+/* Candle history: its timeframes need room, on one line. */
+.fp-used-row.kept { grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr) 60px 20px; }
+.fp-used-row.kept .tfs { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; }
 .set-account { display: flex; align-items: center; gap: 12px; }
 .set-keys { display: flex; flex-direction: column; gap: 6px; padding-top: 10px; border-top: 1px solid var(--border); }
 .set-keys > b { font-size: .75rem; font-weight: 600; color: var(--text); }
@@ -533,10 +568,10 @@ input.box:focus { border-color: var(--primary); outline: 0; }
   /* The tabs on top, the section under them as wide as the screen and never wider: it scrolls down, not across. */
   .set { display: flex; flex-direction: column; }
   .set-body { flex: 1; min-width: 0; overflow-x: hidden; }
-  .set-nav { flex: none; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 0; padding: 0; border-right: 0; border-bottom: 1px solid var(--border); }
+  .set-nav { flex: none; display: grid; grid-template-columns: repeat(auto-fit, minmax(70px, 1fr)); gap: 0; padding: 0; border-right: 0; border-bottom: 1px solid var(--border); }
   .set-nav button:has(.short) .full { display: none; }
   .set-nav button .short { display: inline; }
-  .set-nav button span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: 1.35; text-box: normal; }
+  .set-nav button span { max-width: 100%; overflow-wrap: anywhere; line-height: 1.35; text-box: normal; }
   .notify-row { flex-wrap: wrap; gap: 6px 10px; padding-left: 0; }
   .notify-row .who { flex-basis: 100%; }
   .notify-row .since { flex: 1; }
@@ -547,6 +582,11 @@ input.box:focus { border-color: var(--primary); outline: 0; }
   .set-card { padding: 12px; }
   .set-row { flex-wrap: wrap; gap: 6px 10px; }
   .set-row .label { flex-basis: 100%; }
+  /* A switch with a short name: one line, the switch at its end. */
+  .set-row.short { flex-wrap: nowrap; min-height: 32px; }
+  .set-row.short .label { flex: 1; }
+  .set-row.short .grow { flex: none; }
+  .set-row.short .set-check { flex-direction: row-reverse; min-height: 32px; }
   .set-account { flex-wrap: wrap; }
   .set-account > .btn { flex: 1 0 100%; justify-content: center; padding: 6px; }
   .set-actions > .btn.big { flex: 1 0 100%; justify-content: center; padding: 10px; }
@@ -617,6 +657,7 @@ input.box:focus { border-color: var(--primary); outline: 0; }
 .chartcol .toolbar > * { flex-shrink: 0; }
 .chartcol .tf-now, .chartcol .fp-fold { display: none; gap: 3px; }
 .fp-inline { display: inline-flex; align-items: center; gap: 1px; }
+.fp-rows { align-self: stretch; }
 .toolbar.fold1 .venue-name, .toolbar.fold1 .venue .kind, .toolbar.fold1 .replay-btn span { display: none; }
 .toolbar.fold2 .tf-fav, .toolbar.fold2 .tf-more { display: none; }
 .toolbar.fold2 .tf-now { display: inline-flex; align-items: center; }
@@ -625,6 +666,8 @@ input.box:focus { border-color: var(--primary); outline: 0; }
 .toolbar.fold4 .tb-word { display: none; }
 .toolbar.fold4 > select { max-width: 78px; }
 .toolbar.fold5 .sep, .toolbar.fold5 .live .state { display: none; }
+/* A price of eleven decimals lost its last at a phone's edge. */
+.toolbar.fold5 .live .num.long { font-size: .59375rem; }
 .menu.fp-menu { min-width: 0; width: 214px; max-width: calc(100% - 8px); }
 .tb.chart-type { gap: 6px; }
 .menu.type-menu { min-width: 168px; padding: 3px 0; }
@@ -632,6 +675,8 @@ input.box:focus { border-color: var(--primary); outline: 0; }
 .menu.type-menu button > span { flex: 1; }
 .menu.type-menu button > svg:first-child { color: var(--muted); }
 .menu.type-menu button.cur > svg { color: var(--primary); }
+.menu.type-menu button > .tick { display: inline-flex; flex: none; visibility: hidden; }
+.menu.type-menu button.cur > .tick { visibility: visible; }
 .menu-head { padding: 6px 8px 2px; color: var(--dim); font-size: .625rem; letter-spacing: 0.1em; text-transform: uppercase; }
 .menu-head .dim { float: right; letter-spacing: 0; text-transform: none; }
 .menu .group.tpo-periods { border-top: 0; padding: 2px 6px 6px; }
@@ -684,13 +729,21 @@ input.box:focus { border-color: var(--primary); outline: 0; }
 .rail button.on { background: var(--primary); color: var(--bg); }
 .rail button.del:hover:not(:disabled) { color: var(--bear); }
 .rail hr { width: 18px; margin: 4px 0; border: 0; border-top: 1px solid var(--border); }
+/* What a hidden rail leaves: a strip that brings it back. */
+.rail-show { display: flex; align-items: center; justify-content: center; flex: 0 0 12px; color: var(--muted); background: var(--surface-2); border-right: 1px solid var(--border); }
+.rail-show:hover { color: var(--primary); background: var(--surface-3); }
+.rail-show svg { flex: none; transform: rotate(-90deg); }
 /* The one rail several charts share, at the workspace's left edge. */
-.workspace > .rail { border: 1px solid var(--border); margin-right: 3px; }
+.workspace > .rail, .workspace > .rail-show { border: 1px solid var(--border); margin-right: 3px; }
+.rail.right, .rail-show.right { order: 1; border-right: 0; border-left: 1px solid var(--border); }
+.rail-show.right svg { transform: rotate(90deg); }
+.workspace > .rail.right, .workspace > .rail-show.right { border: 1px solid var(--border); margin: 0 0 0 3px; }
 .rail .count { font-size: .6875rem; color: var(--dim); }
 /* A group of tools: its button, and on its corner a mark that opens the group's list. */
 .rail .rgroup { position: relative; flex: none; }
-.rail .rgroup .rmore { position: absolute; right: -3px; bottom: -1px; width: 10px; height: 10px; padding: 0; background: none; }
-.rail .rgroup .rmore::after { content: ''; position: absolute; right: 3px; bottom: 3px; border-style: solid; border-width: 0 0 4px 4px; border-color: transparent transparent var(--dim) transparent; }
+/* Pressed well past the small corner it draws: out to the rail's edge and up to the icon. */
+.rail .rgroup .rmore { position: absolute; right: -4px; bottom: -2px; width: 17px; height: 17px; padding: 0; background: none; }
+.rail .rgroup .rmore::after { content: ''; position: absolute; right: 4px; bottom: 4px; border-style: solid; border-width: 0 0 4px 4px; border-color: transparent transparent var(--dim) transparent; }
 .rail .rgroup .rmore:hover::after, .rail .rgroup .rmore.open::after { border-bottom-color: var(--primary); }
 .rail .rgroup .rmore:hover { background: none; }
 .menu.rflyout { position: fixed; z-index: 60; min-width: 220px; max-height: calc(100vh - 16px); max-height: calc(100dvh - 16px); padding: 4px 0; overflow-y: auto; }
@@ -698,6 +751,9 @@ input.box:focus { border-color: var(--primary); outline: 0; }
 .rflyout button { justify-content: flex-start; gap: 10px; padding: 6px 12px; font-size: .75rem; }
 .rflyout button svg { flex: none; width: 18px; height: 18px; }
 .rflyout button .grow { flex: 1; }
+/* A row fills its list: the rail's own buttons are 30 px squares. */
+.rail .rflyout > button { justify-content: flex-start; width: 100%; }
+.rail .rflyout > button:not(:disabled):not(:hover):not(.cur) { color: var(--text); }
 .rflyout kbd { color: var(--dim); font-size: .625rem; }
 .rflyout .rrow { display: flex; align-items: center; }
 .rflyout .rrow > button:first-child { flex: 1; width: auto; min-width: 0; }
@@ -728,10 +784,16 @@ input.box:focus { border-color: var(--primary); outline: 0; }
 .watermark.at-tl, .watermark.at-tc, .watermark.at-tr { padding-top: 64px; }
 .legend { position: absolute; top: 4px; left: 6px; z-index: 5; display: flex; flex-direction: column; align-items: flex-start; gap: 1px; max-width: calc(100% - 90px); pointer-events: none; font-size: .6875rem; }
 .legend .line { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 10px; padding: 0 3px; }
+/* The symbol's line stays one line: wrapped, its volume came and went under it as the figures grew
+   and shrank, and the list below jumped with it. What does not fit is cut at the edge. */
+@container (min-width: 521px) {
+  .legend .line:first-child { flex-wrap: nowrap; max-width: 100%; overflow: hidden; white-space: nowrap; }
+  .legend .line:first-child > * { flex: none; }
+}
 .legend .title { font-weight: 700; color: var(--text); }
 .legend .ohlc { display: inline-flex; flex-wrap: wrap; gap: 0 9px; min-width: 0; }
 .legend .ohlc i { margin-right: 3px; color: var(--dim); font-style: normal; }
-.layer { display: flex; align-items: center; gap: 6px; padding: 0 3px; pointer-events: auto; background: color-mix(in oklab, var(--surface) 72%, transparent); }
+.layer { display: flex; align-items: center; box-sizing: border-box; min-height: 19px; gap: 6px; padding: 0 3px; pointer-events: auto; background: color-mix(in oklab, var(--surface) 72%, transparent); }
 /* A chart lighter or darker than the page (App sets these): its legends and pane buttons in the chart's colours, the shades mixed
    again from them, and a hover in the text's colour, as the page's accent may vanish on the chart. */
 :root[data-chart-light] :is(.legend, .pane-tools), :root[data-chart-dark] :is(.legend, .pane-tools) {
@@ -746,6 +808,8 @@ input.box:focus { border-color: var(--primary); outline: 0; }
 :root[data-chart-dark] :is(.legend, .pane-tools) { --text: #e6e6e6; }
 :root:is([data-chart-light], [data-chart-dark]) :is(.legend, .pane-tools) button:hover { color: var(--text); }
 .layer .name { color: var(--muted); }
+/* The letters themselves in the middle of the row and of its frame, level with the icons. */
+.layer > :is(.name, .val, .dim) { text-box: trim-both cap alphabetic; }
 .layer.off .name { color: var(--dim); text-decoration: line-through; }
 /* The eye, the settings and the remove: always out, in the legend's own grey
    (shown only under the pointer, users could not find them, 2026-11-18),
@@ -753,14 +817,15 @@ input.box:focus { border-color: var(--primary); outline: 0; }
    layer already hidden keeps its crossed eye so it can be brought back. */
 /* Larger than the text, but kept from making the row any taller. */
 .layer .btns { display: flex; gap: 1px; padding: 0 1px; opacity: 0.75; transition: opacity 0.1s; }
-/* The legend's letters sit high in their line: the icons, centred in it, looked a step lower than the names. */
-.layer .btns { position: relative; top: -1.5px; }
 .legend:hover .layer .btns { opacity: 0.9; }
 .layer:hover .btns, .layer.off .btns { opacity: 1; }
 /* The row under the pointer in a box, its name and figures with its buttons:
    drawn by a shadow, which takes no room, so it stays inside its own row
    (with a border and a negative margin it reached the row above). */
 .layer:hover { background: var(--surface); box-shadow: inset 0 0 0 1px var(--border); }
+/* The indicator picked, on the chart or by its name. */
+.layer.picked { background: var(--surface); box-shadow: inset 0 0 0 1px var(--primary); }
+.layer.picked .btns { opacity: 1; }
 .layer .btns button { padding: 0 3px; }
 /* Settings → Chart legend → Buttons first (the default): the eye, gear and bin before the name, in one column whatever its length;
    three buttons wide, so a row with fewer (no gear, no bin) starts its name where the others do. */
@@ -798,11 +863,15 @@ input.box:focus { border-color: var(--primary); outline: 0; }
 /* A narrow chart, a phone's: a row keeps its name and first figure, the symbol line its prices. */
 @container (max-width: 520px) {
   .layer .val.extra, .layer > .dim { display: none; }
-  .layer .name { max-width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .legend .line .where, .legend .line .vol { display: none; }
-  /* The symbol and the bar's change on one line, the four prices smaller on the next. */
-  .legend .line { gap: 0 8px; }
-  .legend .line .ohlc { order: 1; flex-basis: 100%; gap: 6px; font-size: .625rem; }
+  /* Cut at the side alone: a letter reaches under its line. */
+  .layer .name { max-width: clamp(150px, 100cqw - 175px, 200px); overflow: hidden; overflow: clip visible; text-overflow: ellipsis; white-space: nowrap; }
+  .legend .line .where { display: none; }
+  /* The symbol, then the four prices at the legend's own size, then the bar's change; its volume sits by the Volume row. */
+  .legend .line { gap: 1px 8px; }
+  .legend .line .ohlc { order: 1; flex-basis: 100%; gap: 8px; }
+  /* Four prices of ten decimals ran under the axis: two by two. */
+  .legend .line .ohlc.long { display: grid; grid-template-columns: auto auto; justify-content: start; gap: 1px 10px; }
+  .legend .line .chg { order: 2; flex-basis: 100%; }
 }
 .rangebar { display: flex; align-items: center; gap: 1px; flex: 0 0 22px; height: 22px; padding: 0 4px; border-top: 1px solid var(--border); background: var(--surface-2); font-size: .6875rem; white-space: nowrap; overflow: hidden; }
 .rangebar .tb { padding: 1px 5px; font-size: .625rem; color: var(--dim); }
@@ -812,10 +881,12 @@ input.box:focus { border-color: var(--primary); outline: 0; }
 .rangebar .maxbtn { flex: none; margin-left: 6px; padding: 0 6px; height: 16px; border: 1px solid var(--muted); color: var(--text); }
 .rangebar .maxbtn.on { border-color: var(--primary); color: var(--bg); }
 .rangebar .sep { flex: none; }
-@container (max-width: 660px) { .rangebar .bars-info { display: none; } }
+.rangebar .mini-btn { flex: none; gap: 4px; }
+@container (max-width: 720px) { .rangebar .bars-info { display: none; } }
+@container (max-width: 535px) { .rangebar .mini-btn span { display: none; } }
 @container (max-width: 470px) { .rangebar .maxbtn span { display: none; } }
 /* Only to make room for that button: a phone has none, and its ranges fit. */
-@container (max-width: 360px) { .rangebar:has(.maxbtn) .range { display: none; } }
+@container (max-width: 395px) { .rangebar:has(.maxbtn) .range { display: none; } }
 
 /* The symbol takes what the numbers leave; narrow panels drop the tag, then the change. */
 .wl { container-type: inline-size; }
@@ -870,8 +941,13 @@ input.box:focus { border-color: var(--primary); outline: 0; }
   .ec-cols, .ec-row { grid-template-columns: 40px minmax(0, 1fr) 62px; }
   .ec-f { display: none; }
 }
-.wl-head, .wl-row { display: grid; grid-template-columns: minmax(0, 1fr) 72px 54px 50px; gap: 6px; align-items: center; padding: 2px 8px; font-size: .6875rem; }
+.wl-head, .wl-row { display: flex; gap: 6px; align-items: center; padding: 2px 8px; font-size: .6875rem; }
 .wl-head { flex: none; color: var(--dim); border-bottom: 1px solid var(--border); }
+.wl .sym { flex: 1; min-width: 0; }
+.wl .last { flex: 0 0 72px; }
+.wl .chg { flex: 0 0 64px; }
+.wl .pct { flex: 0 0 54px; }
+.wl .vol { flex: 0 0 50px; }
 .wl-list { position: relative; }
 .wl-row { position: relative; cursor: pointer; user-select: none; }
 .wl-row:hover { background: var(--surface-2); }
@@ -895,18 +971,21 @@ input.box:focus { border-color: var(--primary); outline: 0; }
 .wl-ghost { position: fixed; z-index: 60; padding: 2px 8px; font-size: .6875rem; font-weight: 600; color: var(--text); background: var(--surface-3); border: 1px solid var(--border); box-shadow: 0 4px 14px #0008; pointer-events: none; white-space: nowrap; }
 .wl-menu { z-index: 70; }
 .wl-flags { display: flex; gap: 6px; padding: 6px 8px; }
-.menu .wl-flags button.swatch { width: 14px; height: 14px; padding: 0; border-radius: 50%; background: var(--flag); outline-offset: 2px; }
+.menu .wl-flags button.swatch { width: 14px; height: 14px; min-height: 0; padding: 0; border-radius: 50%; background: var(--flag); outline-offset: 2px; }
 .menu .wl-flags button.swatch:hover, .menu .wl-flags button.swatch.on { outline: 2px solid var(--flag); background: var(--flag); }
-@container (max-width: 290px) { .wl-head, .wl-row { grid-template-columns: minmax(0, 1fr) 72px 54px; } .wl .vol { display: none; } }
+/* Too narrow for all of them: the volume goes first, then what kind of market it is, then the change in price. */
+@container (max-width: 360px) { .wl:has(.wl-head > .chg) :is(.vol, .kind) { display: none; } .wl .chg { flex-basis: 54px; } .wl:has(.wl-head > .chg) .sym { gap: 4px; } }
+@container (max-width: 290px) { .wl .vol { display: none; } }
+@container (max-width: 270px) { .wl:has(.wl-head > .pct) .chg { display: none; } }
 @container (max-width: 250px) { .wl-row .kind { display: none; } }
-@container (max-width: 180px) { .wl-head, .wl-row { grid-template-columns: minmax(0, 1fr) 72px; } .wl .chg { display: none; } }
+@container (max-width: 180px) { .wl:has(.wl-head > .last) :is(.chg, .pct) { display: none; } }
 .wl-row .x:hover { color: var(--bear); }
 /* The last price glows the way it moved, eased in and slowly out, in the theme's own up and
    down colours. Each glow is a layer of its own colour whose opacity alone moves: the browser
    fades that on its compositor, where a fading background was a style and a paint every frame
    for each row, and a busy list never stopped. Plain (no fade) is the list's choice, its menu. */
 .wl-row .num { transition: opacity .4s; }
-.wl-row .last { position: relative; isolation: isolate; margin: 0 -4px; padding: 0 4px; }
+.wl-row .last { position: relative; isolation: isolate; flex-basis: 80px; margin: 0 -4px; padding: 0 4px; }
 .wl-row .last::before, .wl-row .last::after { content: ''; position: absolute; inset: 0; z-index: -1; border-radius: 2px; opacity: 0; transition: opacity .9s ease-out; }
 .wl-row .last::before { background: color-mix(in oklab, var(--bull) 20%, transparent); }
 .wl-row .last::after { background: color-mix(in oklab, var(--bear) 24%, transparent); }
@@ -955,10 +1034,27 @@ table.tape tr.big td { font-weight: 700; background: color-mix(in oklab, current
 .liqmap-key i, .liqmap-tip i { display: inline-block; width: 8px; height: 8px; border-radius: 2px; }
 .liqmap-key.off { opacity: .35; }
 .liqmap-curves { display: flex; gap: 10px; }
-.liqmap-plot { position: relative; flex: 1; min-height: 120px; overflow: hidden; cursor: crosshair; }
+/* A narrow panel slides its bar sideways: the slider at its end stays in reach. */
+.liqmap .toolbar { overflow-x: auto; scrollbar-width: none; }
+.liqmap .toolbar::-webkit-scrollbar { display: none; }
+.liqmap .toolbar > * { flex-shrink: 0; }
+/* The dropdowns give way first, before the bar has to slide. */
+.liqmap .toolbar > select { flex: 0 1 auto; min-width: 44px; }
+.liqmap-view { margin-left: 4px; }
+.liqmap-view .tb { height: 18px; padding: 0 6px; }
+.liqmap-top { display: inline-flex; flex: none; align-items: center; gap: 6px; font-size: .6875rem; color: var(--muted); }
+/* The heatmap's two sliders, one under the other, in the menu under the gear. */
+.liqmap { position: relative; }
+.liqmap-tune { right: 4px; top: 25px; display: flex; flex-direction: column; gap: 10px; min-width: 0; padding: 10px; }
+.liqmap-top > span:first-child { min-width: 64px; }
+.liqmap-top input { width: 110px; height: 14px; margin: 0; }
+.liqmap-view .tb > span, .liqmap-top > span { text-box: trim-both cap alphabetic; }
+.liqmap-plot { position: relative; flex: 1; min-height: 120px; overflow: hidden; cursor: crosshair; touch-action: pan-y; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+/* The heatmap is read up and down too: the page must not take the slide for a scroll. */
+.liqmap-heat { touch-action: none; }
 .liqmap-plot canvas { display: block; }
 .liqmap-plot .empty { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; }
-.liqmap-tip { position: absolute; z-index: 2; min-width: 170px; padding: 6px 8px; border: 1px solid var(--border); border-radius: 4px; background: var(--surface); font-size: .625rem; line-height: 1.6; pointer-events: none; box-shadow: 0 4px 14px rgb(0 0 0 / .35); }
+.liqmap-tip { position: absolute; z-index: 6; min-width: 170px; padding: 6px 8px; border: 1px solid var(--border); border-radius: 4px; background: var(--surface); font-size: .625rem; line-height: 1.6; pointer-events: none; box-shadow: 0 4px 14px rgb(0 0 0 / .35); }
 .liqmap-tip .row { display: flex; align-items: center; gap: 5px; }
 .liqmap-tip .row .num, .liqmap-tip > div > .num { margin-left: auto; padding-left: 10px; }
 .liqmap-tip > div { display: flex; gap: 6px; }
@@ -971,7 +1067,13 @@ table.tape tr.big td { font-weight: 700; background: color-mix(in oklab, current
 @container (max-width: 520px) {
   .flowpanel .toolbar .venue-name, .flowpanel .toolbar .venue .kind { display: none; }
   .flowpanel .toolbar .tb { padding-left: 3px; padding-right: 3px; }
-  .flowpanel .toolbar select { max-width: 74px; }
+  /* The dropdowns give way first: the buttons after them, the gear above all, stay in view. */
+  .flowpanel .toolbar select { flex: 0 1 auto; min-width: 40px; max-width: 74px; }
+}
+.tape-ex-plus { display: none; }
+@container (max-width: 240px) {
+  .tape-ex-word { display: none; }
+  .tape-ex-plus { display: inline; }
 }
 /* Narrower still: centering is a double-click, clearing and the columns a right-click. */
 @container (max-width: 380px) {
@@ -986,7 +1088,17 @@ table.tape tr.big td { font-weight: 700; background: color-mix(in oklab, current
 .flowpanel .toolbar .tb, .dom-trade .tb { height: 18px; line-height: 1; padding-top: 3px; padding-bottom: 1px; }
 .flowpanel .toolbar select { padding-top: 2px; padding-bottom: 0; }
 .flowpanel .toolbar .symbol { padding-top: 1px; }
-.dom-menu { top: 26px; right: 4px; min-width: 190px; }
+.dom-menu { top: 26px; right: 4px; min-width: 210px; max-height: calc(100% - 30px); overflow-y: auto; }
+.dom-col { display: flex; }
+.dom-col button { flex: 1; }
+.menu .dom-col button:disabled { color: var(--muted); }
+/* The words on their cap height, so they sit in the middle of the row. */
+.dom-menu button > span { text-box: trim-both cap alphabetic; }
+.dom-menu button:has(> span) { padding-top: 7px; padding-bottom: 7px; }
+.dom-col .dom-move { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 22px; padding: 0; color: var(--muted); }
+.dom-col .dom-move:disabled { opacity: 0.3; }
+.dom-move svg { transform: rotate(-90deg); }
+.dom-move.down svg { transform: rotate(90deg); }
 .dom-menu .cap { padding: 6px 8px 2px; border-top: 1px solid var(--border); font-size: .5625rem; letter-spacing: 0.12em; text-transform: uppercase; color: var(--dim); }
 .dom-menu .cap:first-child { border-top: 0; }
 .dom-menu .group { border-top: 0; padding-top: 2px; }
@@ -1029,6 +1141,10 @@ table.venues tr.off td { color: var(--dim); }
 .live-grip .grip::before { content: ''; width: 6px; height: 1px; background: var(--surface); box-shadow: 0 -2.5px 0 var(--surface), 0 2.5px 0 var(--surface); }
 .live-x { position: absolute; z-index: 6; display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; width: 18px; height: 18px; padding: 0; border: 1px solid currentColor; border-radius: 3px; background: var(--surface); cursor: pointer; }
 .live-x:hover { background: var(--surface-3); }
+/* A finger's width of it, whatever is drawn. */
+@media (pointer: coarse) { .live-x::after { content: ''; position: absolute; inset: -12px; } }
+/* A ladder's, for a finger, on the line it starts from (the Scale tab's preview). */
+.draft-x { width: 24px; height: 24px; transform: translateY(-50%); }
 /* The band from the entry to where the TP or SL is dragged, its line and words at the dragged edge. */
 .live-ghost { position: absolute; left: 0; z-index: 6; height: 0; border-top: 1px dashed currentColor; background: color-mix(in srgb, currentColor 14%, transparent); pointer-events: none; }
 .live-ghost.down { border-top: 0; border-bottom: 1px dashed currentColor; }
@@ -1040,8 +1156,11 @@ table.venues tr.off td { color: var(--dim); }
 .live-ghost span { white-space: nowrap; }
 .live-ghost.right span { left: auto; right: 8px; }
 .live-ghost.tp span { background: var(--bull); }
-.fill-tip { position: absolute; z-index: 8; padding: 3px 7px; border: 1px solid var(--border); border-radius: 3px; background: var(--surface); box-shadow: 0 3px 10px #0007; font-size: .6875rem; white-space: nowrap; pointer-events: none; }
+.fill-tip { position: absolute; z-index: 8; display: inline-flex; align-items: center; gap: 6px; box-sizing: border-box; height: 20px; padding: 0 7px; border: 1px solid var(--border); border-radius: 3px; background: var(--surface); box-shadow: 0 3px 10px #0007; font-size: .6875rem; white-space: nowrap; pointer-events: none; }
 .fill-tip.before { transform: translateX(-100%); }
+.fill-tip > * { text-box: trim-both cap alphabetic; }
+.fill-tip > .b { color: var(--bull); }
+.fill-tip > .s { color: var(--bear); }
 .share-pick { --c: var(--bull); position: absolute; z-index: 8; display: flex; align-items: center; gap: 3px; padding: 3px; border: 1px solid var(--c); border-radius: 4px; background: var(--chart-bg, var(--surface)); color: var(--c); box-shadow: 0 4px 14px #0008; }
 .share-pick.sl { --c: var(--bear); }
 .share-pick b { padding: 0 4px; font-size: .625rem; }
@@ -1091,16 +1210,18 @@ table.venues tr.off td { color: var(--dim); }
 .mdock { display: flex; flex: none; flex-direction: column; min-height: 0; border-top: 1px solid var(--border); background: var(--surface); }
 /* The handle and the tabs under it drag the sheet: a thumb finds the whole strip, not a 16 px line. */
 .mdock-head { display: flex; flex: none; flex-direction: column; touch-action: none; user-select: none; -webkit-user-select: none; }
-.mdock-grip { display: flex; flex: 0 0 22px; align-items: center; justify-content: center; width: 100%; padding: 0; background: none; cursor: ns-resize; -webkit-tap-highlight-color: transparent; }
-.mdock-grip i { width: 40px; height: 4px; border-radius: 2px; background: var(--muted); opacity: .55; }
-.mdock-grip:active i { opacity: 1; }
+.mdock-grip { display: flex; flex: 0 0 12px; align-items: center; justify-content: center; width: 100%; padding: 0; background: none; cursor: ns-resize; -webkit-tap-highlight-color: transparent; }
+/* The mark a thumb drags by, the sheet's and the split screen's alike: in the accent from the touch until it lets go.
+   The divider keeps its :active too: Chrome gives a finger to the nearest thing with one, else to a button beside it. */
+.mdock-grip i, .mdivide i { width: 40px; height: 4px; border-radius: 2px; background: var(--muted); opacity: .55; transition: background-color .25s, opacity .25s; }
+.mdock.held .mdock-grip i, .mdivide.held i, .mdivide:active i { background: var(--primary); opacity: 1; transition: none; }
 .mdock.folded > .panelbody { display: none; }
-.mdock-tabs { display: flex; flex: 0 0 34px; align-items: stretch; padding-right: 2px; border-bottom: 1px solid var(--border); user-select: none; -webkit-user-select: none; }
+.mdock-tabs { display: flex; flex: 0 0 28px; align-items: stretch; padding-right: 2px; border-bottom: 1px solid var(--border); user-select: none; -webkit-user-select: none; }
 .mdock-tabs [role='tab'] { display: inline-flex; align-items: center; gap: 6px; padding: 0 14px; color: var(--muted); font-size: .75rem; font-weight: 600; }
 .mdock-tabs [role='tab'] > span:first-child, .mdock-n > span { text-box: trim-both cap alphabetic; }
 .mdock-tabs [role='tab'].on { color: var(--text); box-shadow: inset 0 -2px 0 var(--primary); }
 .mdock-tabs .grow { flex: 1; }
-.mdock-tabs .iconbtn { align-self: center; min-width: 34px; height: 32px; color: var(--muted); }
+.mdock-tabs .iconbtn { align-self: center; min-width: 34px; height: 28px; color: var(--muted); }
 .mdock-n { display: inline-flex; align-items: center; gap: 3px; height: 16px; padding: 0 5px; background: var(--surface-3); color: var(--text); font-size: .625rem; font-weight: 700; }
 .mdock > .panelbody { display: flex; flex: 1; flex-direction: column; min-height: 0; }
 /* The Positions panel's own tabs in the sheet: underlined like the sheet's, a row that scrolls, no tap flash. */
@@ -1110,11 +1231,12 @@ table.venues tr.off td { color: var(--dim); }
 .mdock .tradepanel > .toolbar > .tb > span:first-child { text-box: trim-both cap alphabetic; }
 .mdock .tradepanel > .toolbar > .tb.on { background: none; color: var(--text); font-weight: 600; box-shadow: inset 0 -2px 0 var(--primary); }
 .mdock-tabs [role='tab'], .mdock-tabs .iconbtn { -webkit-tap-highlight-color: transparent; }
-/* Dragged: the chart held at its size, the sheet over it, slid by its transform alone. */
+/* Dragged: the sheet slid by its transform alone, the chart over it as tall as the shell's padding leaves. The
+   chart is drawn in a worker, a frame behind its box: in a canvas taller than any box its picture keeps its own
+   shape and the page has less to lay out, where a canvas the box's size stretched it. */
 .mshell.sliding { position: relative; overflow: hidden; }
-.mshell.sliding > .panelbody { flex: none; height: var(--chart-h); }
-.mshell.sliding > .mdock { position: absolute; left: 0; right: 0; bottom: 0; z-index: 5; will-change: transform; box-shadow: 0 -6px 16px rgb(0 0 0 / .35); }
-.mshell.sliding > .mdock.settling { transition: transform .16s cubic-bezier(.2, .8, .3, 1); }
+.mshell.sliding .canvasbox > canvas.drawn { height: 100vh; object-fit: contain; object-position: 0 0; }
+.mshell.sliding > .mdock { position: absolute; left: 0; right: 0; bottom: 0; z-index: 5; will-change: transform; }
 /* A phone on its side: the sheet beside the chart, its left edge the grip; the head is a column of tabs over the panel. */
 .mshell.side { flex-direction: row; }
 .mshell.side > .mdock { display: grid; grid-template-columns: 22px minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); min-width: 0; border-top: 0; border-left: 1px solid var(--border); }
@@ -1123,12 +1245,38 @@ table.venues tr.off td { color: var(--dim); }
 .mshell.side > .mdock > .mdock-head { grid-column: 2; min-width: 0; touch-action: auto; }
 .mshell.side > .mdock > .panelbody { grid-column: 2; }
 .mshell.side > .mdock.folded > .mdock-head { display: none; }
-.mshell.side.sliding > .panelbody { height: auto; width: var(--chart-h); }
-.mshell.side.sliding > .mdock { top: 0; left: auto; box-shadow: -6px 0 16px rgb(0 0 0 / .35); }
-/* Two charts on a phone, one over the other. */
-.mstack { display: flex; flex: 1; flex-direction: column; min-width: 0; }
-.mstack > .panelbody { flex: 1; min-height: 0; }
-.mstack > .panelbody + .panelbody { border-top: 1px solid var(--border); }
+.mshell.side.sliding .canvasbox > canvas.drawn { width: 100vw; height: 100%; }
+.mshell.side.sliding > .mdock { top: 0; left: auto; }
+/* Two halves on a phone, one over the other, each a chart or any panel; the bar between them is dragged. */
+.mstack { display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; }
+.mhalf { flex: calc(var(--top) * 1000) 1 0; }
+.mhalf.lower { flex-grow: calc((1 - var(--top)) * 1000); }
+/* A panel in the top half carries the menu button and the logo a chart's toolbar has: over the start of its own
+   toolbar, which keeps that much clear and scrolls on under them. No row of the screen is spent on them. */
+.mhalf-head { position: absolute; top: 0; left: 0; z-index: 4; display: flex; align-items: center; height: 33px; padding-left: 4px; background: var(--surface-2); user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.mhalf-head .brand { align-self: stretch; margin: 0 6px 0 2px; }
+.mhalf.headed > .panelcol > .toolbar:first-child { padding-left: var(--head, 0px); scroll-padding-left: var(--head, 0px); }
+.mhalf.headed.rowed > .mhalf-head { position: static; flex: none; border-bottom: 1px solid var(--border); }
+.mhalf.headed.rowed > .panelcol > .toolbar:first-child { padding-left: 4px; }
+/* As on a chart, the ticker is the bottom bar's: its room is the logo's. */
+.mhalf.headed:not(.own) > .panelcol > .toolbar > :is(.symbol, .venue) { display: none; }
+/* What each half shows, in the menu. */
+.mdrawer .mhalf-row .grow { display: flex; flex-direction: column; gap: 8px; }
+.mdrawer .mhalf-row small { color: var(--muted); font-size: .6875rem; }
+.mdrawer .mhalf-row b { color: var(--primary); font-weight: 400; line-height: 1.35; }
+.mdrawer .mhalf-row :is(small, b) { text-box: trim-both cap alphabetic; }
+.mdrawer .mhalf-row > svg { flex: none; color: var(--muted); }
+/* The divider: a thin bar, taken by a thumb from a little over it. */
+.mdivide { position: relative; z-index: 5; display: flex; flex: 0 0 10px; align-items: center; justify-content: center; border-top: 1px solid var(--border); border-bottom: 1px solid var(--border); background: var(--surface); cursor: ns-resize; touch-action: none; -webkit-tap-highlight-color: transparent; }
+.mdivide::before { content: ''; position: absolute; inset: -9px 0 -3px; }
+.mpick > button, .mpick-grid button { display: flex; align-items: center; gap: 8px; min-width: 0; min-height: 44px; padding: 8px 16px; text-align: left; color: var(--text); font-size: .8125rem; }
+.mpick button.cur { background: var(--surface-3); color: var(--primary); }
+.mpick .grow { flex: 1; min-width: 0; line-height: 1.35; }
+.mpick .kind { display: inline-flex; align-items: center; height: 17px; padding: 0 5px; color: var(--muted); font-size: .6875rem; }
+.mpick .swap { flex: none; color: var(--muted); }
+.mpick .grow, .mpick .kind > span { text-box: trim-both cap alphabetic; }
+.mpick hr { width: 100%; margin: 4px 0; border: 0; border-top: 1px solid var(--border); }
+.mpick-grid { display: grid; grid-template-columns: 1fr 1fr; }
 /* With two, one bottom bar for both, pinned over the status bar: it never moves,
    so a tap on the other chart resizes neither. The one it acts on has its ticker in the accent. */
 .mstack { padding-bottom: 40px; }
@@ -1137,7 +1285,7 @@ table.venues tr.off td { color: var(--dim); }
 /* Filled, not only coloured: a near-white accent beside near-white text would not show. */
 /* Trimmed to its capitals and grown evenly by a shadow, not padding: as much fill
    over the letters as under them, the line keeping its size, the OHLC uncovered. */
-.legend .title.inuse { background: var(--primary); box-shadow: 0 0 0 3px var(--primary); color: var(--bg); text-box: trim-both cap alphabetic; }
+.mstack.two .legend .title.inuse { background: var(--primary); box-shadow: 0 0 0 3px var(--primary); color: var(--bg); text-box: trim-both cap alphabetic; }
 .mdrawer .msync .mswitch { position: relative; flex: none; width: 30px; height: 16px; border-radius: 8px; background: var(--surface-3); border: 1px solid var(--border); }
 .mdrawer .msync .mswitch::after { content: ''; position: absolute; top: 2px; left: 2px; width: 10px; height: 10px; border-radius: 50%; background: var(--muted); transition: transform .15s; }
 .mdrawer .msync .mswitch.on { background: var(--primary); border-color: var(--primary); }
@@ -1150,8 +1298,10 @@ table.venues tr.off td { color: var(--dim); }
      it, or the grid would hand the space to the row below. */
   .shell { grid-template-rows: minmax(0, 1fr) 22px; }
   .topbar { display: none; }
-  /* Nothing bounces: on iOS a list pulled past its end, or the page itself, rubber-banded the whole app with it. */
-  html, body, * { overscroll-behavior: none; }
+  /* Nothing bounces: on iOS a list pulled past its end, or the page itself, rubber-banded the whole app with it.
+     The lists by name, never `*`: a newer browser applies it to every clipped box too, so a swipe begun on
+     a cut-off name or a table's rows stopped there and moved nothing. */
+  html, body, :where(.scroll, .scr-table, .om-table, .om-start, .om-connect, .om-dlg, .ec-list, .tpo-scroll, .flow-table, .msgr-list, .menu, .dialog .list, .form, .tpo-body, .set-body, .rail, .mdrawer, .mdesks, .dbody, .al-form, .jr-body, .jr-drawer-body, .fx-list, .fx-text, .announce-banner, .lbody, .bt-body, .og-body, .hk-body) { overscroll-behavior: none; }
   .statusbar .hint-key { display: none; }
   /* A toolbar wider than a phone scrolls sideways instead of cutting its end off. */
   .toolbar { flex: 0 0 34px; height: 34px; overflow-x: auto; scrollbar-width: none; }
@@ -1236,6 +1386,7 @@ table.venues tr.off td { color: var(--dim); }
 .dinput { height: 26px; min-width: 0; width: 120px; padding: 0 6px; border: 1px solid var(--border); background: var(--surface-2); color: var(--text); font: inherit; font-size: .75rem; }
 .dinput.narrow { width: 74px; }
 .dinput.when { width: 172px; }
+.dinput.fit { width: auto; max-width: 100%; }
 .dinput:focus { border-color: var(--primary); outline: 0; }
 .dinput:disabled { color: var(--dim); }
 .dtext { width: 100%; min-height: 60px; padding: 6px; border: 1px solid var(--border); background: var(--surface-2); color: var(--text); font: inherit; font-size: .75rem; resize: vertical; box-sizing: border-box; }
@@ -1294,6 +1445,9 @@ table.venues tr.off td { color: var(--dim); }
 .dtoolbar .dstyles > button { display: flex; align-items: center; justify-content: center; width: 26px; height: 26px; color: var(--muted); }
 .dtoolbar .dstyles > button:hover, .dtoolbar .dstyles > button.on { color: var(--primary); background: var(--surface-3); }
 .dtoolbar .dstyles > .menu { top: 30px; left: -60px; width: 230px; }
+.dtoolbar .dstyles > .menu.order { right: 0; left: auto; width: auto; min-width: 150px; }
+.dtoolbar .menu.order button.sub { padding-left: 10px; }
+@media (pointer: coarse) { .dtoolbar .menu.order button.sub { padding: 9px 12px; } }
 /* A kind's saved styles (StyleMenu): a row each, and a name to save the look under. */
 .stylemenu { display: flex; flex-direction: column; padding: 2px 0; }
 .stylemenu .cap { padding: 6px 10px 3px; color: var(--dim); font-size: .625rem; letter-spacing: 0.14em; text-transform: uppercase; }
@@ -1317,6 +1471,7 @@ table.venues tr.off td { color: var(--dim); }
 .dplot { display: flex; align-items: center; gap: 6px; min-height: 28px; }
 .dplot-name { min-width: 0; color: var(--text); }
 .dplot-name.indent { padding-left: 21px; }
+.dplot-name.off { color: var(--dim); cursor: default; }
 .dinput.dwidth { width: 74px; }
 .dinput.dpattern { width: 82px; }
 .dinput.dscale { width: 96px; }
@@ -1505,8 +1660,11 @@ table.venues tr.off td { color: var(--dim); }
 @media (max-width: 760px), (max-height: 500px) and (pointer: coarse) {
   .chart-mark { width: 30px; height: 30px; transform: translateY(4px); }
 }
-.alert-add { position: absolute; z-index: 6; display: flex; align-items: center; justify-content: center; width: 18px; height: 18px; border-radius: 50%; color: var(--text); background: var(--surface-3); border: 1px solid var(--border); }
-.alert-add:hover { color: #fff; background: #22ab94; border-color: #22ab94; }
+.alert-add { position: absolute; z-index: 6; width: 19px; height: 19px; padding: 0; border-radius: 50%; color: var(--text); }
+.alert-add svg { display: block; fill: none; stroke: currentColor; stroke-linecap: round; }
+.alert-add circle { fill: var(--surface-3); stroke: var(--border); }
+.alert-add:hover { color: #fff; }
+.alert-add:hover circle { fill: #22ab94; stroke: #22ab94; }
 .alert-label { position: absolute; z-index: 6; display: flex; align-items: center; gap: 6px; height: 22px; padding: 0 2px 0 8px; border: 1px solid var(--al, #22ab94); border-radius: 3px; background: var(--surface); color: var(--al, #22ab94); font-size: .6875rem; white-space: nowrap; box-shadow: 0 3px 12px #0008; }
 .alert-label button { display: flex; padding: 3px; color: var(--muted); }
 .alert-label button:hover { color: var(--bear); }
@@ -1544,6 +1702,8 @@ table.venues tr.off td { color: var(--dim); }
 .al-form-title { display: flex; align-items: center; gap: 4px; color: var(--muted); }
 .al-form label { display: grid; grid-template-columns: 70px minmax(0, 1fr); align-items: center; gap: 6px; color: var(--muted); }
 .al-form input, .al-form select { min-width: 0; padding: 3px 6px; font: inherit; color: var(--text); background: var(--surface); border: 1px solid var(--border); outline: none; }
+/* As tall as its text: the 18px a select has elsewhere cut it off inside this padding. */
+.al-form select { height: auto; }
 .al-form input:focus, .al-form select:focus { border-color: var(--primary); }
 .al-form-actions { display: flex; justify-content: flex-end; gap: 6px; }
 .al-kind { display: inline-flex; margin-left: auto; border: 1px solid var(--border); }
@@ -1725,7 +1885,21 @@ table.venues tr.off td { color: var(--dim); }
 
 /* Signal: the screener's patterns, those that turned first. */
 .sig { position: relative; container-type: inline-size; }
-.sig-tg { right: 4px; top: 25px; min-width: 240px; }
+/* Never wider than the panel: narrow, its lines wrap. */
+.sig-tg { right: 4px; top: 25px; min-width: min(240px, 100cqw - 8px); max-width: calc(100cqw - 8px); }
+.sig-tg button > span:first-child { white-space: normal; text-align: left; }
+.sig-sides .mark { display: none; }
+/* The toolbar gives way as the panel narrows: the pattern's words first, then its name, then Bear and Bull for their arrows. */
+@container (max-width: 480px) { .sig .toolbar .what { display: none; } }
+@container (max-width: 360px) {
+  .sig .toolbar > .caps, .sig .toolbar > .caps ~ .what + .sep, .sig-sides .word { display: none; }
+  .sig-sides .mark { display: inline; }
+}
+@container (max-width: 240px) {
+  .sig .toolbar { padding: 0 2px; }
+  .sig .toolbar > .sep { display: none; }
+  .sig .toolbar .seg .tb { padding-inline: 3px; }
+}
 .sig-tg button .num { color: var(--dim); }
 .sig-tg button.cur .num { color: var(--primary); }
 .sig-state.line { color: var(--warn); }
@@ -1790,7 +1964,7 @@ table.venues tr.off td { color: var(--dim); }
 /* A side column: the arrow says which way and its colour whether it turned. */
 @container (max-width: 300px) {
   .sig-row { grid-template-columns: 12px minmax(0, 1fr) auto 26px; padding: 5px 6px; }
-  .sig-state .word, .sig-out .word, .sig-coin .venue .kind, .sig .toolbar .what, .sig-sub .dim { display: none; }
+  .sig-state .word, .sig-out .word, .sig-coin .venue .kind, .sig-sub .dim { display: none; }
   .sig-row.played { grid-template-columns: 56px minmax(0, 1fr) 48px 36px; }
   .sig-row.played .sig-drives { display: none; }
 }
@@ -2150,6 +2324,8 @@ textarea.jr-in { resize: vertical; line-height: 1.5; }
 .jr-q { display: flex; flex-direction: column; gap: 3px; color: var(--text); }
 @media (max-width: 700px) {
   .jr-head { flex-wrap: wrap; padding: 4px 8px; }
+  /* As Training's: the title, Trade and close on the first row, the tabs a row of their own under them. */
+  .jr-head > .tab-strip { order: 1; flex-basis: 100%; overflow-x: auto; }
   .jr-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .jr-value { font-size: .9375rem; }
   .jr-search { width: 100%; }
@@ -2197,33 +2373,26 @@ textarea.jr-in { resize: vertical; line-height: 1.5; }
   .tr-body { grid-template-columns: minmax(0, 1fr) minmax(360px, 52%); grid-template-rows: minmax(0, 1fr) minmax(320px, 44%); grid-template-areas: 'chart chart' 'tabs ticket'; }
   .tr-body.with-dom { grid-template-columns: minmax(0, 1fr) minmax(200px, 28%) minmax(340px, 46%); grid-template-areas: 'chart chart chart' 'tabs dom ticket'; }
 }
-/* A phone's tabs along the bottom: the chart alone, or the ticket or the positions under it. */
-.tr-views { display: none; }
+/* The ticket and the lists in the grid; on a phone, in a sheet under the chart (the workspace's, .mshell / .mdock). */
+.tr-sheet { display: contents; }
 @media (max-width: 760px), (max-height: 500px) and (pointer: coarse) {
   /* Nothing scrolls but the ticket and the lists themselves: a swipe on the chart moves the chart. */
-  .tr-body { display: flex; flex-direction: column; overflow: hidden; }
-  .tr-chart { flex: none; height: 38dvh; }
+  .tr-body { overflow: hidden; }
+  /* The workspace's sheet rules, over Training's grid and its display: contents. */
+  .tr-body.mshell { display: flex; }
+  .tr-sheet.mdock { display: flex; }
+  /* The wide grid's places would put the ticket and the lists in rows of their own beside the sheet's edge. */
+  .tr-chart, .tr-ticket, .tr-tabs { grid-area: auto; }
+  .tr-chart { border-bottom: 0; }
   /* A phone has no room beside the chart for the book. */
   .tr-dom, .tr-dom-toggle { display: none; }
   .tr-ticket { border-left: 0; }
-  .tr-body.phone-chart .tr-chart { flex: 1; height: auto; border-bottom: 0; }
-  /* The chart above the ticket or the lists: its prices and lines, the studies' names and the drawing tools left to the Chart tab. */
-  .tr-body:not(.phone-chart) .tr-chart :is(.legend .layer, .pane-legend, .rangebar) { display: none; }
+  /* A short chart over a tall sheet: its prices and lines, the studies' names and the drawing tools left to a taller one. */
+  .tr-body.tr-tight .tr-chart :is(.legend .layer, .pane-legend, .rangebar) { display: none; }
   .tr-body:not(.phone-trade) .tr-ticket, .tr-body:not(.phone-positions) .tr-tabs { display: none; }
-  .tr-body.phone-trade .tr-ticket, .tr-body.phone-positions .tr-tabs { flex: 1; min-height: 0; }
   .training .tr-worth { display: none; }
-  .tr-views { display: flex; flex: none; border-top: 1px solid var(--border); background: var(--surface); padding-bottom: env(safe-area-inset-bottom); }
-  .tr-views button { flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 44px; border: 0; background: none; color: var(--muted); font: inherit; font-size: .75rem; cursor: pointer; }
-  .tr-views button.on { color: var(--text); box-shadow: inset 0 2px 0 var(--primary); }
-  .tr-views button > span:first-child, .tr-count > span { text-box: trim-both cap alphabetic; }
-  .tr-count { display: inline-flex; align-items: center; justify-content: center; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px; background: color-mix(in oklab, var(--primary) 22%, transparent); color: var(--text); font-size: .625rem; }
-  /* On its side: the ticket or the lists beside the chart, which keeps the whole height; shorter tabs under them. */
-  @media (orientation: landscape) and (max-height: 500px) {
-    .tr-body { flex-direction: row; }
-    .tr-chart { flex: 1; height: auto; min-width: 0; border-bottom: 0; }
-    .tr-body.phone-trade .tr-ticket, .tr-body.phone-positions .tr-tabs { flex: 0 0 clamp(300px, 46%, 420px); border-left: 1px solid var(--border); }
-    .tr-views button { height: 34px; }
-  }
+  /* Over the phone's home bar, not under it. */
+  .tr-sheet { padding-bottom: env(safe-area-inset-bottom); }
 }
 
 /* ---- formulas: the editor, and a built-in's source */
@@ -2338,6 +2507,50 @@ textarea.jr-in { resize: vertical; line-height: 1.5; }
 .announce-acts .go { display: inline-flex; align-items: center; gap: 6px; padding: 6px 14px; border: 1px solid var(--primary); background: color-mix(in oklab, var(--primary) 14%, transparent); color: var(--primary); font-size: .75rem; text-decoration: none; }
 .announce-acts .go:hover { background: var(--primary); color: var(--bg); }
 @media (prefers-reduced-motion: reduce) { .announce-banner { animation: none; } }
+/* The popup at the bottom centre (components/AnnouncementPopup): the owl and Bitget's mark, signals running between them. */
+.popup-live { position: fixed; z-index: 120; left: 50%; bottom: 22px; display: flex; align-items: center; gap: 16px; width: min(500px, calc(100vw - 24px)); padding: 14px 18px 14px 14px; border: 1px solid var(--border); border-top: 2px solid var(--primary); background: var(--surface); box-shadow: 0 24px 80px #000e; transform: translateX(-50%); animation: popup-in 0.3s ease-out; }
+@keyframes popup-in { from { opacity: 0; transform: translate(-50%, 16px); } }
+.popup-live .x { position: absolute; top: 6px; right: 6px; display: flex; padding: 5px; border: 0; background: none; color: var(--dim); }
+.popup-live .x:hover { color: var(--text); }
+.popup-stage { position: relative; flex: none; width: 176px; height: 64px; }
+/* Kept light over live charts: transform and opacity alone, in steps rather than every frame, and still after ten rounds (36s). */
+.popup-owl { position: absolute; left: 0; top: 5px; width: 54px; height: 54px; animation: popup-hover 2s steps(5) 18; }
+.popup-owl i { position: absolute; left: -10.9%; top: -41.2%; width: 121.2%; height: 159.7%; overflow: hidden; }
+.popup-owl i::before { content: ''; position: absolute; inset: 0 auto 0 0; width: 400%; background: url(/owl-fly.svg) 0 0 / 100% 100% no-repeat; animation: popup-wing 0.4s steps(4) 90; }
+.popup-owl::before { content: ''; position: absolute; inset: -5px; background: radial-gradient(closest-side, color-mix(in oklab, var(--primary) 22%, transparent), transparent); }
+@keyframes popup-wing { to { transform: translateX(-100%); } }
+@keyframes popup-hover { 50% { transform: translateY(-5px); } }
+.popup-tile { position: absolute; right: 0; top: 8px; display: flex; align-items: center; justify-content: center; width: 48px; height: 48px; border: 1px solid var(--border); background: var(--bg); }
+.popup-tile svg { display: block; width: 30px; height: 30px; }
+.popup-tile::after { content: ''; position: absolute; inset: -1px; border: 1px solid #00f0ff; box-shadow: 0 0 12px #00f0ff77; }
+.popup-run { position: absolute; left: 72px; top: 29px; display: flex; gap: 10px; }
+.popup-run b { position: relative; width: 6px; height: 6px; background: color-mix(in oklab, var(--text) 15%, transparent); }
+.popup-run b::before, .popup-run b::after { content: ''; position: absolute; inset: 0; background: var(--primary); }
+.popup-run b::after { background: #00f0ff; }
+/* One flash, at its own moment of the 3.6s round: lime over to Bitget, its tile, cyan back, the owl. */
+.popup-run b::before, .popup-run b::after, .popup-tile::after, .popup-owl::before { opacity: 0; animation: popup-flash 3.6s steps(4) var(--at, 0s) 10; }
+@keyframes popup-flash { 5% { opacity: 1; } 16%, 100% { opacity: 0; } }
+.popup-run b:nth-child(2)::before { --at: 0.2s; }
+.popup-run b:nth-child(3)::before { --at: 0.4s; }
+.popup-tile::after { --at: 0.7s; }
+.popup-run b:nth-child(3)::after { --at: 1.8s; }
+.popup-run b:nth-child(2)::after { --at: 2s; }
+.popup-run b:nth-child(1)::after { --at: 2.2s; }
+.popup-owl::before { --at: 2.5s; }
+.popup-text { display: grid; flex: 1; min-width: 0; gap: 6px; }
+.popup-text .eyebrow { color: var(--primary); font-size: .625rem; letter-spacing: 0.12em; text-transform: uppercase; }
+.popup-text h3 { margin: 0; color: var(--text); font-size: 1rem; font-weight: 600; }
+.popup-text p { margin: 0; color: var(--muted); font-size: .78125rem; line-height: 1.55; }
+.popup-acts { display: flex; align-items: center; gap: 8px; margin-top: 4px; }
+.popup-acts .go, .popup-acts .no { display: inline-flex; align-items: center; height: 28px; padding: 0 14px; font-size: .75rem; text-decoration: none; }
+.popup-acts .go { border: 1px solid var(--primary); background: color-mix(in oklab, var(--primary) 14%, transparent); color: var(--primary); }
+.popup-acts .go:hover { background: var(--primary); color: var(--bg); }
+.popup-acts .no { padding: 0 10px; border: 0; color: var(--muted); }
+.popup-acts .no:hover { color: var(--text); }
+.popup-acts span { text-box: trim-both cap alphabetic; }
+/* A phone: the marks above the text, which has no room beside them. */
+@media (max-width: 460px) { .popup-live { flex-direction: column; align-items: flex-start; gap: 10px; } }
+@media (prefers-reduced-motion: reduce) { .popup-live, .popup-live *, .popup-live ::before, .popup-live ::after { animation: none; } }
 .announce-mark { color: var(--primary); font-size: .5rem; }
 .announce a { display: inline-flex; align-items: center; gap: 4px; color: var(--primary); text-decoration: none; }
 .announce a:hover { text-decoration: underline; }

@@ -1,13 +1,18 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * A Frost Script run's alerts read from its text and numbers (crates/frost-script-wasm):
  * the bars each alert's mark hit, and what its alerts said on the newest bar.
  * Pure, for lib/script-check.
  */
 
+import { mostDecimals } from './format';
+
 /** How many decimals a price near `close` is written with: as the server guesses it (rule_watch decimals_of). */
 export function decimalsOf(close: number): number {
   const c = Math.abs(close);
-  return c >= 1000 ? 2 : c >= 10 ? 3 : c >= 1 ? 4 : c >= 0.01 ? 6 : 8;
+  return c >= 1000 ? 2 : c >= 10 ? 3 : c >= 1 ? 4 : c >= 0.01 ? 6 : Math.max(8, mostDecimals(c) - 4);
 }
 
 /**

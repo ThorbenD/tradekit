@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * Coinbase: spot. Its socket streams no candles, only matches, so the forming
  * bar is asked for now and then (kit's `barAsker`).

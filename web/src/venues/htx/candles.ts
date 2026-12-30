@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * HTX: spot and USDT perpetuals. Every socket frame is gzipped and every ping
  * must be answered; its days start at 16:00 UTC, so a chart's day is folded

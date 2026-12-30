@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * Asking the exchanges for candles: each one's page size, its own loader, and
  * the way a request reaches it — straight from this browser, or through the
@@ -54,7 +57,7 @@ const PAGE_LIMIT: Partial<Record<Venue, number>> = {
   // with only its newest page, the bars before it missing.
   'poloniex-spot': 500,
   'poloniex-perp': 500,
-  'kucoin-perp': 500,
+  'kucoin-perp': 200,
   'nado-perp': 500,
   'cryptocom-spot': 300,
   'cryptocom-perp': 300,
@@ -82,7 +85,8 @@ export const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(r
  */
 // Kraken Futures answers with an empty Access-Control-Allow-Origin, which no browser
 // accepts; Bitfinex's candles and Deribit's chart data with none at all; BingX and Bitunix refuse any page.
-export const RELAYED = new Set(['futures.kraken.com', 'api-pub.bitfinex.com', 'www.deribit.com', 'open-api.bingx.com', 'fapi.bitunix.com', 'api.kucoin.com', 'api-futures.kucoin.com', 'contract.mexc.com', 'api.poloniex.com']);
+// Upbit answers a site's page once in ten seconds, so older bars came with hours missing; localhost it does not hold to that.
+export const RELAYED = new Set(['futures.kraken.com', 'api-pub.bitfinex.com', 'www.deribit.com', 'open-api.bingx.com', 'fapi.bitunix.com', 'api.kucoin.com', 'api-futures.kucoin.com', 'contract.mexc.com', 'api.poloniex.com', 'api.upbit.com']);
 
 /**
  * A request that has not begun to answer by now is taken as refused: a
