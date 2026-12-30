@@ -92,6 +92,8 @@ interface Shown {
   price: PriceText;
   now: number;
   open: boolean;
+  /** Being picked from: nothing on it answers a press of its own. */
+  still: boolean;
   onToggle: () => void;
 }
 const hours = (t: Trade, now: number): string => {
@@ -130,7 +132,7 @@ export function Card(props: Shown & { setups: Setups; width: number; phone: bool
     props.onToggle();
   };
   return (
-    <div class={`jy-card ${outcome(t())}`} onClick={press}>
+    <div class={`jy-card ${outcome(t())}`} inert={props.still} onClick={press}>
       <TradeChart trade={t()} w={props.width} h={props.phone ? 104 : 124} now={props.now} />
       <div class="jy-about">
         <button class="jy-name" aria-expanded={props.open} onClick={() => props.onToggle()}>
@@ -205,7 +207,7 @@ export function Line(props: Shown & { phone: boolean }) {
     </span>
   );
   return (
-    <button class={`jy-line ${outcome(t())}`} classList={{ phone: props.phone }} aria-expanded={props.open} onClick={() => props.onToggle()}>
+    <button class={`jy-line ${outcome(t())}`} classList={{ phone: props.phone }} inert={props.still} aria-expanded={props.open} onClick={() => props.onToggle()}>
       <Show when={!props.phone}>
         <span class="at num">{isLive(t()) ? '' : clock(when(t()))}</span>
       </Show>

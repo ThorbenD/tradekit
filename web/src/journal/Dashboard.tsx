@@ -9,6 +9,7 @@
  */
 import { createMemo, createSignal, For, type JSX, Show } from 'solid-js';
 import { tl, tlf } from '../lib/i18n';
+import { Icon } from '../lib/icons';
 import { symbolOf } from '../lib/markets';
 import { Calendar } from './Calendar';
 import { Curve, curveShape } from './Curve';
@@ -32,7 +33,7 @@ const Part = (props: { title: string; side?: JSX.Element; children: JSX.Element 
   </section>
 );
 
-export function Dashboard(props: { trades: Trade[]; period: Period; onPeriod: (p: Period) => void; onFocus: (f: Focus) => void; onFill: () => void }) {
+export function Dashboard(props: { trades: Trade[]; period: Period; onPeriod: (p: Period) => void; onFocus: (f: Focus) => void; onFill: () => void; onShare: (trades: Trade[], title: string) => void }) {
   const list = createMemo(() => inPeriod(props.trades, props.period));
   const s = createMemo(() => stats(list()));
   const curve = createMemo(() => equityCurve(list()));
@@ -71,7 +72,15 @@ export function Dashboard(props: { trades: Trade[]; period: Period; onPeriod: (p
             </b>
             <small class="num">{counts()}</small>
           </div>
-          <Pick items={PERIODS} value={props.period} label="Period" onChange={props.onPeriod} />
+          <span class="jx-when">
+            <Pick items={PERIODS} value={props.period} label="Period" onChange={props.onPeriod} />
+            <Show when={s().closed > 0}>
+              <button class="jx-btn" onClick={() => props.onShare(list(), props.period === 'all' ? tl('All time') : tlf('Last {0} days', props.period))}>
+                <Icon name="camera" size={12} />
+                <span>{tl('Share')}</span>
+              </button>
+            </Show>
+          </span>
         </header>
         <Show when={s().closed > 0} fallback={<p class="jh-none dim">{tl('Nothing closed in this period.')}</p>}>
           <Equity curve={curve()} />

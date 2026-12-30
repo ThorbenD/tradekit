@@ -21,6 +21,7 @@ import { Card, Line } from './Card';
 import { Curve, curveShape } from './Curve';
 import { setupLabel, setupsOf } from './FillIn';
 import { equityCurve, inFocus, inPeriod, isLive, localDay, money, NO_STRATEGY, outcome, PERIODS, pnl, stats, sumText, tagLabel, toFill, when, type Focus, type Period, type Side as Way, type Trade } from './model';
+import { DeleteTrades, PickBar, Tick } from './PickTrades';
 import { dayName, Pick, type PriceText, tone } from './parts';
 import { tradePicture } from './picture';
 import { say } from './say';
@@ -65,6 +66,8 @@ function focusName(f: Focus): string {
 
 /** Cards there from the start, before the browser has said which are in sight. */
 const FIRST = 8;
+/** What the box to tick takes of a card's width. */
+const TICK_ROOM = 38;
 /** How far past the glass a trade is still kept there. */
 const MARGIN = '700px 0px';
 
@@ -84,8 +87,9 @@ export function Diary(props: {
   onAgain: () => void;
   onChange: (t: Trade) => void;
   onEdit: (t: Trade) => void;
-  onRemove: (id: number) => void;
+  onRemove: (ids: number[]) => void;
   onChart: (trades: Trade[]) => void;
+  onShare: (t: Trade) => void;
   /** What the page scrolls in. */
   scroller: HTMLElement | undefined;
 }) {
@@ -144,6 +148,23 @@ export function Diary(props: {
   });
   const listed = createMemo(() => [...live(), ...days().flatMap((d) => d.trades)]);
   const byId = createMemo(() => new Map(props.trades.map((t) => [t.id, t])));
+  /** The trades ticked, while some are being picked. */
+  const [ticked, setTicked] = createSignal<ReadonlySet<number> | null>(null);
+  /** Of those, the ones the list shows: what is out of sight behind a filter is never deleted with the rest. */
+  const picked = createMemo(() => (ticked() ? listed().filter((t) => ticked()!.has(t.id)) : []));
+  const [sure, setSure] = createSignal(false);
+  const picking = (on: boolean) =>
+    batch(() => {
+      props.onSelect(null);
+      setSure(false);
+      setTicked(on ? new Set<number>() : null);
+    });
+  const tick = (id: number) =>
+    setTicked((was) => {
+      const now = new Set(was);
+      if (!now.delete(id)) now.add(id);
+      return now;
+    });
   const s = createMemo(() => stats(shown()));
   const curve = createMemo(() => curveShape(equityCurve(shown()).map((p) => p.total)));
   /** Whether what is listed is one pair's with something entered to draw. */
@@ -171,6 +192,13 @@ export function Diary(props: {
     const next = [...all.slice(here + 1), ...all.slice(0, Math.max(0, here))].filter(toFill);
     return next.length > 0 ? next : pool().filter((t) => toFill(t) && t.id !== props.selected);
   });
+  // Escape calls off the asking first, then the picking, and only then what the journal makes of it.
+  const onEscape = (e: KeyboardEvent) => {
+    if (e.key !== 'Escape' || !ticked() || isTypingTarget(e.target)) return;
+    e.stopPropagation();
+    if (sure()) setSure(false);
+    else picking(false);
+  };
   const onKey = (e: KeyboardEvent) => {
     if ((e.key !== 'ArrowUp' && e.key !== 'ArrowDown') || e.ctrlKey || e.metaKey || e.altKey || isTypingTarget(e.target) || document.querySelector('.backdrop') || props.selected === null) return;
     const next = listed()[at() < 0 ? 0 : at() + (e.key === 'ArrowUp' ? -1 : 1)];
@@ -195,10 +223,12 @@ export function Diary(props: {
     const sizes = new ResizeObserver(measure);
     sizes.observe(feed!);
     window.addEventListener('keydown', onKey);
+    window.addEventListener('keydown', onEscape, true);
     onCleanup(() => {
       sizes.disconnect();
       watcher.disconnect();
       window.removeEventListener('keydown', onKey);
+      window.removeEventListener('keydown', onEscape, true);
     });
   });
 
@@ -227,12 +257,19 @@ export function Diary(props: {
       open(isOpen() ? null : slot.id);
       if (isOpen()) see(slot.id);
     };
-    const shared = () => ({ trade: t(), price: props.price, now: now(), open: isOpen(), onToggle: toggle });
+    const shared = () => ({ trade: t(), price: props.price, now: now(), open: isOpen(), still: ticked() !== null, onToggle: toggle });
     return (
-      <article class="jy-slot" classList={{ thin: thin(), open: isOpen() }} data-trade={slot.id} ref={place} style={there() || isOpen() ? undefined : { height: `${was === look() && high > 0 ? high : guess()}px` }}>
+      <article class="jy-slot" classList={{ thin: thin(), open: isOpen(), ticked: ticked()?.has(slot.id) }} data-trade={slot.id} ref={place} style={there() || isOpen() ? undefined : { height: `${was === look() && high > 0 ? high : guess()}px` }}>
         <Show when={(there() || isOpen()) && byId().has(slot.id)}>
           <Show when={!thin() || isOpen()} fallback={<Line {...shared()} phone={phone()} />}>
-            <Card {...shared()} setups={setups()} width={room()} phone={phone()} onSay={(words) => tell(slot.id, words)} onMore={() => open(slot.id)} onNote={() => open(slot.id, true)} />
+            <Card {...shared()} setups={setups()} width={room() - (ticked() && room() !== 300 ? TICK_ROOM : 0)} phone={phone()} onSay={(words) => tell(slot.id, words)} onMore={() => open(slot.id)} onNote={() => open(slot.id, true)} />
+          </Show>
+          <Show when={ticked()}>
+            {(on) => (
+              <button class="jy-tick" role="checkbox" aria-checked={on().has(slot.id)} aria-label={tlf('Select {0}', symbolOf(t().market))} onClick={() => tick(slot.id)}>
+                <Tick on={on().has(slot.id)} />
+              </button>
+            )}
           </Show>
           <Show when={isOpen()}>
             <TradeMore
@@ -247,8 +284,9 @@ export function Diary(props: {
               onAgain={props.onAgain}
               onChange={props.onChange}
               onEdit={props.onEdit}
-              onRemove={props.onRemove}
+              onRemove={(id) => props.onRemove([id])}
               onChart={props.onChart}
+              onShare={() => props.onShare(t())}
             />
           </Show>
         </Show>
@@ -319,7 +357,7 @@ export function Diary(props: {
           </button>
         </Show>
       </aside>
-      <div class="jy-feed" ref={feed}>
+      <div class="jy-feed" classList={{ picking: ticked() !== null }} ref={feed}>
         <div class="jy-bar">
           <Which view={props.view} counts={counts()} side={side()} period={props.period} onView={props.onView} onSide={setSide} onPeriod={props.onPeriod} />
           <Show when={props.focus}>
@@ -340,8 +378,23 @@ export function Diary(props: {
               <span>{tl('All on the chart')}</span>
             </button>
           </Show>
+          <Show when={!ticked() && listed().length > 0}>
+            <button class="jx-btn jy-select" aria-label={tl('Select')} data-tip="Pick trades to delete together" onClick={() => picking(true)}>
+              <i class="jy-box-tick on"><Icon name="check" size={11} /></i>
+              <span>{tl('Select')}</span>
+            </button>
+          </Show>
           <Pick items={LOOKS} value={look()} label="Each trade as" onChange={(l) => (setLook(l), writePref(LOOK_KEY, l))} class="looks" />
         </div>
+        <Show when={ticked()}>
+          <PickBar
+            picked={picked().length}
+            of={listed().length}
+            onAll={() => setTicked(new Set(picked().length === listed().length ? [] : listed().map((t) => t.id)))}
+            onDelete={() => setSure(true)}
+            onDone={() => picking(false)}
+          />
+        </Show>
         <Show when={live().length > 0}>
           <section class="jy-day">
             <h2>
@@ -369,6 +422,18 @@ export function Diary(props: {
           <p class="jh-none dim">{props.view === 'fill' ? tl('Every trade is filled in.') : tl('No trades match.')}</p>
         </Show>
       </div>
+      <Show when={sure()}>
+        <DeleteTrades
+          trades={picked()}
+          onClose={() => setSure(false)}
+          onGone={(ids) =>
+            batch(() => {
+              picking(false);
+              props.onRemove(ids);
+            })
+          }
+        />
+      </Show>
     </div>
   );
 }

@@ -6,7 +6,7 @@ import { For, type JSX, Show } from 'solid-js';
 import { tl, tlf } from '../lib/i18n';
 import { symbolOf } from '../lib/markets';
 import { Slider } from '../trade/Slider';
-import { entryOf, localDay, outcome, sizeOf, stamp, STATUS_LABEL, type Trade } from './model';
+import { localDay, marginOf, outcome, stamp, STATUS_LABEL, type Trade } from './model';
 import { pipsNumber } from './pips';
 import { dateText, say } from './say';
 
@@ -66,8 +66,6 @@ export function onMargin(t: Trade, made: number | null): string | null {
   const margin = marginOf(t);
   return made === null || !(margin > 0) ? null : `${made > 0 ? '+' : made < 0 ? '−' : ''}${Math.abs((made / margin) * 100).toFixed(1)}%`;
 }
-/** What all that was put in took up, before leverage. */
-export const marginOf = (t: Trade): number => (sizeOf(t) * entryOf(t)) / (t.leverage > 0 ? t.leverage : 1);
 
 /** How a trade stands where its money does not say it: still open, planned, even, called off. */
 export function Badge(props: { trade: Trade }) {

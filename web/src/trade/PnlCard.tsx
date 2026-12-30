@@ -9,8 +9,7 @@
  */
 import { createEffect, createSignal, onMount } from 'solid-js';
 import { readJson, writePref } from '../lib/prefs';
-import { savePicture } from '../lib/save-picture';
-import { toast } from '../lib/toasts';
+import { copyPicture, savePicture } from '../lib/save-picture';
 import { price } from './format';
 import { isUsdc, VENUE_NAME, type Venue } from './protocol';
 import type { ExchangeMark } from '../lib/exchange-marks';
@@ -185,16 +184,6 @@ export function PnlCard(props: { shot: Shot; onClose: () => void }) {
     draw(canvas, props.shot, money(), prices(), logo(), mark());
     file = new Promise((r) => canvas.toBlob(r, 'image/png'));
   });
-  const copy = async () => {
-    try {
-      const b = await file;
-      if (!b) throw new Error('No picture');
-      await navigator.clipboard.write([new ClipboardItem({ 'image/png': b })]);
-      toast({ tone: 'info', title: 'Copied', body: 'The picture is on the clipboard' }, 4000);
-    } catch {
-      toast({ tone: 'warn', title: 'Not copied', body: 'This browser would not copy a picture: save it instead' });
-    }
-  };
   const save = async () => {
     const b = await file;
     if (b) savePicture(b, `tradoor ${props.shot.coin} ${props.shot.long ? 'long' : 'short'}.png`);
@@ -221,7 +210,7 @@ export function PnlCard(props: { shot: Shot; onClose: () => void }) {
             </label>
           </span>
           <span class="om-card-acts">
-            <button class="dbtn" onClick={() => void copy()}>
+            <button class="dbtn" onClick={() => copyPicture(file)}>
               {tl('Copy')}
             </button>
             <button class="dbtn" onClick={() => void save()}>

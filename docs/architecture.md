@@ -221,6 +221,7 @@ The file format is described in [format.md](format.md).
 | `GET /api/index/candles?symbol=&interval=&start=&end=&limit=` | an index's bars — TOTAL and its parts, the dominances, the VIX — as `[open, o, h, l, c, 0]`, oldest first, the forming one with them |
 | `GET /api/index/latest?symbols=&interval=` | the last two bars of each index named, by symbol: a watchlist's indices in one request |
 | `GET POST /api/journal` · `PATCH DELETE /api/journal/{id}` | this browser's journal trades — written only for an account, signed in with Telegram (403 otherwise) — tagged (`ETag`; asked with an unchanged tag, 304); add one by hand, in one go or step by step (`fills`: each entry and each exit with its price, size and time; `legs`: the partial stops, targets and adds still planned); set its strategy, `tags`, notes or fees, its prices, its size (`qty`, `leverage`), its `fills` (never a synced trade's: 400) or its `legs`, close it by hand (`closed` at `exit`, `breakeven`, `cancelled`) or give it back to price (`auto: true`); delete it |
+| `POST /api/journal/delete` | trades chosen together (`ids`, up to 20,000) deleted for good, all in one statement or none; each kept out as one alone is, whether an exchange or a drawing tells of it again; answers the ids that were there |
 | `GET /api/journal/reviews` · `PUT /api/journal/reviews/{week}` | this browser's weekly reviews; save a week's answers, for an account only |
 | `GET /api/training` · `GET /api/training/trades?run=` | training, for an account only: cash, leverages, positions with their liquidation prices, resting orders and the coins' live prices; a run's closed trades and every run's sum |
 | `POST /api/training/orders` · `DELETE /api/training/orders/{id}` | a market or limit order, long or short, with a take profit and stop loss; a resting order cancelled |
@@ -446,6 +447,14 @@ the week's nine questions beside the week's figures. Gold, silver and pairs of
 currencies count in pips too (`pips.ts`: ten cents of gold, a cent of silver, the
 fourth decimal of a pair, the second against the yen): on the trade and beside
 each price as it is typed.
+
+Select, over the list, puts a box on every trade (`PickTrades.tsx`): Select all
+takes what the list shows and nothing a filter hides, and Delete asks once and
+is for good. A closed trade, or a period on the dashboard, is shared as a
+picture (`ShareCard.tsx`, drawn by `share-draw.ts`): one figure large, any other
+under it, the chart, the prices and the setup as picked, kept as last left
+(`share-face.ts`). Money is on it only where it was picked, never in the place of
+a figure the trade has none of. It is drawn, saved and copied in the browser.
 
 Trades synced from an exchange are told by every device signed in, each from
 the fills it has. One position is one entry however many devices tell it: its

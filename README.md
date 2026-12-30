@@ -333,6 +333,8 @@ The order book by price on every exchange: bids, asks, what traded at each price
 - A diary: a card a trade with the price drawn from entry to exit, its result and its fees; or a thin line a trade, without charts
 - It asks for what is missing on a closed trade: the setup, picked by its sketch, how you traded it, and a note
 - Add a trade by hand: entries and exits in parts, stop, target and fees, drawn as you type with what it made
+- Share a closed trade or a whole period as a picture: pick the return, R or money, the chart, prices and setup; saved or copied in your browser
+- Select trades, or all of them, and delete them for good
 - A dashboard: P&amp;L and its curve, win rate, average win and loss, deepest fall, calendar in money, R or pips, by setup, pair, side or hold time, and what slips cost
 
 ### Order system

@@ -15,8 +15,8 @@ import { tl, tlf } from '../lib/i18n';
 import { Icon } from '../lib/icons';
 import { focusPanel, marketOf, setPanelMarket, setPanelTimeframe, targetChart } from '../workspace/store';
 import { FillIn, type Setups } from './FillIn';
-import { book, entryOf, FILL_LABEL, hasStop, hasTarget, isLive, journalApi, money, plannedRR, rMultiple, rText, sizeOf, typed, type Fill, type Trade } from './model';
-import { coinOf, Field, IN, marginOf, moment, Pick, type PriceText, ShareSlider, sizeText, tone, venueName } from './parts';
+import { book, entryOf, FILL_LABEL, hasStop, hasTarget, isClosed, isLive, journalApi, marginOf, money, plannedRR, rMultiple, rText, sizeOf, typed, type Fill, type Trade } from './model';
+import { coinOf, Field, IN, moment, Pick, type PriceText, ShareSlider, sizeText, tone, venueName } from './parts';
 import { pipsBetween, pipsNumber, tradePips } from './pips';
 import { say } from './say';
 import { entered } from './picture';
@@ -40,6 +40,7 @@ interface Props {
   onEdit: (t: Trade) => void;
   onRemove: (id: number) => void;
   onChart: (trades: Trade[]) => void;
+  onShare: () => void;
 }
 
 export function TradeMore(props: Props) {
@@ -138,6 +139,12 @@ export function TradeMore(props: Props) {
             <Icon name="linechart" size={12} />
             <span>{tl('Chart')}</span>
           </button>
+          <Show when={isClosed(t())}>
+            <button class="jx-btn" onClick={() => props.onShare()}>
+              <Icon name="camera" size={12} />
+              <span>{tl('Share')}</span>
+            </button>
+          </Show>
           <Show when={!t().synced}>
             <button class="jx-btn" onClick={() => props.onEdit(t())}>
               <Icon name="pencil" size={11} />

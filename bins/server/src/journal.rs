@@ -1624,18 +1624,43 @@ pub async fn delete_one(State(state): State<AppState>, headers: HeaderMap, Path(
     Ok(Json(json!({ "id": id })))
 }
 
+/// The most trades one call deletes: far past what a journal holds, short of what would hold the database up.
+const DELETE_MOST: usize = 20_000;
+
+#[derive(Deserialize)]
+pub struct Chosen {
+    ids: Vec<i64>,
+}
+
+/// `POST /api/journal/delete`: the trades chosen, all in one go and for good, each kept out as `delete_one` keeps it.
+/// Answers which were there to delete.
+pub async fn delete_many(State(state): State<AppState>, headers: HeaderMap, Json(chosen): Json<Chosen>) -> ApiResult<Json<Value>> {
+    let owner = owner(&headers)?;
+    if chosen.ids.is_empty() || chosen.ids.len() > DELETE_MOST {
+        return Err(ApiError::bad_request(format!("name 1 to {DELETE_MOST} trades")));
+    }
+    let client = state.pool.get().await?;
+    account_only(&client, &owner).await?;
+    Ok(Json(json!({ "ids": remove_trades(&client, &owner, &chosen.ids).await? })))
+}
+
 /// A trade taken out of its owner's journal, and kept out where an exchange tells of it; false where there is none.
 async fn remove_trade(client: &tokio_postgres::Client, owner: &str, id: i64) -> ApiResult<bool> {
-    let Some(row) = client.query_opt("DELETE FROM journal_trade WHERE id = $1 AND owner = $2 RETURNING source, opens, drawing_id", &[&id, &owner]).await? else {
-        return Ok(false);
-    };
-    if let Some(drawing_id) = row.get::<_, Option<i64>>(2) {
-        client.execute("UPDATE drawing SET style = style || '{\"journal\": false}'::jsonb WHERE id = $1 AND owner = $2", &[&drawing_id, &owner]).await?;
-    }
-    if let Some(source) = row.get::<_, Option<String>>(0) {
-        client.execute("INSERT INTO journal_skip (owner, source, at, opens) VALUES ($1, $2, $3, $4) ON CONFLICT DO NOTHING", &[&owner, &source, &now_ms(), &row.get::<_, Vec<String>>(1)]).await?;
-    }
-    Ok(true)
+    Ok(!remove_trades(client, owner, &[id]).await?.is_empty())
+}
+
+/// Those of `ids` that are the owner's, taken out in one statement: all of them and what keeps them out, or nothing.
+async fn remove_trades(client: &tokio_postgres::Client, owner: &str, ids: &[i64]) -> ApiResult<Vec<i64>> {
+    let gone = client
+        .query(
+            "WITH gone AS (DELETE FROM journal_trade WHERE owner = $1 AND id = ANY($2) RETURNING id, source, opens, drawing_id),
+                  kept_out AS (INSERT INTO journal_skip (owner, source, at, opens) SELECT $1, source, $3, opens FROM gone WHERE source IS NOT NULL ON CONFLICT DO NOTHING),
+                  drawn AS (UPDATE drawing SET style = style || '{\"journal\": false}'::jsonb WHERE owner = $1 AND id IN (SELECT drawing_id FROM gone))
+             SELECT id FROM gone",
+            &[&owner, &ids, &now_ms()],
+        )
+        .await?;
+    Ok(gone.iter().map(|r| r.get(0)).collect())
 }
 
 /// `DELETE /api/journal/synced`: every trade the exchanges' fills wrote, gone and left out from then on;
@@ -2032,6 +2057,52 @@ mod tests {
         assert_eq!(trades().await, []);
         for table in ["journal_trade", "drawing", "account"] {
             client.execute(&format!("DELETE FROM {table} WHERE owner = $1"), &[&owner]).await.unwrap();
+        }
+    }
+
+    /// Chosen together: gone together, for good, and only the owner's own.
+    #[tokio::test]
+    async fn trades_chosen_together_are_deleted_together() {
+        let Some(pool) = crate::training::scenarios::database().await else { return };
+        let owner = format!("journal-chosen-{}", now_ms());
+        let other = format!("{owner}-other");
+        let mut client = pool.get().await.unwrap();
+        for who in [&owner, &other] {
+            client.execute("INSERT INTO account (provider, subject, owner, name, since) VALUES ('discord', $1, $1, 'dee', 0)", &[who]).await.unwrap();
+        }
+        let at = 1_766_588_400_000_i64;
+        let synced = |n: std::ops::Range<i64>| {
+            n.map(|i| json!({ "source": format!("gate:mainnet:key:BTC:{i}"), "market": "gate-perp:BTCUSDT", "side": "long", "entry": 100, "exit": 110, "qty": 1, "openedAt": at + i * 1000, "closedAt": at + i * 1000 + 500 }))
+                .collect::<Vec<_>>()
+        };
+        keep_synced(&mut client, &owner, &synced(0..4), 50).await.unwrap();
+        keep_synced(&mut client, &other, &synced(0..1), 50).await.unwrap();
+        let drawing: i64 = client
+            .query_one("INSERT INTO drawing (owner, market, timeframe, kind, points) VALUES ($1, 'binance-perp:BTCUSDT', '1h', 'long', '[{}]') RETURNING id", &[&owner])
+            .await
+            .unwrap()
+            .get(0);
+        let drawn = json!({ "id": drawing, "market": "binance-perp:BTCUSDT", "kind": "long", "timeframe": "1h", "createdAt": at, "style": {},
+                            "points": [{ "time": at, "price": 100 }, { "time": at, "price": 90 }, { "time": at + 7_200_000, "price": 130 }] });
+        sync_drawing(&client, &owner, &drawn).await.unwrap();
+        let ids = async |who: &str| -> Vec<i64> { client.query("SELECT id FROM journal_trade WHERE owner = $1 ORDER BY id", &[&who]).await.unwrap().iter().map(|r| r.get(0)).collect() };
+        let (mine, theirs) = (ids(&owner).await, ids(&other).await);
+        assert_eq!((mine.len(), theirs.len()), (5, 1));
+        // All but the first, one of someone else's and one that never was.
+        let mut gone = remove_trades(&client, &owner, &[&mine[1..], &theirs[..], &[i64::MAX]].concat()).await.unwrap();
+        gone.sort();
+        assert_eq!(gone, mine[1..], "answered: what was the owner's own");
+        assert_eq!((ids(&owner).await, ids(&other).await), (mine[..1].to_vec(), theirs));
+        assert!(remove_trades(&client, &owner, &mine[1..]).await.unwrap().is_empty(), "there is nothing left of them");
+        // Neither the exchange's telling nor the drawing's moving brings one back.
+        let style: Value = client.query_one("SELECT style FROM drawing WHERE id = $1", &[&drawing]).await.unwrap().get(0);
+        assert_eq!(style, json!({ "journal": false }));
+        drop(ids);
+        keep_synced(&mut client, &owner, &synced(0..4), 50).await.unwrap();
+        let left: i64 = client.query_one("SELECT COUNT(*) FROM journal_trade WHERE owner = $1", &[&owner]).await.unwrap().get(0);
+        assert_eq!(left, 1);
+        for table in ["journal_trade", "journal_skip", "drawing", "account"] {
+            client.execute(&format!("DELETE FROM {table} WHERE owner = $1 OR owner = $2"), &[&owner, &other]).await.unwrap();
         }
     }
 

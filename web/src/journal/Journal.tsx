@@ -9,7 +9,7 @@
  * (`Dashboard.tsx`) and the weekly review (`Review.tsx`) are a tab away. It is kept for an account: until the browser signs in with Telegram,
  * it shows how, and nothing is written down.
  */
-import { batch, createEffect, createSignal, Match, on, onCleanup, onMount, Show, Switch, untrack } from 'solid-js';
+import { batch, createEffect, createSignal, lazy, Match, on, onCleanup, onMount, Show, Switch, untrack } from 'solid-js';
 import { isTypingTarget, setDrawingsChanged, setJournalOpen, setShownPattern, setShownTrades } from '../app/ui';
 import { AccountCard } from '../components/Account';
 import { Tabs } from '../components/controls';
@@ -30,6 +30,8 @@ import { Review } from './Review';
 import { TradeForm } from './TradeForm';
 import { createWords, type Said } from './words';
 import './journal.css';
+
+const ShareCard = lazy(() => import('./ShareCard').then((m) => ({ default: m.ShareCard })));
 
 type Tab = 'diary' | 'dashboard' | 'review';
 const TABS: [Tab, string][] = [
@@ -114,6 +116,8 @@ export function Journal() {
   const [selected, setSelected] = createSignal<number | null>(null);
   /** The form open over it: for a new trade, or for one to change. */
   const [form, setForm] = createSignal<Trade | 'new' | null>(null);
+  /** What is being made a picture of: one trade, or a stretch of them by its name. */
+  const [share, setShare] = createSignal<{ trades: Trade[]; title?: string } | null>(null);
   const [decimals, setDecimals] = createSignal(new Map<string, number>());
   const [account, setAccount] = createSignal<AccountStatus | null>(null);
   const signedIn = () => !!account()?.account;
@@ -174,7 +178,8 @@ export function Journal() {
   });
   const onKey = (e: KeyboardEvent) => {
     if (e.key !== 'Escape') return;
-    if (form()) setForm(null);
+    if (share()) setShare(null);
+    else if (form()) setForm(null);
     // Out of the box being typed in first, then the trade open in the diary closed, then out of the journal.
     else if (isTypingTarget(e.target)) (e.target as HTMLElement).blur();
     else if (tab() === 'diary' && selected() !== null) setSelected(null);
@@ -260,23 +265,24 @@ export function Journal() {
                   onAgain={() => void words.again()}
                   onChange={replace}
                   onEdit={setForm}
-                  onRemove={(id) => {
+                  onRemove={(ids) => {
                     changes++;
-                    words.drop(id);
-                    // Its drawing, still on the chart, is set to be kept out of the journal: the chart reads that.
-                    const gone = trades().find((t) => t.id === id);
-                    if (gone && gone.drawingId !== null) setDrawingsChanged({ market: gone.market });
+                    ids.forEach(words.drop);
+                    const gone = new Set(ids);
+                    // Their drawings, still on the chart, are set to be kept out of the journal: the chart reads that, a market at a time.
+                    for (const market of new Set(trades().filter((t) => gone.has(t.id) && t.drawingId !== null).map((t) => t.market))) setDrawingsChanged({ market });
                     batch(() => {
                       setSelected(null);
-                      setTrades((list) => list.filter((x) => x.id !== id));
+                      setTrades((list) => list.filter((x) => !gone.has(x.id)));
                     });
                   }}
                   onChart={showOnChart}
+                  onShare={(t) => setShare({ trades: [t] })}
                   scroller={body}
                 />
               </Match>
               <Match when={tab() === 'dashboard' && trades().length > 0}>
-                <Dashboard trades={trades()} period={period()} onPeriod={setPeriod} onFocus={openFocus} onFill={openFill} />
+                <Dashboard trades={trades()} period={period()} onPeriod={setPeriod} onFocus={openFocus} onFill={openFill} onShare={(trades, title) => setShare({ trades, title })} />
               </Match>
               <Match when={tab() === 'review'}>
                 <Review trades={trades()} onFill={openFill} />
@@ -285,6 +291,7 @@ export function Journal() {
           </Show>
         </Show>
       </div>
+      <Show when={share()} keyed>{(s) => <ShareCard {...s} price={price} onClose={() => setShare(null)} />}</Show>
       <Show when={form()} keyed>
         {(f) => (
           <TradeForm
