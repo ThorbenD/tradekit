@@ -1088,7 +1088,20 @@ alert(crossunder(fastLine, slowLine), "Crossed down at " + str(close))</code></p
       <li>On the server a script has a smaller budget for each close: 5 million steps. One that runs past it, or ends in an error, is stopped, and the alert list says why.</li>
       <li>The built-in <b>EMA Cross</b> and <b>SMA Cross</b> are written this way: open their <b>Source</b> tab to start from one.</li>
     </ul>
-    <p>A script needs no <code>alert</code> of its own to be used in one: with the script on the chart, <b>Alerts → Indicator</b> lists each line it plots beside the built-in indicators', to compare with a number, a price or another line. One rule may read up to four scripts, with the settings they have on the chart. The alert keeps each script as it was when saved, so a later edit of the script does not change the alert.</p>
+    <h3>Make every script ready for alerts</h3>
+    <p>A script needs no <code>alert</code> of its own to be used in one. With the script on the chart, <b>Alerts → Indicator</b> lists each line it draws beside the built-in indicators', to compare with a number, a price or another line. Write every script so:</p>
+    <ul>
+      <li><b>Draw what is worth an alert as a line.</b> Only <code>plot</code>, <code>histogram</code>, <code>hline</code> and the close of <code>candles</code> or <code>ohlc</code> can be picked. A mark, label, box, table, background, candle colour or a coin of <code>compare</code> cannot.</li>
+      <li><b>Give each line a title that says what it is</b>, as <code>"Fast EMA"</code>. It is the name in the alert's list, and a line without one is only "Line 1" there.</li>
+      <li><b>Make each signal a line too</b>, with a value only on the bars where it holds. It is not drawn, and the alert is <b>Buy signal, Greater Than, 0</b>.</li>
+    </ul>
+<pre><code>average = ema(close, 21)
+buy = crossover(close, average)
+plot(average, "EMA", blue)
+mark(buy, "Buy", below, green)
+plot(buy ? low : na, "Buy signal", color = na)</code></pre>
+    <div class="note">On the price chart the signal carries a price, as <code>low</code> here, never 1 and 0: the scale makes room for a line that is not drawn too, and the candles would lie flat. In a pane whose lines run from 0 to about 100, as RSI's, <code>buy ? 1 : 0</code> is right. In a pane of small values, as MACD's, use <code>alert(buy, "Buy")</code> and <b>Alerts → Script</b>.</div>
+    <p>One indicator alert may read up to four scripts, with the settings they have on the chart, each reading its own market alone. The alert keeps each script as it was when saved, so a later edit of the script does not change the alert.</p>
 
     <h2 id="examples">Examples</h2>
     <p>The editor's examples are tradoor's built-in indicators written in Frost Script, each giving exactly the built-in's numbers: SMA, EMA, the EMA 12/25 ribbon and EMA 200, Bollinger Bands, Keltner Channels, Ichimoku, RSI, Stochastic RSI, MACD, ATR, VWAP, anchored VWAP, the historical key levels, the swing structure map, trading sessions, moon phases, volume, volume delta and cumulative volume delta, a SuperTrend, and EMA Cross and SMA Cross, whose crosses are alerts; and CVD Aggregated, one coin's CVD on every exchange you tick, which reads the other markets with <code>cvd("bybit-perp")</code>; on-balance volume, <code>cum(sign(change(close)) * volume)</code>; and Net Taker Flow Marks, a dot on each bar whose net taker flow ran past a size you set, in dollars or in coins, larger each time the flow doubles and with how much it was beside it: <code>delta() * close</code>, or <code>delta()</code> for coins, with <code>delta("bybit-perp") * close("bybit-perp")</code> to add another exchange's. Open any of them, or any built-in's <b>Source</b> tab, to read it.</p>

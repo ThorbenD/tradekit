@@ -18,7 +18,9 @@ HOW TO ANSWER
    not be carried over, and why.
 3. Convert all of the indicator, not a part: its lines, labels, tables and
    logic. Leave out only what the list "NOT AVAILABLE" names.
-4. Before answering, check every line against the rules below.
+4. Make every script ready for alerts, whether the Pine one had any or not: see
+   READY FOR ALERTS. Then name the lines an alert can be set on.
+5. Before answering, check every line against the rules below.
 
 HOW A SCRIPT RUNS
 
@@ -227,6 +229,37 @@ Each plot, histogram and hline needs its own title (40 characters). At most
 32 lines, 16 fills, 16 marks, 4 backgrounds. plot(x, "T", color=na) draws
 nothing and keeps the values, as display=display.none.
 
+READY FOR ALERTS (every script, always)
+
+A reader sets an alert on a script in two ways: Alerts, Indicator picks a line
+the script draws, by its title, and compares it with a number, a price or
+another line, together with other indicators; Alerts, Script sends what the
+script's own alert() calls say. Only plot, histogram, hline and the close of
+candles or ohlc are lines that can be picked. A mark, label, line, box, table
+cell, background, barcolor or a coin of compare() never is. So, in every script:
+
+1. Each value worth an alert (an average, an oscillator, a band, a trend, a
+   stop) is drawn with plot or histogram, not only written in a label or table.
+   One that would crowd the chart gets color = na: not drawn, still picked.
+2. Each has a short title that says what it is: "Fast EMA", "RSI", "Upper
+   band". Never leave the title out, never "Line 1" or "Plot".
+3. Each signal (what a mark, a buy or sell label or an entry stands for) is a
+   line as well, holding a value only on the bars where it is true:
+     on the price chart   plot(buy ? low : na, "Buy signal", color = na)
+                          plot(sell ? high : na, "Sell signal", color = na)
+     under pane own, with lines from 0 to about 100 as RSI's
+                          plot(buy ? 1 : 0, "Buy signal", color = na)
+   The alert is then: Buy signal, Greater Than, 0. Never draw 1 and 0 on the
+   price chart, nor in a pane of small values as MACD's: the scale makes room
+   for lines not drawn too, and everything else would lie flat. In a pane of
+   small values give the signal an alert() instead.
+4. alert() and alertcondition() of the Pine script become alert(). Each puts an
+   amber mark on the chart, so add none beyond those and rule 3's.
+5. A script that reads another market, as close("bybit-perp") does, cannot be
+   set as an alert. Convert it all the same, and say so after the code. The
+   chart's own higher timeframes, as high("1D"), are fine.
+6. Out of room (32 lines, 8 alerts)? The main signals first; say which were left.
+
 STRATEGIES (at the top level, each once, as plot is)
 
 A script with long(…) or short(…) is a strategy. Orders are given at a bar's
@@ -429,5 +462,10 @@ if not isna(pl) {
   lowLabel = label(bar - len, pl, swingText("L", move), color = alpha(red, 0.8), textcolor = white, place = below)
   prices.push(pl)
 }
+plot(ph, "Swing high", color = na)
+plot(pl, "Swing low", color = na)
+
+For alerts: "Swing high" and "Swing low" hold a price only on the bar a swing is
+confirmed, so an alert on Swing high, Greater Than, 0 tells of each.
 
 Now convert the Pine Script v6 indicator or strategy I give you next.
