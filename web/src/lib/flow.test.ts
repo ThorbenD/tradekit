@@ -32,10 +32,12 @@ Deno.test('a size typed is shown again to its last figure', () => {
 });
 
 Deno.test('a chart asks for its own least size, or leaves it to the Flow panel', () => {
-  assertEquals(flowQuery('binance-perp:BTCUSDT', false, NaN), 'market=binance-perp%3ABTCUSDT');
-  assertEquals(flowQuery('binance-perp:BTCUSDT', true, NaN), 'market=binance-perp%3ABTCUSDT', 'no size, no unit to read it in');
-  assertEquals(flowQuery('binance-perp:BTCUSDT', false, 750_000), 'market=binance-perp%3ABTCUSDT&min=750000');
-  assertEquals(flowQuery('binance-perp:BTCUSDT', true, 12.5), 'market=binance-perp%3ABTCUSDT&min=12.5&coins=1');
+  assertEquals(flowQuery('binance-perp:BTCUSDT', false, NaN), 'flow/minutes?market=binance-perp%3ABTCUSDT');
+  assertEquals(flowQuery('binance-perp:BTCUSDT', true, NaN), 'flow/minutes?market=binance-perp%3ABTCUSDT', 'no size, no unit to read it in');
+  assertEquals(flowQuery('binance-perp:BTCUSDT', false, 750_000), 'flow/minutes?market=binance-perp%3ABTCUSDT&min=750000');
+  assertEquals(flowQuery('binance-perp:BTCUSDT', true, 12.5), 'flow/minutes?market=binance-perp%3ABTCUSDT&min=12.5&coins=1');
+  assertEquals(flowQuery('binance-perp:BTCUSDT', false, 1e6, 2), 'orders?days=2&market=binance-perp%3ABTCUSDT&min=1000000', 'single orders, of the days before today too');
+  assertEquals(flowQuery('binance-perp:BTCUSDT', false, NaN, 1), 'orders?days=1&market=binance-perp%3ABTCUSDT', 'the largest of them');
 });
 
 Deno.test('the marks, larger as they double, in dollars or in coins', () => {

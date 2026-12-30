@@ -71,7 +71,7 @@ export function feedFootprint(k: typeof Kit, c: FeedChart): string {
   // What was drawn is another market's or timeframe's: gone until this one's
   // lands. Going in or out of a replay it is the same bars, and stays, as it
   // does on a chart shown again: fetched afresh behind the cells it still has.
-  const drawing = `${market_}|${barMs}|${settings.ticks}|${settings.unit}|${flow}`;
+  const drawing = `${market_}|${barMs}|${settings.ticks}|${settings.unit}|${flow}|${settings.min}`;
   c.setNone(false);
   if (drawing !== c.drawn) {
     c.setLoading(true);
@@ -92,7 +92,7 @@ export function feedFootprint(k: typeof Kit, c: FeedChart): string {
           ? () => k.recordedFootprint(market_, barMs, Date.now() - recorderSettings().days * 86_400_000, settings)
           : (from, to) => k.fetchFootprint(market_, barMs, from, to, settings, Math.ceil((to - from) / 86_400_000) + 1),
         tick: browser ? 0 : (c.recorded().get(market_) ?? 0),
-        minutes: (from, to) => api.footprint(market_, from, to).then((a) => a.bars.map((b) => ({ at: b.at, levels: b.levels }))),
+        minutes: (from, to) => api.footprint(market_, from, to, settings.min).then((a) => a.bars.map((b) => ({ at: b.at, levels: b.levels }))),
       },
       barMs,
       settings,
@@ -178,7 +178,8 @@ export function feedFootprint(k: typeof Kit, c: FeedChart): string {
   let barMinutes: Minute[] = [];
   let lastServer = 0;
   const seen = new k.SeenBars(barMs);
-  const filled = flow ? null : k.filledOver(market_, barMs, settings, tick, () => draw());
+  // A bar filled by hand is of every trade: none goes among those of large orders.
+  const filled = flow || settings.min ? null : k.filledOver(market_, barMs, settings, tick, () => draw());
   // Nothing is drawn before the first load lands: a trade or a hand fill
   // drawing an empty grid would wipe the cells a chart shown again still has.
   let landed = false;
@@ -250,7 +251,7 @@ export function feedFootprint(k: typeof Kit, c: FeedChart): string {
   // then, which also fits its grid afresh.
   let refreshes = 0;
   const recent = async (asked = Date.now()) => {
-    const answer = await api.footprint(market_, Math.floor(heard / barMs) * barMs - barMs, asked).catch(() => null);
+    const answer = await api.footprint(market_, Math.floor(heard / barMs) * barMs - barMs, asked, settings.min).catch(() => null);
     if (!answer || dropped || by === 0) return;
     const fresh = k.foldMinutes(answer.bars.map((b) => ({ at: b.at, levels: b.levels })), answer.tick > 0 ? answer.tick : grid / by, barMs, settings, by).bars;
     const kept = new Map(shown.map((b) => [b.time, b] as const));
@@ -327,7 +328,7 @@ export function feedFootprint(k: typeof Kit, c: FeedChart): string {
   if (book) {
     const tail = async () => {
       const barStart = Math.floor(Date.now() / barMs) * barMs;
-      const answer = await api.footprint(market_, barStart, Date.now()).catch(() => null);
+      const answer = await api.footprint(market_, barStart, Date.now(), settings.min).catch(() => null);
       if (!answer || dropped) return;
       barMinutes = answer.bars.map((b) => ({ at: b.at, levels: b.levels }));
       lastServer = Math.max(barStart - 1, ...barMinutes.map((m) => m.at));
@@ -336,12 +337,11 @@ export function feedFootprint(k: typeof Kit, c: FeedChart): string {
       draw();
     };
     let pending: ReturnType<typeof setTimeout> | undefined;
-    offPrints = k.listenPrints(market_, {
-      print(time, price, qty, buy) {
-        if (book.add(time, price, qty, buy)) pending ??= setTimeout(() => ((pending = undefined), draw()), 500);
-      },
-      state() {},
-    });
+    const print = (time: number, price: number, qty: number, buy: boolean) => {
+      if (book.add(time, price, qty, buy)) pending ??= setTimeout(() => ((pending = undefined), draw()), 500);
+    };
+    const large = settings.min ? new k.LargeOrders(settings.min, print) : null;
+    offPrints = k.listenPrints(market_, { print: large ? large.add.bind(large) : print, state() {} });
     void tail();
     tailTimer = setInterval(() => void tail(), 15_000);
     onCleanup(() => clearTimeout(pending));

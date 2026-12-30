@@ -236,6 +236,8 @@ The file format is described in [format.md](format.md).
 | `PUT /api/flow/coins/{coin}` · `DELETE /api/flow/coins/{coin}` | a signed-in reader's: follow a coin's flow for the next day, week (`?for=week`) or until stopped (`?for=always`), seven at most; or take it off their list |
 | `GET /api/signals` · `PUT /api/signals/notify` · `GET /api/signals/stats` | what the latest screener scan found, with when it ran and runs next; whether this reader is told on Telegram when a pattern turns; the record — the history replayed, the live patterns since, and the latest of them |
 | `GET /api/open-interest?coin=&step=&from=&venues=` | aggregated open interest as candles of `step`, in coins; asking for a coin any exchange lists a perpetual on starts recording it |
+| `GET /api/trades?coin=&of=&step=&from=` | what market orders of some sizes bought and sold in each step (`of=trades-100k-max` in coins, `trades-usd-0-10k` in dollars), on every exchange kept or those named after it (`sizes.rs`) |
+| `GET /api/orders?market=&days=&min=&coins=` | the largest single orders of the last 1, 2, 7 or 34 days and today, for the chart's bubbles: the 200 largest, or up to 1,000 past `min` |
 | `GET /api/depth?coin=&of=&step=&from=` | how BTC's, ETH's or SOL's order book leans within 1, 2.5 or 5 percent of the price as each step closed, over every exchange (`of=depth-1`) or those named after it, and how many were counted: one is only where its book reaches that far (`depth.rs`) |
 | `GET POST DELETE /api/alerts` | this browser's price alerts and their log; create; delete the stopped, active or all |
 | `GET PATCH /api/telegram` · `POST /api/telegram/link` · `POST /api/telegram/test` · `DELETE /api/telegram/{chat}` | the bot's state and this browser's chats; the reader's zone and how long messages stay; a link code; a test message; unlink |
@@ -703,6 +705,22 @@ rows holding seventy per cent of its volume and rings the one that traded most,
 either left out where the reader says so;
 its volume and delta are written under it, and every visible bar summed by
 price is drawn against the right edge, each row with what traded there.
+
+A footprint can count large orders alone. An exchange reports one market order as
+many trades, one for each resting order it took, so the server puts trades of one
+time and side together and judges the order by the whole of it
+(`bins/server/src/sizes.rs`), as the tape does; two orders of the same millisecond
+and side read as one. BTC and ETH on Binance, Bybit and Bitget, and SOL and XAU on
+Binance's perpetuals, are kept in ten bands of dollars, edges at 1K, 10K, 25K, 50K,
+100K, 250K, 500K, 1M and 5M, in files under `data/sizes`: by the minute and hour
+for good (CVD by Trade Size, `delta("trades-100k-max")` in any script), and for 35
+days by price from $10K up (the footprint, `min=` on its three requests) and one by
+one from $25K up (the Flow indicator's single orders). A day of BTC is about 0.6 MB.
+Binance's days are read whole from its archive of every trade
+(`TRADOOR_TRADE_SIZE_DAYS`), which also mends a day the server missed a part of; the
+others begin when the server does. The bar under way is counted in the browser from
+the exchange's own trades, put together the same way (`LargeOrders` in
+`web/src/lib/fp-minutes.ts`).
 
 Every other market's footprint is recorded in the reader's own browser
 (`lib/fp-recorder`): while a chart shows a market, its trades come off the

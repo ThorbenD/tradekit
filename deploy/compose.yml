@@ -48,6 +48,10 @@ x-app: &app
     # a gigabyte downloaded a month of it, a file at a time, and some 2 MB a month
     # kept. Set it empty in .env to read none.
     TRADOOR_FOOTPRINT_HISTORY: ${TRADOOR_FOOTPRINT_HISTORY-binance-perp:BTCUSDT@2026-01-01,binance-perp:XAUUSDT@2025-12-11}
+    # Days of trades told apart by size read from the same archive, for BTC, ETH,
+    # SOL and XAU: about two gigabytes downloaded the first time, a file at a time,
+    # then a day at a time. 0 reads none.
+    TRADOOR_TRADE_SIZE_DAYS: ${TRADOOR_TRADE_SIZE_DAYS:-30}
   volumes:
     - data:/data
 

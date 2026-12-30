@@ -22,17 +22,20 @@
  *   (`depth-1-coinbase-spot+okx-spot`), as the bar closed: its volume the dollars
  *   bid and asked, the buyers the bids, its close the bids less the asks over the
  *   two together, its open how many exchanges are in it.
+ * - `trades-100k-max`, `trades-usd-0-10k`: what market orders of that size, in
+ *   dollars, traded: its volume all of it, in coins or dollars, the buyers what was
+ *   bought. On every exchange kept, or those named after it, as depth's are.
  *
  * Bars a day or longer are read in days, which reach back as far as the
  * server keeps.
  */
 import { coinOf } from './open-interest';
 
-export type ServedKind = 'oi' | 'funding' | 'liquidations' | 'liquidations-usd' | 'longshort' | 'longshort-binance' | 'longshort-bybit' | 'longshort-okx' | `depth-${string}`;
+export type ServedKind = 'oi' | 'funding' | 'liquidations' | 'liquidations-usd' | 'longshort' | 'longshort-binance' | 'longshort-bybit' | 'longshort-okx' | `depth-${string}` | `trades-${string}`;
 
-const NAME = /^(oi|funding|liquidations(?:-usd)?|longshort(?:-binance|-bybit|-okx)?|depth-[^:]+)(?::([A-Z0-9]+))?$/;
-/** Where the server answers each, by its name's first word. */
-const PATHS: Record<string, string> = { oi: 'open-interest', funding: 'funding', liquidations: 'liquidation-history', longshort: 'long-short', depth: 'depth' };
+const NAME = /^(oi|funding|liquidations(?:-usd)?|longshort(?:-binance|-bybit|-okx)?|(?:depth|trades)-[^:]+)(?::([A-Z0-9]+))?$/;
+/** Where the server answers each, by its name's first word, where that is not the word. */
+const PATHS: Record<string, string> = { oi: 'open-interest', liquidations: 'liquidation-history', longshort: 'long-short' };
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
@@ -57,6 +60,8 @@ export function stepFor(barMs: number, kind?: ServedKind): number {
   return HOUR;
 }
 
+/** Kinds that are a bar's sums, bought and sold: nothing carries over a bar with none. */
+const summed = (kind: ServedKind) => /^(liq|tr)/.test(kind);
 /** Kinds whose volume is the bar's average rather than its sum. */
 const averaged = (kind: ServedKind) => kind === 'funding' || kind.startsWith('longshort');
 
@@ -72,7 +77,7 @@ export function stepsOf(kind: ServedKind, got: Record<string, (number | null)[] 
   const time = got.time as number[];
   const col = (k: string) => (got[k] as number[] | undefined) ?? time.map(() => Number.NaN);
   const none = time.map(() => Number.NaN);
-  if (kind.startsWith('liq')) {
+  if (summed(kind)) {
     const [long, short] = kind === 'liquidations' ? [col('long'), col('short')] : [col('longUsd'), col('shortUsd')];
     return { time, cols: [none, none, none, none, long.map((l, i) => l + short[i]!), short], since: (got.since as number | null) ?? Infinity };
   }
@@ -103,7 +108,7 @@ function merge(older: Steps, newer: Steps): Steps {
  */
 export function foldSteps(kind: ServedKind, steps: Steps, time: Float64Array, out: Float64Array, at: number): void {
   const n = time.length;
-  const sums = kind.startsWith('liq');
+  const sums = summed(kind);
   let j = 0;
   let last = Number.NaN;
   let lastAt = -Infinity;
@@ -177,11 +182,11 @@ export class Served {
     if (key === this.key) return;
     this.stop();
     this.key = key;
-    const path = PATHS[this.kind.split('-')[0]!];
+    const word = this.kind.split('-')[0]!;
     const load = async (since: number, tail: boolean) => {
       const req = ++this.request;
       try {
-        const res = await fetch(`/api/${path}?coin=${this.coin}&step=${step}&from=${since}&of=${this.kind}`);
+        const res = await fetch(`/api/${PATHS[word] ?? word}?coin=${this.coin}&step=${step}&from=${since}&of=${this.kind}`);
         if (!res.ok || req !== this.request) return;
         const got = stepsOf(this.kind, await res.json());
         this.steps = tail ? merge(this.steps, got) : got;

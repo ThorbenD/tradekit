@@ -648,26 +648,22 @@ input.box:focus { border-color: var(--primary); outline: 0; }
 .toolbar { display: flex; align-items: center; gap: 1px; flex: 0 0 26px; height: 26px; padding: 0 4px; border-bottom: 1px solid var(--border); background: var(--surface-2); overflow: hidden; white-space: nowrap; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
 /* A chart's toolbar folds as far as it has to (ChartPanel, `fitToolbar`): the
    exchange to its mark; the timeframes into the one shown, which opens them all;
-   a footprint's options into a menu; the words to their icons. Past that it
+   a footprint's mode into its icon; the words to their icons. Past that it
    scrolls sideways rather than cutting its end off. */
 .chartcol { container-type: inline-size; }
 .chartcol .toolbar { overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
 .chartcol .toolbar::-webkit-scrollbar { display: none; }
 .chartcol .toolbar > * { flex-shrink: 0; }
-.chartcol .tf-now, .chartcol .fp-fold { display: none; gap: 3px; }
-.fp-inline { display: inline-flex; align-items: center; gap: 1px; }
-.fp-rows { align-self: stretch; }
+.chartcol .tf-now { display: none; gap: 3px; }
 .toolbar.fold1 .venue-name, .toolbar.fold1 .venue .kind, .toolbar.fold1 .replay-btn span { display: none; }
 .toolbar.fold2 .tf-fav, .toolbar.fold2 .tf-more { display: none; }
 .toolbar.fold2 .tf-now { display: inline-flex; align-items: center; }
-.toolbar.fold3 .fp-inline { display: none; }
-.toolbar.fold3 .fp-fold { display: inline-flex; align-items: center; }
+.toolbar.fold3 .fp-mode { display: none; }
 .toolbar.fold4 .tb-word { display: none; }
 .toolbar.fold4 > select { max-width: 78px; }
 .toolbar.fold5 .sep, .toolbar.fold5 .live .state { display: none; }
 /* A price of eleven decimals lost its last at a phone's edge. */
 .toolbar.fold5 .live .num.long { font-size: .59375rem; }
-.menu.fp-menu { min-width: 0; width: 214px; max-width: calc(100% - 8px); }
 .tb.chart-type { gap: 6px; }
 .menu.type-menu { min-width: 168px; padding: 3px 0; }
 .menu.type-menu button { justify-content: flex-start; gap: 10px; padding: 6px 10px; font-size: .75rem; }
@@ -680,9 +676,6 @@ input.box:focus { border-color: var(--primary); outline: 0; }
 .menu-head .dim { float: right; letter-spacing: 0; text-transform: none; }
 .menu .group.tpo-periods { border-top: 0; padding: 2px 6px 6px; }
 .menu .group.tpo-periods button.cur { background: var(--primary); color: var(--bg); }
-.fp-menu .group { align-items: center; gap: 4px; padding: 6px; }
-.fp-menu .group .tb { width: auto; }
-.fp-menu .group .tb.on { background: var(--primary); color: var(--bg); }
 .tb { display: inline-flex; align-items: center; gap: 4px; padding: 2px 5px; font-size: .6875rem; color: var(--muted); }
 /* Only where there is a pointer to hover with: a finger's tap would leave it lit. */
 /* An active button keeps its fill under the pointer, a shade brighter: greyed, it read as switched off. */
@@ -783,6 +776,7 @@ input.box:focus { border-color: var(--primary); outline: 0; }
 .watermark.at-tl, .watermark.at-tc, .watermark.at-tr { padding-top: 64px; }
 .legend { position: absolute; top: 4px; left: 6px; z-index: 5; display: flex; flex-direction: column; align-items: flex-start; gap: 1px; max-width: calc(100% - 90px); pointer-events: none; font-size: .6875rem; }
 .legend .line { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 10px; padding: 0 3px; }
+.legend .line .sizes { display: none; }
 /* The symbol's line stays one line: wrapped, its volume came and went under it as the figures grew
    and shrank, and the list below jumped with it. What does not fit is cut at the edge. */
 @container (min-width: 521px) {
@@ -865,6 +859,7 @@ input.box:focus { border-color: var(--primary); outline: 0; }
   /* Cut at the side alone: a letter reaches under its line. */
   .layer .name { max-width: clamp(150px, 100cqw - 175px, 200px); overflow: hidden; overflow: clip visible; text-overflow: ellipsis; white-space: nowrap; }
   .legend .line .where { display: none; }
+  .legend .line .sizes { display: inline; }
   /* The symbol, then the four prices at the legend's own size, then the bar's change; its volume sits by the Volume row. */
   .legend .line { gap: 1px 8px; }
   .legend .line .ohlc { order: 1; flex-basis: 100%; gap: 8px; }

@@ -186,6 +186,9 @@ impl Footprint {
         if let Some(tape) = crate::tape::get() {
             tape.add(market, traded, print.price, print.qty, print.buy);
         }
+        if let Some(sizes) = crate::sizes::get() {
+            sizes.add(market, traded, print.price, print.qty, print.buy);
+        }
         // A market followed for its tape alone (SOL) has no footprint.
         if tick_of(market).is_none() {
             return;
@@ -358,7 +361,8 @@ async fn flush(it: &Footprint) -> anyhow::Result<()> {
 /// `GET /api/footprint/markets`: what this server records, and at what level.
 pub async fn recorded() -> Json<Value> {
     Json(json!({
-        "markets": MARKETS.iter().map(|(market, tick)| json!({ "market": market, "tick": tick })).collect::<Vec<_>>(),
+        "markets": MARKETS.iter().map(|(market, tick)| json!({ "market": market, "tick": tick, "sized": crate::sizes::level_of(market).is_some() })).collect::<Vec<_>>(),
+        "sizes": crate::sizes::footprint_sizes(),
         "keptDays": KEPT_MS / (24 * 3_600_000),
     }))
 }
@@ -368,6 +372,18 @@ pub struct Ask {
     market: String,
     from: i64,
     to: i64,
+    /// Only the orders worth this many dollars or more, one of the sizes `/api/footprint/markets` lists.
+    min: Option<f64>,
+}
+
+/// A size asked for, if one is, and it is one this market is kept by.
+pub(crate) fn sized(market: &str, min: Option<f64>) -> ApiResult<Option<f64>> {
+    match min {
+        Some(min) if crate::sizes::level_of(market).is_none() || !crate::sizes::footprint_sizes().contains(&min) => {
+            Err(ApiError::bad_request(format!("this market's orders are told apart by size on some exchanges only, from {:?} dollars", crate::sizes::footprint_sizes())))
+        }
+        min => Ok(min),
+    }
 }
 
 /// Bar lengths a day is added up into, in minutes: a chart takes the longest its own
@@ -384,13 +400,14 @@ pub struct DayAsk {
     market: String,
     bar: i64,
     day: String,
+    min: Option<f64>,
 }
 
 /// `GET /api/footprint/day?market=&bar=&day=`: a UTC day's minutes added up into bars of
 /// `bar` minutes, packed (crates/codec/src/footprint.rs) — a fifth of what the minutes
 /// take as JSON, at fifteen a bar. The day under way comes as far as it has got.
 pub async fn day(State(state): State<AppState>, headers: axum::http::HeaderMap, Query(ask): Query<DayAsk>) -> ApiResult<axum::response::Response> {
-    day_of(&state, &headers, ask.market, ask.bar, &ask.day).await
+    day_of(&state, &headers, ask.market, ask.bar, &ask.day, ask.min).await
 }
 
 /// `GET /data/footprint-bars/{venue}/{symbol}/{bar}m/{day}.tfb.gz`: the same, for a day settled,
@@ -399,7 +416,7 @@ pub async fn day_file(State(state): State<AppState>, headers: axum::http::Header
     let (Some(bar), Some(day)) = (bar.strip_suffix('m').and_then(|b| b.parse().ok()), file.strip_suffix(".tfb.gz")) else {
         return Err(ApiError(axum::http::StatusCode::NOT_FOUND, "no such file".into()));
     };
-    let mut res = day_of(&state, &headers, format!("{venue}:{symbol}"), bar, day).await.into_response();
+    let mut res = day_of(&state, &headers, format!("{venue}:{symbol}"), bar, day, None).await.into_response();
     // A refusal is of this moment, and no edge is to keep it as the day.
     if res.status().is_client_error() || res.status().is_server_error() {
         res.headers_mut().insert(axum::http::header::CACHE_CONTROL, axum::http::HeaderValue::from_static("no-store"));
@@ -407,7 +424,7 @@ pub async fn day_file(State(state): State<AppState>, headers: axum::http::Header
     Ok(res)
 }
 
-async fn day_of(state: &AppState, headers: &axum::http::HeaderMap, market: String, bar: i64, day: &str) -> ApiResult<axum::response::Response> {
+async fn day_of(state: &AppState, headers: &axum::http::HeaderMap, market: String, bar: i64, day: &str, min: Option<f64>) -> ApiResult<axum::response::Response> {
     use axum::http::header;
     let Some(tick) = tick_of(&market) else {
         return Err(ApiError::bad_request("this server does not record that market's footprint"));
@@ -415,6 +432,7 @@ async fn day_of(state: &AppState, headers: &axum::http::HeaderMap, market: Strin
     if !BARS.contains(&bar) {
         return Err(ApiError::bad_request(format!("a bar is one of {BARS:?} minutes")));
     }
+    let min = sized(&market, min)?;
     let now = now_ms();
     let Some(from) = crate::footprint_history::day_ms(day).filter(|d| *d <= now) else {
         return Err(ApiError::bad_request("a day is 2026-01-01, and has begun"));
@@ -422,19 +440,26 @@ async fn day_of(state: &AppState, headers: &axum::http::HeaderMap, market: Strin
     let busy = || ApiError(axum::http::StatusCode::SERVICE_UNAVAILABLE, "many days are being added up just now: ask again in a moment".into());
     let _turn = tokio::time::timeout(TURN, ADDING.acquire()).await.map_err(|_| busy())?.map_err(|_| busy())?;
     let to = from + DAY - MINUTE;
-    let client = state.pool.get().await?;
-    let rows = client.query("SELECT minute, base, levels FROM footprint_minute WHERE market = $1 AND minute >= $2 AND minute <= $3 ORDER BY minute", &[&market, &from, &to]).await?;
-    drop(client);
+    let rows = match min {
+        Some(_) => Vec::new(),
+        None => state.pool.get().await?.query("SELECT minute, base, levels FROM footprint_minute WHERE market = $1 AND minute >= $2 AND minute <= $3 ORDER BY minute", &[&market, &from, &to]).await?,
+    };
     let (body, settled) = aside(move || {
         use std::io::Write;
-        // The settled minutes from their file, the database's over them.
         let mut minutes: BTreeMap<i64, (i64, Vec<u8>)> = BTreeMap::new();
-        for (at, bytes) in crate::settled::get().map(|s| s.footprint_minutes.read(&market, from, to)).unwrap_or_default() {
-            if let Some((_, base, _, levels)) = crate::settled::unpack_minute(&bytes) {
-                minutes.insert(at, (base, levels.to_vec()));
+        let mut settled = false;
+        if let Some(least) = min {
+            // Of a size: a day read from the archive later replaces it, so no copy is kept as settled.
+            minutes = crate::sizes::get().map(|s| s.levels(&market, from, to, least)).unwrap_or_default();
+        } else {
+            // The settled minutes from their file, the database's over them.
+            for (at, bytes) in crate::settled::get().map(|s| s.footprint_minutes.read(&market, from, to)).unwrap_or_default() {
+                if let Some((_, base, _, levels)) = crate::settled::unpack_minute(&bytes) {
+                    minutes.insert(at, (base, levels.to_vec()));
+                }
             }
+            settled = stands(from, now, !minutes.is_empty(), rows.len());
         }
-        let settled = stands(from, now, !minutes.is_empty(), rows.len());
         for r in &rows {
             minutes.insert(r.get(0), (r.get(1), r.get(2)));
         }
@@ -509,6 +534,14 @@ pub async fn bars(State(state): State<AppState>, Query(ask): Query<Ask>) -> ApiR
     let Some((from, to)) = crate::span::span(ask.from, ask.to, 60_000, MAX_MINUTES) else {
         return Err(ApiError::bad_request(format!("ask for at most {MAX_MINUTES} minutes at a time")));
     };
+    if let Some(least) = sized(&ask.market, ask.min)? {
+        let body = aside(move || {
+            let minutes = crate::sizes::get().map(|s| s.levels(&ask.market, from, to, least)).unwrap_or_default();
+            written(&ask.market, tick, minutes.into_iter().map(|(at, (base, levels))| (at, (base, levels, 0))).collect())
+        })
+        .await?;
+        return Ok(([(axum::http::header::CONTENT_TYPE, "application/json")], body).into_response());
+    }
     let client = state.pool.get().await?;
     let rows = client
         .query(
@@ -553,6 +586,11 @@ fn answer(market: &str, tick: f64, from: i64, to: i64, kept: Vec<(i64, i64, Vec<
     for (at, base, levels, trades) in kept {
         minutes.insert(at, (base, levels, trades));
     }
+    written(market, tick, minutes)
+}
+
+/// Packed minutes as the JSON answer.
+fn written(market: &str, tick: f64, minutes: BTreeMap<i64, (i64, Vec<u8>, i64)>) -> Vec<u8> {
     let bars = minutes
         .into_iter()
         .map(|(at, (base, bytes, trades))| WireBar { at, trades, levels: unpack(base, &bytes).into_iter().map(|(level, buy, sell)| [level as f64 * tick, buy, sell]).collect() })

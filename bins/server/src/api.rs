@@ -222,6 +222,8 @@ pub fn router(state: AppState, data_dir: PathBuf, web_dir: Option<PathBuf>) -> R
         .route("/footprint/history", get(footprint_history::history))
         .route("/seconds", get(seconds::bars))
         .route("/tape", get(crate::tape::hour))
+        .route("/trades", get(crate::sizes::history))
+        .route("/orders", get(crate::sizes::orders))
         .route("/heatmap", get(heatmap::columns))
         .route("/heatmap/markets", get(heatmap::recorded))
         .route("/account", get(account::status))

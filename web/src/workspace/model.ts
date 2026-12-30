@@ -33,13 +33,6 @@ export const FOOTPRINT_MODES: readonly { value: string; label: string }[] = [
   { value: 'deltavolume', label: 'Delta × Volume' },
 ];
 
-/** What a footprint column carries besides its cells. */
-export const FOOTPRINT_EXTRAS: readonly { key: 'footprintValueArea' | 'footprintStats' | 'footprintProfile'; label: string; tip: string }[] = [
-  { key: 'footprintValueArea', label: 'Value area', tip: 'Outline the rows holding 70% of a bar’s volume' },
-  { key: 'footprintStats', label: 'Stats', tip: 'A table under the bars: each one’s volume, delta, delta %, and the most and least its delta reached, read at each minute’s close. Drag its top edge to make it taller or shorter' },
-  { key: 'footprintProfile', label: 'Profile', tip: 'Every visible bar summed by price, against the right edge' },
-];
-
 /** A footprint's own settings (components/FootprintMenu), each left out while it is at its default. */
 export interface FootprintMore {
   /** The candle between what was sold and what was bought, where the mode tells the two apart. */
@@ -59,8 +52,10 @@ export interface FootprintMore {
   pocOff?: boolean;
   /** What is written under each candle: a bit for each of `FOOTPRINT_STATS`. */
   under?: number;
+  /** Only the orders worth this many dollars or more are counted. */
+  orders?: number;
 }
-export const FOOTPRINT_LIMITS = { ratio: [1, 100], minUsd: [0, 1e12], minCoins: [0, 1e12], stack: [1, 20], under: [1, 127] } as const;
+export const FOOTPRINT_LIMITS = { ratio: [1, 100], minUsd: [0, 1e12], minCoins: [0, 1e12], stack: [1, 20], under: [1, 127], orders: [1, 1e9] } as const;
 
 function readFootprintMore(raw: unknown): FootprintMore | undefined {
   if (!isObj(raw)) return undefined;
@@ -648,9 +643,9 @@ function readPanel(id: string, raw: unknown): Panel | null {
       if (raw.footprintUnit === 'usd' || raw.footprintUnit === 'coins') p.footprintUnit = raw.footprintUnit;
       const ticks = Number(raw.footprintTicks);
       if (Number.isFinite(ticks) && ticks >= 0 && ticks <= 1_000) p.footprintTicks = Math.round(ticks);
-      for (const extra of FOOTPRINT_EXTRAS) {
-        const on = raw[extra.key];
-        if (typeof on === 'boolean') p[extra.key] = on;
+      for (const extra of ['footprintValueArea', 'footprintStats', 'footprintProfile'] as const) {
+        const on = raw[extra];
+        if (typeof on === 'boolean') p[extra] = on;
       }
       const row = Number(raw.footprintStatsRow);
       if (Number.isFinite(row) && row >= 10 && row <= 40) p.footprintStatsRow = row;

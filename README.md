@@ -214,7 +214,7 @@ Binance, Bybit, OKX, Bitget, Kraken, Hyperliquid, Lighter, Gate, Aster, HTX, Bit
   <img src="docs/screenshots/indicators.webp" alt="The indicator picker: a search box, the Built-in, Community and My scripts tabs, favourites, the built-ins by what they are for, and New Frost Script" width="440">
 </p>
 
-Built-in, Community and My scripts in one searchable picker, and New Frost Script to write your own. EMA ribbon, EMA 200, RSI, Stoch RSI, MACD, Bollinger Bands, Keltner, Ichimoku, VWAP and VWAP levels, anchored VWAP, volume delta, cumulative volume delta (CVD) and CVD aggregated across exchanges, on-balance volume (OBV), volume profile, key levels, swing structure map, sessions, moon phases and open interest, each with its own settings, and those saved as the default it starts with. VWAP takes its anchor, price source, offset, bands in deviations or percent, and a timeframe of its own.
+Built-in, Community and My scripts in one searchable picker, and New Frost Script to write your own. EMA ribbon, EMA 200, RSI, Stoch RSI, MACD, Bollinger Bands, Keltner, Ichimoku, VWAP and VWAP levels, anchored VWAP, volume delta, cumulative volume delta (CVD), CVD aggregated across exchanges and CVD by trade size, small orders against large, on-balance volume (OBV), volume profile, key levels, swing structure map, sessions, moon phases and open interest, each with its own settings, and those saved as the default it starts with. VWAP takes its anchor, price source, offset, bands in deviations or percent, and a timeframe of its own.
 
 ### Aggregated indicators
 
@@ -287,7 +287,7 @@ The order book by price on every exchange: bids, asks, what traded at each price
 </p>
 
 - TPO profiles by day, week, month or session, with value area, POC, single prints and poor highs and lows
-- Footprints as delta, bid and ask, two-sided bars, volume, delta beside volume, cluster or ladder, with the candle beside the cells or between them, and a per-bar table
+- Footprints as delta, bid and ask, two-sided bars, volume, delta beside volume, cluster or ladder, with the candle beside the cells or between them, and a per-bar table; of every trade, or of large orders alone
 - Imbalances ringed at a ratio, a minimum and a stack length of your own; naked POCs and stacks carried to the right until price trades back in them
 - Footprint history kept on the server for BTC and ETH; any other coin is recorded in your own browser, and a right-click fills an empty bar from Binance's trade history
 

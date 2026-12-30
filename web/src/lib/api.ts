@@ -299,6 +299,15 @@ export interface FlowMinute {
   sellUsd?: number;
 }
 
+/** What the server records volume by price for. */
+export interface FootprintMarkets {
+  /** `sized`: its orders are told apart by size too. */
+  markets: { market: string; tick: number; sized?: boolean }[];
+  /** The least an order counted may be worth, those to choose from. */
+  sizes?: number[];
+  keptDays: number;
+}
+
 /** A coin whose flow the server follows. */
 export interface FlowCoin {
   coin: string;
@@ -859,8 +868,8 @@ export const api = {
   flow: (coin: string) => json<FlowState>(`/api/flow?coin=${encodeURIComponent(coin)}`),
   flowFollow: (coin: string, span: FlowSpan = 'day') => json<FlowCoin & { markets: string[] }>(`/api/flow/coins/${encodeURIComponent(coin)}?for=${span}`, { method: 'PUT' }),
   flowUnfollow: (coin: string) => json<{ coin: string }>(`/api/flow/coins/${encodeURIComponent(coin)}`, { method: 'DELETE' }),
-  /** `query`: the market, and the least flow the chart itself asks for (lib/flow `flowQuery`). */
-  flowMinutes: (query: string) => json<{ market: string; thresholdUsd: number | null; minutes: FlowMinute[] }>(`/api/flow/minutes?${query}`),
+  /** `query`: minutes or single orders, the market, and the least the chart itself asks for (lib/flow `flowQuery`). */
+  flowMinutes: (query: string) => json<{ market: string; minutes: FlowMinute[] }>(`/api/${query}`),
   flowWatch: (market: string, watch: { thresholdUsd: number; notify: boolean }) => json<FlowWatch>(`/api/flow/${encodeURIComponent(market)}`, { method: 'PUT', body: watch }),
   /** With `have`, the version the page holds: while it is still the server's, no doc comes back. */
   workspace: (id: string, have?: number) => json<{ id: string; name?: string; doc?: unknown; version: number }>(`/api/workspaces/${id}${have ? `?have=${have}` : ''}`),
@@ -868,15 +877,15 @@ export const api = {
   layouts: () => json<{ layouts: { id: string; name: string; version: number; updatedAt: number }[]; max: number }>('/api/workspaces'),
   deleteLayout: (id: string) => send(`/api/workspaces/${id}`, { method: 'DELETE' }),
   /** What this server records volume by price for, and at what level. */
-  async footprintMarkets(): Promise<{ markets: { market: string; tick: number }[]; keptDays: number }> {
-    const { body } = await request<{ markets: { market: string; tick: number }[]; keptDays: number }>('/api/footprint/markets');
+  async footprintMarkets(): Promise<FootprintMarkets> {
+    const { body } = await request<FootprintMarkets>('/api/footprint/markets');
     return body ?? { markets: [], keptDays: 0 };
   },
 
-  /** The minutes recorded between `from` and `to`, each as its price levels. */
-  async footprint(market: string, from: number, to: number): Promise<{ tick: number; bars: { at: number; trades: number; levels: [number, number, number][] }[] }> {
+  /** The minutes recorded between `from` and `to`, each as its price levels: of every trade, or of the orders of `min` dollars and up. */
+  async footprint(market: string, from: number, to: number, min?: number): Promise<{ tick: number; bars: { at: number; trades: number; levels: [number, number, number][] }[] }> {
     const { status, body } = await request<{ tick: number; bars: { at: number; trades: number; levels: [number, number, number][] }[] }>(
-      `/api/footprint?market=${encodeURIComponent(market)}&from=${Math.round(from)}&to=${Math.round(to)}`,
+      `/api/footprint?market=${encodeURIComponent(market)}&from=${Math.round(from)}&to=${Math.round(to)}${min ? `&min=${min}` : ''}`,
     );
     if (status >= 400 || !body) throw new ApiError(status, `no footprint for ${market}`);
     return body;
@@ -893,9 +902,10 @@ export const api = {
     unit: 'coins' | 'usd',
     ticks: number,
     held?: string | null,
+    min?: number,
   ): Promise<{ grid: number; fitted: boolean; mark?: string | null; after?: number; bars: { time: number; levels: [number, number, number][]; maxDelta: number; minDelta: number }[] }> {
     const { status, body } = await request<{ grid: number; fitted: boolean; mark?: string | null; after?: number; bars: { time: number; levels: [number, number, number][]; maxDelta: number; minDelta: number }[] }>(
-      `/api/footprint/history?market=${encodeURIComponent(market)}&from=${Math.round(from)}&to=${Math.round(to)}&bar=${Math.round(bar)}&unit=${unit}&ticks=${Math.max(0, Math.round(ticks))}${held ? `&held=${held}` : ''}`,
+      `/api/footprint/history?market=${encodeURIComponent(market)}&from=${Math.round(from)}&to=${Math.round(to)}&bar=${Math.round(bar)}&unit=${unit}&ticks=${Math.max(0, Math.round(ticks))}${held ? `&held=${held}` : ''}${min ? `&min=${min}` : ''}`,
     );
     if (status >= 400 || !body) throw new ApiError(status, `no footprint history for ${market}`);
     return body;

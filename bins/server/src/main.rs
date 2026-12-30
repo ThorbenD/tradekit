@@ -35,6 +35,7 @@ mod sealed;
 mod seconds;
 mod screener;
 mod settled;
+mod sizes;
 mod tape;
 mod ihsg;
 mod import;
@@ -137,6 +138,12 @@ struct Cli {
     /// Empty reads none: the history is then what the server recorded itself.
     #[arg(long, env = "TRADOOR_FOOTPRINT_HISTORY", default_value = "", value_delimiter = ',')]
     footprint_history: Vec<String>,
+
+    /// Days of trades told apart by size to read from Binance's archive of every
+    /// trade, for those this server did not record whole: at most a month, some two
+    /// gigabytes of downloads the first time. 0 for none.
+    #[arg(long, env = "TRADOOR_TRADE_SIZE_DAYS", default_value_t = 0)]
+    trade_size_days: i64,
     /// A key of 32 characters or more opens the owner's status page
     /// (/online.html): readers on screen, Telegram accounts, the server's state.
     /// Without one the page has nothing to read.
@@ -340,6 +347,7 @@ async fn main() -> anyhow::Result<()> {
             rule_watch::start(work.clone(), &doh, catalog.clone(), notify.clone());
             let flow = Some(flow::Flow::start(work.clone(), doh.clone(), catalog.clone(), notify.clone()));
             tape::start(&cli.data_dir);
+            sizes::start(&cli.data_dir, &doh, cli.trade_size_days)?;
             footprint::Footprint::start(work.clone(), doh.clone(), catalog.clone());
             settled::start(work.clone(), &cli.data_dir);
             snapshots::start(work.clone(), &cli.data_dir);

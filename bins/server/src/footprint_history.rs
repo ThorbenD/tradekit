@@ -288,6 +288,12 @@ fn archive_url(market: &str, period: Period) -> Option<String> {
     Some(format!("{}/data/{segment}/{frequency}/aggTrades/{s}/{s}-aggTrades-{name}.zip", tradoor_venues::binance::ARCHIVE, s = m.symbol))
 }
 
+/// The archive's file of the UTC day starting at `day`.
+pub(crate) fn archive_day(market: &str, day: i64) -> Option<String> {
+    let ((y, m, d), _) = ymd(day);
+    archive_url(market, Period::Day(y, m, d))
+}
+
 /// Bitget's days from `from` until yesterday: it writes no months.
 fn bitget_days(from: i64, now: i64) -> Vec<Period> {
     let today = now - now.rem_euclid(DAY);
@@ -410,7 +416,7 @@ async fn archive_market(pool: &deadpool_postgres::Pool, http: &reqwest::Client, 
 /// The file at `url`, written beside the data and, where the archive
 /// publishes one (`checked`), checked against its checksum; None where the
 /// archive has no such file. Bitget's storage answers 403 for a file it lacks.
-async fn download(http: &reqwest::Client, url: &str, dir: &Path, checked: bool) -> anyhow::Result<Option<PathBuf>> {
+pub(crate) async fn download(http: &reqwest::Client, url: &str, dir: &Path, checked: bool) -> anyhow::Result<Option<PathBuf>> {
     let mut res = http.get(url).send_limited().await.with_context(|| format!("asking for {url}"))?;
     if res.status() == reqwest::StatusCode::NOT_FOUND || (!checked && res.status() == reqwest::StatusCode::FORBIDDEN) {
         return Ok(None);
@@ -481,15 +487,15 @@ fn read_archive(files: &[PathBuf], tick: f64) -> anyhow::Result<BTreeMap<i64, (B
 }
 
 #[derive(Debug, PartialEq)]
-struct Trade {
-    at: i64,
-    price: f64,
-    qty: f64,
-    buy: bool,
+pub(crate) struct Trade {
+    pub(crate) at: i64,
+    pub(crate) price: f64,
+    pub(crate) qty: f64,
+    pub(crate) buy: bool,
     prints: i64,
 }
 
-fn parse_trade(line: &str) -> Option<Trade> {
+pub(crate) fn parse_trade(line: &str) -> Option<Trade> {
     let f: Vec<&str> = line.trim().split(',').collect();
     if f.len() < 7 {
         return None;
@@ -533,12 +539,14 @@ pub struct Ask {
     ticks: Option<i64>,
     /// The `mark` of the answer the chart holds: where every bar up to it is still the same, only those after are sent.
     held: Option<String>,
+    /// Only the orders worth this many dollars or more (footprint.rs, `sized`).
+    min: Option<f64>,
 }
 
 /// A chart's history as last sent, by what it asked: every chart of a market at
 /// one bar asks the same of a minute, so one reading serves them all — and when
 /// it was last asked for, so one nobody wants any more goes.
-type Key = (String, i64, bool, i64, i64);
+type Key = (String, i64, bool, i64, i64, i64);
 type Slot = Arc<tokio::sync::Mutex<Option<History>>>;
 struct Sent {
     used: std::time::Instant,
@@ -651,15 +659,16 @@ pub async fn history(State(state): State<AppState>, headers: HeaderMap, Query(as
     let Some((from, to)) = crate::span::span(ask.from, ask.to, ask.bar, MAX_BARS) else {
         return Err(ApiError::bad_request(format!("ask for at most {MAX_BARS} bars at a time")));
     };
+    let min = crate::footprint::sized(&ask.market, ask.min)?;
     let usd = ask.unit.as_deref() == Some("usd");
     let ticks = ask.ticks.filter(|t| *t > 0).unwrap_or(0).min(1_000);
     let now = now_ms();
     if to < now - MINUTE {
-        let history = read(&state, &ask.market, tick, ask.bar, usd, ticks, from, to).await?;
+        let history = read(&state, &ask.market, tick, ask.bar, usd, ticks, from, to, min).await?;
         return Ok(history.send(&headers, None));
     }
     let kept = || SENT.get_or_init(Default::default).lock().map_err(|_| ApiError(axum::http::StatusCode::INTERNAL_SERVER_ERROR, "the history cache is poisoned".into()));
-    let key: Key = (ask.market.clone(), ask.bar, usd, ticks, from);
+    let key: Key = (ask.market.clone(), ask.bar, usd, ticks, from, min.unwrap_or(0.0) as i64);
     let slot = {
         let mut sent = kept()?;
         sent.retain(|_, s| s.used.elapsed() < 10 * FRESH);
@@ -673,7 +682,7 @@ pub async fn history(State(state): State<AppState>, headers: HeaderMap, Query(as
     if let Some(history) = held.as_ref().filter(|h| h.answer.at.elapsed() < FRESH) {
         return Ok(history.clone().send(&headers, ask.held.as_deref()));
     }
-    let history = read(&state, &ask.market, tick, ask.bar, usd, ticks, from, now).await?;
+    let history = read(&state, &ask.market, tick, ask.bar, usd, ticks, from, now, min).await?;
     *held = Some(history.clone());
     // Counted where it is still kept: let go of meanwhile, it is this answer's alone.
     let mut sent = kept()?;
@@ -691,9 +700,18 @@ type HeldHour = (i64, Vec<u8>, [f64; 4]);
 /// The answer. Months of hours are a lot to unpack and add up, so all but
 /// the asking of the database is done off the threads that answer everyone else.
 #[allow(clippy::too_many_arguments)]
-async fn read(state: &AppState, market: &str, tick: f64, bar_ms: i64, usd: bool, ticks: i64, from: i64, to: i64) -> ApiResult<History> {
+async fn read(state: &AppState, market: &str, tick: f64, bar_ms: i64, usd: bool, ticks: i64, from: i64, to: i64, min: Option<f64>) -> ApiResult<History> {
     let busy = || ApiError(axum::http::StatusCode::SERVICE_UNAVAILABLE, "many histories are being read just now: ask again in a moment".into());
     let _turn = tokio::time::timeout(TURN, READING.acquire()).await.map_err(|_| busy())?.map_err(|_| busy())?;
+    if let Some(least) = min {
+        // Orders of a size are kept by the minute alone: no hour is on file, and none is needed for some weeks of them.
+        let market = market.to_string();
+        return aside(move || {
+            let minutes: Vec<(i64, i64, Vec<u8>)> = crate::sizes::get().map(|s| s.levels(&market, from, to, least)).unwrap_or_default().into_iter().map(|(at, (base, levels))| (at, base, levels)).collect();
+            folded(&market, tick, bar_ms, usd, ticks, &BTreeMap::new(), &minutes)
+        })
+        .await;
+    }
     let client = state.pool.get().await?;
     let hours = client
         .query(
@@ -839,6 +857,12 @@ pub(crate) fn day_ms(day: &str) -> Option<i64> {
     Some((i64::from(era) * 146_097 + i64::from(doe) - 719_468) * DAY)
 }
 
+/// The UTC day a moment falls on, as `day_ms` reads it.
+pub(crate) fn day_name(ms: i64) -> String {
+    let ((y, m, d), _) = ymd(ms);
+    Period::Day(y, m, d).name()
+}
+
 /// The UTC date a moment falls on, and how far into the day it is.
 fn ymd(ms: i64) -> ((i32, u32, u32), i64) {
     let days = ms.div_euclid(DAY);
@@ -873,7 +897,7 @@ mod tests {
         let mut sent: HashMap<Key, Sent> = HashMap::new();
         // Anyone may ask for a grouping of their own: each is another to keep.
         for ticks in 1..=1_000 {
-            let key = ("binance-perp:BTCUSDT".to_string(), HOUR, false, ticks, 0);
+            let key = ("binance-perp:BTCUSDT".to_string(), HOUR, false, ticks, 0, 0);
             sent.insert(key, Sent { used: t0 + Duration::from_secs(ticks as u64), bytes: 6 << 20, slot: Slot::default() });
             trim(&mut sent, SENT_KEPT, SENT_BYTES);
             assert!(sent.values().map(|s| s.bytes).sum::<usize>() <= SENT_BYTES);
@@ -884,13 +908,13 @@ mod tests {
         // Slots whose answer has not come weigh nothing yet, and are held to a count.
         sent.clear();
         for ticks in 0..1_000 {
-            sent.insert((String::new(), HOUR, false, ticks, 0), Sent { used: t0 + Duration::from_secs(ticks as u64), bytes: 0, slot: Slot::default() });
+            sent.insert((String::new(), HOUR, false, ticks, 0, 0), Sent { used: t0 + Duration::from_secs(ticks as u64), bytes: 0, slot: Slot::default() });
         }
         trim(&mut sent, SENT_KEPT, SENT_BYTES);
         assert_eq!((sent.len(), sent.keys().map(|k| k.3).min()), (SENT_KEPT, Some(500)));
         // One larger than all there is room for is sent and not kept.
         sent.clear();
-        sent.insert((String::new(), HOUR, false, 0, 0), Sent { used: t0, bytes: SENT_BYTES + 1, slot: Slot::default() });
+        sent.insert((String::new(), HOUR, false, 0, 0, 0), Sent { used: t0, bytes: SENT_BYTES + 1, slot: Slot::default() });
         trim(&mut sent, SENT_KEPT, SENT_BYTES);
         assert!(sent.is_empty());
     }

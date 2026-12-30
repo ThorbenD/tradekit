@@ -53,10 +53,12 @@ export const recordable = (market: string): boolean => {
 /** The markets this server records, asked for once. */
 let recorded: Promise<Map<string, number>> | null = null;
 let recordedKnown: Map<string, number> | null = null;
+/** Of those, the ones whose orders it tells apart by size. */
+export const sizedMarkets = new Set<string>();
 export function recordedMarkets(): Promise<Map<string, number>> {
   recorded ??= api
     .footprintMarkets()
-    .then((r) => new Map(r.markets.map((m) => [m.market, m.tick])))
+    .then((r) => new Map(r.markets.map((m) => (m.sized && sizedMarkets.add(m.market), [m.market, m.tick]))))
     .catch(() => new Map<string, number>())
     .then((m) => (recordedKnown = m));
   return recorded;

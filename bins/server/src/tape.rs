@@ -164,6 +164,11 @@ impl Tape {
         Ok(())
     }
 
+    /// What is kept of the day starting at `start`, in order.
+    pub fn day(&self, market: &str, start: i64) -> Vec<Trade> {
+        (0..24).map(|h| start + h * HOUR).filter_map(|hour| unpack(hour, &self.read(market, hour)?.0)).flatten().collect()
+    }
+
     /// An hour of a market's trades, packed, and whether it is still filling.
     fn read(&self, market: &str, start: i64) -> Option<(Vec<u8>, bool)> {
         if let Some(h) = self.filling.lock().ok()?.get(market).filter(|h| h.start == start) {

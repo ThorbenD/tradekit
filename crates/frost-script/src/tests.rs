@@ -79,6 +79,7 @@ fn source(name: &str) -> &'static str {
         "cvd" => include_str!("../sources/cvd.frost"),
         "volumedelta" => include_str!("../sources/volumedelta.frost"),
         "cvdaggregated" => include_str!("../sources/cvdaggregated.frost"),
+        "cvdbysize" => include_str!("../sources/cvdbysize.frost"),
         "obv" => include_str!("../sources/obv.frost"),
         "emacross" => include_str!("../sources/emacross.frost"),
         "smacross" => include_str!("../sources/smacross.frost"),
@@ -923,6 +924,36 @@ fn aggregated_liquidations_put_shorts_above_and_longs_below() {
         [vec![10.0; n], vec![10.0; n], vec![10.0; n], vec![10.0; n], vec![10.0; n], vec![7.0; n]]
     });
     assert_eq!(line(&net, "Net"), vec![4.0; n]);
+}
+
+#[test]
+fn cvd_by_trade_size_adds_up_each_part_apart_and_asks_for_no_other() {
+    let (time, [open, high, low, close, volume], _) = two_markets();
+    let bare = Bars { time: &time, open: &open, high: &high, low: &low, close: &close, volume: &volume, buy: &[], others: &[] };
+    let n = time.len();
+    // The small buy 6 of 10 a bar, the large 1 of 10, those between 5 of 10.
+    let given = |m: &str| {
+        let buy = if m.contains("-0-10K") { 6.0 } else if m.contains("-100K-max") { 1.0 } else { 5.0 };
+        [vec![10.0; n], vec![10.0; n], vec![10.0; n], vec![10.0; n], vec![10.0; n], vec![buy; n]]
+    };
+    let first = run(source("cvdbysize"), &[], &bare, 2).unwrap();
+    assert_eq!(first.wanted, ["trades-usd-0-10K+binance-perp", "trades-usd-100K-max+binance-perp"]);
+    assert_eq!(first.title.as_deref(), Some("CVD by Trade Size · Perp · Relative"));
+    // Each in its own average bar of 10, whatever that is worth.
+    let relative = run_given("cvdbysize", &[], &bare, given);
+    assert!(line(&relative, "Small").iter().zip(line(&relative, "Large")).enumerate().all(|(i, (s, l))| (s - 0.2 * (i + 1) as f64).abs() < 1e-9 && (l + 0.8 * (i + 1) as f64).abs() < 1e-9));
+    let out = run_given("cvdbysize", &[0.0, 1.0, 3.0, 0.0, 1.0], &bare, given);
+    let up = |step: f64| (1..=n).map(|i| i as f64 * step).collect::<Vec<_>>();
+    assert_eq!((line(&out, "Small"), line(&out, "Large")), (&up(2.0)[..], &up(-8.0)[..]));
+    assert!(line(&out, "Between").iter().chain(line(&out, "Small orders")).all(|v| v.is_nan()));
+    // All three as each bar's delta, in coins, on two exchanges' spot, of another coin.
+    let all = [4.0, 1.0, 3.0, 1.0, 2.0, 0.0, 1.0, 2.0, 1.0, 1.0, 0.0];
+    let bars = run_given("cvdbysize", &all, &bare, given);
+    assert_eq!(run(source("cvdbysize"), &all, &bare, 2).unwrap().wanted, ["trades-0-10K+binance-spot+bybit-spot:ETH", "trades-100K-max+binance-spot+bybit-spot:ETH", "trades-10K-100K+binance-spot+bybit-spot:ETH"]);
+    assert_eq!((line(&bars, "Small orders")[3], line(&bars, "Large orders")[3], line(&bars, "Orders between")[3]), (2.0, -8.0, 0.0));
+    assert_eq!(bars.title.as_deref(), Some("CVD by Trade Size · Spot · ETH · Coin · Delta"));
+    // No exchange ticked: nothing is asked for.
+    assert!(run(source("cvdbysize"), &[0.0, 1.0, 3.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0], &bare, 2).unwrap().wanted.is_empty());
 }
 
 #[test]

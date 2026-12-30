@@ -67,7 +67,7 @@ macro_rules! sources {
 }
 /// tradoor's own indicators, by kind.
 const OWN: &[(&str, &str)] = sources!(
-    "aggregatedfunding" "aggregatedliquidations" "aggregatedvolume" "atr" "avwap" "bb" "coinbasepremium" "cvd" "cvdaggregated" "ema" "ema200" "emacross" "flowmarks" "fvg" "ichimoku" "keltner"
+    "aggregatedfunding" "aggregatedliquidations" "aggregatedvolume" "atr" "avwap" "bb" "coinbasepremium" "cvd" "cvdaggregated" "cvdbysize" "ema" "ema200" "emacross" "flowmarks" "fvg" "ichimoku" "keltner"
     "keylevels" "longshortratio" "macd" "moon" "obdepth" "obv" "ribbon" "rsi" "sessions" "sma" "smacross" "spaghetti" "stochrsi" "supertrend" "swingmap" "volume" "volumedelta" "vwap"
 );
 /// Which of them the page leaves out, and the timeframe each is best seen on: the page reads the same file.
@@ -446,6 +446,7 @@ impl Reader<'_> {
             "funding" => ask!(crate::funding::candles),
             "liquidations" => ask!(crate::liquidations::history),
             "longshort" => ask!(crate::long_short::history),
+            "trades" => crate::sizes::history(Query::try_from_uri(&uri)?).await,
             _ => ask!(crate::depth::history),
         };
         match got {
@@ -480,7 +481,7 @@ const CARRY_MS: i64 = 2 * HOUR;
 /// A script's name for something this server records, and the coin after it, if any.
 fn recorded_name(name: &str) -> Option<(&str, Option<&str>)> {
     let (kind, coin) = name.split_once(':').map_or((name, None), |(k, c)| (k, Some(c)));
-    let known = matches!(kind, "oi" | "funding" | "liquidations" | "liquidations-usd" | "longshort" | "longshort-binance" | "longshort-bybit" | "longshort-okx") || kind.strip_prefix("depth-").is_some_and(|r| !r.is_empty());
+    let known = matches!(kind, "oi" | "funding" | "liquidations" | "liquidations-usd" | "longshort" | "longshort-binance" | "longshort-bybit" | "longshort-okx") || ["depth-", "trades-"].iter().any(|p| kind.strip_prefix(p).is_some_and(|r| !r.is_empty()));
     (known && coin.is_none_or(|c| !c.is_empty() && c.bytes().all(|b| b.is_ascii_uppercase() || b.is_ascii_digit()))).then_some((kind, coin))
 }
 
@@ -491,6 +492,11 @@ fn step_for(bar: i64, kind: &str) -> i64 {
         return DAY;
     }
     [MINUTE, 5 * MINUTE, 15 * MINUTE, 30 * MINUTE].into_iter().find(|s| bar <= *s).map_or(HOUR, |s| s.max(shortest))
+}
+
+/// Kinds that are a bar's sums, bought and sold: nothing carries over a bar with none.
+fn summed(kind: &str) -> bool {
+    kind.starts_with("liq") || kind.starts_with("trades")
 }
 
 /// An answer as six columns a step.
@@ -506,7 +512,7 @@ impl Steps {
         let time: Vec<i64> = v.get("time").and_then(Value::as_array).map(|a| a.iter().filter_map(Value::as_i64).collect()).unwrap_or_default();
         let none = || vec![f64::NAN; time.len()];
         let col = |k: &str| v.get(k).and_then(Value::as_array).map_or_else(none, |a| a.iter().map(|x| x.as_f64().unwrap_or(f64::NAN)).collect());
-        if kind.starts_with("liq") {
+        if summed(kind) {
             let (long, short) = if kind == "liquidations" { (col("long"), col("short")) } else { (col("longUsd"), col("shortUsd")) };
             let both = long.iter().zip(&short).map(|(l, s)| l + s).collect();
             return Self { cols: [none(), none(), none(), none(), both, short], since: v.get("since").and_then(Value::as_f64).unwrap_or(f64::INFINITY), time };
@@ -561,7 +567,7 @@ fn fold_steps(kind: &str, steps: &Steps, time: &[i64]) -> Columns {
                     to[i] = from[k - 1];
                 }
             }
-        } else if kind.starts_with("liq") {
+        } else if summed(kind) {
             if count > 0 || end as f64 > steps.since {
                 for to in &mut out[..5] {
                     to[i] = v;
@@ -905,7 +911,8 @@ mod tests {
         assert_eq!(recorded_name("funding:ETH"), Some(("funding", Some("ETH"))));
         assert_eq!(recorded_name("depth-1-coinbase-spot+okx-spot"), Some(("depth-1-coinbase-spot+okx-spot", None)));
         assert_eq!(recorded_name("longshort-okx"), Some(("longshort-okx", None)));
-        for other in ["bybit-perp", "okx-spot:ETH", "funding:eth", "funding:", "longshort-kraken", "depth-"] {
+        assert_eq!(recorded_name("trades-usd-0-10K+binance-perp:ETH"), Some(("trades-usd-0-10K+binance-perp", Some("ETH"))));
+        for other in ["bybit-perp", "okx-spot:ETH", "funding:eth", "funding:", "longshort-kraken", "depth-", "trades-"] {
             assert_eq!(recorded_name(other), None, "{other}");
         }
         assert_eq!([step_for(MINUTE, "oi"), step_for(MINUTE, "longshort"), step_for(4 * HOUR, "oi"), step_for(7 * DAY, "oi")], [MINUTE, 5 * MINUTE, HOUR, DAY]);
@@ -926,6 +933,11 @@ mod tests {
         let out = fold_steps("liquidations", &Steps::of("liquidations", &v), &time);
         assert!(out[4][0].is_nan());
         assert_eq!((out[4][1], out[5][1], out[4][2], out[5][2]), (33.0, 30.0, 0.0, 0.0));
+        // Orders by size: what was bought and sold, the same way.
+        let v = json!({ "time": [HOUR, HOUR + half], "longUsd": [1.0, 2.0], "shortUsd": [10.0, 20.0], "since": HOUR });
+        let out = fold_steps("trades-100K-max", &Steps::of("trades-100K-max", &v), &time);
+        assert!(out[4][0].is_nan());
+        assert_eq!((out[4][1], out[5][1], out[4][2]), (33.0, 30.0, 0.0));
         // The long/short ratio: a missing exchange left out of the average.
         let v = json!({ "time": [0], "binance": [60.0], "bybit": [null], "okx": [40.0] });
         let out = fold_steps("longshort", &Steps::of("longshort", &v), &time);

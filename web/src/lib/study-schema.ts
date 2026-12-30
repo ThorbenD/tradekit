@@ -370,8 +370,9 @@ const KEY_LEVEL_NUMBERS: readonly NumberInput[] = [
 ];
 
 /** The Flow marks' own: read by the page (ChartPanel, lib/flow), bar `numbers`, which the engine reads. */
-const FLOW_LEAST = { default: NaN, min: 1e-9, max: 1e12, size: true, hint: 'The least a minute must run one way to be marked, as 750K or 5M. Empty: the size set for the market in the Flow panel' } as const;
+const FLOW_LEAST = { default: NaN, min: 1e-9, max: 1e12, size: true, hint: 'The least to be marked, as 750K or 5M. Empty: for minutes, the size set for the market in the Flow panel; for single orders, the 200 largest' } as const;
 const FLOW_NUMBERS: readonly NumberInput[] = [
+  { key: 'orders', label: 'Marks', default: 0, min: 0, max: 1, options: ['Net flow by minute', 'Single orders'], hint: 'A minute’s buying less its selling, or each large market order at the price it traded: BTC, ETH, SOL and XAU, on Binance, Bybit and Bitget' },
   { key: 'coins', label: 'Counted in', default: 0, min: 0, max: 1, options: ['USD', 'Coins'] },
   { key: 'minUsd', label: 'Smallest size, USD', ...FLOW_LEAST, when: ['coins', 0, 0] },
   { key: 'minCoins', label: 'Smallest size, coins', ...FLOW_LEAST, when: ['coins', 1, 0] },

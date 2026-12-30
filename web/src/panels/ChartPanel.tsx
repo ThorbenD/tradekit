@@ -22,19 +22,19 @@ import { defaultStyle, engineKind, rememberLook, visibleOn, type Style } from '.
 import { orderOf, painted, placed, reorder, type OrderMove } from '../lib/drawing-order';
 import { before, DrawingHistory, type DrawingChange, type DrawingRef, type Step } from '../lib/drawing-history';
 import { demoRate, forceFlatRenderer } from '../lib/demo';
-import { flowFlat, flowQuery } from '../lib/flow';
+import { flowFlat, flowQuery, shortUsd } from '../lib/flow';
 import { flowMarks, watchFlowMarks } from '../lib/flow-marks';
 import type { Levels } from '../lib/footprint';
 import type { Resume } from '../lib/fp-feed';
 import { formulaRuns } from '../lib/formulas';
 import { keepTouch } from '../lib/glass';
 import { FRAME_MS, glideShare } from '../lib/glide';
-import { recordable, recordedMarkets, recordedNow, recorderSettings } from '../lib/fp-settings';
+import { recordable, recordedMarkets, recordedNow, recorderSettings, sizedMarkets } from '../lib/fp-settings';
 /** The recorder, the trade streams and the minute book: a chunk of its own, loaded when a chart needs one (lib/fp-kit). */
 type FpKit = typeof import('../lib/fp-kit');
 /** The kit once loaded: a chart shown again has it from its first run. */
 let kitLoaded: FpKit | null = null;
-import { FOOTPRINT_EXTRAS, FOOTPRINT_MODES, FOOTPRINT_STATS, footprintMoreText, footprintStatOn, footprintUnder, toggleFootprintStat, toggleFootprintUnder } from '../workspace/model';
+import { FOOTPRINT_MODES, FOOTPRINT_STATS, footprintMoreText, toggleFootprintUnder } from '../workspace/model';
 import { useDismiss } from '../lib/dismiss';
 import { decimalsOf, formatPrice, marketPrice, mostDecimals } from '../lib/format';
 import type { LastPrice } from '../lib/last-price';
@@ -404,15 +404,9 @@ function ChartPanelMount(props: ChartPanelProps & { lost: () => void }) {
   useDismiss(typeMenu, () => setTypeMenu(null));
   /** The camera, while its menu is open under it. */
   const [snapMenu, setSnapMenu] = createSignal<HTMLElement | null>(null);
-  /** A folded toolbar's footprint options, open at this x in it. */
+  /** The footprint's settings, all of them, open at this x in the panel. */
   const [footprintMenu, setFootprintMenu] = createSignal<number | null>(null);
   useDismiss(footprintMenu, () => setFootprintMenu(null));
-  /** The rows of the footprint's table to show, open at this x in the panel. */
-  const [statsMenu, setStatsMenu] = createSignal<number | null>(null);
-  useDismiss(statsMenu, () => setStatsMenu(null));
-  /** The footprint's own settings, open at this x in the panel. */
-  const [footprintMore, setFootprintMore] = createSignal<number | null>(null);
-  useDismiss(footprintMore, () => setFootprintMore(null));
   useDismiss(menu, () => setMenu(null));
   useDismiss(alertMenu, () => setAlertMenu(null));
   /** The drawing a right-click landed on, and where its menu opens. */
@@ -473,7 +467,9 @@ function ChartPanelMount(props: ChartPanelProps & { lost: () => void }) {
   const flowOn = () => studyOn('flow');
   const flowSetting = (key: string, none: number) => numberOf(props.panel.studyStyles, 'flow', key, none);
   const flowCoins = () => flowSetting('coins', 0) === 1;
-  const flowAsked = createMemo(() => (flowOn() ? flowQuery(market(), flowCoins(), flowSetting(flowCoins() ? 'minCoins' : 'minUsd', NaN)) : ''));
+  /** Single orders, over some screens of the chart's bars; none for the net flow of minutes. */
+  const flowDays = () => (flowSetting('orders', 0) ? Math.ceil(tfMs(timeframe()) / 180_000) : 0);
+  const flowAsked = createMemo(() => (flowOn() ? flowQuery(market(), flowCoins(), flowSetting(flowCoins() ? 'minCoins' : 'minUsd', NaN), flowDays()) : ''));
   createEffect(() => {
     if (flowAsked()) onCleanup(watchFlowMarks(flowAsked()));
   });
@@ -529,6 +525,8 @@ function ChartPanelMount(props: ChartPanelProps & { lost: () => void }) {
     onCleanup(k.want(market()));
   });
   const footprintOn = () => !props.training && props.panel.footprint === true && footprintable() && !tpoShown();
+  /** The least an order counted in the footprint is worth: every trade, where none is set or the server does not tell them apart here. */
+  const fpOrders = createMemo(() => (footprintOn() && recorded().has(market()) && sizedMarkets.has(market()) ? props.panel.footprintMore?.orders : undefined));
   /** The order book heatmap: under candles or a line, where the venue has a book. */
   /** The heatmap's settings, open under its button. */
   const [heatMenu, setHeatMenu] = createSignal(false);
@@ -561,6 +559,7 @@ function ChartPanelMount(props: ChartPanelProps & { lost: () => void }) {
   const [fpNone, setFpNone] = createSignal(false);
   /** The oldest bar this browser's recordings reach, once read. */
   const [fpSince, setFpSince] = createSignal<number | null>(chart.footprint?.since ?? null);
+  const fpSizes = () => tlf('orders of {0} and up', `$${shortUsd(fpOrders()!)}`);
   /**
    * What the footprint is doing, said in the legend, and how far along a thin
    * line over the chart shows: a share done, `busy` while there is no telling, or none.
@@ -571,7 +570,7 @@ function ChartPanelMount(props: ChartPanelProps & { lost: () => void }) {
     const venue = venueLabel(market());
     const byHand = hand()?.note(market());
     if (byHand) return byHand;
-    if (!browserFootprint()) return fpLoading() ? { text: 'loading footprint…', tip: "The server's recorded footprint for these bars", progress: 'busy' } : null;
+    if (!browserFootprint()) return fpLoading() ? { text: 'loading footprint…', tip: "The server's recorded footprint for these bars", progress: 'busy' } : fpOrders() ? { text: fpSizes(), tip: 'Smaller ones are left out of the footprint. Its settings, on the toolbar, say from what size', progress: null } : null;
     const status = kit()?.recordStatus(market());
     const filling = status?.filling;
     if (filling) {
@@ -640,7 +639,7 @@ function ChartPanelMount(props: ChartPanelProps & { lost: () => void }) {
   /** The bar a right-click may offer to fill: under the pointer, with nothing of its footprint, or only part. */
   const fillable = (): number | undefined => {
     const at = legend();
-    if (!footprintOn() || replaying() || fpLoading() || !at || at.index === null || at.time > Date.now()) return undefined;
+    if (fpOrders() || !footprintOn() || replaying() || fpLoading() || !at || at.index === null || at.time > Date.now()) return undefined;
     return hand()?.offers(market(), at.time, fpBars) ? at.time : undefined;
   };
   createEffect(() => {
@@ -661,7 +660,7 @@ function ChartPanelMount(props: ChartPanelProps & { lost: () => void }) {
       sid,
       market: market(),
       barMs: tfMs(timeframe()),
-      settings: flow ? { ticks: 0, unit: 'coins' } : { ticks: props.panel.footprintTicks, unit: props.panel.footprintUnit === 'usd' ? 'usd' : 'coins' },
+      settings: flow ? { ticks: 0, unit: 'coins' } : { ticks: props.panel.footprintTicks, unit: props.panel.footprintUnit === 'usd' ? 'usd' : 'coins', min: fpOrders() },
       flow,
       drawn: fpDrawn,
       replaying,
@@ -2193,19 +2192,16 @@ function ChartPanelMount(props: ChartPanelProps & { lost: () => void }) {
   /**
    * The toolbar folds as far as it has to and no further, however wide its
    * chart and however much it holds this minute: the exchange to its mark, the
-   * timeframes into the one shown, a footprint's options into a menu, the
+   * timeframes into the one shown, a footprint's mode into its icon, the
    * labels to their icons (styles.css). Past that it scrolls, under the wheel
    * or a finger, so nothing on it is ever out of reach.
    */
   let bar!: HTMLDivElement;
   const fitToolbar = () => {
-    let folds = 0;
     for (let n = 0; n <= TOOLBAR_FOLDS; n += 1) {
-      folds = n;
       for (let i = 1; i <= TOOLBAR_FOLDS; i += 1) bar.classList.toggle(`fold${i}`, i <= n);
       if (bar.scrollWidth <= bar.clientWidth) break;
     }
-    if (folds < 3) setFootprintMenu(null);
   };
   onMount(() => {
     const observer = new ResizeObserver(fitToolbar);
@@ -2215,94 +2211,10 @@ function ChartPanelMount(props: ChartPanelProps & { lost: () => void }) {
   // What it holds changed, with the width it had.
   createEffect(
     on(
-      [() => doc.timeframes.length, timeframe, market, footprintOn, tpoShown, studyCount, () => status().live, () => status().relayed, () => price() !== null, replaying],
+      [() => doc.timeframes.length, timeframe, market, footprintOn, () => props.panel.footprintMode, tpoShown, studyCount, () => status().live, () => status().relayed, () => price() !== null, replaying],
       () => queueMicrotask(fitToolbar),
       { defer: true },
     ),
-  );
-  /** A footprint's options: on the toolbar while there is room, else in a menu under a button. */
-  const footprintOptions = () => (
-    <>
-      <select
-        class="tb"
-        value={props.panel.footprintMode}
-        data-tip="How a level reads: the two sides apart, their difference, everything that traded there, or that difference beside it"
-        onChange={(e) => patchPanel(id, { footprintMode: e.currentTarget.value })}
-      >
-        <For each={FOOTPRINT_MODES}>
-          {(m) => (
-            <option value={m.value} selected={props.panel.footprintMode === m.value}>
-              {tl(m.label)}
-            </option>
-          )}
-        </For>
-      </select>
-      <select
-        class="tb"
-        value={props.panel.footprintUnit}
-        data-tip="Counted in coins, or in dollars at the price each level traded at"
-        onChange={(e) => patchPanel(id, { footprintUnit: e.currentTarget.value })}
-      >
-        <option value="coins" selected={props.panel.footprintUnit !== 'usd'}>
-          {tl('Coins')}
-        </option>
-        <option value="usd" selected={props.panel.footprintUnit === 'usd'}>
-          USD
-        </option>
-      </select>
-      <For each={FOOTPRINT_EXTRAS}>
-        {(extra) => (
-          <>
-            <button class="tb" classList={{ on: props.panel[extra.key] }} data-tip={extra.tip} onClick={() => patchPanel(id, { [extra.key]: !props.panel[extra.key] })}>
-              {tl(extra.label)}
-            </button>
-            <Show when={extra.key === 'footprintStats'}>
-              <button
-                class="tb fp-rows"
-                aria-label={tl('Figures in the table and under each candle')}
-                aria-haspopup="menu"
-                aria-expanded={statsMenu() !== null}
-                data-tip="Figures in the table and under each candle"
-                onPointerDown={(e) => e.stopPropagation()}
-                onClick={(e) => {
-                  const left = e.currentTarget.getBoundingClientRect().left - bar.getBoundingClientRect().left;
-                  setFootprintMenu(null);
-                  setStatsMenu((v) => (v === null ? left : null));
-                }}
-              >
-                <Icon name="chevron" size={10} />
-              </button>
-            </Show>
-          </>
-        )}
-      </For>
-      <input
-        class="box num"
-        style={{ width: '58px' }}
-        data-tip={tlf('Ticks a row covers — empty fits the rows to the zoom, so every row carries its number. One tick is {0}', recorded().get(market()) ?? 1)}
-        value={props.panel.footprintTicks || ''}
-        placeholder={tl('auto')}
-        onChange={(e) => {
-          const ticks = Number(e.currentTarget.value);
-          patchPanel(id, { footprintTicks: Number.isFinite(ticks) && ticks >= 0 ? Math.min(1_000, Math.round(ticks)) : 0 });
-        }}
-      />
-      <button
-        class="tb"
-        aria-haspopup="menu"
-        aria-expanded={footprintMore() !== null}
-        data-tip="Where the candle stands, what counts as an imbalance, and naked levels"
-        onPointerDown={(e) => e.stopPropagation()}
-        onClick={(e) => {
-          const left = e.currentTarget.getBoundingClientRect().left - bar.getBoundingClientRect().left;
-          setFootprintMenu(null);
-          setStatsMenu(null);
-          setFootprintMore((v) => (v === null ? left : null));
-        }}
-      >
-        <Icon name="settings" size={13} />
-      </button>
-    </>
   );
   const isMaximized = () => tabsOf(doc.root, id)?.panels.includes(maximized() ?? '') === true;
 
@@ -2382,9 +2294,12 @@ function ChartPanelMount(props: ChartPanelProps & { lost: () => void }) {
         </Show>
         <Show when={footprintOn()}>
           <span class="sep" />
-          <span class="fp-inline">{footprintOptions()}</span>
+          {/* One button, as TPO has: named after the mode it is in, with every setting behind it. */}
           <button
-            class="tb fp-fold"
+            class="tb"
+            aria-label={tl("The footprint's options")}
+            aria-haspopup="dialog"
+            aria-expanded={footprintMenu() !== null}
             data-tip="The footprint's options"
             onPointerDown={(e) => e.stopPropagation()}
             onClick={(e) => {
@@ -2392,7 +2307,8 @@ function ChartPanelMount(props: ChartPanelProps & { lost: () => void }) {
               setFootprintMenu((v) => (v === null ? left : null));
             }}
           >
-            <span>{tl('Options')}</span>
+            <Icon name="settings" size={13} />
+            <span class="fp-mode">{tl(FOOTPRINT_MODES.find((m) => m.value === props.panel.footprintMode)?.label ?? 'Footprint')}</span>
             <Icon name="chevron" size={10} />
           </button>
         </Show>
@@ -2453,43 +2369,7 @@ function ChartPanelMount(props: ChartPanelProps & { lost: () => void }) {
       </div>
 
       <Show when={footprintMenu()} keyed>
-        {(left) => (
-          <div class="menu fp-menu" ref={fitMenu} style={{ left: `${left}px`, top: '25px' }} onPointerDown={(e) => e.stopPropagation()}>
-            <div class="group">{footprintOptions()}</div>
-          </div>
-        )}
-      </Show>
-
-      <Show when={statsMenu()} keyed>
-        {(left) => (
-          <div class="menu type-menu" role="menu" ref={fitMenu} style={{ left: `${left}px`, top: '25px' }} onPointerDown={(e) => e.stopPropagation()}>
-            <For each={[false, true]}>
-              {(under) => (
-                <>
-                  <div class="menu-head">{tl(under ? 'Under each candle' : 'In the table')}</div>
-                  <For each={FOOTPRINT_STATS}>
-                    {(s, i) => {
-                      const on = () => (under ? footprintUnder(props.panel, i()) : footprintStatOn(props.panel, s.key));
-                      return (
-                        <button role="menuitemcheckbox" aria-checked={on()} classList={{ cur: on() }} onClick={() => patchPanel(id, under ? toggleFootprintUnder(props.panel, i()) : toggleFootprintStat(props.panel, s.key))}>
-                          <span>{tl(s.label)}</span>
-                          {/* Kept in place unticked, so the rows under it do not move. */}
-                          <span class="tick">
-                            <Icon name="check" size={13} stroke={2.2} />
-                          </span>
-                        </button>
-                      );
-                    }}
-                  </For>
-                </>
-              )}
-            </For>
-          </div>
-        )}
-      </Show>
-
-      <Show when={footprintMore()} keyed>
-        {(left) => <FootprintMenu ref={fitMenu} left={left} panel={props.panel} onChange={(footprintMore) => patchPanel(id, { footprintMore })} onValueArea={(footprintValueArea) => patchPanel(id, { footprintValueArea })} />}
+        {(left) => <FootprintMenu ref={fitMenu} left={left} top={bar.offsetHeight - 1} panel={props.panel} market={market()} tick={recorded().get(market()) ?? 1} onChange={(patch) => patchPanel(id, patch)} />}
       </Show>
 
       <Show when={snapMenu()}>{(under) => <SnapshotMenu under={under()} keys onPick={(act) => (setSnapMenu(null), capture(act))} onClose={() => setSnapMenu(null)} />}</Show>
@@ -2986,7 +2866,7 @@ function ChartPanelMount(props: ChartPanelProps & { lost: () => void }) {
               </div>
             )}
           </Show>
-          <Show when={hoveredFlow()}>{(h) => <FlowLens mark={h().mark} x={h().x} y={h().y} box={box} market={market()} coins={flowCoins()} />}</Show>
+          <Show when={hoveredFlow()}>{(h) => <FlowLens mark={h().mark} x={h().x} y={h().y} box={box} market={market()} coins={flowCoins()} order={flowDays() > 0} />}</Show>
           <Show when={hoveredLive()}>
             {(h) => (
               <LiveEntry
@@ -3092,6 +2972,10 @@ function ChartPanelMount(props: ChartPanelProps & { lost: () => void }) {
                   )}
                 </Show>
               </span>
+              {/* A narrow chart leaves out the line above: that small orders are left out is said there still. */}
+              <Show when={fpOrders()}>
+                <span class="dim sizes">{fpSizes()}</span>
+              </Show>
               <Show when={shows(LEGEND.bar) && legend()}>
                 {(l) => (
                   <>

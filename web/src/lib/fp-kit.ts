@@ -7,7 +7,7 @@
  * time a chart shows a footprint, splits a TPO profile by side, or records a
  * market the server does not; a layout of the server's markets never loads it.
  */
-export { MinuteBook, toMinute } from './fp-minutes';
+export { LargeOrders, MinuteBook, toMinute } from './fp-minutes';
 export { listenPrints } from './orderflow';
 export { onRecorded, recordedFootprint, recordStatus, want } from './fp-recorder';
 export { filledOver, handFills } from './fp-hand';
