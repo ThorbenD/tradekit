@@ -9,7 +9,7 @@ import { createStore, reconcile, unwrap } from 'solid-js/store';
 import { api, ApiError } from '../lib/api';
 import { identity } from '../lib/owner';
 import { readJson, readPref, writePref } from '../lib/prefs';
-import { panelTimeframe, tabsOf, validate, type ChartPanelState, type LinkColor, type Panel, type SyncState, type WorkspaceDoc } from './model';
+import { panelTimeframe, readPanel, tabsOf, validate, type ChartPanelState, type LinkColor, type Panel, type SyncState, type WorkspaceDoc } from './model';
 import { firstWorkspace } from './first';
 import { moveTo, pack, unpack } from './desktops';
 import type { keepMarkets } from './desktop-merge';
@@ -366,7 +366,7 @@ function open(next: WorkspaceDoc, keep?: typeof keepMarkets): void {
 async function adopt(server: WorkspaceDoc, version: number, keep = false, superseded?: () => boolean): Promise<boolean | null> {
   const { merge3, keepMarkets, sameDoc } = await import('./desktop-merge');
   if (superseded?.()) return null;
-  const merged = merge3(packed(), server, base);
+  const merged = merge3(packed(), server, base, readPanel);
   const changed = !sameDoc(merged, server);
   const snapshot = structuredClone(server);
   open(merged, keep ? keepMarkets : undefined);
@@ -479,7 +479,7 @@ addEventListener('storage', async (ev: Event) => {
     if (!theirs) return;
     const { aheadOf, keepMarkets, merge3 } = await import('./desktop-merge');
     const ours = packed();
-    if (aheadOf(theirs, ours)) open(merge3(ours, theirs, base), keepMarkets);
+    if (aheadOf(theirs, ours)) open(merge3(ours, theirs, base, readPanel), keepMarkets);
   } catch {
     // Another tab's copy could not be opened.
   }

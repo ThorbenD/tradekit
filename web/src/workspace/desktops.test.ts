@@ -2,9 +2,10 @@
 import { assert, assertEquals } from 'jsr:@std/assert@1';
 import { addDesktop, freshLayout, removeDesktop } from './desktop-edits.ts';
 import { moveTo, pack, unpack } from './desktops.ts';
-import { aheadOf, keepMarkets, merge, merge3, sameDoc } from './desktop-merge.ts';
-import { defaultWorkspace, MAX_DESKTOPS, validate, type WorkspaceDoc } from './model.ts';
+import { aheadOf, keepMarkets, merge, merge3 as mergeCopies, sameDoc } from './desktop-merge.ts';
+import { defaultWorkspace, MAX_DESKTOPS, readPanel, validate, type WorkspaceDoc } from './model.ts';
 
+const merge3 = (ours: WorkspaceDoc, theirs: WorkspaceDoc, base: WorkspaceDoc | null) => mergeCopies(ours, theirs, base, readPanel);
 const stored = (doc: WorkspaceDoc): WorkspaceDoc => validate(JSON.parse(JSON.stringify(doc)))!;
 const chartsOf = (doc: WorkspaceDoc) => Object.values(doc.panels).filter((p) => p.type === 'chart').length;
 

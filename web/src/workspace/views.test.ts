@@ -1,7 +1,7 @@
 import { assert, assertEquals } from 'jsr:@std/assert';
 import { pack, unpack } from './desktops.ts';
 import { merge3 } from './desktop-merge.ts';
-import { defaultWorkspace, validate } from './model.ts';
+import { defaultWorkspace, readPanel, validate } from './model.ts';
 import { CHART_VIEWS, viewPatch } from './views.ts';
 
 Deno.test('applying Velo replaces the chart panes with the complete view through a conflicting save', () => {
@@ -26,7 +26,7 @@ Deno.test('applying Velo replaces the chart panes with the complete view through
   const other = structuredClone(base);
   other.panels[id]!.timeframe = '30m';
   other.savedAt = other.desktops[0]!.savedAt = 30;
-  const roundTrip = validate(JSON.parse(JSON.stringify(merge3(other, pack(doc, active), base))))!;
+  const roundTrip = validate(JSON.parse(JSON.stringify(merge3(other, pack(doc, active), base, readPanel))))!;
   const chart = roundTrip.panels[id]!;
   assert(chart.type === 'chart');
   assertEquals(chart.studies, 'fx-tradoor.velovolume:1:1:1:1:1:1:1:1:1:1:1:1:0:1,oi:33023:0:0,fx-tradoor.velofunding,fx-tradoor.velopremium,fx-tradoor.veloliquidations,vpvr:800:70:20:0:0:0:0');

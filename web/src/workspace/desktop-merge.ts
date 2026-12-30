@@ -1,4 +1,4 @@
-import { readPanel, type ChartPanelState, type Desktop, type LinkColor, type Panel, type WorkspaceDoc } from './model';
+import type { ChartPanelState, Desktop, LinkColor, Panel, readPanel, WorkspaceDoc } from './model';
 import { chartLayout } from './chart-layout';
 import { hasLayout, layoutOf, type DesktopLayout } from './desktops';
 
@@ -43,14 +43,14 @@ function pick<T>(ours: T, theirs: T, base: T | undefined, oursNewer: boolean): T
 
 const OWN_KEYS = new Set(['root', 'panels', 'theme', 'desktops', 'savedAt', 'desktopsAt']);
 
-const comparableChart = (chart: ChartPanelState) => readPanel(chart.id, chart) as ChartPanelState;
+type ReadPanel = typeof readPanel;
 
-function mergePanel(ours: Panel, theirs: Panel, base: Panel | undefined, newer: boolean): Panel {
+function mergePanel(ours: Panel, theirs: Panel, base: Panel | undefined, newer: boolean, read: ReadPanel): Panel {
   if (base?.type !== 'chart' || ours.type !== 'chart' || theirs.type !== 'chart') return pick(ours, theirs, base, newer);
   // Read every input the same way so defaults added on load do not count as edits.
-  const o = comparableChart(ours);
-  const t = comparableChart(theirs);
-  const b = comparableChart(base);
+  const o = read(ours.id, ours) as ChartPanelState;
+  const t = read(theirs.id, theirs) as ChartPanelState;
+  const b = read(base.id, base) as ChartPanelState;
   const layout = chartLayout(preferOurs(chartLayout(o), chartLayout(t), chartLayout(b), newer) ? ours : theirs);
   const keys = new Set([...Object.keys(ours), ...Object.keys(theirs)] as (keyof ChartPanelState)[]);
   for (const key of keys) {
@@ -66,7 +66,7 @@ function mergePanel(ours: Panel, theirs: Panel, base: Panel | undefined, newer: 
  * copy when both did. So a symbol one PC adds to a watchlist survives another
  * PC switching a chart's market on the same desktop. With no base, `merge`.
  */
-export function merge3(ours: WorkspaceDoc, theirs: WorkspaceDoc, base: WorkspaceDoc | null): WorkspaceDoc {
+export function merge3(ours: WorkspaceDoc, theirs: WorkspaceDoc, base: WorkspaceDoc | null, read: ReadPanel): WorkspaceDoc {
   if (!base) return merge(ours, theirs);
   const newer = ours.savedAt >= theirs.savedAt;
   const out: Record<string, unknown> = { ...(newer ? ours : theirs) };
@@ -89,7 +89,7 @@ export function merge3(ours: WorkspaceDoc, theirs: WorkspaceDoc, base: Workspace
     // The panels the chosen layout holds, each from the side that changed it.
     const from = root === od.root ? od : td;
     const panels = Object.fromEntries(
-      Object.keys(from.panels).map((id) => [id, mergePanel(od.panels[id] ?? td.panels[id]!, td.panels[id] ?? od.panels[id]!, bb?.panels[id], dNewer)]),
+      Object.keys(from.panels).map((id) => [id, mergePanel(od.panels[id] ?? td.panels[id]!, td.panels[id] ?? od.panels[id]!, bb?.panels[id], dNewer, read)]),
     );
     return { id: d.id, name: d.name, savedAt: Math.max(od.savedAt, td.savedAt), root, panels, theme: pick(od.theme, td.theme, bb?.theme, dNewer) };
   }).filter(kept);
