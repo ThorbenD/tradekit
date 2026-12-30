@@ -6,8 +6,8 @@
 //!
 //! Read as every footprint chart is read. A bar's slot is a thin candle at its
 //! left and a column of cells beside it, one a price level, each carrying its
-//! number: the delta, or the two sides apart, or their sum. With two sides to
-//! show, the candle can stand between them instead. Every bar's rows
+//! number: the delta, or the two sides apart, or their sum, or the delta beside
+//! that sum. With two to show, the candle can stand between them instead. Every bar's rows
 //! sit on ONE price grid, so a level reads straight across the screen; a grid
 //! per bar would put neighbouring bars' rows at different prices and there
 //! would be nothing to compare.
@@ -56,6 +56,9 @@ pub enum Mode {
     /// A bar a side, out from the candle in the middle: sold to the left,
     /// bought to the right, each as long as that much traded.
     Sides,
+    /// The delta in a cell coloured by it, and beside it a bar as long as the
+    /// level's volume, each with its number: how far one side won, and of how much.
+    DeltaVolume,
 }
 
 impl Mode {
@@ -67,6 +70,7 @@ impl Mode {
             "ladder" => Self::Ladder,
             "delta" => Self::Delta,
             "sides" => Self::Sides,
+            "deltavolume" => Self::DeltaVolume,
             _ => Self::BidAsk,
         }
     }
@@ -110,9 +114,9 @@ impl Default for Options {
 }
 
 impl Options {
-    /// Whether the candle stands between the two sides.
+    /// Whether the candle stands between the two sides, or the delta and the volume.
     pub fn centred(&self) -> bool {
-        self.mode == Mode::Sides || self.centre && matches!(self.mode, Mode::BidAsk | Mode::Split)
+        self.mode == Mode::Sides || self.centre && matches!(self.mode, Mode::BidAsk | Mode::Split | Mode::DeltaVolume)
     }
 }
 
@@ -150,6 +154,10 @@ const COMPACT_ROW: f32 = 3.0;
 const OUTLINE_FROM: f32 = 14.0;
 /// The narrowest a cell's figure is written in.
 const NARROWEST_NUMBER: f32 = 8.0;
+/// The size from which a figure is read without leaning in, on a screen of one device pixel to one.
+const EASY_NUMBER: f32 = 7.0;
+/// How strong a volume's bar is beside its delta: the text's own colour, so quiet that a figure on it reads.
+const VOLUME_SHADE: u8 = 80;
 /// How many times the other side a side must take, one level down, to be an
 /// imbalance. Common settings run from one and a half to two and a half; this
 /// takes the stricter, compared on the diagonal as usual.
@@ -432,12 +440,27 @@ pub fn paint(f: &mut Frame, view: &View<'_>, bars: &[(f64, &Bar)], options: Opti
         let sides = mode == Mode::BidAsk
             && bar.levels.iter().filter(|(price, _, _)| on_screen(*price)).all(|(_, buy, sell)| pick(*sell, false, half - pad, 2).is_some() && pick(*buy, false, half - pad, 2).is_some());
 
-        // A bar a side writes every figure beside the candle, in as many places
-        // and at a size that fit them all: read down a column, not one by one.
-        let even = [3, 2, 1].into_iter().filter(|_| mode == Mode::Sides).find_map(|most| {
-            let mut cells = bar.levels.iter().filter(|(price, _, _)| on_screen(*price)).flat_map(|(_, buy, sell)| [*buy, *sell]);
-            cells.try_fold(f32::MAX, |least, v| fit(&figures(v, most), half - pad).map(|size| least.min(size))).map(|size| (most, size))
+        // What stands left and right of the middle: the two sides, or the delta and the volume.
+        let both = mode == Mode::DeltaVolume;
+        let pair = |buy: f64, sell: f64| if both { [buy - sell, buy + sell] } else { [sell, buy] };
+        // Every figure beside the middle, in as many places and at a size that
+        // fit them all: read down a column, not one by one. Written once, and
+        // kept for when the cells are drawn, in the order they are.
+        let mut even = [3, 2, 1].into_iter().filter(|_| both || mode == Mode::Sides).find_map(|most| {
+            let (mut texts, mut size) = (Vec::with_capacity(bar.levels.len() * 2), f32::MAX);
+            for (_, buy, sell) in bar.levels.iter().filter(|(price, _, _)| on_screen(*price)) {
+                for (k, v) in pair(*buy, *sell).into_iter().enumerate() {
+                    // Only a delta falls under nothing or has a sign to show.
+                    let text = if both && k == 0 { signed_in(v, most) } else { figures(v, most) };
+                    size = size.min(fit(&text, half - pad)?);
+                    texts.push(text);
+                }
+            }
+            // A sign and a unit beside three places are soon tiny: rather two, and larger.
+            (!both || most < 3 || view.dpr >= 2.0 || size >= EASY_NUMBER).then(|| (texts.into_iter(), size))
         });
+        // A delta is shaded against the bar's largest, a volume is as long against its own.
+        let widest = if both { self::loudest(Mode::Delta, &bar.levels) } else { loudest };
 
         // The delta added up from the foot of the bar, for the ladder.
         let mut running = 0.0;
@@ -447,7 +470,8 @@ pub fn paint(f: &mut Frame, view: &View<'_>, bars: &[(f64, &Bar)], options: Opti
                 continue;
             }
             let (top, drawn) = (top_of(*price), drawn_at(*price));
-            let alpha = |v: f64| (55.0 + 200.0 * (v / loudest).within(0.0, 1.0).sqrt() as f32) as u8;
+            let tone = |share: f64| (55.0 + 200.0 * share.within(0.0, 1.0).sqrt() as f32) as u8;
+            let alpha = |v: f64| tone(v / loudest);
             // A number reads in black or white, whichever stands out more from
             // the colour its cell actually shows — the fill over the background.
             let ink = |color: Color, fill: u8| color.with_alpha(fill).over(t.background).ink();
@@ -500,14 +524,22 @@ pub fn paint(f: &mut Frame, view: &View<'_>, bars: &[(f64, &Bar)], options: Opti
                         f.text(from + pad, middle, text, color, Align::Left, Baseline::Middle, size, None, Some(above));
                     }
                 }
-                Mode::Sides => {
-                    for (v, color, out) in [(*sell, t.study_down, -1.0), (*buy, t.study_up, 1.0)] {
-                        let bar = half * (v / loudest) as f32;
-                        let from = if out < 0.0 { s.cells + half } else { right };
+                Mode::Sides | Mode::DeltaVolume => {
+                    for (k, v) in pair(*buy, *sell).into_iter().enumerate() {
+                        let left = k == 0;
+                        let (from, out, color) = if left { (s.cells + half, -1.0, t.study_down) } else { (right, 1.0, t.study_up) };
+                        let share = v.abs() / if left { widest } else { loudest };
+                        // The delta's cell is whole, its colour the reading; the volume takes no side's colour.
                         // Never so strong that a figure half on it and half past it does not read.
-                        f.rect(from.min(from + out * bar), top, bar, drawn, color.with_alpha(alpha(v) / 5 * 3));
-                        if let Some((most, size)) = even {
-                            f.text(from + out * pad, middle, figures(v, most), t.background.ink(), if out < 0.0 { Align::Right } else { Align::Left }, Baseline::Middle, size, None, Some(above));
+                        let (long, color, shade) = match (both, left) {
+                            (true, true) => (1.0, side, tone(share) / 5 * 3),
+                            (true, _) => (share, t.text, VOLUME_SHADE),
+                            _ => (share, color, tone(share) / 5 * 3),
+                        };
+                        let bar = half * long as f32;
+                        f.rect(from.min(from + out * bar), top, bar, drawn, color.with_alpha(shade));
+                        if let Some((text, size)) = even.as_mut().and_then(|(texts, size)| Some((texts.next()?, *size))) {
+                            f.text(from + out * pad, middle, text, t.background.ink(), if left { Align::Right } else { Align::Left }, Baseline::Middle, size, None, Some(above));
                         }
                     }
                 }
@@ -533,11 +565,12 @@ pub fn paint(f: &mut Frame, view: &View<'_>, bars: &[(f64, &Bar)], options: Opti
             continue;
         }
         let runs = imbalances(&bar.levels, step, loudest, &options);
-        // Told apart, a side is ringed alone; a bar, as long as it is.
-        let apart = mode == Mode::Split || centred;
+        // Told apart, a side is ringed alone; a bar, as long as it is; beside a volume, the delta.
+        let apart = !both && (mode == Mode::Split || centred);
+        let cell = if both { half } else { s.cells_width };
         for ((price, buy, sell), sides) in bar.levels.iter().zip(&runs).filter(|(level, _)| row >= 2.0 && on_screen(level.0)) {
             let (top, drawn) = (top_of(*price), drawn_at(*price));
-            let long = |v: f64| if mode == Mode::Sides { half * (v / loudest) as f32 } else if apart { half } else { s.cells_width };
+            let long = |v: f64| if mode == Mode::Sides { half * (v / loudest) as f32 } else if apart { half } else { cell };
             if sides[0] {
                 f.stroke_rect(if apart { right } else { s.cells }, top, long(*buy), drawn, 1.0, t.study_up);
             }
@@ -811,7 +844,7 @@ fn loudest(mode: Mode, levels: &[(f64, f64, f64)]) -> f64 {
     let weight = |buy: f64, sell: f64| match mode {
         Mode::Split | Mode::Sides => buy.max(sell),
         Mode::Delta | Mode::Ladder | Mode::BidAsk => (buy - sell).abs(),
-        Mode::Total | Mode::Cluster => buy + sell,
+        Mode::Total | Mode::Cluster | Mode::DeltaVolume => buy + sell,
     };
     levels.iter().map(|(_, buy, sell)| weight(*buy, *sell)).fold(0.0_f64, f64::max)
 }
@@ -1400,7 +1433,7 @@ mod tests {
         let plot = Rect { x: 0.0, y: 0.0, w: 400.0, h: 300.0 };
         let x = |l: f64| 200.0 + l as f32;
         let y = |p: f64| 300.0 - (p as f32 - 99.0) * 60.0;
-        for (mode, spacing) in [(Mode::BidAsk, 90.0), (Mode::BidAsk, 45.0), (Mode::Split, 90.0), (Mode::Sides, 90.0), (Mode::Sides, 60.0)] {
+        for (mode, spacing) in [(Mode::BidAsk, 90.0), (Mode::BidAsk, 45.0), (Mode::Split, 90.0), (Mode::Sides, 90.0), (Mode::Sides, 60.0), (Mode::DeltaVolume, 90.0)] {
             let view = View { dpr: 1.0, plot, bar_spacing: spacing, table: 0.0, char_width: 6.0, theme: &theme, x: &x, y: &y };
             let mut f = Frame::default();
             f.begin(400.0, 300.0, 1.0, theme.background);
@@ -1467,6 +1500,67 @@ mod tests {
                 assert!((foot[2] - (200.0 - s.gap / 2.0)).abs() < 0.01, "where the bars start, by the candle: {foot:?}");
             }
         }
+    }
+
+    #[test]
+    fn a_delta_stands_beside_the_volume_it_was_won_in() {
+        let theme = Theme::default();
+        let plot = Rect { x: 0.0, y: 0.0, w: 400.0, h: 300.0 };
+        let x = |l: f64| 200.0 + l as f32;
+        let y = |p: f64| 300.0 - (p as f32 - 99.0) * 60.0;
+        // Both a delta of three bought: out of three, and out of twenty-seven. The last is even.
+        let bar = Bar { time: 0, levels: vec![(100.0, 3.0, 0.0), (101.0, 15.0, 12.0), (102.0, 0.0, 6.0), (103.0, 2.0, 2.0)], ..Default::default() };
+        for centre in [false, true] {
+            let view = View { dpr: 1.0, plot, bar_spacing: 90.0, table: 0.0, char_width: 6.0, theme: &theme, x: &x, y: &y };
+            let options = Options { mode: Mode::parse("deltavolume"), centre, ratio: 0.0, poc: false, value_area: false, stats: 0, profile: false, ..Options::default() };
+            let mut f = Frame::default();
+            f.begin(400.0, 300.0, 1.0, theme.background);
+            paint(&mut f, &view, &[(0.0, &bar)], options, 1.0);
+            let s = slot(200.0, 90.0, centre);
+            let half = (s.cells_width - s.gap) / 2.0;
+            let (split, right) = (s.cells + half, s.cells + half + s.gap);
+            let row = |k: usize| {
+                let mut on: Vec<_> = f.texts.iter().filter(|t| (t.y - (300.0 - (k as f32 + 1.0) * 60.0 - 30.0)).abs() < 1.5).collect();
+                on.sort_by(|a, b| a.x.total_cmp(&b.x));
+                on.iter().map(|t| t.text.as_str()).collect::<Vec<_>>()
+            };
+            assert_eq!([row(0), row(1), row(2), row(3)], [["+3.00", "3.00"], ["+3.00", "27.0"], ["-6.00", "6.00"], ["0", "4.00"]], "the delta, then the volume; centre {centre}");
+            assert!(f.texts.windows(2).all(|t| t[0].size == t[1].size), "at one size, down the column");
+            let cells: Vec<[f32; 4]> = rects(&f).into_iter().filter(|r| r[3] - r[1] > 40.0 && r[2] - r[0] > 1.5).collect();
+            let (deltas, volumes): (Vec<[f32; 4]>, Vec<[f32; 4]>) = cells.into_iter().partition(|r| r[0] < split - 0.01);
+            assert!(deltas.len() == 4 && deltas.iter().all(|r| (r[0] - s.cells).abs() < 0.01 && (r[2] - split).abs() < 0.01), "a whole cell for each delta: {deltas:?}");
+            let mut long: Vec<f32> = volumes.iter().map(|r| (r[2] - r[0]) / half).collect();
+            long.sort_by(f32::total_cmp);
+            assert!(volumes.iter().all(|r| (r[0] - right).abs() < 0.01), "each volume out from the middle: {volumes:?}");
+            assert!(long.iter().zip([3.0 / 27.0, 4.0 / 27.0, 6.0 / 27.0, 1.0]).all(|(a, b)| (a - b).abs() < 0.01), "as long as it traded: {long:?}");
+            // Three times over is ringed, on the delta alone.
+            let mut ringed = Frame::default();
+            ringed.begin(400.0, 300.0, 1.0, theme.background);
+            paint(&mut ringed, &view, &[(0.0, &bar)], Options { ratio: 3.0, stack: 9, ..options }, 1.0);
+            let rings: Vec<[f32; 4]> = rects(&ringed).into_iter().skip(rects(&f).len()).collect();
+            assert!(rings.iter().all(|r| r[2] <= split + 1.0), "never round the volume: {rings:?}");
+            // Where three places would be tiny, two and larger.
+            let near = View { bar_spacing: 64.0, ..view };
+            let mut f = Frame::default();
+            f.begin(400.0, 300.0, 1.0, theme.background);
+            paint(&mut f, &near, &[(0.0, &bar)], options, 1.0);
+            assert!(f.texts.iter().any(|t| t.text == "-6.0") && f.texts.iter().all(|t| t.size >= EASY_NUMBER), "{:?}", f.texts.iter().map(|t| (&t.text, t.size)).collect::<Vec<_>>());
+            // Too tight for both figures, neither: the colour and the length are left.
+            let tight = View { bar_spacing: 30.0, ..view };
+            let mut f = Frame::default();
+            f.begin(400.0, 300.0, 1.0, theme.background);
+            paint(&mut f, &tight, &[(0.0, &bar)], options, 1.0);
+            let texts = f.texts.len();
+            assert!(texts == 0 || texts == 8, "both or neither: {texts}");
+        }
+        // A bar in which every level was even has no delta to shade by, and is drawn all the same.
+        let even = Bar { time: 0, levels: vec![(100.0, 2.0, 2.0)], ..Default::default() };
+        let view = View { dpr: 1.0, plot, bar_spacing: 90.0, table: 0.0, char_width: 6.0, theme: &theme, x: &x, y: &y };
+        let mut f = Frame::default();
+        f.begin(400.0, 300.0, 1.0, theme.background);
+        paint(&mut f, &view, &[(0.0, &even)], Options { mode: Mode::DeltaVolume, stats: 0, profile: false, ..Options::default() }, 1.0);
+        assert_eq!(f.texts.iter().map(|t| t.text.as_str()).collect::<Vec<_>>(), ["0", "4.00"]);
+        assert!(rects(&f).iter().all(|r| r.iter().all(|v| v.is_finite())));
     }
 
     #[test]

@@ -1711,8 +1711,8 @@ impl Chart {
         }
     }
 
-    /// How a level reads — `split`, `delta`, `total`, `cluster`, `ladder` —
-    /// `sides` — and what else a column carries, as `mode;va;stats;profile;tableRow;changed;centre;ratio;minimum;stack;naked;under`:
+    /// How a level reads — `split`, `delta`, `total`, `cluster`, `ladder`,
+    /// `sides`, `deltavolume` — and what else a column carries, as `mode;va;stats;profile;tableRow;changed;centre;ratio;minimum;stack;naked;under`:
     /// `changed` a bit for each row of the table not as it starts (`DEFAULT_ROWS`), `naked` one for
     /// points of control and one for runs of imbalances, `under` one for each figure under the candles.
     pub fn set_footprint_options(&mut self, raw: &str) {

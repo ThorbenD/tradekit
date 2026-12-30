@@ -13,7 +13,9 @@ export default function FootprintMenu(props: { ref: (el: HTMLDivElement) => void
   const more = () => props.panel.footprintMore ?? {};
   const set = (patch: FootprintMore) => props.onChange({ ...more(), ...patch });
   const mode = () => props.panel.footprintMode;
-  const middle = () => mode() === 'sides' || (more().centre === true && (mode() === 'bidask' || mode() === 'split'));
+  /** The modes with two columns, which the candle may stand beside or between. */
+  const either = () => ['bidask', 'split', 'deltavolume'].includes(mode());
+  const middle = () => mode() === 'sides' || (more().centre === true && either());
   /** A number as it is typed; emptied, or out of range, the default. */
   const Figure = (p: { of: Key; label: string; tip: string; none: string }) => (
     <label class="fpm-row" classList={{ off: more().imbalancesOff }} data-tip={p.tip}>
@@ -44,10 +46,10 @@ export default function FootprintMenu(props: { ref: (el: HTMLDivElement) => void
   return (
     <div class="menu fpm" role="menu" ref={props.ref} style={{ left: `${props.left}px`, top: '25px' }} onPointerDown={(e) => e.stopPropagation()}>
       <div class="menu-head">{tl('Candle')}</div>
-      <div class="group tpo-periods" data-tip="Between what was sold and what was bought, on Bid × Ask and Split; Two-sided always has it there">
+      <div class="group tpo-periods" data-tip="In the middle, on Bid × Ask, Split and Delta × Volume; Two-sided always has it there">
         <For each={[false, true]}>
           {(at) => (
-            <button role="menuitemradio" aria-checked={middle() === at} classList={{ cur: middle() === at }} disabled={mode() !== 'bidask' && mode() !== 'split'} onClick={() => set({ centre: at || undefined })}>
+            <button role="menuitemradio" aria-checked={middle() === at} classList={{ cur: middle() === at }} disabled={!either()} onClick={() => set({ centre: at || undefined })}>
               <span>{tl(at ? 'Middle' : 'Left')}</span>
             </button>
           )}

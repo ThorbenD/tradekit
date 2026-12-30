@@ -679,10 +679,12 @@ The chart folds those minutes into its own bars and groups them onto ONE price
 grid for the screen, since a row that does not line up with its neighbour has
 nothing to compare against. A level reads as Split (the two sides apart),
 Delta, Total, Cluster (a bar as long as the level was busy, with its volume
-where it fits), Ladder (the delta added up from the foot of the bar) or
-Two-sided (a bar a side, sold to the left and bought to the right); the candle
-stands at the left of the cells or, on Bid × Ask and Split where asked and on
-Two-sided always, in a gap between the two sides. Every number is written in black or white, whichever
+where it fits), Ladder (the delta added up from the foot of the bar),
+Two-sided (a bar a side, sold to the left and bought to the right) or
+Delta × Volume (the delta in a cell coloured by it, and beside it a bar as long
+as the level's volume, in no side's colour; both figures or, too tight, neither);
+the candle stands at the left of the cells or, on Bid × Ask, Split and
+Delta × Volume where asked and on Two-sided always, in a gap between the two. Every number is written in black or white, whichever
 stands out more from the colour its cell actually shows. A side
 that took so many times what the other side took one level away — the
 diagonal, since a buyer lifts the offer where a seller hits the bid beneath it

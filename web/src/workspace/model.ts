@@ -30,6 +30,7 @@ export const FOOTPRINT_MODES: readonly { value: string; label: string }[] = [
   { value: 'cluster', label: 'Cluster' },
   { value: 'ladder', label: 'Ladder' },
   { value: 'sides', label: 'Two-sided' },
+  { value: 'deltavolume', label: 'Delta × Volume' },
 ];
 
 /** What a footprint column carries besides its cells. */

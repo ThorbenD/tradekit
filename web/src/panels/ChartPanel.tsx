@@ -2226,7 +2226,7 @@ function ChartPanelMount(props: ChartPanelProps & { lost: () => void }) {
       <select
         class="tb"
         value={props.panel.footprintMode}
-        data-tip="How a level reads: the two sides apart, their difference, or everything that traded there"
+        data-tip="How a level reads: the two sides apart, their difference, everything that traded there, or that difference beside it"
         onChange={(e) => patchPanel(id, { footprintMode: e.currentTarget.value })}
       >
         <For each={FOOTPRINT_MODES}>

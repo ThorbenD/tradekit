@@ -284,7 +284,7 @@ The order book by price on every exchange: bids, asks, what traded at each price
 </p>
 
 - TPO profiles by day, week, month or session, with value area, POC, single prints and poor highs and lows
-- Footprints as delta, bid and ask, two-sided bars, volume, cluster or ladder, with the candle beside the cells or between them, and a per-bar table
+- Footprints as delta, bid and ask, two-sided bars, volume, delta beside volume, cluster or ladder, with the candle beside the cells or between them, and a per-bar table
 - Imbalances ringed at a ratio, a minimum and a stack length of your own; naked POCs and stacks carried to the right until price trades back in them
 - Footprint history kept on the server for BTC and ETH; any other coin is recorded in your own browser, and a right-click fills an empty bar from Binance's trade history
 
