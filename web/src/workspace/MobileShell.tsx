@@ -272,7 +272,7 @@ export function MobileShell() {
   /** What a half shows, for the menu: a chart by its ticker and timeframe, a panel by its name. */
   const halfName = (id: string): string => {
     const p = doc.panels[id];
-    return !p ? '' : p.type !== 'chart' ? kindOf(p) : p.footprint && !p.tpo ? `${kindOf(p)} · ${panelTitle(p)}` : panelTitle(p);
+    return !p ? '' : p.type !== 'chart' ? kindOf(p) : panelTitle(p);
   };
   /** The menu button and the logo stand at the start of the top panel's toolbar, which leaves them that much room. */
   const measure = (el: HTMLElement) => {
@@ -426,7 +426,7 @@ export function MobileShell() {
               <div class="mscrim" onClick={() => setPicking(null)} />
               <section class="mdesks mpick" role="dialog" aria-label={tl(at() === 0 ? 'Top half' : 'Bottom half')}>
                 <div class="cap">{tl(at() === 0 ? 'Top half' : 'Bottom half')}</div>
-                <For each={charts()}>{(c) => <Pick id={c.id} label={panelTitle({ ...c, tpo: '' } as Panel)} kind={kindOf(c)} onPick={() => put(at(), c.id)} />}</For>
+                <For each={charts()}>{(c) => <Pick id={c.id} label={panelTitle({ ...c, tpo: '', footprint: false } as Panel)} kind={kindOf(c)} onPick={() => put(at(), c.id)} />}</For>
                 <button onClick={() => put(at(), freshChart())}>
                   <span class="grow">+ {tl('New chart')}</span>
                 </button>

@@ -234,11 +234,11 @@ Deno.test('a panel closed and added again starts as the last of its kind was set
   Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: { getItem: (k: string) => kept.get(k) ?? null } });
   try {
     const book = () => newPanel('book', { market: 'okx-perp:ETHUSDT' }) as BookPanelState;
-    assertEquals([book().view, book().sets], ['basic', {}]);
-    const sets = { advanced: { with: 'okx-perp@USDT,bybit-perp@USDT' } };
-    kept.set('tradoor:last-book', JSON.stringify({ view: 'advanced', sets, id: 'x', market: 'y', type: 'dom' }));
+    assertEquals([book().view, book().sets], ['advanced', {}]);
+    const sets = { standard: { with: 'okx-perp@USDT,bybit-perp@USDT' } };
+    kept.set('tradoor:last-book', JSON.stringify({ view: 'standard', sets, id: 'x', market: 'y', type: 'dom' }));
     const next = book();
-    assertEquals([next.view, next.sets], ['advanced', sets]);
+    assertEquals([next.view, next.sets], ['standard', sets]);
     assertEquals([next.type, next.market, next.id === 'x'], ['book', 'okx-perp:ETHUSDT', false], 'what it is and shows stays its own');
     kept.set('tradoor:last-liqmap', JSON.stringify({ window: '7d', span: 5, lev: 3, off: ['okx'], heat: true, focus: 2 }));
     const map = newPanel('liqmap') as LiqMapPanelState;
@@ -248,9 +248,9 @@ Deno.test('a panel closed and added again starts as the last of its kind was set
     // One already in the layout is read as it was saved, whatever another was set to since.
     const doc = defaultWorkspace();
     const id = Object.keys(doc.panels)[0]!;
-    doc.panels[id] = { ...next, id, view: 'standard', sets: {} };
+    doc.panels[id] = { ...next, id, view: 'basic', sets: {} };
     const back = validate(JSON.parse(JSON.stringify(doc)))!.panels[id] as BookPanelState;
-    assertEquals([back.view, back.sets], ['standard', {}]);
+    assertEquals([back.view, back.sets], ['basic', {}]);
   } finally {
     if (had) Object.defineProperty(globalThis, 'localStorage', had);
     else delete (globalThis as { localStorage?: unknown }).localStorage;

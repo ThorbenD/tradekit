@@ -52,7 +52,7 @@ export function panelTitle(p: Panel): string {
   // Every trade and the book now: no timeframe to them.
   if (p.type === 'book' || p.type === 'dom' || p.type === 'tape' || p.type === 'trade' || p.type === 'liqmap') return `${tl(PANEL_TITLE[p.type])} · ${symbolOf(marketOf(p))}`;
   const label = `${symbolOf(marketOf(p))} ${tfLabel(timeframeOf(p))}`;
-  if (p.type === 'chart') return p.tpo ? `TPO · ${label}` : label;
+  if (p.type === 'chart') return p.tpo ? `TPO · ${label}` : p.footprint ? `${tl('Footprint')} · ${label}` : label;
   return `${tl(PANEL_TITLE[p.type])} · ${label}`;
 }
 

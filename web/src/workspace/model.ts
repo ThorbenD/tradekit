@@ -516,7 +516,7 @@ export function newPanel(type: PanelType, from?: Partial<Pick<PanelBase, 'link' 
     case 'alerts':
       return { ...base, type, tab: 'alerts', sort: 'newest' };
     case 'book':
-      return { view: 'basic', sets: {}, ...lastSet(type), ...base, type };
+      return { view: 'advanced', sets: {}, ...lastSet(type), ...base, type };
     case 'dom':
       return { ...base, type, ticks: 0, minUsd: 0, unit: 'usd', hidden: '', resetTrades: 0, resetProfile: 0 };
     case 'tape':

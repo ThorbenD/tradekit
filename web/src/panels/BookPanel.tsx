@@ -98,7 +98,7 @@ export function BookPanel(props: { panel: BookPanelState }) {
   const settings = createMemo(() => bookSettings(view(), sets()[view()]));
   const change = (patch: BookChanges) => patchPanel(id, { sets: { ...sets(), [view()]: withBook(view(), sets()[view()] ?? {}, patch) } });
   const reset = () => patchPanel(id, { sets: { ...sets(), [view()]: undefined } });
-  keepLast('book', () => ({ view: view(), sets: sets() }), { view: 'basic', sets: {} });
+  keepLast('book', () => ({ view: view(), sets: sets() }), { view: 'advanced', sets: {} });
 
   const [size, setSize] = createSignal<PixelSize>({ width: 0, height: 0, dpr: 1 });
   const [said, setSaid] = createSignal<BookSaid | null>(null);
