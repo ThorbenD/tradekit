@@ -278,7 +278,7 @@ The order book by price on every exchange: bids, asks, what traded at each price
 </p>
 
 - Indicator alerts on the chart's studies with your settings, or EMA, SMA, RSI and Bollinger at any length without adding them: oversold and overbought, divergences, crosses, MACD signal and histogram, bands, VWAP and last period's levels, volume spikes and price moves
-- Up to four conditions, all or any of them; ready-made presets, yours from the chart and tradoor's
+- Up to four conditions, all or any of them; ready-made presets, yours from the chart and TradeKit's
 - How often it would have fired over the last 1,000 bars, before you save it
 - One rule on a whole watchlist, each market firing on its own, and your own Frost Script with `alert()`
 - Price alerts once or every time, re-armed when the price goes back
@@ -359,7 +359,7 @@ plot(average, "Average", blue)
 mark(crossover(close, average), "Up", below, green)
 ```
 
-tradoor's own language for indicators.
+TradeKit’s language for indicators.
 
 <p align="center">
   <img src="docs/screenshots/frost.webp" alt="EMA Cross's settings on the Source tab: what it does in a sentence, its whole Frost Script source with an alert on each cross, and Open a copy in Frost Script" width="440">
@@ -488,7 +488,7 @@ git pull
 
 Reload the page afterwards. If a tab still shows the old version, a hard reload (Ctrl+Shift+R) fetches the new one. To go back, `git checkout` an earlier release tag and run the same steps. A newer version's database changes are not undone, so if the older server will not start, restore the backup into a fresh database.
 
-**Who gets in.** Local mode has no guests. A request that names a browser without a session is refused, and that covers everything that belongs to someone: drawings, layouts, alerts, the journal, training. What belongs to no one stays open, as on any tradoor server: the page, the `/data` history files, and the shared market data (catalogue, relay, heatmap).
+**Who gets in.** Local mode has no guests. A request that names a browser without a session is refused, and that covers everything that belongs to someone: drawings, layouts, alerts, the journal, training. What belongs to no one stays open, as on any TradeKit server: the page, the `/data` history files, and the shared market data (catalogue, relay, heatmap).
 
 | From | Without `TRADOOR_LOCAL_PASSWORD` | With it |
 |---|---|---|

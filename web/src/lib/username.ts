@@ -4,7 +4,7 @@
 /**
  * The account's username: what it goes by where others see it — the chat and
  * the Frost Scripts it shares — in place of its Telegram name, which it need
- * not give away. A new account gets one of tradoor's making (`tradoor-k3x`)
+ * not give away. A new account gets a generated username (`tk-k3x`)
  * and changes it in Settings; a name it leaves stays its own (bins/server
  * username). One that is the Telegram name is asked, in a notice, to change.
  */
