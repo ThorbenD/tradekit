@@ -2,9 +2,10 @@
 // Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
 
 /**
- * The part of a trade that is the reader's to say, in three answers: what it
- * was taken on, how it was taken, and anything else in words. A tap each, the
- * notes as they are typed; every one is saved by itself (`words.ts`).
+ * The part of a trade that is the reader's to say, in three answers: why it was
+ * taken, how it was traded, and what came of it in words. A tap each, the notes
+ * as they are typed; every one is saved by itself (`words.ts`). The setups and
+ * the ways are the form's and the diary's cards' too.
  */
 import { createSignal, For, onCleanup, onMount, Show, untrack } from 'solid-js';
 import { errorText } from '../lib/api';
@@ -20,24 +21,63 @@ const CARDS = new Map(STRATEGY_CARDS.map((c) => [c.id, c]));
 /** The setups offered, in the order of their use: read once as the journal opens, so none moves under the finger. */
 export type Setups = ReturnType<typeof strategiesOf>;
 export const setupsOf = (trades: Trade[]): Setups => strategiesOf(trades, STRATEGY_CARDS.map((c) => c.id));
+/** A setup as its card is named; one's own as it was written. */
+export const setupLabel = (s: string): string => (CARDS.has(s) ? tl(CARDS.get(s)!.label) : s);
+/** Its sketch; a pencil for one's own. */
+export const SetupSketch = (props: { of: string }) => <Show when={CARDS.get(props.of)} fallback={<Icon name="pencil" size={13} />}>{(c) => c().sketch()}</Show>;
 /** The pause in typing after which the notes are saved. */
 const PAUSE_MS = 700;
 
-/** One trade's: made anew for each, so nothing typed on one is ever saved on the next. */
-export function FillIn(props: { trade: Trade; setups: Setups; said: Said | undefined; left: number; onSay: (id: number, words: Words) => void; onAgain: () => void; onNext: () => void }) {
-  const id = props.trade.id;
-  const say = (words: Words) => props.onSay(id, words);
-  /** The reader's own ones offered, this trade's among them. */
-  const own = () => {
-    const mine = props.trade.strategy;
-    return mine && !CARDS.has(mine) && !props.setups.own.includes(mine) ? [...props.setups.own, mine] : props.setups.own;
-  };
+/** Every setup with its sketch, one's own first, and Other to name a new one. */
+export function SetupChips(props: { value: string; setups: Setups; onPick: (setup: string) => void }) {
+  /** The reader's own ones offered, the one picked among them. */
+  const own = () => (props.value && !CARDS.has(props.value) && !props.setups.own.includes(props.value) ? [...props.setups.own, props.value] : props.setups.own);
   const [naming, setNaming] = createSignal(false);
-  const strategy = (s: string) => say({ strategy: props.trade.strategy === s ? '' : s });
+  const pick = (s: string) => props.onPick(props.value === s ? '' : s);
   const name = (v: string) => {
     setNaming(false);
-    if (v.trim()) say({ strategy: v.trim() });
+    if (v.trim()) props.onPick(v.trim());
   };
+  return (
+    <div class="jf-chips setups">
+      <For each={[...own(), ...props.setups.known]}>{(s) => <SetupChip setup={s} on={props.value === s} onPick={pick} />}</For>
+      <Show when={naming()} fallback={<Chip on={false} label="Other…" tip="Name a setup of your own: it is offered from then on" onClick={() => setNaming(true)}><Icon name="plus" size={14} /></Chip>}>
+        <input
+          class="jr-in jf-own"
+          placeholder={tl('Name your setup')}
+          maxLength={60}
+          onBlur={(e) => name(e.currentTarget.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') {
+              // The name is given, not the form around it sent.
+              e.preventDefault();
+              e.currentTarget.blur();
+            } else if (e.key === 'Escape') {
+              e.stopPropagation();
+              e.currentTarget.value = '';
+              setNaming(false);
+            }
+          }}
+          ref={(el) => queueMicrotask(() => el.focus())}
+        />
+      </Show>
+    </div>
+  );
+}
+export const SetupChip = (props: { setup: string; on: boolean; onPick: (setup: string) => void }) => (
+  <Chip on={props.on} label={CARDS.get(props.setup)?.label ?? props.setup} tip={CARDS.has(props.setup) ? undefined : props.setup} kind={CARDS.has(props.setup) ? undefined : 'own'} onClick={() => props.onPick(props.setup)}>
+    <SetupSketch of={props.setup} />
+  </Chip>
+);
+/** How a trade was taken: by the plan, or its slips, a tap each. */
+export const TagChips = (props: { value: readonly string[]; only?: readonly string[]; onPick: (tags: string[]) => void }) => (
+  <For each={props.only ? TAGS.filter((t) => props.only!.includes(t.id)) : TAGS}>{(t) => <Chip on={props.value.includes(t.id)} label={t.label} tip={t.tip} kind={t.id === PLAN ? 'good' : 'slip'} onClick={() => props.onPick(tapTag(props.value, t.id))} />}</For>
+);
+
+/** One trade's: made anew for each, so nothing typed on one is ever saved on the next. */
+export function FillIn(props: { trade: Trade; setups: Setups; said: Said | undefined; left: number; notes?: boolean; onSay: (id: number, words: Words) => void; onAgain: () => void; onNext: () => void }) {
+  const id = props.trade.id;
+  const say = (words: Words) => props.onSay(id, words);
 
   // What is typed stands in the box until it is left: the kept text has its ends trimmed, and may be a word behind.
   const [draft, setDraft] = createSignal<string | null>(null);
@@ -65,33 +105,13 @@ export function FillIn(props: { trade: Trade; setups: Setups; said: Said | undef
   return (
     <section class="jf">
       <div class="jf-ask">
-        <h3>{tl('Setup')}</h3>
-        <div class="jf-chips setups">
-          <For each={own()}>{(s) => <Chip on={props.trade.strategy === s} label={s} tip={s} kind="own" onClick={() => strategy(s)}><Icon name="pencil" size={14} /></Chip>}</For>
-          <For each={props.setups.known}>{(s) => <Chip on={props.trade.strategy === s} label={CARDS.get(s)!.label} onClick={() => strategy(s)}>{CARDS.get(s)!.sketch()}</Chip>}</For>
-          <Show when={naming()} fallback={<Chip on={false} label="Other…" tip="Name a setup of your own: it is offered from then on" onClick={() => setNaming(true)}><Icon name="plus" size={14} /></Chip>}>
-            <input
-              class="jr-in jf-own"
-              placeholder={tl('Name your setup')}
-              maxLength={60}
-              onBlur={(e) => name(e.currentTarget.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') e.currentTarget.blur();
-                else if (e.key === 'Escape') {
-                  e.stopPropagation();
-                  e.currentTarget.value = '';
-                  setNaming(false);
-                }
-              }}
-              ref={(el) => queueMicrotask(() => el.focus())}
-            />
-          </Show>
-        </div>
+        <h3>{tl('What was the setup?')}</h3>
+        <SetupChips value={props.trade.strategy} setups={props.setups} onPick={(strategy) => say({ strategy })} />
       </div>
       <div class="jf-ask">
         <h3>{tl('How did you trade it?')}</h3>
         <div class="jf-chips">
-          <For each={TAGS}>{(t) => <Chip on={props.trade.tags.includes(t.id)} label={t.label} tip={t.tip} kind={t.id === PLAN ? 'good' : 'slip'} onClick={() => say({ tags: tapTag(props.trade.tags, t.id) })} />}</For>
+          <TagChips value={props.trade.tags} onPick={(tags) => say({ tags })} />
         </div>
       </div>
       <label class="jf-ask">
@@ -102,6 +122,7 @@ export function FillIn(props: { trade: Trade; setups: Setups; said: Said | undef
           maxLength={3000}
           placeholder={tl('What did you see, and what would you do again?')}
           value={draft() ?? props.trade.notes}
+          ref={(el) => props.notes && requestAnimationFrame(() => el.focus({ preventScroll: true }))}
           onInput={(e) => type(e.currentTarget.value)}
           onBlur={() => {
             flush();
@@ -125,7 +146,7 @@ export function FillIn(props: { trade: Trade; setups: Setups; said: Said | undef
           <button type="button" class="jx-go jf-next" onClick={() => props.onNext()}>
             <span>{tl('Next to fill in')}</span>
             <span class="num">{props.left}</span>
-            <span aria-hidden="true">→</span>
+            <Icon name="chevron" size={12} />
           </button>
         </Show>
       </footer>

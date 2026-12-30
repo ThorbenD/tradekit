@@ -1304,7 +1304,7 @@ table.venues tr.off td { color: var(--dim); }
   /* Nothing bounces: on iOS a list pulled past its end, or the page itself, rubber-banded the whole app with it.
      The lists by name, never `*`: a newer browser applies it to every clipped box too, so a swipe begun on
      a cut-off name or a table's rows stopped there and moved nothing. */
-  html, body, :where(.scroll, .scr-table, .om-table, .om-start, .om-connect, .om-dlg, .ec-list, .tpo-scroll, .flow-table, .msgr-list, .menu, .dialog .list, .form, .tpo-body, .set-body, .rail, .mdrawer, .mdesks, .dbody, .al-form, .jr-body, .jp-body, .tf-body, .jt-list, .fx-list, .fx-text, .announce-banner, .lbody, .bt-body, .og-body, .hk-body) { overscroll-behavior: none; }
+  html, body, :where(.scroll, .scr-table, .om-table, .om-start, .om-connect, .om-dlg, .ec-list, .tpo-scroll, .flow-table, .msgr-list, .menu, .dialog .list, .form, .tpo-body, .set-body, .rail, .mdrawer, .mdesks, .dbody, .al-form, .jr-body, .tf-all, .fx-list, .fx-text, .announce-banner, .lbody, .bt-body, .og-body, .hk-body) { overscroll-behavior: none; }
   .statusbar .hint-key { display: none; }
   /* A toolbar wider than a phone scrolls sideways instead of cutting its end off. */
   .toolbar { flex: 0 0 34px; height: 34px; overflow-x: auto; scrollbar-width: none; }

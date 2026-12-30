@@ -415,28 +415,37 @@ risk, the unit of its R, is what it loses at the stop with every add and cut
 on the way filled. More put in after some came out never changes what those
 out had made: each exit is against what was held as it went (`book`).
 
-The view has three pages. Trades is the list, a day at a time, what is open
-first, with how long each was held (counting while it is open), and beside it
-the trade picked (`TradePanel.tsx`; over the list on a phone): what it made and
-how long it was held, then the setup, how it was traded (by the plan, or which
-slip) and notes, each a tap or typed and saved by itself (`FillIn.tsx`; what
-could not be sent is kept and sent again, `words.ts`), then its fills and
-figures. An open trade kept by hand has a line for what came next: some of it
+The view has three pages. The Diary is the list, a day at a time, what is open
+first (`Diary.tsx`), each trade a card (`Card.tsx`) or, picked as Details, a thin
+line without a chart. A card has the price's way through the trade: its closes
+from the exchange, one request a trade, straight from the browser as the charts
+ask (through the relay where a network blocks it), kept in the browser's own
+`tradoor-journal` database and asked for once the card is nearly in sight
+(`trace-store.ts`). Where the exchange has none left, or where the trade's prices
+are none the market had then (`tradedOn` in `trace.ts`), only its steps are
+drawn, dotted between them. Only the cards near the screen exist. A closed
+trade asks for what is still missing: its setup, then how it was traded (by the
+plan, or which slip), then a note; the first two make it done, and the button at
+the left counts those that are not and goes through them. Pressed, a trade opens
+where it stands to the rest (`TradeMore.tsx`), each answer a tap or typed and
+saved by itself (`FillIn.tsx`; what could not be sent is kept and sent again,
+`words.ts`). An open trade kept by hand has a line for what came next: some of it
 out, or more in, and the new average. Adding a trade and changing one are the
-same form (`TradeForm.tsx`): entries, exits, stop and target are a field each
-until one more is asked for, then rows whose shares are split evenly until
-typed (`StepBox.tsx`, the sums in `steps.ts`). An exchange's own trade keeps
-the exchange's fills. The Dashboard is what they add up to, on one page read
-from the top: net P&L beside the equity curve, its deepest fall in red; win
-rate, profit factor, average trade and drawdown; then in two even columns the
-winners beside the losers, the P&L calendar in dollars, R or pips with each
-week's total, where it was made by setup, pair, side or hold time, and what
-slips cost; and the latest trades. Green and red are money's alone there; a row
-or a day pressed lists its trades. The Review is the week's nine questions
-beside the week's figures. Gold, silver and pairs of currencies count in pips
-too (`pips.ts`: ten cents of gold, a cent of silver, the fourth decimal of a
-pair, the second against the yen): in the list, on the trade and beside each
-price as it is typed.
+same form (`TradeForm.tsx`): its entries and exits a line each
+(`StepLines.tsx`), its stop and target a field each until one more is asked for,
+then rows whose shares are split evenly until typed (`StepBox.tsx`, the sums in
+`steps.ts`), fees in dollars or per cent of each fill, and beside it the trade
+drawn as it is typed (`Draw.tsx`) and what it made. An exchange's own trade keeps
+the exchange's fills. A trade that made or lost no more than its own fees is
+break-even, neither won nor lost. The Dashboard is what they add up to: net P&L
+over the equity curve, a point a trade; win rate, average win and loss, what is
+made for each dollar lost and the deepest fall; then the P&L calendar in dollars,
+R or pips with each week's total, where it was made by setup, pair, side or hold
+time, and what slips cost. A row or a day pressed lists its trades. The Review is
+the week's nine questions beside the week's figures. Gold, silver and pairs of
+currencies count in pips too (`pips.ts`: ten cents of gold, a cent of silver, the
+fourth decimal of a pair, the second against the yen): on the trade and beside
+each price as it is typed.
 
 Trades synced from an exchange are told by every device signed in, each from
 the fills it has. One position is one entry however many devices tell it: its

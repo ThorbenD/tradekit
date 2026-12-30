@@ -201,10 +201,12 @@ export function pnl(t: Trade): number | null {
 /** How a trade stands, for its colour: won, lost, even, or still to play out. */
 export type Outcome = 'win' | 'loss' | 'even' | 'open' | 'planned' | 'cancelled';
 
+/** Even is by hand, or a result no bigger than the trade's own fees, either way: out where it went in, it is
+ *  down by those and nothing else. The one rule for its colour, the win rate and every other sum. */
 export function outcome(t: Trade): Outcome {
   if (t.status === 'planned' || t.status === 'open' || t.status === 'cancelled') return t.status;
   const p = pnl(t);
-  return t.status === 'breakeven' || p === null || p === 0 ? 'even' : p > 0 ? 'win' : 'loss';
+  return t.status === 'breakeven' || p === null || Math.abs(p) <= Math.abs(t.fees) ? 'even' : p > 0 ? 'win' : 'loss';
 }
 
 /** What it made in units of what it risked. */
@@ -277,10 +279,24 @@ export function tapTag(tags: readonly string[], id: string): string[] {
   return id === PLAN ? [PLAN] : [...tags.filter((t) => t !== PLAN), id];
 }
 
-/** Something of the reader's own is on it: a strategy, a tag or a note. */
-export const isFilled = (t: Pick<Trade, 'strategy' | 'notes' | 'tags'>): boolean => t.strategy !== '' || t.tags.length > 0 || t.notes.trim() !== '';
-/** Over, and nothing said of it yet. */
-export const toFill = (t: Trade): boolean => isClosed(t) && !isFilled(t);
+/** What is still to be said of a closed trade, the first to ask first: why it was taken, how it was traded, what came of it. */
+export type Missing = 'setup' | 'how' | 'note';
+export function missing(t: Trade): Missing[] {
+  if (!isClosed(t)) return [];
+  return ([['setup', t.strategy === ''], ['how', t.tags.length === 0], ['note', t.notes.trim() === '']] as const).flatMap(([m, not]) => (not ? [m] : []));
+}
+/** Over, and not yet said why it was taken or how. A note alone may be left out, or the count of these would never end. */
+export const toFill = (t: Trade): boolean => missing(t).some((m) => m !== 'note');
+
+export type Period = 'all' | '7' | '30' | '90';
+export const PERIODS: [Period, string][] = [
+  ['7', '7D'],
+  ['30', '30D'],
+  ['90', '90D'],
+  ['all', 'All time'],
+];
+/** The trades of the last so many days; those still open are of now. */
+export const inPeriod = (trades: Trade[], p: Period): Trade[] => (p === 'all' ? trades : trades.filter((t) => isLive(t) || when(t) >= Date.now() - Number(p) * 86_400_000));
 
 /** The trades of one row, or one day, of the figures: what a press there lists. */
 export interface Focus {
@@ -342,13 +358,15 @@ export interface Stats {
   /** The trades that made and lost the most; null while none has. */
   bestTrade: Trade | null;
   worstTrade: Trade | null;
+  /** Paid on all of them, the open ones too. */
+  fees: number;
 }
 
 export function stats(trades: readonly Trade[]): Stats {
   const closed = trades.filter(isClosed);
   const pnls = closed.map((t) => pnl(t)!);
-  const wins = pnls.filter((p) => p > 0);
-  const losses = pnls.filter((p) => p < 0);
+  const [won, lost] = [closed.filter((t) => outcome(t) === 'win'), closed.filter((t) => outcome(t) === 'loss')];
+  const [wins, losses] = [won.map((t) => pnl(t)!), lost.map((t) => pnl(t)!)];
   const rs = closed.map(rMultiple).filter((r): r is number => r !== null);
   const sum = (xs: number[]) => xs.reduce((a, b) => a + b, 0);
   const grossProfit = sum(wins);
@@ -368,9 +386,8 @@ export function stats(trades: readonly Trade[]): Stats {
   let streak = 0;
   let streakKind: 'win' | 'loss' | null = null;
   for (let i = byClose.length - 1; i >= 0; i--) {
-    const p = pnl(byClose[i]!)!;
-    const kind = p > 0 ? 'win' : p < 0 ? 'loss' : null;
-    if (kind === null || (streakKind !== null && kind !== streakKind)) break;
+    const kind = outcome(byClose[i]!);
+    if ((kind !== 'win' && kind !== 'loss') || (streakKind !== null && kind !== streakKind)) break;
     streakKind = kind;
     streak++;
   }
@@ -378,7 +395,7 @@ export function stats(trades: readonly Trade[]): Stats {
     const held = of.map((t) => heldFor(t, 0)).filter((ms): ms is number => ms !== null);
     return held.length > 0 ? sum(held) / held.length : null;
   };
-  const most = (dir: 1 | -1): Trade | null => closed.reduce<Trade | null>((top, t) => (pnl(t)! * dir > (top ? pnl(top)! * dir : 0) ? t : top), null);
+  const most = (of: Trade[], dir: 1 | -1): Trade | null => of.reduce<Trade | null>((top, t) => (pnl(t)! * dir > (top ? pnl(top)! * dir : 0) ? t : top), null);
   return {
     total: trades.length,
     closed: closed.length,
@@ -406,10 +423,11 @@ export function stats(trades: readonly Trade[]): Stats {
     streak,
     streakKind,
     avgHold: holding(closed),
-    avgHoldWin: holding(closed.filter((t) => pnl(t)! > 0)),
-    avgHoldLoss: holding(closed.filter((t) => pnl(t)! < 0)),
-    bestTrade: most(1),
-    worstTrade: most(-1),
+    avgHoldWin: holding(won),
+    avgHoldLoss: holding(lost),
+    bestTrade: most(won, 1),
+    worstTrade: most(lost, -1),
+    fees: sum(trades.map((t) => t.fees)),
   };
 }
 
@@ -431,7 +449,7 @@ export function groupBy(trades: readonly Trade[], key: (t: Trade) => string): Gr
     g.trades++;
     g.pnl += pnl(t)!;
     g.totalR += rMultiple(t) ?? 0;
-    if (pnl(t)! > 0) g.wins++;
+    if (outcome(t) === 'win') g.wins++;
     out.set(k, g);
   }
   return [...out.values()].map((g) => ({ ...g, winRate: (g.wins / g.trades) * 100 })).sort((a, b) => b.pnl - a.pnl);

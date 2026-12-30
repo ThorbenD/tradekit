@@ -2,12 +2,13 @@
 // Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
 
 /**
- * A trade added by hand, or one changed: the same form for both. An entry and a
- * size are all it needs. No exit leaves it open; a stop and a target let price
- * follow it; in at more prices than one, or out in parts, is a tap on each
- * (`StepBox.tsx`), its average and what it makes reckoned as they are typed.
+ * A trade added by hand, or one changed: the same form for both, all of it in
+ * sight at once. Its steps are a line each (`StepLines.tsx`); an entry and a size
+ * are all it needs. No exit leaves it open; a stop and a target let price follow
+ * it. Beside them the trade is drawn on the market's own prices as it is typed
+ * (`Draw.tsx`), with what it makes, and why it was taken is asked at the same time.
  */
-import { batch, createMemo, createSignal, type JSX, Show } from 'solid-js';
+import { batch, createMemo, createSignal, For, type JSX, Show } from 'solid-js';
 import { Portal } from 'solid-js/web';
 import { setDrawingsChanged } from '../app/ui';
 import { SymbolSearch } from '../components/SymbolSearch';
@@ -20,17 +21,22 @@ import { Icon } from '../lib/icons';
 import { symbolOf } from '../lib/markets';
 import { readPref, writePref } from '../lib/prefs';
 import { marketOf, targetChart } from '../workspace/store';
+import { Draw } from './Draw';
+import { SetupChips, TagChips, type Setups } from './FillIn';
 import { cents, marginFor } from './legs';
-import { book, isClosed, journalApi, localInput, money, pnl, rText, tracked, typed, type Leg, type Side as Way, type Trade, type TradePatch } from './model';
-import { coinOf, Field, fromEntry, Mini, Pick, pipsText, type PriceText, ShareSlider, Side, sizeText, tone } from './parts';
+import { book, isClosed, journalApi, localInput, money, pnl, rText, sumText, tracked, typed, type Leg, type Side as Way, type Trade, type TradePatch } from './model';
+import { Box, coinOf, fromEntry, Pick, pipsText, type PriceText, sizeText, tone } from './parts';
 import { pipsBetween } from './pips';
 import { say } from './say';
-import { StepBox, type StepHint } from './StepBox';
-import { coinsOf, fillsOf, inUnit, isNone, levelsOf, priceOf, sharesOf, slid, step, stepsOf, stepsProblem, timeOf, whole, type In, type Step, type Unit } from './steps';
+import { StepBox, type StepHint, withOneMore } from './StepBox';
+import { StepLines, When } from './StepLines';
+import { coinsOf, fillsOf, inUnit, isNone, levelsOf, priceOf, sharesOf, step, stepsOf, stepsProblem, timeOf, whole, type In, type Step, type Unit } from './steps';
 
 const UNIT_KEY = 'journal-size-unit';
 export const sizeUnit = (): Unit => (readPref(UNIT_KEY) === 'coins' ? 'coins' : 'margin');
 export const keepUnit = (u: Unit): void => writePref(UNIT_KEY, u);
+/** The rate fees were last typed as, in per cent of each fill; none where they were typed in dollars. */
+const RATE_KEY = 'journal-fee-rate';
 const SIDES = [
   ['long', 'Long'],
   ['short', 'Short'],
@@ -46,7 +52,7 @@ const MODE_HINT: Record<Mode, string> = {
   cancelled: 'Left out of every figure.',
 };
 
-export function TradeForm(props: { trade?: Trade; price: PriceText; digits: (market: string, v: number) => number; onClose: () => void; onDone: (t: Trade) => void }) {
+export function TradeForm(props: { trade?: Trade; setups: Setups; price: PriceText; digits: (market: string, v: number) => number; onClose: () => void; onDone: (t: Trade) => void }) {
   const was = props.trade;
   const chart = targetChart();
   const [market, setMarket] = createSignal(was?.market ?? (chart ? marketOf(chart) : 'binance-perp:BTCUSDT'));
@@ -65,11 +71,16 @@ export function TradeForm(props: { trade?: Trade; price: PriceText; digits: (mar
   const [stops, setStops] = createSignal<Step[]>(start.stops);
   const [targets, setTargets] = createSignal<Step[]>(start.targets);
   const [leverage, setLeverage] = createSignal(String(was ? (was.leverage > 0 ? was.leverage : 1) : Number(last.leverage) || 1));
-  const [fees, setFees] = createSignal(was?.fees ? String(was.fees) : '');
+  const keptRate = was ? '' : (readPref(RATE_KEY) ?? '');
+  const [feeIn, setFeeIn] = createSignal<'usd' | 'pct'>(keptRate ? 'pct' : 'usd');
+  const [fees, setFees] = createSignal(was?.fees ? String(was.fees) : keptRate);
+  // Why it was taken and how it was traded: asked of a new one, for a trade already kept has them in the diary.
+  const [setup, setSetup] = createSignal('');
+  const [tags, setTags] = createSignal<string[]>([]);
+  const [note, setNote] = createSignal('');
   const first = { opened: was?.openedAt ?? was?.startAt ?? Date.now(), closed: was?.closedAt ?? Date.now() };
   const [openedAt, setOpenedAt] = createSignal(localInput(first.opened));
   const [closedAt, setClosedAt] = createSignal(localInput(first.closed));
-  const [times, setTimes] = createSignal([...start.ins, ...start.outs].some((s) => s.at !== ''));
   const [error, setError] = createSignal<string | null>(null);
   const [busy, setBusy] = createSignal(false);
   /** Typed in: a press beside it does not throw that away. */
@@ -80,7 +91,6 @@ export function TradeForm(props: { trade?: Trade; price: PriceText; digits: (mar
   /** A time left as it was filled in is still the moment it was, not the minute it reads. */
   const opened = () => (openedAt() === localInput(first.opened) ? first.opened : Date.parse(openedAt()));
   const closed = () => (closedAt() === localInput(first.closed) ? first.closed : Date.parse(closedAt()));
-  const fee = () => (fees().trim() === '' ? 0 : typed(fees()));
 
   const entry = () => priceOf(ins()[0]!);
   const went = createMemo((): In[] => ins().map((s, i) => ({ price: priceOf(s), coins: coinsOf(s, unit(), lever()), at: i === 0 ? opened() : timeOf(s, opened()) })));
@@ -97,6 +107,9 @@ export function TradeForm(props: { trade?: Trade; price: PriceText; digits: (mar
   const out = createMemo(() => (isNone(outs()) ? 0 : sharesOf(outs()).reduce((a, b) => a + b, 0)));
   const done = () => out() > 99.99;
   /** What steps out at these prices make against the average, all that is to go in being in. */
+  /** What every fill was worth together: fees are a part of that. */
+  const traded = () => told().reduce((n, f) => (f.price > 0 && f.qty > 0 ? n + f.price * f.qty : n), 0);
+  const fee = () => (fees().trim() === '' ? 0 : feeIn() === 'usd' ? typed(fees()) : Number(((typed(fees()) / 100) * traded()).toPrecision(6)));
   const makes = (steps: Step[]) => sharesOf(steps).map((share, i) => (priceOf(steps[i]!) - all().average) * dir() * all().coins * (share / 100));
   const sum = (xs: number[]) => xs.reduce((a, b) => a + b, 0);
   const risk = () => (isNone(stops()) ? 0 : Math.max(0, -sum(makes(stops()))));
@@ -182,7 +195,8 @@ export function TradeForm(props: { trade?: Trade; price: PriceText; digits: (mar
         rememberSize({ margin: cents(marginFor(went()[0]!.coins, entry(), lever())), leverage: lever() });
         // One not set is left out: the server keeps none at the entry.
         const { stop: s, target: g, status: _, ...rest } = payload();
-        props.onDone(await journalApi.create({ ...rest, market: market(), side: side(), entry: entry(), qty: went()[0]!.coins, startAt: opened(), ...(s !== entry() ? { stop: s } : {}), ...(g !== entry() ? { target: g } : {}) }));
+        writePref(RATE_KEY, feeIn() === 'pct' ? fees().trim() : '');
+        props.onDone(await journalApi.create({ ...rest, strategy: setup(), tags: tags(), notes: note().trim(), market: market(), side: side(), entry: entry(), qty: went()[0]!.coins, startAt: opened(), ...(s !== entry() ? { stop: s } : {}), ...(g !== entry() ? { target: g } : {}) }));
       }
     } catch (err) {
       setError(errorText(err));
@@ -207,208 +221,285 @@ export function TradeForm(props: { trade?: Trade; price: PriceText; digits: (mar
     return far === undefined ? undefined : { text: v ? `${far} · ${v.text}` : far, tone: v?.tone };
   };
   const worth = (coins: number, price: number) => money(coins * price).replace('+', '');
-  const sizeHint = (x: In) => {
-    if (!(x.coins > 0)) return ins().length > 1 ? '' : unit() === 'margin' ? tl('What you put up') : tl('How many coins');
-    return unit() === 'margin' ? `${sizeText(x.coins)} ${coinOf(market())}` : tlf('Worth {0}', worth(x.coins, x.price));
+  const inHint = (i: number): StepHint | undefined => {
+    const x = went()[i]!;
+    return x.coins > 0 && x.price > 0 ? { text: unit() === 'margin' ? `${sizeText(x.coins)} ${coinOf(market())}` : worth(x.coins, x.price) } : undefined;
   };
-  const steps = () => ins().length + (mode() === 'hand' ? outs().length : 1) > 2;
-  /** What it comes to: made so far, or once price gets there. */
-  const result = (): JSX.Element => {
-    if (problem() !== null) return <span class="dim">{was ? '' : tl('What it makes shows here')}</span>;
-    if (mode() === 'cancelled') return <span class="dim">{tl('Left out of every figure.')}</span>;
-    if (mode() === 'breakeven') return <b class="num">{money(-fee())}</b>;
+  const margin = () => (all().coins > 0 ? (all().coins * all().average) / lever() : 0);
+  const pct = (v: number) => `${v > 0 ? '+' : v < 0 ? '−' : ''}${Math.abs(v).toFixed(1)}%`;
+  /** The fees both ways of one that ends at `at`: those paid already, and the way out at the same rate. */
+  const feesTo = (at: number) => fee() + (traded() > 0 ? (fee() / traded()) * at * so().held : 0);
+
+  /** What the form comes to: a line said large, and the figures behind it. */
+  interface Sum {
+    said: string;
+    big?: string;
+    tone?: string;
+    /** What it loses at its stop, and makes at its target, where that is still to come. */
+    either?: (number | null)[];
+    rows: [string, string, string?][];
+    under?: string;
+  }
+  const outcome = createMemo((): Sum | null => {
+    if (mode() === 'cancelled') return { said: tl('Never taken'), rows: [], under: tl('Left out of every figure.') };
+    if (problem() !== null) return null;
+    if (mode() === 'breakeven') return { said: say('Break-even'), big: money(-fee()), rows: [['Fees', money(-fee())]], under: tl(MODE_HINT.breakeven) };
     if (mode() === 'hand' && out() > 0) {
       const v = so().realized - fee();
-      return (
-        <>
-          <b class={`num ${tone(v)}`}>{money(v)}</b>
-          <span class="muted num">{done() ? (risk() > 0 ? rText(v / risk()) : '') : tlf('so far, {0}% still held', String(Number((100 - out()).toFixed(1))))}</span>
-        </>
-      );
+      const rows: Sum['rows'] = [['Price moved', sumText(so().realized)], ['Fees', fee() === 0 ? '$0.00' : money(-fee())]];
+      if (margin() > 0) rows.push(['On margin', pct((v / margin()) * 100)]);
+      if (risk() > 0) rows.push(['Against risk', rText(v / risk())]);
+      return { said: done() ? tl('You made') : tlf('So far, {0}% still held', String(Number((100 - out()).toFixed(1)))), big: money(v), tone: tone(v), rows };
     }
     // Decided already, and nothing it was decided by has changed.
-    if (was && mode() === 'auto' && isClosed(was) && !dirty()) return <b class={`num ${tone(pnl(was))}`}>{money(pnl(was))}</b>;
-    return (
-      <span class="tf-plan">
-        <Show when={risk() > 0 || reward() > 0}>
-          <span class="num">
-            <Show when={risk() > 0}>
-              <span class="bear">{money(-risk())}</span> <span class="dim">{tl('at the stop')}</span>{' '}
-            </Show>
-            <Show when={reward() > 0}>
-              <span class="bull">{money(reward())}</span> <span class="dim">{tl('at the target')}</span>
-            </Show>
-            <Show when={risk() > 0 && reward() > 0}> <span class="muted">{(reward() / risk()).toFixed(2)}R</span></Show>
-          </span>
+    if (was && mode() === 'auto' && isClosed(was) && !dirty()) return { said: tl('You made'), big: money(pnl(was)), tone: tone(pnl(was)), rows: [], under: tl(MODE_HINT.auto) };
+    const [low, high] = [stop().end, target().end];
+    const lose = low === null ? null : -risk() - feesTo(low);
+    const win = high === null ? null : reward() - feesTo(high);
+    const rows: Sum['rows'] = [];
+    if (low !== null) rows.push(['At the stop', props.price(market(), low)]);
+    if (high !== null) rows.push(['At the target', props.price(market(), high)]);
+    if (fee() > 0) rows.push(['Fees, in and out', money(-feesTo(high ?? low ?? all().average))]);
+    if (lose !== null && win !== null && lose < 0) rows.push(['Aims for', `${(win / -lose).toFixed(1)}R`]);
+    return { said: tl('Still open'), either: [lose, win].filter((v) => v !== null), rows, under: followed() ? tl('Price opens and closes it.') : tl('Open until you close it.') };
+  });
+  /** The sum said large; two of them, either side of `or`, while it can still go both ways. */
+  const Total = (x: { of: Sum }) => (
+    <Show
+      when={x.of.either}
+      fallback={
+        <Show when={x.of.big}>
+          <b class={`num ${x.of.tone ?? ''}`} style={{ '--n': x.of.big!.length }}>
+            {x.of.big}
+          </b>
         </Show>
-        <span class="dim">{followed() ? tl('Price opens and closes it.') : tl('Open until you close it.')}</span>
-      </span>
-    );
-  };
+      }
+    >
+      {(two) => (
+        <Show when={two().length > 0}>
+          <b class="num two">
+            <For each={two()}>
+              {(v, i) => (
+                <>
+                  {i() > 0 && <small>{tl('or')}</small>}
+                  <span class={tone(v)}>{sumText(v!)}</span>
+                </>
+              )}
+            </For>
+          </b>
+        </Show>
+      )}
+    </Show>
+  );
+  /** The trade as it stands in the form, for its drawing. */
+  const typedTrade = createMemo((): Trade | null => {
+    const e = entry();
+    if (!(e > 0) || mode() === 'cancelled' || Number.isNaN(opened())) return null;
+    const over = mode() === 'breakeven' || (mode() === 'hand' && done());
+    const good = (f: { price: number; qty: number; at: number }) => f.price > 0 && !Number.isNaN(f.at);
+    const plan = mode() === 'auto' || followed();
+    const at = plan && was ? { openedAt: was.openedAt ?? was.startAt, closedAt: was.closedAt } : { openedAt: opened(), closedAt: over ? Math.max(opened(), ...(mode() === 'hand' ? inOrder().filter(good).map((f) => f.at) : [closed()])) : null };
+    const exit = mode() === 'breakeven' ? e : over ? so().sold > 0 ? (inOrder().at(-1)?.price ?? null) : null : plan && was ? was.exit : null;
+    return {
+      id: 0, drawingId: null, tracked: true, market: market(), side: side(), timeframe: '', startAt: opened(), entry: e, stop: stop().end ?? e, target: target().end ?? e, risk: risk(), qty: all().coins || 1, leverage: lever(),
+      status: exit !== null && at.closedAt !== null ? (mode() === 'breakeven' ? 'breakeven' : 'closed') : 'open', ...at, exit, fees: fee() || 0, auto: false, strategy: '', notes: '', tags: [], createdAt: 0, updatedAt: 0, legs: [],
+      fills: mode() === 'hand' && !plan && all().coins > 0 ? inOrder().filter(good) : [],
+    };
+  });
   const modes = (): [Mode, string][] => [
     ...(was && (was.tracked || was.auto) ? [['auto', 'Price decides'] as [Mode, string]] : []),
     ['hand', 'By hand'],
     ['breakeven', 'Break-even'],
     ['cancelled', 'Never taken'],
   ];
-  const levels = (title: string, tip: string, kind: 'bull' | 'bear', list: () => Step[], set: (s: Step[]) => void) => (
-    <StepBox title={title} by="share" rest more="Partial" tip={tip} steps={list()} onSteps={set} blank="None" tone={kind} hint={(i) => away(list(), i)} />
+  /** A box of the form: its name, what stands at the end of that line, the figure typed, and what it comes to. */
+  const box = (label: string, value: () => string, onInput: (v: string) => void, more: { blank?: string; hint?: StepHint; end?: JSX.Element; unit?: string }) => (
+    <label class="tf-box">
+      <span class="name">
+        <span>{say(label)}</span>
+        {more.end}
+      </span>
+      <span class="sb-size" classList={{ pct: more.unit === '%' }}>
+        <input class="jr-in num" inputmode="decimal" autocomplete="off" placeholder={more.blank} value={value()} onInput={(e) => onInput(e.currentTarget.value)} onFocus={(e) => e.currentTarget.select()} />
+      </span>
+      <small class={`num ${more.hint?.tone || 'muted'}`}>{more.hint?.text ?? ''}</small>
+    </label>
+  );
+  const parts = (tip: string, list: () => Step[], set: (s: Step[]) => void) => (
+    <button type="button" class="iconbtn" aria-label={tl('In parts')} data-tip={tip} onClick={() => (set(withOneMore(list())), setTouched(true))}>
+      <Icon name="plus" size={11} />
+    </button>
+  );
+  const CUT = 'Cut in parts: the furthest stop closes what is left';
+  const TAKE = 'Taken in parts: the furthest target closes what is left';
+  const feeRate = () => (traded() > 0 && fee() > 0 ? `${Number(((fee() / traded()) * 100).toFixed(3))}%` : '');
+  const said = () => error() ?? (was && touched() ? problem() : null);
+  const button = () => (
+    <button class="jx-go tf-save" type="submit" disabled={busy() || (was !== undefined && !dirty() && problem() === null)}>
+      <span>{busy() ? tl('Saving…') : was ? tl('Save') : tl('Add the trade')}</span>
+    </button>
   );
   return (
-    <div class="backdrop" onClick={(ev) => ev.target === ev.currentTarget && !touched() && props.onClose()}>
+    <div class="backdrop tf-back" onClick={(ev) => ev.target === ev.currentTarget && !touched() && props.onClose()}>
       <form class="dialog tf" onSubmit={submit} onInput={() => setTouched(true)} noValidate>
-        <header class="jr-head">
-          <span class="jr-title">{was ? tl('Change the trade') : tl('Add a trade')}</span>
-          <span class="grow" />
+        <header>
+          <h2>{was ? tl('Change the trade') : tl('Add a trade')}</h2>
           <button type="button" class="iconbtn" aria-label={tl('Close')} onClick={() => props.onClose()}>
-            <Icon name="close" size={14} />
+            <Icon name="close" size={15} />
           </button>
         </header>
-        <div class="tf-body">
-          <div class="tf-where">
-            <Show
-              when={!was}
-              fallback={
-                <>
-                  <Side side={side()} />
+        <div class="tf-all">
+          <div class="tf-left">
+            <div class="tf-where">
+              <Show
+                when={!was}
+                fallback={
+                  <>
+                    <Box kind={side()} />
+                    <b>{symbolOf(market())}</b>
+                    <VenueTag market={market()} name />
+                  </>
+                }
+              >
+                <button type="button" class="jr-in tf-market" aria-label={tlf('Market: {0}', symbolOf(market()))} data-tip="Search every market" onClick={() => setPicking(true)}>
                   <b>{symbolOf(market())}</b>
                   <VenueTag market={market()} name />
-                </>
-              }
-            >
-              <button type="button" class="jr-in tf-market" aria-label={tlf('Market: {0}', symbolOf(market()))} data-tip="Search every market" onClick={() => setPicking(true)}>
-                <span class="sym">{symbolOf(market())}</span>
-                <VenueTag market={market()} name />
-                <span class="grow" />
-                <Icon name="search" size={12} />
-              </button>
-              <Pick items={SIDES} value={side()} label="Side" onChange={setSide} class="ways" />
-            </Show>
-          </div>
-          <Show when={picking()}>
-            {/* In a portal: closing the search on a press outside must not land that click on this dialog's backdrop. */}
-            <Portal>
-              <SymbolSearch
-                initial=""
-                title={say('Market')}
-                current={market()}
-                onClose={() => setPicking(false)}
-                onSelect={(m) => {
-                  setMarket(m);
-                  setPicking(false);
-                }}
-              />
-            </Portal>
-          </Show>
-          <Show when={was}>
-            <div class="tf-mode">
-              <Pick items={modes()} value={mode()} label="Outcome" onChange={decide} class="wrap" />
-              <p class="jd-hint dim">{mode() === 'auto' && !tracked(market()) ? tl('This market’s prices are not read here: say by hand how it went.') : tl(MODE_HINT[mode()])}</p>
-            </div>
-          </Show>
-          <Show when={mode() !== 'cancelled'}>
-            <StepBox
-              title="Entry"
-              by="size"
-              more="Entry"
-              tip="In again at another price: the average is worked out for you"
-              steps={ins()}
-              onSteps={setIns}
-              times={times() && !followed()}
-              focus={!was}
-              hint={(i) => (ins().length > 1 && went()[i]!.coins > 0 && went()[i]!.price > 0 ? { text: sizeHint(went()[i]!) } : undefined)}
-              head={
-                <Show when={ins().length > 1}>
-                  <Pick items={[['margin', 'Margin $'], ['coins', coinOf(market())]] as const} value={unit()} label="Size in" onChange={measure} class="units" />
-                </Show>
-              }
-              foot={
-                <>
-                  <span class="num" aria-live="polite">
-                    <span class="dim">{tl('Average')}</span> <b>{all().coins > 0 && all().average > 0 ? props.price(market(), all().average) : '—'}</b>{' '}
-                    <Show when={all().coins > 0}>
-                      <span class="muted">
-                        {sizeText(all().coins)} {coinOf(market())}, {worth(all().coins, all().average)}
-                      </span>
-                    </Show>
-                  </span>
-                  <Mini label="Leverage" value={leverage()} onInput={setLeverage} />
-                </>
-              }
-            >
-              <div class="jd-field">
-                <span class="jd-label sb-unit">
-                  {tl('Size')}
-                  <Pick items={[['margin', '$'], ['coins', coinOf(market())]] as const} value={unit()} label="Size in" onChange={measure} class="units" />
-                </span>
-                <input class="jr-in num" inputmode="decimal" autocomplete="off" aria-label={unit() === 'margin' ? tl('Margin in dollars') : tl('Size in coins')} value={ins()[0]!.size} onInput={(ev) => setIns([{ ...ins()[0]!, size: ev.currentTarget.value }])} onFocus={(ev) => ev.currentTarget.select()} />
-                <span class="jd-hint num dim">{sizeHint(went()[0]!)}</span>
-              </div>
-              <Field label="Leverage" value={leverage()} onInput={setLeverage} />
-            </StepBox>
-          </Show>
-          <Show when={mode() === 'hand'}>
-            <StepBox
-              title="Exit"
-              by="share"
-              more="Partial"
-              tip="Out in parts: another price, for its share of the position"
-              steps={outs()}
-              onSteps={setOuts}
-              blank="Open"
-              times={times()}
-              hint={(i) => got(i)}
-              foot={
-                <>
-                  <span class={done() ? 'dim' : 'muted'}>{done() ? tl('All of it out') : tlf('{0}% still held', String(Number(Math.max(0, 100 - out()).toFixed(1))))}</span>
-                  <Mini label="Fees $" value={fees()} onInput={setFees} />
-                </>
-              }
-            >
-              <Field label="How much %" value={outs()[0]!.size} onInput={(v) => setOuts([{ ...outs()[0]!, size: v }])} placeholder="100" under={<ShareSlider pct={sharesOf(outs())[0] ?? 100} label={tl('How much %')} onPct={(v) => setOuts(slid(outs(), 0, v))} />} hint={out() > 0 && !done() ? tlf('{0}% held', String(Number((100 - out()).toFixed(1)))) : undefined} />
-              <Field label="Fees $" value={fees()} onInput={setFees} placeholder="0" />
-            </StepBox>
-          </Show>
-          <Show when={mode() !== 'cancelled'}>
-            <div class="tf-ends">
-              {levels('Stop loss', 'Cut in parts: the furthest stop closes what is left', 'bear', stops, setStops)}
-              {levels('Take profit', 'Taken in parts: the furthest target closes what is left', 'bull', targets, setTargets)}
-            </div>
-          </Show>
-          <section class="sb">
-            <header class="sb-head">
-              <h3>{tl('Time')}</h3>
-              <span class="grow" />
-              <Show when={steps() && mode() === 'hand' && !followed()}>
-                <button type="button" class="sb-more" aria-pressed={times()} data-tip="A time for every entry and every exit" onClick={() => setTimes(!times())}>
-                  <Icon name="calendar" size={10} />
-                  <span>{times() ? tl('One for all') : tl('Each step')}</span>
+                  <span class="grow" />
+                  <Icon name="search" size={13} />
                 </button>
+                <Pick items={SIDES} value={side()} label="Side" onChange={setSide} class="ways" />
               </Show>
-            </header>
-            <div class="tf-times">
-              <label class="jd-field">
-                <span class="jd-label">{tl('Opened')}</span>
-                <input class="jr-in" type="datetime-local" value={openedAt()} disabled={mode() === 'cancelled' || (was !== undefined && mode() !== 'hand')} onInput={(ev) => setOpenedAt(ev.currentTarget.value)} />
-              </label>
-              <Show when={mode() !== 'auto' && (mode() !== 'hand' || out() > 0)}>
-                <label class="jd-field">
-                  <span class="jd-label">{mode() === 'cancelled' ? tl('Called off') : say('Closed')}</span>
-                  <input class="jr-in" type="datetime-local" value={closedAt()} onInput={(ev) => setClosedAt(ev.currentTarget.value)} />
+            </div>
+            <Show when={picking()}>
+              {/* In a portal: closing the search on a press outside must not land that click on this dialog's backdrop. */}
+              <Portal>
+                <SymbolSearch
+                  initial=""
+                  title={say('Market')}
+                  current={market()}
+                  onClose={() => setPicking(false)}
+                  onSelect={(m) => {
+                    setMarket(m);
+                    setPicking(false);
+                  }}
+                />
+              </Portal>
+            </Show>
+            <Show when={was}>
+              <div class="tf-mode">
+                <Pick items={modes()} value={mode()} label="Outcome" onChange={(m) => (decide(m), setTouched(true))} class="wrap" />
+                <p class="jd-hint dim">{mode() === 'auto' && !tracked(market()) ? tl('This market’s prices are not read here: say by hand how it went.') : tl(MODE_HINT[mode()])}</p>
+              </div>
+            </Show>
+            <Show
+              when={mode() !== 'cancelled'}
+              fallback={
+                <label class="tf-box tf-off">
+                  <span class="name">
+                    <span>{tl('Called off')}</span>
+                  </span>
+                  <When label={tl('Called off')} value={closedAt()} onInput={setClosedAt} />
+                </label>
+              }
+            >
+              <StepLines
+                ins={ins()}
+                outs={mode() === 'hand' ? outs() : null}
+                onIns={setIns}
+                onOuts={setOuts}
+                unit={unit()}
+                onUnit={measure}
+                coin={coinOf(market())}
+                opened={openedAt()}
+                closed={closedAt()}
+                onOpened={setOpenedAt}
+                onClosed={setClosedAt}
+                timed={was === undefined || mode() === 'hand'}
+                planned={followed()}
+                focus={!was}
+                inHint={inHint}
+                outHint={got}
+              />
+              <Show when={ins().length > 1 && all().coins > 0 && all().average > 0}>
+                <p class="tf-average num" aria-live="polite">
+                  {tl('Average')} <b>{props.price(market(), all().average)}</b> {sizeText(all().coins)} {coinOf(market())}, {worth(all().coins, all().average)}
+                </p>
+              </Show>
+              <Show when={mode() === 'breakeven'}>
+                <label class="tf-box tf-off">
+                  <span class="name">
+                    <span>{say('Closed')}</span>
+                  </span>
+                  <When label={say('Closed')} value={closedAt()} onInput={setClosedAt} />
                 </label>
               </Show>
-              <Show when={mode() === 'auto' || mode() === 'breakeven'}>
-                <Field label="Fees $" value={fees()} onInput={setFees} placeholder="0" />
+              <div class="tf-four">
+                {box('Leverage', leverage, setLeverage, { hint: margin() > 0 ? { text: tlf('{0} margin', money(margin()).replace('+', '')) } : undefined })}
+                {box('Fees', fees, setFees, {
+                  blank: '0',
+                  unit: feeIn() === 'pct' ? '%' : undefined,
+                  end: <Pick items={[['usd', '$'], ['pct', '%']] as const} value={feeIn()} label="Fees in" onChange={(u) => batch(() => (setFees(u === feeIn() || !(fee() > 0) ? fees() : u === 'usd' ? String(Number(fee().toFixed(4))) : feeRate().replace('%', '')), setFeeIn(u)))} class="units" />,
+                  hint: fee() > 0 ? { text: feeIn() === 'pct' ? money(fee()).replace('+', '') : tlf('{0} of each fill', feeRate()) } : undefined,
+                })}
+                <Show when={stops().length === 1}>{box('Stop loss', () => stops()[0]!.price, (v) => setStops([{ ...stops()[0]!, price: v }]), { blank: tl('None'), hint: away(stops(), 0), end: parts(CUT, stops, setStops) })}</Show>
+                <Show when={targets().length === 1}>{box('Take profit', () => targets()[0]!.price, (v) => setTargets([{ ...targets()[0]!, price: v }]), { blank: tl('None'), hint: away(targets(), 0), end: parts(TAKE, targets, setTargets) })}</Show>
+              </div>
+              <Show when={stops().length > 1}>
+                <StepBox title="Stop loss" tip={CUT} steps={stops()} onSteps={setStops} tone="bear" hint={(i) => away(stops(), i)} />
+              </Show>
+              <Show when={targets().length > 1}>
+                <StepBox title="Take profit" tip={TAKE} steps={targets()} onSteps={setTargets} tone="bull" hint={(i) => away(targets(), i)} />
+              </Show>
+            </Show>
+            <Show when={!was}>
+              <div class="jf-ask">
+                <h3>{tl('What was the setup?')}</h3>
+                <SetupChips value={setup()} setups={props.setups} onPick={(s) => (setSetup(s), setTouched(true))} />
+              </div>
+              <div class="jf-ask">
+                <h3>{tl('How did you trade it?')}</h3>
+                <div class="jf-chips">
+                  <TagChips value={tags()} onPick={(t) => (setTags(t), setTouched(true))} />
+                </div>
+              </div>
+              <textarea class="jr-in jf-notes tf-note" rows={1} maxLength={3000} aria-label={tl('Note')} placeholder={tl('What did you see, and what would you do again?')} value={note()} onInput={(e) => setNote(e.currentTarget.value)} />
+            </Show>
+          </div>
+          <aside class="tf-right">
+            <Draw trade={typedTrade()} market={market()} price={props.price} />
+            <div class="tf-sum" aria-live="polite">
+              <Show when={outcome()} fallback={<p class="dim">{tl('What it makes shows here')}</p>}>
+                {(x) => (
+                  <>
+                    <p>{x().said}</p>
+                    <Total of={x()} />
+                    <dl class="num">
+                      <For each={x().rows}>
+                        {([k, v, c]) => (
+                          <div>
+                            <dt>{tl(k)}</dt>
+                            <dd class={c}>{v}</dd>
+                          </div>
+                        )}
+                      </For>
+                    </dl>
+                    <Show when={x().under}>
+                      <p class="dim">{x().under}</p>
+                    </Show>
+                  </>
+                )}
               </Show>
             </div>
-          </section>
+          </aside>
         </div>
         <footer class="tf-foot">
-          <div class="tf-made">{result()}</div>
-          <button class="jx-go" type="submit" disabled={busy() || (was !== undefined && !dirty() && problem() === null)}>
-            <span>{busy() ? tl('Saving…') : was ? tl('Save') : tl('Add the trade')}</span>
-          </button>
-          <Show when={error() ?? (was && touched() ? problem() : null)}>{(err) => <p class="bear jd-error">{tl(err())}</p>}</Show>
+          <Show when={said()}>{(err) => <p class="bear jd-error" role="alert">{tl(err())}</p>}</Show>
+          {/* On a phone the sum goes with the button: the rest of it is further up. */}
+          <span class="tf-brief num">
+            <Show when={outcome()}>{(x) => <Total of={x()} />}</Show>
+            <small class="muted">{outcome()?.big && fee() > 0 ? tlf('after {0} fees', money(fee()).replace('+', '')) : (outcome()?.said ?? tl('What it makes shows here'))}</small>
+          </span>
+          {button()}
         </footer>
       </form>
     </div>

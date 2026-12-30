@@ -4,8 +4,8 @@
 /** The journal's words and dates in the page's language, where the plain catalog would say something else. */
 import { tl, tlx } from '../lib/i18n';
 
-/** What means another thing elsewhere in the terminal: `Open` is a price there, `Market` an order; `Take profit` is said the short way beside `Stop loss`. Kept in the catalog as `trade|Open`. */
-const OWN: ReadonlySet<string> = new Set(['Open', 'Closed', 'Held', 'Market', 'Change', 'Saved', 'Take profit']);
+/** What means another thing elsewhere in the terminal: `Open` is a price there, `Market` and `When` an order, `Stop` a button; `Take profit` and `Break-even` are said the short way, for a small box. Kept in the catalog as `trade|Open`. */
+const OWN: ReadonlySet<string> = new Set(['Open', 'Closed', 'Held', 'Market', 'Change', 'Saved', 'Take profit', 'Break-even', 'When', 'Stop', 'Target']);
 export const say = (s: string): string => (OWN.has(s) ? tlx('trade', s) : tl(s));
 
 const FORMS = {

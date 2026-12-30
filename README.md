@@ -326,11 +326,14 @@ The order book by price on every exchange: bids, asks, what traded at each price
 ### Journal
 
 <p align="center">
-  <img src="docs/screenshots/journal.webp" alt="The journal's dashboard, with sample trades: net P&L and its curve, win rate, wins beside losses, a P&L calendar, results by setup, what slips cost and the latest trades" width="100%">
+  <img src="docs/screenshots/journal.webp" alt="The journal's diary, with sample trades: a card a trade with the price's own way from entry to exit, its setup, how it was traded and a note, two of them asking for what is still missing; beside them net P&L and its curve, win rate, average win and loss, fees and a P&L calendar" width="100%">
 </p>
 
 - Every long or short position you draw is a journal trade, settled by price
-- A dashboard: P&amp;L, win rate, equity curve, wins beside losses, calendar in money, R or pips, by setup, pair, side or hold time
+- A diary: a card a trade with the price drawn from entry to exit, its result and its fees; or a thin line a trade, without charts
+- It asks for what is missing on a closed trade: the setup, picked by its sketch, how you traded it, and a note
+- Add a trade by hand: entries and exits in parts, stop, target and fees, drawn as you type with what it made
+- A dashboard: P&amp;L and its curve, win rate, average win and loss, deepest fall, calendar in money, R or pips, by setup, pair, side or hold time, and what slips cost
 
 ### Order system
 

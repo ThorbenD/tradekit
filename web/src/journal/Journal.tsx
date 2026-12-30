@@ -5,12 +5,11 @@
  * The trading journal, over the workspace: every long or short position drawn
  * on a chart and every trade of a linked account lands here (see
  * bins/server/src/journal.rs, web/src/trade/journal-sync.ts). It opens on the
- * trades, one of them ready to be filled in beside them (`Trades.tsx`); what
- * they add up to (`Dashboard.tsx`) and the weekly review (`Review.tsx`) are a tab
- * away. It is kept for an account: until the browser signs in with Telegram,
+ * diary, every trade by its day (`Diary.tsx`); what they add up to
+ * (`Dashboard.tsx`) and the weekly review (`Review.tsx`) are a tab away. It is kept for an account: until the browser signs in with Telegram,
  * it shows how, and nothing is written down.
  */
-import { batch, createEffect, createSignal, Match, on, onCleanup, onMount, Show, Switch } from 'solid-js';
+import { batch, createEffect, createSignal, Match, on, onCleanup, onMount, Show, Switch, untrack } from 'solid-js';
 import { isTypingTarget, setDrawingsChanged, setJournalOpen, setShownPattern, setShownTrades } from '../app/ui';
 import { AccountCard } from '../components/Account';
 import { Tabs } from '../components/controls';
@@ -22,25 +21,24 @@ import { symbolOf } from '../lib/markets';
 import { activate, tabsOf, type ChartPanelState } from '../workspace/model';
 import { doc, focusPanel, marketOf, onShow, setPanelMarket, setPanelTimeframe, targetChart, update } from '../workspace/store';
 import { Dashboard } from './Dashboard';
+import { Diary, type View } from './Diary';
+import { setupsOf } from './FillIn';
 import { measureLift } from './lift';
-import { isLive, journalApi, type Focus, type Trade } from './model';
+import { isLive, journalApi, type Focus, type Period, type Trade } from './model';
 import { frameFor, marketOf as marketOfTrades, summaryOf, tradePicture } from './picture';
 import { Review } from './Review';
 import { TradeForm } from './TradeForm';
-import { Trades, type Period } from './Trades';
 import { createWords, type Said } from './words';
 import './journal.css';
 
-type Tab = 'trades' | 'dashboard' | 'review';
+type Tab = 'diary' | 'dashboard' | 'review';
 const TABS: [Tab, string][] = [
-  ['trades', 'Trades'],
+  ['diary', 'Diary'],
   ['dashboard', 'Dashboard'],
   ['review', 'Review'],
 ];
 /** The server weighs trades against price every minute; the page asks again twice in that. */
 const REFRESH_MS = 30_000;
-/** Room for a trade beside the list. */
-const WIDE = '(min-width: 1000px)';
 
 // Outside the page, so what could not be saved is still there when it is opened again.
 const [trades, setTrades] = createSignal<Trade[]>([]);
@@ -60,11 +58,11 @@ export function Journal() {
   measureLift();
   const [error, setError] = createSignal<string | null>(null);
   const [loaded, setLoaded] = createSignal(false);
-  const [tab, setTab] = createSignal<Tab>('trades');
+  const [tab, setTab] = createSignal<Tab>('diary');
   const [focus, setFocus] = createSignal<Focus | null>(null);
   let body: HTMLDivElement | undefined;
   const [period, setPeriod] = createSignal<Period>('all');
-  const [wide, setWide] = createSignal(matchMedia(WIDE).matches);
+  const [view, setView] = createSignal<View>('all');
   /** The chart in use if it draws candles, else the first on screen that does: a TPO profile draws no positions. */
   const candleChart = (): ChartPanelState | null => {
     const used = targetChart();
@@ -95,27 +93,21 @@ export function Journal() {
   const openFocus = (f: Focus) => {
     batch(() => {
       setFocus(f);
+      setView('all');
       setSelected(null);
-      setTab('trades');
+      setTab('diary');
     });
     body?.scrollTo({ top: 0 });
   };
-  /** The trades nothing is said of yet: the list, on the first of them. */
+  /** The trades still to fill in, and no others. */
   const openFill = () => {
     batch(() => {
       setFocus(null);
+      setPeriod('all');
+      setView('fill');
       setSelected(null);
-      setTab('trades');
+      setTab('diary');
     });
-  };
-  /** One trade, in the list and open. */
-  const openTrade = (id: number) => {
-    batch(() => {
-      setFocus(null);
-      setTab('trades');
-      setSelected(id);
-    });
-    requestAnimationFrame(() => body?.querySelector(`[data-trade="${id}"]`)?.scrollIntoView({ block: 'center' }));
   };
   // Each page from its top, however far down the one before it was read; a trade asked for is then brought into view.
   createEffect(on(tab, () => body?.scrollTo({ top: 0 }), { defer: true }));
@@ -183,20 +175,14 @@ export function Journal() {
   const onKey = (e: KeyboardEvent) => {
     if (e.key !== 'Escape') return;
     if (form()) setForm(null);
-    // Out of the box being typed in first, then out of the trade over the list, then out of the journal.
+    // Out of the box being typed in first, then the trade open in the diary closed, then out of the journal.
     else if (isTypingTarget(e.target)) (e.target as HTMLElement).blur();
-    else if (!wide() && selected() !== null) setSelected(null);
+    else if (tab() === 'diary' && selected() !== null) setSelected(null);
     else setJournalOpen(false);
   };
   onMount(() => {
     window.addEventListener('keydown', onKey);
-    const room = matchMedia(WIDE);
-    const measure = () => setWide(room.matches);
-    room.addEventListener('change', measure);
-    onCleanup(() => {
-      window.removeEventListener('keydown', onKey);
-      room.removeEventListener('change', measure);
-    });
+    onCleanup(() => window.removeEventListener('keydown', onKey));
   });
 
   /** A market's own decimals; where those are not known, by the price's size, never by its float tail. */
@@ -253,17 +239,18 @@ export function Journal() {
               </div>
             </Show>
             <Switch>
-              <Match when={tab() === 'trades' && trades().length > 0}>
-                <Trades
+              <Match when={tab() === 'diary' && trades().length > 0}>
+                <Diary
                   trades={trades()}
                   price={price}
                   period={period()}
                   onPeriod={setPeriod}
+                  view={view()}
+                  onView={setView}
                   selected={selected()}
                   onSelect={setSelected}
-                  wide={wide()}
                   focus={focus()}
-                  onUnfocus={() => setFocus(null)}
+                  onFocus={setFocus}
                   said={(id) => said().get(id)}
                   onSay={(id, w) => {
                     changes++;
@@ -285,10 +272,11 @@ export function Journal() {
                     });
                   }}
                   onChart={showOnChart}
+                  scroller={body}
                 />
               </Match>
               <Match when={tab() === 'dashboard' && trades().length > 0}>
-                <Dashboard trades={trades()} price={price} period={period()} onPeriod={setPeriod} onFocus={openFocus} onFill={openFill} onTrade={openTrade} onAll={openFill} />
+                <Dashboard trades={trades()} period={period()} onPeriod={setPeriod} onFocus={openFocus} onFill={openFill} />
               </Match>
               <Match when={tab() === 'review'}>
                 <Review trades={trades()} onFill={openFill} />
@@ -301,6 +289,7 @@ export function Journal() {
         {(f) => (
           <TradeForm
             trade={f === 'new' ? undefined : f}
+            setups={untrack(() => setupsOf(trades()))}
             price={price}
             digits={digits}
             onClose={() => setForm(null)}
@@ -311,10 +300,13 @@ export function Journal() {
                 setTrades((list) => [t, ...list]);
                 setForm(null);
                 setFocus(null);
-                setTab('trades');
-                // Straight on to what there is to say of it.
+                setView('all');
+                setPeriod('all');
+                setTab('diary');
+                // Open where it stands among the others, with what there is left to say of it.
                 setSelected(t.id);
               });
+              requestAnimationFrame(() => body?.querySelector(`[data-trade="${t.id}"]`)?.scrollIntoView({ block: 'start' }));
             }}
           />
         )}

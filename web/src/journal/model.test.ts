@@ -3,7 +3,7 @@
 
 /// <reference lib="deno.ns" />
 import { assertEquals } from 'jsr:@std/assert';
-import { byTag, dailyPnl, equityCurve, heldFor, holdOf, inFocus, localDay, stats, strategiesOf, sumText, tapTag, toFill, typed, type Trade } from './model.ts';
+import { byTag, dailyPnl, equityCurve, groupBy, heldFor, holdOf, inFocus, localDay, missing, outcome, stats, strategiesOf, sumText, tapTag, toFill, typed, type Trade } from './model.ts';
 
 let id = 0;
 /** A long of one coin from 100, closed `made` higher. */
@@ -12,11 +12,25 @@ const trade = (made: number, t: Partial<Trade> = {}): Trade => ({
   status: made > 0 ? 'win' : 'loss', openedAt: id, closedAt: id + 1, exit: 100 + made, fees: 0, auto: false, strategy: '', notes: '', tags: [], createdAt: 0, updatedAt: 0, legs: [], fills: [], ...t,
 });
 
-Deno.test('a closed trade is to be filled in until one thing is said of it', () => {
-  assertEquals(toFill(trade(5)), true);
-  assertEquals([{ strategy: 'Scalp' }, { tags: ['plan'] }, { notes: 'good' }].map((t) => toFill(trade(5, t))), [false, false, false]);
-  assertEquals(toFill(trade(5, { notes: '  ' })), true);
-  assertEquals(toFill(trade(0, { status: 'open', exit: null, closedAt: null })), false, 'not while it is open');
+Deno.test('a closed trade is to be filled in until its setup and how it was traded are said, and says which is missing', () => {
+  assertEquals(missing(trade(5)), ['setup', 'how', 'note']);
+  assertEquals([{ strategy: 'Scalp' }, { tags: ['plan'] }, { notes: 'good' }].map((t) => missing(trade(5, t))), [['how', 'note'], ['setup', 'note'], ['setup', 'how']]);
+  assertEquals([{ strategy: 'Scalp' }, { tags: ['plan'] }, { notes: 'good' }, { strategy: 'Scalp', tags: ['plan'] }].map((t) => toFill(trade(5, t))), [true, true, true, false]);
+  assertEquals(missing(trade(5, { strategy: 'Scalp', tags: ['fomo'], notes: '  ' })), ['note'], 'spaces are no note');
+  assertEquals(missing(trade(0, { status: 'open', exit: null, closedAt: null })), [], 'nothing while it is open');
+});
+
+Deno.test('even is a result within the trade’s own fees, either way, and one rule for every sum', () => {
+  const [out, won, lost] = [trade(0, { fees: 2 }), trade(10, { fees: 2 }), trade(-10, { fees: 2 })];
+  assertEquals([out, won, lost].map(outcome), ['even', 'win', 'loss'], 'out at its entry it is down by its fees alone');
+  assertEquals([trade(3.9, { fees: 2 }), trade(4, { fees: 2 }), trade(4.1, { fees: 2 })].map(outcome), ['even', 'even', 'win']);
+  assertEquals([trade(0), trade(0.01), trade(-0.01)].map(outcome), ['even', 'win', 'loss'], 'with no fees, only nothing is even');
+  assertEquals(outcome(trade(-5, { status: 'breakeven', fees: 1 })), 'even', 'said by hand');
+  const s = stats([out, won, lost, trade(1, { fees: 2 })]);
+  assertEquals([s.wins, s.losses, s.breakEven, s.winRate], [1, 1, 2, 25]);
+  assertEquals([s.grossProfit, s.grossLoss, s.totalPnl, s.fees], [8, 12, -7, 8], 'the even ones still count in what was made');
+  assertEquals([s.streak, s.bestTrade, s.worstTrade], [0, won, lost]);
+  assertEquals(groupBy([out, won], () => 'x')[0]!.winRate, 50);
 });
 
 Deno.test('by the plan and a slip take one another’s place; slips add up', () => {

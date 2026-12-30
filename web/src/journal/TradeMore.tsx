@@ -2,21 +2,21 @@
 // Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
 
 /**
- * One trade: what it made and how long it was held, then what the reader has to
- * say of it (`FillIn.tsx`), then everything in and out of it and the rest of its
- * figures. While one is open, the next step is a line of its own: some of it out,
- * or more put in. Anything else is changed in the form it was added by.
+ * The rest of a trade, under its card in the diary: what the reader has to say
+ * of it (`FillIn.tsx`), and beside that everything in and out of it and the
+ * figures the card has no room for. While one is open, the next step is a line of
+ * its own: some of it out, or more put in. Anything else is changed in the form
+ * it was added by.
  */
 import { batch, createMemo, createSignal, For, Show } from 'solid-js';
 import { setJournalOpen } from '../app/ui';
 import { errorText } from '../lib/api';
 import { tl, tlf } from '../lib/i18n';
 import { Icon } from '../lib/icons';
-import { symbolOf, venueLabel } from '../lib/markets';
 import { focusPanel, marketOf, setPanelMarket, setPanelTimeframe, targetChart } from '../workspace/store';
 import { FillIn, type Setups } from './FillIn';
-import { book, entryOf, FILL_LABEL, hasStop, hasTarget, heldFor, isLive, journalApi, money, outcome, plannedRR, pnl, rMultiple, rText, sizeOf, STATUS_LABEL, typed, type Fill, type Trade } from './model';
-import { coinOf, Field, held, IN, lev, moment, Pick, type PriceText, ShareSlider, Side, sizeText, tone, venueName } from './parts';
+import { book, entryOf, FILL_LABEL, hasStop, hasTarget, isLive, journalApi, money, plannedRR, rMultiple, rText, sizeOf, typed, type Fill, type Trade } from './model';
+import { coinOf, Field, IN, marginOf, moment, Pick, type PriceText, ShareSlider, sizeText, tone, venueName } from './parts';
 import { pipsBetween, pipsNumber, tradePips } from './pips';
 import { say } from './say';
 import { entered } from './picture';
@@ -28,15 +28,11 @@ interface Props {
   trade: Trade;
   setups: Setups;
   price: PriceText;
-  /** The time now, for one still held. */
-  now: number;
   said: Said | undefined;
-  /** Closed trades nothing is said of yet, this one aside. */
+  /** Closed trades still to fill in, this one aside. */
   left: number;
-  /** Whether there is one before it and one after it in the list. */
-  before: boolean;
-  after: boolean;
-  onStep: (by: 1 | -1) => void;
+  /** Opened for its note: the box for it is ready to type in. */
+  notes: boolean;
   onNext: () => void;
   onSay: (id: number, words: Words) => void;
   onAgain: () => void;
@@ -44,10 +40,9 @@ interface Props {
   onEdit: (t: Trade) => void;
   onRemove: (id: number) => void;
   onChart: (trades: Trade[]) => void;
-  onClose: () => void;
 }
 
-export function TradePanel(props: Props) {
+export function TradeMore(props: Props) {
   const t = () => props.trade;
   const p = (v: number | null) => props.price(t().market, v);
   const [error, setError] = createSignal<string | null>(null);
@@ -80,43 +75,29 @@ export function TradePanel(props: Props) {
     setJournalOpen(false);
   };
   const b = createMemo(() => book(t()));
-  /** What all that was put in took up, before leverage. */
-  const margin = () => (sizeOf(t()) * entryOf(t())) / (t().leverage > 0 ? t().leverage : 1);
-  /** What it made; of one still open, what the parts already out did. */
-  const result = () => pnl(t()) ?? (t().status === 'open' && b().sold > 0 ? b().realized - t().fees : null);
-  /** What stands behind the money: how long, against the margin, and against the risk. */
-  const behind = (): [string, string, string?][] => {
+  const cells = (): [string, string, string?][] => {
     const x = t();
-    const [ms, made, r] = [heldFor(x, props.now), result(), rMultiple(x)];
     const out: [string, string, string?][] = [];
-    if (ms !== null) out.push([x.status === 'open' ? 'Held so far' : 'Held', held(ms)]);
-    if (made !== null && margin() > 0) out.push(['On margin', `${made > 0 ? '+' : made < 0 ? '−' : ''}${Math.abs((made / margin()) * 100).toFixed(2)}%`, tone(made)]);
+    const [r, pips] = [rMultiple(x), tradePips(x)];
     if (r !== null) out.push(['Against risk', rText(r), tone(r)]);
     else if (isLive(x) && hasStop(x) && hasTarget(x)) out.push(['Aims for', `${plannedRR(x).toFixed(1)}R`]);
-    const pips = tradePips(x);
     if (pips !== null) out.push(['Pips', pipsNumber(pips), tone(pips)]);
+    if (x.status === 'open' && b().sold > 0 && b().bought > 0) out.push(['Still in', `${Number(((b().held / b().bought) * 100).toFixed(1))}%`]);
+    out.push(
+      ['Size', `${sizeText(sizeOf(x))} ${coinOf(x.market)}`],
+      // A sum put up, not made: no plus before it.
+      ['Margin', money(marginOf(x)).replace('+', '')],
+      ['Stop loss', hasStop(x) ? p(x.stop) : '—', hasStop(x) ? 'bear' : ''],
+      ['Take profit', hasTarget(x) ? p(x.target) : '—', hasTarget(x) ? 'bull' : ''],
+    );
     if (isLive(x)) {
       const away = (v: number) => pipsBetween(x.market, entryOf(x), v);
       if (hasStop(x) && away(x.stop) !== null) out.push(['Pips to stop', pipsNumber(Math.abs(away(x.stop)!), false)]);
       if (hasTarget(x) && away(x.target) !== null) out.push(['Pips to target', pipsNumber(Math.abs(away(x.target)!), false)]);
     }
-    if (x.status === 'open' && b().sold > 0 && b().bought > 0) out.push(['Still in', `${Number(((b().held / b().bought) * 100).toFixed(1))}%`]);
+    if (x.openedAt !== null) out.push(['Opened', moment(x.openedAt)]);
+    if (x.closedAt !== null && !isLive(x)) out.push(['Closed', moment(x.closedAt)]);
     return out;
-  };
-  const cells = (): [string, string, string?][] => {
-    const x = t();
-    return [
-      [x.fills.some((f) => f.kind === 'add') ? 'Average entry' : 'Entry', p(entryOf(x))],
-      [x.fills.filter((f) => !IN.has(f.kind)).length > 1 ? 'Average exit' : 'Exit', isLive(x) ? '—' : p(x.exit)],
-      ['Size', `${sizeText(sizeOf(x))} ${coinOf(x.market)}`],
-      ['Stop loss', hasStop(x) ? p(x.stop) : '—', hasStop(x) ? 'bear' : ''],
-      ['Take profit', hasTarget(x) ? p(x.target) : '—', hasTarget(x) ? 'bull' : ''],
-      // A sum put up, not made: no plus before it.
-      ['Margin', `${money(margin()).replace('+', '')} · ${lev(x.leverage)}`],
-      ['Opened', x.openedAt === null ? '—' : moment(x.openedAt)],
-      ['Closed', x.closedAt === null || isLive(x) ? '—' : moment(x.closedAt)],
-      ['Fees', x.fees === 0 ? '—' : money(-x.fees)],
-    ];
   };
   const from = () => {
     const x = t();
@@ -125,69 +106,14 @@ export function TradePanel(props: Props) {
     return x.timeframe ? tl('Drawn on a chart') : tl('Added by hand');
   };
   return (
-    <>
-      <header class="jr-head jp-head">
-        <Side side={t().side} />
-        <span class="jr-title">{symbolOf(t().market)}</span>
-        <span class="dim jp-venue">{venueLabel(t().market)}</span>
-        <span class="grow" />
-        <button class="iconbtn" aria-label={tl('The trade above')} data-tip="The trade above (↑)" disabled={!props.before} onClick={() => props.onStep(-1)}>
-          <Icon name="up" size={13} />
-        </button>
-        <button class="iconbtn" aria-label={tl('The trade below')} data-tip="The trade below (↓)" disabled={!props.after} onClick={() => props.onStep(1)}>
-          <Icon name="down" size={13} />
-        </button>
-        <button class="iconbtn jp-close" aria-label={tl('Back to the list')} onClick={() => props.onClose()}>
-          <Icon name="close" size={14} />
-        </button>
-      </header>
-      <div class="jp-body">
-        <section class={`jp-hero ${outcome(t())}`}>
-          <div class="jp-made">
-            <span class={`jp-pnl num ${isLive(t()) ? tone(result()) : ''}`}>
-              {result() !== null ? money(result()) : say(STATUS_LABEL[t().status])}
-              <Show when={isLive(t()) && result() !== null}>
-                <small>{tl('so far')}</small>
-              </Show>
-            </span>
-            <span class="jp-do">
-              <button class="jx-btn" onClick={showOnChart}>
-                <Icon name="linechart" size={12} />
-                <span>{tl('Chart')}</span>
-              </button>
-              <Show when={!t().synced}>
-                <button class="jx-btn" onClick={() => props.onEdit(t())}>
-                  <Icon name="pencil" size={11} />
-                  <span>{say('Change')}</span>
-                </button>
-              </Show>
-            </span>
-          </div>
-          <Show when={behind().length > 0}>
-            <dl class="jp-behind num">
-              <For each={behind()}>
-                {([k, v, c]) => (
-                  <div>
-                    <dt>{say(k)}</dt>
-                    <dd class={c}>{v}</dd>
-                  </div>
-                )}
-              </For>
-            </dl>
-          </Show>
-        </section>
-
+    <div class="jp">
+      <div class="jp-tell">
         <Show when={t().status === 'open' && !t().synced}>
-          {/* One made for each trade, by its id. */}
-          <For each={[t().id]}>{() => <NextStep trade={t()} price={p} busy={busy()} onFills={(fills) => act(() => journalApi.update(t().id, { fills }))} />}</For>
+          <NextStep trade={t()} price={p} busy={busy()} onFills={(fills) => act(() => journalApi.update(t().id, { fills }))} />
         </Show>
-
-        <For each={[t().id]}>{() => <FillIn trade={t()} setups={props.setups} said={props.said} left={props.left} onSay={props.onSay} onAgain={props.onAgain} onNext={props.onNext} />}</For>
-
-        <Show when={t().fills.length > 2 || t().legs.length > 0 || (isLive(t()) && t().fills.length > 1)}>
-          <Fills trade={t()} price={p} />
-        </Show>
-
+        <FillIn trade={t()} setups={props.setups} said={props.said} left={props.left} notes={props.notes} onSay={props.onSay} onAgain={props.onAgain} onNext={props.onNext} />
+      </div>
+      <div class="jp-rest">
         <section class="jp-part">
           <h3>
             {tl('The trade')} <span>{from()}</span>
@@ -203,9 +129,21 @@ export function TradePanel(props: Props) {
             </For>
           </dl>
         </section>
-
+        <Show when={t().fills.length > 2 || t().legs.length > 0 || (isLive(t()) && t().fills.length > 1)}>
+          <Fills trade={t()} price={p} />
+        </Show>
         <Show when={error()}>{(e) => <p class="bear jd-error">{tl(e())}</p>}</Show>
-        <footer class="jp-foot">
+        <footer class="jp-do">
+          <button class="jx-btn" onClick={showOnChart}>
+            <Icon name="linechart" size={12} />
+            <span>{tl('Chart')}</span>
+          </button>
+          <Show when={!t().synced}>
+            <button class="jx-btn" onClick={() => props.onEdit(t())}>
+              <Icon name="pencil" size={11} />
+              <span>{say('Change')}</span>
+            </button>
+          </Show>
           <button
             class="jx-btn jr-delete"
             classList={{ sure: sure() }}
@@ -214,11 +152,11 @@ export function TradePanel(props: Props) {
             onClick={() => (sure() ? void act(async () => void (await journalApi.remove(t().id), props.onRemove(t().id))) : setSure(true))}
           >
             <Icon name="trash" size={12} />
-            <span>{sure() ? tl('Delete for good?') : tl('Delete this trade')}</span>
+            <span>{sure() ? tl('Delete for good?') : tl('Delete')}</span>
           </button>
         </footer>
       </div>
-    </>
+    </div>
   );
 }
 
