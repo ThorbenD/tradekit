@@ -1,4 +1,4 @@
-import type { Desktop, LinkColor, Panel, WorkspaceDoc } from './model';
+import { readPanel, type ChartPanelState, type Desktop, type LinkColor, type Panel, type WorkspaceDoc } from './model';
 import { chartLayout } from './chart-layout';
 import { hasLayout, layoutOf, type DesktopLayout } from './desktops';
 
@@ -29,21 +29,33 @@ const stable = (v: unknown): string =>
 export const sameDoc = (a: unknown, b: unknown): boolean => stable(a) === stable(b);
 
 /** One part of two copies, against the copy both began from: the side that changed it, or the newer when both did. */
-function pick<T>(ours: T, theirs: T, base: T | undefined, oursNewer: boolean, known = base !== undefined): T {
+function preferOurs(ours: unknown, theirs: unknown, base: unknown, oursNewer: boolean, known = true): boolean {
   if (known) {
-    if (sameDoc(ours, base)) return theirs;
-    if (sameDoc(theirs, base)) return ours;
+    if (sameDoc(ours, base)) return false;
+    if (sameDoc(theirs, base)) return true;
   }
-  return oursNewer ? ours : theirs;
+  return oursNewer;
+}
+
+function pick<T>(ours: T, theirs: T, base: T | undefined, oursNewer: boolean): T {
+  return preferOurs(ours, theirs, base, oursNewer, base !== undefined) ? ours : theirs;
 }
 
 const OWN_KEYS = new Set(['root', 'panels', 'theme', 'desktops', 'savedAt', 'desktopsAt']);
 
+const comparableChart = (chart: ChartPanelState) => readPanel(chart.id, chart) as ChartPanelState;
+
 function mergePanel(ours: Panel, theirs: Panel, base: Panel | undefined, newer: boolean): Panel {
   if (base?.type !== 'chart' || ours.type !== 'chart' || theirs.type !== 'chart') return pick(ours, theirs, base, newer);
-  const layout = pick(chartLayout(ours), chartLayout(theirs), chartLayout(base), newer);
-  const keys = new Set([...Object.keys(ours), ...Object.keys(theirs)] as (keyof typeof ours)[]);
-  for (const key of keys) if (!(key in layout)) Object.assign(layout, { [key]: pick(ours[key], theirs[key], base[key], newer, true) });
+  // Read every input the same way so defaults added on load do not count as edits.
+  const o = comparableChart(ours);
+  const t = comparableChart(theirs);
+  const b = comparableChart(base);
+  const layout = chartLayout(preferOurs(chartLayout(o), chartLayout(t), chartLayout(b), newer) ? ours : theirs);
+  const keys = new Set([...Object.keys(ours), ...Object.keys(theirs)] as (keyof ChartPanelState)[]);
+  for (const key of keys) {
+    if (!(key in layout)) Object.assign(layout, { [key]: preferOurs(o[key], t[key], b[key], newer) ? ours[key] : theirs[key] });
+  }
   return layout as Panel;
 }
 

@@ -105,6 +105,26 @@ Deno.test('a later timeframe change from a stale client keeps the saved Velo stu
   assertEquals(merged.paneWeights, savedChart.paneWeights);
 });
 
+Deno.test('a newer timeframe edit keeps studies added to a fresh chart before validation', () => {
+  const base = defaultWorkspace();
+  const desktop = addDesktop(base, freshLayout(), 10)!;
+  const id = Object.keys(base.desktops[1]!.panels!)[0]!;
+  const ours = structuredClone(base);
+  const theirs = stored(base);
+  const localChart = ours.desktops[1]!.panels![id]!;
+  const remoteChart = theirs.desktops[1]!.panels![id]!;
+  assert(localChart.type === 'chart' && remoteChart.type === 'chart');
+  localChart.studies = 'oi:33023,vpvr,rsi:14';
+  ours.savedAt = ours.desktops[1]!.savedAt = 20;
+  remoteChart.timeframe = '1h';
+  theirs.savedAt = theirs.desktops[1]!.savedAt = 30;
+
+  const merged = unpack(merge3(ours, theirs, base), desktop).doc.panels[id]!;
+  assert(merged.type === 'chart');
+  assertEquals(merged.studies, 'oi:33023,vpvr,rsi:14');
+  assertEquals(merged.timeframe, '1h');
+});
+
 Deno.test('concurrent study edits keep the winning chart layout together', () => {
   const base = stored(defaultWorkspace());
   const chartOf = (doc: WorkspaceDoc) => Object.values(doc.panels).find((p) => p.type === 'chart')!;
