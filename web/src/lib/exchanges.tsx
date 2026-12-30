@@ -126,7 +126,7 @@ function OneVenue(props: { market: string; name?: boolean; size?: number }) {
   const ref = () => parseMarket(props.market);
   const exchange = () => exchangeOfVenue(ref()?.venue ?? 'binance');
   return (
-    <span class="venue" data-tip={ref() ? (ref()!.venue === 'index' ? 'Worked out by the tradoor server' : tlf(ref()!.venue.endsWith('perp') ? '{0} perpetual' : '{0} spot', exchange().name)) : undefined}>
+    <span class="venue" data-tip={ref() ? (ref()!.venue === 'index' ? 'Worked out by the TradeKit server' : tlf(ref()!.venue.endsWith('perp') ? '{0} perpetual' : '{0} spot', exchange().name)) : undefined}>
       <ExchangeLogo exchange={exchange()} size={props.size} />
       {props.name ? <span class="venue-name">{exchange().name}</span> : null}
       <span class="kind">{kindLabel(props.market)}</span>

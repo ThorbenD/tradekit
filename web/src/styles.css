@@ -101,11 +101,7 @@ kbd { border: 1px solid var(--border); background: var(--surface-2); padding: 0 
 /* ------------------------------------------------------------ shell */
 .shell { display: grid; grid-template-rows: 28px minmax(0, 1fr) 22px; height: 100%; }
 .topbar { display: flex; align-items: stretch; border-bottom: 1px solid var(--border); background: var(--surface); min-width: 0; }
-.brand { display: flex; align-items: center; gap: 6px; padding: 0 9px 0 6px; color: var(--text); font-weight: 700; font-size: .59375rem; letter-spacing: 0.14em; }
-/* The name in two lines, TERMINAL spread to the width of TRADOOR above it. */
-.brand-name { display: grid; gap: 3.5px; line-height: 1; }
-.brand-name b { font-weight: 700; font-size: .78125rem; letter-spacing: 0.12em; margin-right: -0.12em; }
-.brand-name i { display: flex; justify-content: space-between; font-style: normal; font-weight: 600; font-size: .5rem; letter-spacing: 0; opacity: 0.75; }
+.brand { display: flex; align-items: center; gap: 6px; padding: 0 9px 0 6px; color: var(--text); font-weight: 700; font-size: .8125rem; }
 .topbar .item { display: flex; align-items: center; gap: 6px; padding: 0 9px; border-left: 1px solid var(--border); font-size: .6875rem; color: var(--muted); white-space: nowrap; }
 .topbar button.item:hover { color: var(--primary); background: var(--surface-2); }
 .topbar button.item.on { color: var(--bg); background: var(--primary); }
@@ -209,7 +205,7 @@ kbd { border: 1px solid var(--border); background: var(--surface-2); padding: 0 
    whole line box: digits and capitals carry no descender, so a line box leaves
    the space under them empty and the text reads a pixel or two high — plain to
    see beside a chip's border. A browser without `text-box` keeps today's look. */
-.brand b, .brand i span, .topbar .item span, .topbar .item kbd, .statusbar span, .statusbar .ver, .tab span, .live .num, .live .state { text-box: trim-both cap alphabetic; }
+.brand b, .topbar .item span, .topbar .item kbd, .statusbar span, .statusbar .ver, .tab span, .live .num, .live .state { text-box: trim-both cap alphabetic; }
 /* So does a label beside the icon it is centred with, and a chip's text in its border. */
 button:has(> svg) > span, .chart-type + .tb > span, .venue-name, .sig-score .div { text-box: trim-both cap alphabetic; }
 /* Trimmed, its letters no longer hold it as tall as the switches beside it. */
@@ -1646,7 +1642,7 @@ table.venues tr.off td { color: var(--dim); }
    place, its face on the logo's face; the raised wings and the downstroke reach past the box. */
 .chart-mark .fly { position: absolute; inset: 0; pointer-events: none; transition: filter 0.15s; }
 .chart-mark .perch { position: absolute; left: 0; top: 10.7%; width: 100%; height: auto; }
-.chart-mark .owl, .mark-air .owl { position: absolute; left: -10.9%; top: -41.2%; width: 121.2%; height: 159.7%; background: url(/owl-fly.svg) 0 0 / 400% 100% no-repeat; opacity: 0; }
+.chart-mark .owl, .mark-air .owl { position: absolute; left: -10.9%; top: -41.2%; width: 121.2%; height: 159.7%; background: url(/brand/mark-motion.svg) 0 0 / 400% 100% no-repeat; opacity: 0; }
 /* Dragged off its perch (components/owl-flight): over the whole page, the perch empty until it lands. */
 .chart-mark.out { pointer-events: none; }
 .chart-mark.out .fly { visibility: hidden; }
@@ -2516,7 +2512,7 @@ textarea.jr-in { resize: vertical; line-height: 1.5; }
 /* Kept light over live charts: transform and opacity alone, in steps rather than every frame, and still after ten rounds (36s). */
 .popup-owl { position: absolute; left: 0; top: 5px; width: 54px; height: 54px; animation: popup-hover 2s steps(5) 18; }
 .popup-owl i { position: absolute; left: -10.9%; top: -41.2%; width: 121.2%; height: 159.7%; overflow: hidden; }
-.popup-owl i::before { content: ''; position: absolute; inset: 0 auto 0 0; width: 400%; background: url(/owl-fly.svg) 0 0 / 100% 100% no-repeat; animation: popup-wing 0.4s steps(4) 90; }
+.popup-owl i::before { content: ''; position: absolute; inset: 0 auto 0 0; width: 400%; background: url(/brand/mark-motion.svg) 0 0 / 100% 100% no-repeat; animation: popup-wing 0.4s steps(4) 90; }
 .popup-owl::before { content: ''; position: absolute; inset: -5px; background: radial-gradient(closest-side, color-mix(in oklab, var(--primary) 22%, transparent), transparent); }
 @keyframes popup-wing { to { transform: translateX(-100%); } }
 @keyframes popup-hover { 50% { transform: translateY(-5px); } }

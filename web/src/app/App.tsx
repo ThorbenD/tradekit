@@ -142,7 +142,7 @@ function commands(): Command[] {
     { group: 'App', label: railHidden() ? 'Show drawing tools' : 'Hide drawing tools', hint: keyLabel('rail'), run: () => hideRail(!railHidden()) },
     { group: 'App', label: minimapOn() ? 'Hide the minimap' : 'Minimap: see where you are in the history and jump to a date', run: () => switchMinimap() },
     { group: 'App', label: 'Keyboard shortcuts', hint: '?', run: () => setOverlay({ kind: 'help' }) },
-    { group: 'App', label: 'Support tradoor', run: () => setOverlay({ kind: 'referrals' }) },
+    { group: 'App', label: 'Upstream support and exchange rewards', run: () => setOverlay({ kind: 'referrals' }) },
     {
       group: 'App',
       label: 'Reset workspace to default',
@@ -387,10 +387,10 @@ function Health() {
   });
   const title = () =>
     ({
-      checking: 'Checking the tradoor server…',
+      checking: 'Checking the TradeKit server…',
       ok: 'Server and database reachable: drawings and layouts are saved.',
       db: 'The server answers but its database does not: drawings cannot be saved.',
-      down: 'The tradoor server is not reachable. Charts still load from the exchanges; drawings and layout sync are paused.',
+      down: 'The TradeKit server is not reachable. Charts still load from the exchanges; drawings and layout sync are paused.',
     })[state()];
   return (
     <span class="item" data-tip={title()}>
@@ -481,8 +481,8 @@ function StatusBar() {
       <button
         class="msgr-btn"
         classList={{ on: messengerOpen() }}
-        data-tip="tradoor messenger — talk with everyone here"
-        aria-label={tlf('tradoor messenger, {0} online', online())}
+        data-tip="TradeKit messenger — talk with everyone here"
+        aria-label={tlf('TradeKit messenger, {0} online', online())}
         aria-expanded={messengerOpen()}
         onClick={() => setMessengerOpen((v) => !v)}
       >
@@ -491,12 +491,12 @@ function StatusBar() {
         <span class="num">{online() || '·'}</span>
         <span class="lbl">{tl('online')}</span>
         <Show when={devUnread() && !messengerOpen()}>
-          <span class="msgr-new" data-tip="A new message from tradoor's developer" />
+          <span class="msgr-new" data-tip="A new message from TradeKit's developer" />
         </Show>
       </button>
-      <a class="tg" href="https://t.me/tradoorterminal" target="_blank" rel="noopener" data-tip="tradoor announcements on Telegram" aria-label={tl('tradoor on Telegram')} />
-      <a class="dc" href="https://discord.gg/zCaWsFpXq4" target="_blank" rel="noopener" data-tip="tradoor on Discord — come and talk" aria-label={tl('tradoor on Discord')} />
-      <a class="gh" href="https://github.com/ThorbenD/tradoor" target="_blank" rel="noopener" data-tip="tradoor on GitHub — open source, AGPL-3.0" aria-label={tl('tradoor on GitHub')} />
+      <a class="tg" href="https://t.me/tradoorterminal" target="_blank" rel="noopener" data-tip="Upstream announcements on Telegram" aria-label={tl('Upstream on Telegram')} />
+      <a class="dc" href="https://discord.gg/zCaWsFpXq4" target="_blank" rel="noopener" data-tip="Upstream on Discord — come and talk" aria-label={tl('Upstream on Discord')} />
+      <a class="gh" href="https://github.com/ThorbenD/tradoor" target="_blank" rel="noopener" data-tip="TradeKit on GitHub — open source, AGPL-3.0" aria-label={tl('TradeKit on GitHub')} />
       <Show when={messengerOpen()}>
         <Messenger onClose={() => setMessengerOpen(false)} />
       </Show>
@@ -668,7 +668,7 @@ export function App() {
         <Health />
         <Show when={pageOnlyAlerts()}>
           {(n) => (
-            <button class="item held-alerts" data-tip="These alerts are checked by this browser alone: under 15m, or past what the server weighs for you. Closing the last tradoor tab stops them." onClick={showAlertsPanel}>
+            <button class="item held-alerts" data-tip="These alerts are checked by this browser alone: under 15m, or past what the server weighs for you. Closing the last TradeKit tab stops them." onClick={showAlertsPanel}>
               <span class="dot">●</span>
               <span class="long">{n() === 1 ? tl('1 alert needs this tab open') : `${n()} ${tl('alerts need this tab open')}`}</span>
               <span class="short">{n()}</span>

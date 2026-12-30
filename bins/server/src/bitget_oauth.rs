@@ -139,7 +139,7 @@ struct Try {
 /// Why no key comes: the try is over.
 type Over = &'static str;
 const GONE: Over = "This try to connect with Bitget is over: press Connect with Bitget again";
-const ELSEWHERE: Over = "Bitget sent its answer to another browser, so the key was thrown away: agree in the browser you started in, signed in to tradoor";
+const ELSEWHERE: Over = "Bitget sent its answer to another browser, so the key was thrown away: agree in the browser you started in, signed in to TradeKit";
 const REFUSED: Over = "Bitget did not connect the account";
 
 /// The tries under way by their serial number, and why the ended ones ended.
@@ -263,7 +263,7 @@ pub async fn start(State(state): State<AppState>, headers: HeaderMap) -> ApiResu
     if !state.limits.take(STARTS, &owner) {
         return Ok(crate::limits::too_many("tries to connect with Bitget: wait a minute"));
     }
-    let Some(site) = crate::discord::origin(&headers) else { return Err(ApiError::bad_request("not asked from tradoor's own page")) };
+    let Some(site) = crate::discord::origin(&headers) else { return Err(ApiError::bad_request("not asked from TradeKit's own page")) };
     let mut random = [0u8; 16];
     getrandom::fill(&mut random).map_err(|_| ApiError(StatusCode::INTERNAL_SERVER_ERROR, "no random numbers".into()))?;
     let serial: String = random.iter().map(|b| format!("{b:02x}")).collect();

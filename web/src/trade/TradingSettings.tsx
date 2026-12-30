@@ -48,7 +48,7 @@ const ABOUT: Record<Venue, string> = {
   okx: 'An API key made on OKX, with trading on and withdrawals off. Live only.',
   bingx: 'An API key made on BingX, with perpetual futures trading on and withdrawals off. Live only.',
   bitunix: 'An API key made on Bitunix, with futures trading on and withdrawals off. Perpetuals only, live only.',
-  paper: 'Training: paper money on Binance prices, kept by tradoor.',
+  paper: 'Training: paper money on Binance prices, kept by TradeKit.',
 };
 
 export default function TradingSettings() {
@@ -199,7 +199,7 @@ function FillNotifications() {
   return (
     <div class="om-set">
       <Group title="Order fills">
-        <Line title="Tell me about fills" desc="A sound in this page, and a message to the Telegram and Discord linked in Settings → Notifications, while tradoor is open.">
+        <Line title="Tell me about fills" desc="A sound in this page, and a message to the Telegram and Discord linked in Settings → Notifications, while TradeKit is open.">
           <Switch on={p().on} label={tl('Tell me about fills')} onChange={(on) => setNotifyPrefs({ on })} />
         </Line>
         <For each={FILL_KINDS}>
@@ -256,7 +256,7 @@ function Protection() {
   return (
     <div class="om-set">
       <Group title="Liquidation">
-        <Line title="Protect positions from liquidation" desc="A stop kept just before the liquidation price, on the exchange, so it works with tradoor closed; a warning when the price comes near; and, nearer still, the action below.">
+        <Line title="Protect positions from liquidation" desc="A stop kept just before the liquidation price, on the exchange, so it works with TradeKit closed; a warning when the price comes near; and, nearer still, the action below.">
           <Switch on={o().on} label={tl('Protect positions from liquidation')} onChange={(on) => setProtectPrefs({ on })} />
         </Line>
         <Line title="Distances" desc="How far from the liquidation price, as a share of the price." off={!o().on} stack>

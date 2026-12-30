@@ -235,9 +235,9 @@ export class Reach {
   private async ticketed(relayed: Relayed): Promise<WebSocket> {
     const res = await fetch(`/api/trade/${this.exchange}/ticket`, { method: 'POST', headers: relayed.env.auth() });
     const j = await res.json().catch(() => null);
-    if (typeof j?.ticket !== 'string') throw new Error(j?.error ?? `tradoor's server answered ${res.status}`);
+    if (typeof j?.ticket !== 'string') throw new Error(j?.error ?? `TradeKit's server answered ${res.status}`);
     const q = [`ticket=${j.ticket}`, ...(relayed.line ? [`line=${relayed.line}`] : []), ...(relayed.key ? [`key=${relayed.key}`] : []), ...(this.demo ? ['demo=true'] : [])];
-    return opened(`${wsOrigin()}/api/relay/ws/trade/${this.exchange}?${q.join('&')}`, RELAY_MS).catch(() => Promise.reject(new Error(`${this.name} could not be reached, nor through tradoor`)));
+    return opened(`${wsOrigin()}/api/relay/ws/trade/${this.exchange}?${q.join('&')}`, RELAY_MS).catch(() => Promise.reject(new Error(`${this.name} could not be reached, nor through TradeKit`)));
   }
 }
 

@@ -412,7 +412,7 @@ export function LiqMapPanel(props: { panel: LiqMapPanelState }) {
       time: `${formatAlertTime(Date.now())} ${zoneLabel(timeZone())}`,
       mark: at && { x: at.x, y: at.y + extra },
     };
-    const name = `tradoor ${coin()} ${what.toLowerCase()} ${window.toUpperCase()} ${formatFileTime(Date.now())}.png`;
+    const name = `TradeKit ${coin()} ${what.toLowerCase()} ${window.toUpperCase()} ${formatFileTime(Date.now())}.png`;
     const paint = hot ? heatView!.paint : paintKeyed;
     void import('../lib/capture').then((m) => m.snapshot(act, { take: (wide) => m.shoot(wide, width, height + extra, paint), name, title }));
   };

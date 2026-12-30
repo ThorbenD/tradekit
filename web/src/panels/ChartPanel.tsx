@@ -600,7 +600,7 @@ function ChartPanelMount(props: ChartPanelProps & { lost: () => void }) {
     const fills = /^Binance/.test(venue);
     return {
       text: fills ? tlf('footprint from this browser, since {0}', at) : tlf('footprint since {0} · {1} keeps no trade history for earlier bars', at, venue),
-      tip: `${tlf('Recorded in this browser while tradoor is open, kept {0} days: a bar with no cells is from before, or when it was closed.', recorderSettings().days)}${fills ? ` ${tl("Binance's history fills the last day's gaps.")}` : ''} ${tl('Settings, General.')}`,
+      tip: `${tlf('Recorded in this browser while TradeKit is open, kept {0} days: a bar with no cells is from before, or when it was closed.', recorderSettings().days)}${fills ? ` ${tl("Binance's history fills the last day's gaps.")}` : ''} ${tl('Settings, General.')}`,
       progress: null,
     };
   };
@@ -1779,7 +1779,7 @@ function ChartPanelMount(props: ChartPanelProps & { lost: () => void }) {
       time: `${at === null ? '' : 'Replay · '}${formatAlertTime(at ?? Date.now())} ${zoneLabel(timeZone())}`,
       mark: l?.mark ? { x: l.mark.x, y: l.mark.y } : undefined,
     };
-    const name = `tradoor ${symbolOf(market())} ${tfLabel(timeframe())} ${formatFileTime(Date.now())}.png`;
+    const name = `TradeKit ${symbolOf(market())} ${tfLabel(timeframe())} ${formatFileTime(Date.now())}.png`;
     // Its code comes when first asked for, prefetched once the page is idle.
     const chart = { market: market(), tf: timeframe() };
     void import('../lib/capture').then((m) => m.snapshot(act, { take: m.chartShot(sid), name, title, chart }));
@@ -3735,7 +3735,7 @@ function LiveBadge(props: { market: string; live: LiveStatus; relayed: boolean; 
   };
   const state = () => (props.replay ? REPLAY_BADGE : LIVE[props.live]);
   return (
-    <span class="live" data-tip={props.relayed ? tlf('{0} Through the tradoor server, because this network blocks the exchange.', state().title) : state().title}>
+    <span class="live" data-tip={props.relayed ? tlf('{0} Through the TradeKit server, because this network blocks the exchange.', state().title) : state().title}>
       <span class={`state ${state().tone}`} classList={{ pulse: props.live === 'connecting' || props.live === 'retrying' }}>
         {tl(state().label)}
       </span>

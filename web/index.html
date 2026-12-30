@@ -6,45 +6,38 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="color-scheme" content="dark" />
-    <!-- On the old address, on to tradoorterminal.com (public/moved.js). Nothing waits for it: the app does
-         not start on that address (main.tsx), and here the script has nothing to do. -->
-    <script src="/moved.js" async></script>
-    <meta name="theme-color" content="#070907" />
-    <title>Tradoor Terminal — high-performance order flow trading terminal, open source</title>
+    <meta name="theme-color" content="%BRAND_THEME%" />
+    <title>%BRAND_TITLE%</title>
     <meta name="description" content="Footprint charts, TPO market profile, order book heatmap, CVD, DOM and tape, drawn by a Rust and WebAssembly engine. Free and open source, live from 26 exchanges." />
     <meta name="robots" content="index, follow, max-image-preview:large" />
-    <meta name="application-name" content="Tradoor Terminal" />
-    <meta name="apple-mobile-web-app-title" content="Tradoor" />
+    <meta name="application-name" content="%BRAND_NAME%" />
+    <meta name="apple-mobile-web-app-title" content="%BRAND_SHORT_NAME%" />
     <meta property="og:type" content="website" />
-    <meta property="og:site_name" content="Tradoor Terminal" />
-    <meta property="og:title" content="Tradoor Terminal — high-performance trading terminal, open source" />
+    <meta property="og:site_name" content="%BRAND_NAME%" />
+    <meta property="og:title" content="TradeKit — high-performance trading terminal, open source" />
     <meta property="og:description" content="Order flow in the browser: footprint, TPO, order book heatmap, CVD, liquidations, DOM and tape, alerts and backtests. A Rust engine in WebAssembly, live from 26 exchanges. Free and open source." />
-    <meta property="og:image" content="/og.png?v=5" />
+    <meta property="og:image" content="%BRAND_PREVIEW%" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
-    <meta property="og:image:alt" content="Tradoor Terminal: the owl mark and the name" />
+    <meta property="og:image:alt" content="TradeKit: TK monogram and wordmark" />
     <meta name="twitter:card" content="summary_large_image" />
-    <meta name="twitter:title" content="Tradoor Terminal — high-performance trading terminal, open source" />
+    <meta name="twitter:title" content="TradeKit — high-performance trading terminal, open source" />
     <meta name="twitter:description" content="Order flow in the browser: footprint, TPO, order book heatmap, CVD, liquidations, DOM and tape. Live from 26 exchanges, free and open source." />
-    <meta name="twitter:image" content="/og.png?v=5" />
-    <link rel="icon" href="/favicon.svg?v=5" type="image/svg+xml" />
-    <link rel="apple-touch-icon" href="/apple-touch-icon.png?v=4" />
-    <link rel="manifest" href="/site.webmanifest" />
+    <meta name="twitter:image" content="%BRAND_PREVIEW%" />
+    <link rel="icon" href="%BRAND_FAVICON%" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="%BRAND_TOUCH_ICON%" />
+    <link rel="manifest" href="%BRAND_MANIFEST%" />
     <script type="application/ld+json">
       {
         "@context": "https://schema.org",
         "@type": "WebApplication",
-        "name": "Tradoor Terminal",
-        "alternateName": "tradoor",
-        "url": "https://tradoorterminal.com/",
-        "image": "https://tradoorterminal.com/logo.svg",
+        "name": "%BRAND_NAME%",
         "applicationCategory": "FinanceApplication",
         "operatingSystem": "Any (web browser)",
         "browserRequirements": "Requires JavaScript and WebAssembly",
         "description": "A high-performance, open-source trading terminal in the browser for order flow: charts drawn by a Rust engine in WebAssembly, footprint, TPO market profile, order book heatmap, CVD, DOM and tape, liquidations, indicator alerts and backtests, live from Binance, Bybit, OKX, Bitget, Hyperliquid, Lighter, Kraken, Coinbase and eighteen more exchanges.",
         "isAccessibleForFree": true,
         "license": "https://www.gnu.org/licenses/agpl-3.0.html",
-        "sameAs": ["https://github.com/tradoor-terminal/tradoor"],
         "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
         "featureList": [
           "Charts from one second to a year, up to 20 on a screen, on 26 exchanges",
@@ -60,12 +53,12 @@
         ]
       }
     </script>
-    <style>html,body{background:#070907}</style>
+    <style>html,body{background:%BRAND_THEME%}</style>
   </head>
   <body>
     <div id="root"></div>
     <noscript>
-      <h1>Tradoor Terminal — a high-performance, open-source trading terminal in the browser</h1>
+      <h1>TradeKit — a high-performance, open-source trading terminal in the browser</h1>
       <p>Charts, footprints, TPO market profiles, an order book heatmap, CVD, a DOM and tape, liquidations, alerts and backtests, live from 26 crypto exchanges. Free and open source. The charts are drawn with WebAssembly and need JavaScript.</p>
       <p>Learn: <a href="/learn/footprint-chart/">footprint charts</a> · <a href="/learn/tpo-chart/">TPO and market profile</a> · <a href="/learn/order-book-heatmap/">order book heatmap</a> · <a href="/learn/order-flow/">order flow</a></p>
     </noscript>

@@ -59,7 +59,7 @@ export function lighter(signer: () => Promise<LighterSign>): Exchange {
   /** Transactions of these kinds and no other, signed with the account's key. */
   const signed = async (conn: CoreConn, text: string): Promise<Tx[]> => {
     const rows = JSON.parse(text);
-    if (!Array.isArray(rows) || !rows.length || !rows.every(fair)) throw new Error('tradoor does not sign an order like this: nothing was sent');
+    if (!Array.isArray(rows) || !rows.length || !rows.every(fair)) throw new Error('TradeKit does not sign an order like this: nothing was sent');
     // There before the key is: it waits for nothing once it is read.
     const sign = await signer();
     return withKey(conn.hub.env, conn.ref.id, false, (raw) => {
@@ -133,7 +133,7 @@ export function lighter(signer: () => Promise<LighterSign>): Exchange {
       if (op === 'watch') {
         const [what, of, more] = text.split('/');
         const own = OWN.get(what!);
-        if (own === undefined || of !== String(conn.ref.accountIndex) || more !== undefined) throw new Error(`tradoor does not follow ${text}`);
+        if (own === undefined || of !== String(conn.ref.accountIndex) || more !== undefined) throw new Error(`TradeKit does not follow ${text}`);
         const auth = own ? { auth: await pass(conn, true) } : {};
         watched.set(`${what}:${of}`, id);
         return JSON.stringify({ type: 'subscribe', channel: text, ...auth });

@@ -117,7 +117,7 @@ export function snapshot(act: SnapAct, snap: Snap): void {
 function waitingTab(): Window | null {
   const tab = open('about:blank', '_blank');
   if (!tab) return null;
-  tab.document.title = 'Tradoor Terminal';
+  tab.document.title = 'TradeKit';
   tab.document.documentElement.style.colorScheme = 'dark';
   tab.document.body.textContent = tl('Taking the picture…');
   return tab;
@@ -146,7 +146,7 @@ async function linked(snap: Snap): Promise<string> {
   const body = await res?.json().catch(() => null);
   if (res && isSignedOut(res.status, body)) startOver(SIGNED_OUT);
   if (res?.status === 413) throw new Error('the picture is too large to share by link');
-  if (typeof body?.path !== 'string') throw new Error(typeof body?.error === 'string' ? body.error : 'the tradoor server is not reachable');
+  if (typeof body?.path !== 'string') throw new Error(typeof body?.error === 'string' ? body.error : 'the TradeKit server is not reachable');
   return location.origin + body.path;
 }
 

@@ -99,7 +99,7 @@ export const BUILT_IN: Record<string, { name: string; about: string; keywords: s
   'tradoor.wavetrendmtf': {
     name: 'WaveTrend MTF',
     where: 'own pane',
-    about: 'A WaveTrend momentum oscillator with a smoothed Money Flow Index area and dots where the wave turns in an extreme zone. Oscillator lines join divergence pivots on the chart’s timeframe. A rail marker such as ◆ 1d shows when a daily divergence was confirmed. The optional spot-against-perpetual line shows the difference in the share of Binance volume bought at market, in percentage points. The larger dots, divergence stars and optional panel’s Day and Swing calls use tradoor’s own rules. These signals have not been tested for profit. A Frost Script: its source shows how to read other timeframes with timeframe("4h", …).',
+    about: 'A WaveTrend momentum oscillator with a smoothed Money Flow Index area and dots where the wave turns in an extreme zone. Oscillator lines join divergence pivots on the chart’s timeframe. A rail marker such as ◆ 1d shows when a daily divergence was confirmed. The optional spot-against-perpetual line shows the difference in the share of Binance volume bought at market, in percentage points. The larger dots, divergence stars and optional panel’s Day and Swing calls use TradeKit’s own rules. These signals have not been tested for profit. A Frost Script: its source shows how to read other timeframes with timeframe("4h", …).',
     keywords: 'wavetrend wave trend oscillator momentum money flow mfi divergence multi timeframe mtf cipher market overbought oversold frost script',
   },
   'tradoor.aggregatedvolume': {
@@ -117,7 +117,7 @@ export const BUILT_IN: Record<string, { name: string; about: string; keywords: s
   'tradoor.velofunding': {
     name: 'Velo · Aggregated Funding',
     where: 'own pane',
-    about: 'Velo’s Aggregated Funding: the running funding rate on Velo’s eight perpetuals, weighted by open interest or all alike, in percent per hour, eight hours, a day or a year, each bar’s close or average. Kept per venue by the tradoor server and put together there; a bar missing a venue that lists the coin is drawn faint. Only for the coins the server is set to record (TRADOOR_OPEN_INTEREST): empty for others. A Frost Script: close("funding@binance-usdt,okx-usd~oi").',
+    about: 'Velo’s Aggregated Funding: the running funding rate on Velo’s eight perpetuals, weighted by open interest or all alike, in percent per hour, eight hours, a day or a year, each bar’s close or average. Kept per venue by the TradeKit server and put together there; a bar missing a venue that lists the coin is drawn faint. Only for the coins the server is set to record (TRADOOR_OPEN_INTEREST): empty for others. A Frost Script: close("funding@binance-usdt,okx-usd~oi").',
     keywords: 'velo aggregated funding rate perpetual open interest weighted oi 1h 8h hourly yearly longs shorts pay exchanges frost script',
   },
   'tradoor.htflevels': {
@@ -129,7 +129,7 @@ export const BUILT_IN: Record<string, { name: string; about: string; keywords: s
   'tradoor.cvdsplit': {
     name: 'CVD Split',
     where: 'own pane',
-    about: 'Spot and perpetual cumulative volume delta as two lines: what the takers bought less what they sold, in dollars, on Velo’s five linear perpetuals and on Binance, Coinbase, Bybit and OKX spot, added up from a reset (none, each UTC day or each week). Spot leading with price says the move is paid for, perpetuals leading that it is leverage. Kept by the tradoor server a minute at a time from the trades it counts for the Flow panel: empty before it began, the start named. Only for the coins the server is set to record (TRADOOR_OPEN_INTEREST). A Frost Script: volume("cvd@binance-spot,okx-spot").',
+    about: 'Spot and perpetual cumulative volume delta as two lines: what the takers bought less what they sold, in dollars, on Velo’s five linear perpetuals and on Binance, Coinbase, Bybit and OKX spot, added up from a reset (none, each UTC day or each week). Spot leading with price says the move is paid for, perpetuals leading that it is leverage. Kept by the TradeKit server a minute at a time from the trades it counts for the Flow panel: empty before it began, the start named. Only for the coins the server is set to record (TRADOOR_OPEN_INTEREST). A Frost Script: volume("cvd@binance-spot,okx-spot").',
     keywords: 'cvd cumulative volume delta spot perp perpetual split taker buy sell aggression flow velo binance coinbase bybit okx frost script',
   },
   'tradoor.marketstate': {
@@ -147,37 +147,37 @@ export const BUILT_IN: Record<string, { name: string; about: string; keywords: s
   'tradoor.velopremium': {
     name: 'Velo · Aggregated Premium',
     where: 'own pane',
-    about: 'Velo’s Aggregated Premium: how far Velo’s eight perpetuals trade above or below their index, in percent or dollars, all alike or weighted by open interest, each bar’s average or close, over an MA window. Kept per venue by the tradoor server from mark and index prices; a bar missing a venue that lists the coin is drawn faint. Only for the coins the server is set to record (TRADOOR_OPEN_INTEREST): empty for others. A Frost Script: close("premium@binance-usdt,okx-usd~avg").',
+    about: 'Velo’s Aggregated Premium: how far Velo’s eight perpetuals trade above or below their index, in percent or dollars, all alike or weighted by open interest, each bar’s average or close, over an MA window. Kept per venue by the TradeKit server from mark and index prices; a bar missing a venue that lists the coin is drawn faint. Only for the coins the server is set to record (TRADOOR_OPEN_INTEREST): empty for others. A Frost Script: close("premium@binance-usdt,okx-usd~avg").',
     keywords: 'velo aggregated premium basis mark index price perpetual perp discount contango backwardation exchanges frost script',
   },
   'tradoor.veloliquidations': {
     name: 'Velo · Aggregated Liquidations',
     where: 'own pane',
-    about: 'Velo’s Aggregated Liquidations: positions closed out each bar, shorts above the line and longs below, in coins or dollars. Kept by the tradoor server per venue for the coins it follows (Binance, Bybit and OKX in USDT and coin-margined, Deribit, Hyperliquid), from the day it began. A Frost Script: volume("liquidations@binance-usdt,okx-usd").',
+    about: 'Velo’s Aggregated Liquidations: positions closed out each bar, shorts above the line and longs below, in coins or dollars. Kept by the TradeKit server per venue for the coins it follows (Binance, Bybit and OKX in USDT and coin-margined, Deribit, Hyperliquid), from the day it began. A Frost Script: volume("liquidations@binance-usdt,okx-usd").',
     keywords: 'velo aggregated liquidations liqs rekt long short squeeze forced exchanges combined coins dollars frost script',
   },
   'tradoor.aggregatedliquidations': {
     name: 'Aggregated Liquidations',
     where: 'own pane',
-    about: 'Positions closed out on every perpetual exchange, added up each bar: shorts above the line, longs below, in dollars or coins, or netted. Kept by the tradoor server for the coins it follows, from the day it began. A Frost Script: volume("liquidations-usd").',
+    about: 'Positions closed out on every perpetual exchange, added up each bar: shorts above the line, longs below, in dollars or coins, or netted. Kept by the TradeKit server for the coins it follows, from the day it began. A Frost Script: volume("liquidations-usd").',
     keywords: 'aggregated liquidations liqs rekt long short squeeze forced exchanges combined dollars coins frost script',
   },
   'tradoor.aggregatedfunding': {
     name: 'Aggregated Funding',
     where: 'own pane',
-    about: 'One coin’s funding rate on Binance, Bybit, OKX, Deribit and Hyperliquid, each weighted by its open interest, in percent per eight hours or any hours you set: each bar’s average or its close. Recorded by the tradoor server. A Frost Script: close("funding").',
+    about: 'One coin’s funding rate on Binance, Bybit, OKX, Deribit and Hyperliquid, each weighted by its open interest, in percent per eight hours or any hours you set: each bar’s average or its close. Recorded by the TradeKit server. A Frost Script: close("funding").',
     keywords: 'aggregated funding rate perpetual open interest weighted oi 8h hours average longs shorts pay exchanges frost script',
   },
   'tradoor.longshortratio': {
     name: 'Long/Short Ratio',
     where: 'own pane',
-    about: 'Accounts long over accounts short on Binance, Bybit and OKX perpetuals, averaged or one exchange, or the share long in percent. Recorded by the tradoor server every five minutes and kept from the day it began. A Frost Script: close("longshort").',
+    about: 'Accounts long over accounts short on Binance, Bybit and OKX perpetuals, averaged or one exchange, or the share long in percent. Recorded by the TradeKit server every five minutes and kept from the day it began. A Frost Script: close("longshort").',
     keywords: 'long short ratio accounts positioning sentiment crowd longs shorts binance bybit okx frost script',
   },
   'tradoor.obdepth': {
     name: 'OB Depth',
     where: 'own pane',
-    about: 'How the order book leans: dollars bid less dollars asked within 1%, 2.5% or 5% of the price, over the two together, on up to 12 exchanges added up. Add it once for each depth. Recorded by the tradoor server every minute for BTC, ETH and SOL, from the day it began. A Frost Script: close("depth-1").',
+    about: 'How the order book leans: dollars bid less dollars asked within 1%, 2.5% or 5% of the price, over the two together, on up to 12 exchanges added up. Add it once for each depth. Recorded by the TradeKit server every minute for BTC, ETH and SOL, from the day it began. A Frost Script: close("depth-1").',
     keywords: 'ob depth order book orderbook imbalance delta skew bids asks liquidity resting walls exchanges aggregated binance okx coinbase kraken hyperliquid frost script',
   },
   'tradoor.coinbasepremium': {
@@ -248,14 +248,14 @@ export const SCRIPTS: Record<string, string> = { 'tradoor.spaghetti': spaghetti,
 export function builtIn(id: string): CommunityScript & { source: string } {
   const b = BUILT_IN[id];
   if (!b) throw Object.assign(new Error('no such script'), { status: 404 });
-  return { id, name: b.name, source: SCRIPTS[id]!, about: b.about, preview: null, username: 'tradoor', updated: 0, created: 0 };
+  return { id, name: b.name, source: SCRIPTS[id]!, about: b.about, preview: null, username: 'TradeKit', updated: 0, created: 0 };
 }
 
 /** The built-ins a script cannot be written for, and why: each reads what a script is not given. */
 export const UNWRITTEN: Record<string, string> = {
   liquidations: 'It reads the liquidations the exchanges report as they happen. A script is given the chart’s candles alone.',
   vpvr: 'It reads the bars on screen, which change as you scroll and zoom. A script works out each bar from the bars before it.',
-  oi: 'It is drawn by the chart itself, from the open interest the tradoor server records. A script reads the same with close("oi"), or open, high and low of it; "oi:ETH" another coin’s.',
+  oi: 'It is drawn by the chart itself, from the open interest the TradeKit server records. A script reads the same with close("oi"), or open, high and low of it; "oi:ETH" another coin’s.',
   vwaplevels: 'It reads hourly and daily bars the chart loads beside its own, back to the start of last year, so a minute chart has the year’s levels. A script is given the chart’s own bars alone.',
   liqmap: 'It reads the server’s estimate of where open positions would be liquidated, worked out from every exchange’s open interest. A script is given the candles alone.',
 };

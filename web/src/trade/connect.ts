@@ -45,9 +45,9 @@ const text = (v: unknown): v is string => typeof v === 'string';
 /** Connect with Bybit: Bybit's code, traded by tradoor's server for a key Bybit makes for it. */
 export async function bybitOauth(w: Ways, label: string, code: string): Promise<string | null> {
   const res = await ask(w, '/api/oauth/bybit', { code });
-  if (!res) return "tradoor's server could not be reached";
+  if (!res) return "TradeKit's server could not be reached";
   const j = await res.json().catch(() => null);
-  if (!res.ok || !text(j?.api_key) || !text(j?.api_secret)) return j?.error ?? `tradoor's server answered ${res.status}`;
+  if (!res.ok || !text(j?.api_key) || !text(j?.api_secret)) return j?.error ?? `TradeKit's server answered ${res.status}`;
   return connect(w, 'bybit', 'mainnet', label, { k: j.api_key, s: j.api_secret }, true);
 }
 
@@ -65,7 +65,7 @@ export async function bitgetOauth(w: Ways, label: string, serial: string): Promi
       continue;
     }
     const j = await res.json().catch(() => null);
-    if (!res.ok || !text(j?.api_key) || !text(j?.api_secret) || !text(j?.passphrase)) return j?.error ?? `tradoor's server answered ${res.status}`;
+    if (!res.ok || !text(j?.api_key) || !text(j?.api_secret) || !text(j?.passphrase)) return j?.error ?? `TradeKit's server answered ${res.status}`;
     return connect(w, 'bitget', 'mainnet', label, { k: j.api_key, s: j.api_secret, p: j.passphrase }, true);
   }
   return 'Bitget gave no answer: press Connect with Bitget again';

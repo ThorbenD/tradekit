@@ -8,6 +8,7 @@
  * own figures, which are what a picture is for. Drawn on the page, in its own
  * font and colours, and only then made a PNG. Loaded with the first picture.
  */
+import { brand as tradeKit } from '../brand';
 import type { CaptureTitle } from './capture';
 
 /** A theme colour as the canvas can take it: the variable worked out on an element. */
@@ -23,7 +24,7 @@ function themed(name: string, fallback: string): string {
 /** The owl, as the live chart shows it; none if it will not load. */
 async function owl(): Promise<HTMLImageElement | null> {
   const img = new Image();
-  img.src = '/mark.svg';
+  img.src = tradeKit.logo;
   return img.decode().then(() => img, () => null);
 }
 
@@ -122,49 +123,13 @@ const encoded = (canvas: HTMLCanvasElement, type: string, quality?: number): Pro
   new Promise((resolve, reject) => canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new Error('the picture was not made'))), type, quality));
 
 /** The name's sizes in a picture, in CSS pixels. */
-const [BIG, SMALL] = [11.5, 7.5];
 
-/**
- * The owl in the 34px box the live chart gives it, and TRADOOR TERMINAL to its
- * right as the top bar writes it: the name bold, TERMINAL spread under it to
- * the same width, the two centred on the owl.
- */
-function brand(ctx: CanvasRenderingContext2D, owl: HTMLImageElement, x: number, y: number, family: string, color: string): void {
-  const [w, h] = [34, 34 * (1820 / 2320)];
-  const middle = y + 17;
-  ctx.drawImage(owl, x, middle - h / 2, w, h);
-  const left = x + w + 6;
-  ctx.textBaseline = 'alphabetic';
+/** Draw the mark beside the wordmark at the bottom of the chart. */
+function brand(ctx: CanvasRenderingContext2D, mark: HTMLImageElement, x: number, y: number, family: string, color: string): void {
+  ctx.drawImage(mark, x, y, 34, 34);
+  ctx.textBaseline = 'middle';
   ctx.textAlign = 'left';
   ctx.fillStyle = color;
-  // TRADOOR, its letters spaced as the bar's are (0.12em), the last one's space not counted.
-  // The two lines together stand as tall as the owl's head and wings.
-  ctx.font = `700 ${BIG}px ${family}`;
-  const big = [...'TRADOOR'];
-  const track = BIG * 0.12;
-  const widths = big.map((c) => ctx.measureText(c).width);
-  const wide = widths.reduce((a, b) => a + b, 0) + track * (big.length - 1);
-  const cap = ctx.measureText('T').actualBoundingBoxAscent;
-  ctx.font = `600 ${SMALL}px ${family}`;
-  const small = [...'TERMINAL'];
-  const smallCap = ctx.measureText('T').actualBoundingBoxAscent;
-  const gap = 3;
-  const top = middle - (cap + gap + smallCap) / 2;
-  ctx.font = `700 ${BIG}px ${family}`;
-  let at = left;
-  big.forEach((c, i) => {
-    ctx.fillText(c, at, top + cap);
-    at += widths[i]! + track;
-  });
-  // TERMINAL: first letter at the left edge, last at the right, the rest spread evenly between.
-  ctx.font = `600 ${SMALL}px ${family}`;
-  ctx.globalAlpha = 0.75;
-  const sw = small.map((c) => ctx.measureText(c).width);
-  const space = (wide - sw.reduce((a, b) => a + b, 0)) / (small.length - 1);
-  at = left;
-  small.forEach((c, i) => {
-    ctx.fillText(c, at, top + cap + gap + smallCap);
-    at += sw[i]! + space;
-  });
-  ctx.globalAlpha = 1;
+  ctx.font = `700 13px ${family}`;
+  ctx.fillText(tradeKit.name, x + 40, y + 17);
 }

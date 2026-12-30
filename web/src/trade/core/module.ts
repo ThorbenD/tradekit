@@ -44,7 +44,7 @@ export type Act =
   | { do: 'done'; id: number; answer: any };
 
 /** Said of whatever was under way when the core stopped on a fault of its own. */
-export const FELL = "tradoor's order core stopped on a fault of its own: check the order before sending it again";
+export const FELL = "TradeKit's order core stopped on a fault of its own: check the order before sending it again";
 
 const enc = new TextEncoder();
 const dec = new TextDecoder();

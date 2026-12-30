@@ -7,6 +7,7 @@
  * file so a page reads only its own. Loaded only for a language other than
  * English, so what loads first carries none of them.
  */
+import { brandCopy } from '../brand';
 import { LANG_CODES, LANG_KEY, setWords } from './i18n';
 import { writePref } from './prefs';
 import { relabel } from './tooltip';
@@ -36,6 +37,8 @@ export async function useLang(code: string, keep = false): Promise<void> {
   if (keep) writePref(LANG_KEY, code);
   document.documentElement.lang = code === 'zh' ? 'zh-Hans' : code === 'pt' ? 'pt-BR' : code;
   const load = code === 'en' ? null : catalogs[`../i18n/${code}.json`];
-  setWords(load ? (await load()).default : {});
+  setWords(load ? Object.fromEntries(
+    Object.entries((await load()).default).map(([key, text]) => [brandCopy(key), brandCopy(text)]),
+  ) : {});
   relabel();
 }

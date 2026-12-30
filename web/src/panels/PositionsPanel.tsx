@@ -55,7 +55,7 @@ async function showCoin(a: AccountRef, coin: string): Promise<string | undefined
   const chart = chartFor(a);
   const m = await chartMarket(a, coin);
   if (!chart) return void toast({ tone: 'warn', title: 'No chart to show it on', body: 'Open a chart panel first' });
-  if (!m) return void toast({ tone: 'warn', title: tlf('No {0} chart', coin), body: tlf('tradoor has no market for {0} on this exchange', coin) });
+  if (!m) return void toast({ tone: 'warn', title: tlf('No {0} chart', coin), body: tlf('TradeKit has no market for {0} on this exchange', coin) });
   setPanelMarket(chart, m);
   return m;
 }
@@ -1254,7 +1254,7 @@ function Activity(props: { accounts: AccountRef[]; many: boolean }) {
   });
   const list = () => sorted(trade.activity().filter((x) => ids().has(x.account)));
   return (
-    <Show when={list().length} fallback={<p class="empty">{tl('Orders sent from tradoor show here, with how long the exchange took to answer.')}</p>}>
+    <Show when={list().length} fallback={<p class="empty">{tl('Orders sent from TradeKit show here, with how long the exchange took to answer.')}</p>}>
       <table>
         <thead>
           <tr>

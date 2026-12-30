@@ -72,7 +72,7 @@ function ownScripts(): Full[] {
       const name = colon > 0 ? first.slice(0, colon) : first;
       const sub = colon > 0 ? first.slice(colon + 2) : '';
       const about = [sub && `${sub[0]!.toUpperCase()}${sub.slice(1)}.`, rest.join(' ')].filter(Boolean).join(' ');
-      return [{ id: `tradoor${kind}`, kind, name, username: 'tradoor', updated: 0, created: 0, about, preview: { market: 'binance-perp:BTCUSDT', timeframe: OWN_TIMEFRAMES[kind] ?? '1h', inputs: [] }, source }];
+      return [{ id: `tradoor${kind}`, kind, name, username: 'TradeKit', updated: 0, created: 0, about, preview: { market: 'binance-perp:BTCUSDT', timeframe: OWN_TIMEFRAMES[kind] ?? '1h', inputs: [] }, source }];
     })
     .sort((a, b) => a.name.localeCompare(b.name));
 }
@@ -373,7 +373,7 @@ function card(s: Listed): HTMLElement {
     show();
   });
   const foot = el('div', 'meta');
-  foot.append(by, el('span', 'when', s.kind ? 'built into tradoor' : day(s.updated)));
+  foot.append(by, el('span', 'when', s.kind ? 'built into TradeKit' : day(s.updated)));
   c.append(thumb, el('h3', 'name', s.name), el('p', 'about', s.about + (s.more ? '…' : '')), foot);
   c.addEventListener('click', () => void open(s.id));
   c.addEventListener('keydown', (e) => e.key === 'Enter' && void open(s.id));
@@ -401,7 +401,7 @@ function show(): void {
       return c;
     }),
   );
-  if (list.length === 0) grid.append(el('p', 'empty', listed.length === 0 ? 'No public scripts yet. Write one in tradoor and make it public: it shows up here.' : `Nothing matches “${find.value.trim()}”.`));
+  if (list.length === 0) grid.append(el('p', 'empty', listed.length === 0 ? 'No public scripts yet. Write one in TradeKit and make it public: it shows up here.' : `Nothing matches “${find.value.trim()}”.`));
   $('count').textContent = listed.length === 0 ? '' : list.length === listed.length ? `${listed.length} ${listed.length === 1 ? 'script' : 'scripts'}` : `${list.length} of ${listed.length}`;
   const url = new URL(location.href);
   if (q) url.searchParams.set('q', find.value.trim());
@@ -480,7 +480,7 @@ function describe(s: Listed): void {
   const by = $<HTMLAnchorElement>('o-by');
   by.textContent = `@${s.username}`;
   by.href = `?q=${encodeURIComponent(`@${s.username}`)}`;
-  $('o-when').textContent = s.kind ? 'built into tradoor' : s.created === s.updated ? `shared ${day(s.created)}` : `changed ${day(s.updated)}`;
+  $('o-when').textContent = s.kind ? 'built into TradeKit' : s.created === s.updated ? `shared ${day(s.created)}` : `changed ${day(s.updated)}`;
   $('o-market').textContent = `${symbol} · ${venue} · ${p.timeframe}${p.inputs.length ? ` · settings ${p.inputs.join(', ')}` : ''}`;
   $('o-about').textContent = s.about;
   $<HTMLAnchorElement>('o-use').href = s.kind ? `/?indicator=${encodeURIComponent(s.kind)}` : `/?script=${encodeURIComponent(s.id)}`;

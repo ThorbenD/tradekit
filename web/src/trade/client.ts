@@ -272,7 +272,7 @@ export async function connectHyperliquid(network: Network, days: number, label: 
     if (made.error || !made.data) return made.error ?? 'No key was made';
     const validUntil = Date.now() + days * 86_400_000;
     const nonce = Date.now();
-    const { typed, action } = approveAgent({ network, walletChain: chain, agent: made.data.agent, name: 'tradoor', validUntil, nonce });
+    const { typed, action } = approveAgent({ network, walletChain: chain, agent: made.data.agent, name: 'TradeKit', validUntil, nonce });
     const sig = splitSignature(await signTyped(w.provider, owner, typed));
     return await err(ask((id) => ({ t: 'approveAgent', id, network, owner, label, agent: made.data!.agent, action, nonce, signature: sig.hex })));
   } catch (e) {

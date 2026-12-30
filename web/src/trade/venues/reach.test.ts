@@ -74,8 +74,8 @@ test("tradoor's server away: its gateway's page is not laid at the exchange's do
   const ask = (method: 'GET' | 'POST') => r.signed(env, 'https://api.gateio.ws', { method, path: '/x', body: '', headers: {} }, true).then((a) => a.refused);
   for (const page of [() => new Response('<html>', { status: 502, headers: { 'content-type': 'text/html' } }), () => new Response('error code: 521', { status: 521 })]) {
     await fetching(page, async () => {
-      assertEquals(await ask('GET'), "tradoor's server could not be reached");
-      assertEquals(await ask('POST'), "tradoor's server could not be reached: check the order before sending it again");
+      assertEquals(await ask('GET'), "TradeKit's server could not be reached");
+      assertEquals(await ask('POST'), "TradeKit's server could not be reached: check the order before sending it again");
     });
   }
   // The exchange's own, carried here: marked as JSON whatever it is.

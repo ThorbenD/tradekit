@@ -6,11 +6,12 @@
  * last moved — `BTCUSDT.P 76,551.8 ▲`, `.P`
  * marking a perpetual — so the price can be read from another tab.
  */
+import { brand } from '../brand';
 import { decimalsOf, marketPrice, mostDecimals } from './format';
 import type { LastPrice } from './last-price';
 import { isPerp, symbolOf } from './markets';
 
-export const APP_TITLE = 'tradoor';
+export const APP_TITLE = brand.name;
 
 const ARROW = { [1]: ' ▲', [0]: '', [-1]: ' ▼' } as const;
 

@@ -29,7 +29,7 @@
     ch.postMessage(back);
     ch.close();
   } catch {}
-  said.textContent = code ? 'Bybit agreed: tradoor is adding the account' : 'Bybit did not connect the account';
+  said.textContent = code ? 'Bybit agreed: TradeKit is adding the account' : 'Bybit did not connect the account';
   if (!code) said.classList.add('no');
   // A window this page did not open stays: its owner closes it.
   setTimeout(() => window.close(), 1200);

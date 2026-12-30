@@ -297,7 +297,7 @@ export function AccountCard(props: { onSignedIn?: () => void }) {
                     </button>
                   </div>
                   <Show when={!s().pocketId && (s().telegram || s().discord)}>
-                    <p class="note">{tl('Already have a Tradoor account? Sign in to it first, then link Pocket ID here.')}</p>
+                    <p class="note">{tl('Already have a TradeKit account? Sign in to it first, then link Pocket ID here.')}</p>
                   </Show>
                 </Show>
                 <Show when={!providers().some((p) => p.on)}>
@@ -328,7 +328,7 @@ export function AccountCard(props: { onSignedIn?: () => void }) {
                     </Show>
                   </div>
                   <p class="note">
-                    {tl('No password and no phone number: the tradoor bot asks you to confirm in Telegram, and your alerts then come to that chat. If you already have an account, this browser switches to it; anything made here before signing in stays behind.')}
+                    {tl('No password and no phone number: the TradeKit bot asks you to confirm in Telegram, and your alerts then come to that chat. If you already have an account, this browser switches to it; anything made here before signing in stays behind.')}
                   </p>
                 </Show>
                 <Show when={s().discord}>
@@ -400,7 +400,7 @@ export function AccountCard(props: { onSignedIn?: () => void }) {
                   <Show when={offer()}>
                     {(o) => (
                       <div class="merge">
-                        <p class="note">{tl('That one already opens another Tradoor Terminal account. Join the two: choose whose things to keep. The other one\'s drawings, alerts and journal are not moved; they stay stored, unopened.')}</p>
+                        <p class="note">{tl('That one already opens another TradeKit account. Join the two: choose whose things to keep. The other one\'s drawings, alerts and journal are not moved; they stay stored, unopened.')}</p>
                         <div class="merge-pair">
                           <For each={[{ which: 'this' as const, label: 'This account', h: o().mine }, { which: 'other' as const, label: 'The other account', h: o().other }]}>
                             {(side) => (

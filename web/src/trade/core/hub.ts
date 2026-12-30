@@ -130,11 +130,11 @@ export class CoreHub implements Hub {
     console.error(`${this.name}: ${why}`);
     if (this.closed || !this.started) return;
     for (const c of this.conns.values()) c.close();
-    this.env.say({ t: 'error', message: `${this.name}: tradoor's order core stopped on a fault of its own and is starting again. Check your orders` });
+    this.env.say({ t: 'error', message: `${this.name}: TradeKit's order core stopped on a fault of its own and is starting again. Check your orders` });
     this.notes.clear();
     // Its algorithms went with it: what each left on the exchange is there for the person to see to.
     const live = (a: AlgoState) => a.status === 'running' || a.status === 'paused';
-    this.ended.push(...this.algos.map((a) => (live(a) ? { ...a, status: 'failed' as const, ended: Date.now(), detail: "tradoor's order core stopped on a fault of its own: check its orders" } : a)));
+    this.ended.push(...this.algos.map((a) => (live(a) ? { ...a, status: 'failed' as const, ended: Date.now(), detail: "TradeKit's order core stopped on a fault of its own: check its orders" } : a)));
     this.sayAlgos([]);
     // Again at once, and ever later where it does not stay up.
     await new Promise((r) => setTimeout(r, Math.min(60_000, 1000 * 2 ** this.falls++)));
@@ -241,11 +241,11 @@ export class CoreHub implements Hub {
     const res = await this.reach.get(url);
     if (!res.ok && round()) return this.carried(url);
     // By tradoor's server it is the server that was refused, not the user's connection.
-    if (res.status === 451 || res.status === 403) throw new Error(this.reach.blocked || this.reach.shut ? `${this.name} refused tradoor's server (${res.status})` : `${this.name} does not serve this network (${res.status})`);
+    if (res.status === 451 || res.status === 403) throw new Error(this.reach.blocked || this.reach.shut ? `${this.name} refused TradeKit's server (${res.status})` : `${this.name} does not serve this network (${res.status})`);
     const text = await res.text().catch(() => '');
     if (res.ok && text) return text;
     // A page in place of an answer, on the way round: the exchange's gateway's, or that of tradoor's server.
-    if (res.status >= 500 && (this.reach.blocked || this.reach.shut) && !text.trimStart().startsWith('{')) throw new Error(`${this.name} could not be reached through tradoor's server (${res.status})`);
+    if (res.status >= 500 && (this.reach.blocked || this.reach.shut) && !text.trimStart().startsWith('{')) throw new Error(`${this.name} could not be reached through TradeKit's server (${res.status})`);
     throw this.refusal(text, res.status);
   }
 
@@ -400,7 +400,7 @@ export class CoreConn implements Conn {
   /** Not on the list of what may be signed: a fault of tradoor's own, and nothing goes. */
   private refused(id: number, what: string): void {
     console.error(`${this.hub.name}: the core asked for ${what}, which it may not`);
-    this.core.reply(id, false, 0, `tradoor does not send ${what}: nothing was sent`);
+    this.core.reply(id, false, 0, `TradeKit does not send ${what}: nothing was sent`);
   }
 
   private async asked(a: With<'ask'>): Promise<void> {
@@ -480,4 +480,4 @@ export async function tried(own: Exchange, module: WebAssembly.Module, network: 
 /** The key itself refused, not what was asked with it. */
 export const KEY_REFUSED = /refused this API key|does not know this API key|Wrong secret|may not do this/;
 /** Said of a key that takes money out: tradoor keeps none. */
-export const MAY_WITHDRAW = 'This API key may withdraw, which tradoor never needs: make one without it';
+export const MAY_WITHDRAW = 'This API key may withdraw, which TradeKit never needs: make one without it';

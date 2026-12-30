@@ -146,7 +146,7 @@ function AccountLine(props: { account: AccountRef; inline?: boolean }) {
       <Show when={link() === 'open' && trade.rtts()[placeOf(a())]}>
         {(rtt) => {
           const ms = () => rtt().ms;
-          const relayed = () => tlf("A ping to {0} and back through tradoor's server, as this network does not reach {0} itself. It is tried again in the background, and the line goes direct once it answers", VENUE_NAME[a().venue]);
+          const relayed = () => tlf("A ping to {0} and back through TradeKit's server, as this network does not reach {0} itself. It is tried again in the background, and the line goes direct once it answers", VENUE_NAME[a().venue]);
           const relay = () => tl('relay');
           return (
             <>
@@ -257,7 +257,7 @@ function Ticket(props: { panel: TradePanelState; account: AccountRef; market: st
     const c = coin();
     if (!c) return;
     const m = await venueMarket(a(), c);
-    if (!m) return toast({ tone: 'warn', title: 'No DOM for it', body: tlf('tradoor has no {0} {1} market to draw', VENUE_NAME[a().venue], c) });
+    if (!m) return toast({ tone: 'warn', title: 'No DOM for it', body: tlf('TradeKit has no {0} {1} market to draw', VENUE_NAME[a().venue], c) });
     const held = domOf(a().id);
     if (held) {
       setPanelMarket(held.id, m);

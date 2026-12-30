@@ -123,7 +123,7 @@ export async function carry(env: Env, exchange: string, demo: boolean, req: { me
     res = await fetch(`/api/trade/${exchange}`, { method: 'POST', headers: { ...env.auth(), 'content-type': 'application/json' }, body: JSON.stringify({ query: '', body: '', headers: {}, ...req, demo }), signal: abort.signal });
     text = await res.text().catch((e) => (late ? Promise.reject(e) : null));
   } catch {
-    return { json: null, status: 0, refused: late ? `tradoor's server did not answer in 15 s${req.method === 'GET' ? '' : ': check the order before sending it again'}` : "tradoor's server could not be reached" };
+    return { json: null, status: 0, refused: late ? `TradeKit's server did not answer in 15 s${req.method === 'GET' ? '' : ': check the order before sending it again'}` : "TradeKit's server could not be reached" };
   } finally {
     clearTimeout(timer);
   }
@@ -136,7 +136,7 @@ export async function carry(env: Env, exchange: string, demo: boolean, req: { me
   // tradoor's own refusals are `{error}` alone; the exchanges' answers never are.
   if (json && typeof json.error === 'string' && Object.keys(json).length === 1) return { json: null, status: res.status, refused: json.error };
   // The server marks as JSON whatever it carries: a gateway's page of another kind is there because the server is not.
-  if (json === null && res.status >= 500 && !res.headers.get('content-type')?.includes('json')) return { json: null, status: res.status, refused: `tradoor's server could not be reached${req.method === 'GET' ? '' : ': check the order before sending it again'}` };
+  if (json === null && res.status >= 500 && !res.headers.get('content-type')?.includes('json')) return { json: null, status: res.status, refused: `TradeKit's server could not be reached${req.method === 'GET' ? '' : ': check the order before sending it again'}` };
   if (json === null) return { json: null, status: res.status, refused: `${exchange} answered ${res.status}` };
   return { json, status: res.status, refused: null };
 }

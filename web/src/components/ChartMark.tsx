@@ -5,7 +5,7 @@
  * The tradoor owl over a live chart, bottom left of its price pane, where the
  * engine says it stands (its legend's `mark`). It perches as the logo
  * (mark.svg), and now and then, 10 to 60 seconds apart at random, takes off: the flight sprite takes its
- * place for three wingbeats through the four frames of public/owl-fly.svg (one
+ * place for three wingbeats through the four frames of public/brand/mark-motion.svg (one
  * picture, its frames side by side, set on the logo's face), a lift and a glide
  * back down, and the logo again, with nothing running between. A click opens the
  * partners' rewards; dragged, it flies with the pointer, and can be thrown
@@ -16,6 +16,7 @@
 import { createEffect, createSignal, on, onCleanup, onMount } from 'solid-js';
 import { setOverlay } from '../app/ui';
 import { tl } from '../lib/i18n';
+import { brand } from '../brand';
 import { takeOff } from './owl-flight';
 import { bringWeather, type Weather, weatherNow } from './weather/weather';
 
@@ -154,8 +155,8 @@ export function ChartMark(props: { x: number; y: number; paused: boolean }) {
       class="chart-mark"
       classList={{ out: out() }}
       style={{ left: `${props.x}px`, top: `${props.y}px` }}
-      aria-label={tl('Support tradoor')}
-      data-tip="Support tradoor"
+      aria-label={tl('Upstream support and exchange rewards')}
+      data-tip="Upstream support and exchange rewards"
       onPointerDown={press}
       onClick={(e) => {
         // The click a drag ends in is not one; a key's always is (detail 0).
@@ -163,7 +164,7 @@ export function ChartMark(props: { x: number; y: number; paused: boolean }) {
       }}
     >
       <span ref={fly} class="fly">
-        <img ref={perch} class="perch" src="/mark.svg" alt="" draggable={false} />
+        <img ref={perch} class="perch" src={brand.logo} alt="" draggable={false} />
         <span ref={owl} class="owl" style={{ 'background-position': at(REST) }} />
       </span>
     </button>

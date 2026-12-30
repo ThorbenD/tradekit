@@ -372,11 +372,11 @@ test('a core that stops on a fault answers what was under way, says so, and is o
     console.error = was;
     assertMatch(told[0]!, /asked for by a test/);
     assertEquals(await until(clock, under), FELL);
-    assertEquals(says.at(-1).message, "Bybit: tradoor's order core stopped on a fault of its own and is starting again. Check your orders");
+    assertEquals(says.at(-1).message, "Bybit: TradeKit's order core stopped on a fault of its own and is starting again. Check your orders");
     // Asked while it is down: refused in words, nothing sent.
     assertEquals(await until(clock, c.cancel([{ coin: 'BTC', oid: 1 }])), FELL);
     // Its algorithm went with it, and is not said to run.
-    const ended = [['failed', "tradoor's order core stopped on a fault of its own: check its orders"]];
+    const ended = [['failed', "TradeKit's order core stopped on a fault of its own: check its orders"]];
     assertEquals(algos.at(-1)!.map((a) => [a.status, a.detail]), ended);
     assertEquals(await until(clock, c.algoStart(spec as never, guards)), FELL);
     await until(clock, h.algosOff(null));

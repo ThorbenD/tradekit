@@ -58,7 +58,7 @@ export function consent(s: OauthSetup): Promise<string> {
   const state = randomState();
   localStorage.removeItem(BACK_KEY);
   const win = window.open(consentUrl(s, location.origin, state), 'bybit-oauth', 'popup,width=520,height=780');
-  if (!win) return Promise.reject(new Error('This browser blocked the window to Bybit: allow pop-ups for tradoor, then press again'));
+  if (!win) return Promise.reject(new Error('This browser blocked the window to Bybit: allow pop-ups for TradeKit, then press again'));
   return new Promise((resolve, reject) => {
     const channel = 'BroadcastChannel' in self ? new BroadcastChannel(BACK_KEY) : null;
     const done = () => {

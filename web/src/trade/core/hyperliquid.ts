@@ -44,7 +44,7 @@ export function hyperliquid(signer: () => Promise<Signer>): Exchange {
   /** An action of this kind and no other, signed with the account's key; as `/exchange` takes it. */
   const signed = async ({ hub, ref }: CoreConn, op: string, text: string, quiet = false): Promise<string> => {
     const action = JSON.parse(text);
-    if (action?.type !== op || Object.keys(action).join() !== MAY.get(op)) throw new Error(`tradoor does not sign ${op} like this: nothing was sent`);
+    if (action?.type !== op || Object.keys(action).join() !== MAY.get(op)) throw new Error(`TradeKit does not sign ${op} like this: nothing was sent`);
     // There before the key is: it waits for nothing once it is read.
     const by = await signer();
     return JSON.stringify(await withKey(hub.env, ref.id, quiet, (key) => signAction(by, key, action, nonces.next(), hub.network)));

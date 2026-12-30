@@ -190,7 +190,7 @@ async function sameAs(ref: Omit<AccountRef, 'id' | 'created'>): Promise<AccountR
 let pair = '';
 
 async function keep(ref: Omit<AccountRef, 'id' | 'created'>, secret?: Uint8Array): Promise<string | null> {
-  if (held) return "tradoor's server is not answering yet, so the account cannot be kept: try again in a moment";
+  if (held) return "TradeKit's server is not answering yet, so the account cannot be kept: try again in a moment";
   const same = await sameAs(ref);
   const full: AccountRef = { ...ref, id: same?.id ?? crypto.randomUUID(), created: same?.created ?? Date.now() };
   const no = await keys.saveAccount(full, secret);
@@ -529,7 +529,7 @@ async function handle(m: ToWorker): Promise<{ error: string | null; data?: unkno
       if (isSpot(m.coin)) return { error: SPOT_NONE };
       return act(m.account, (c) => c.exits(m.coin, m.tp, m.sl, m.share));
     case 'margin':
-      return act(m.account, (c) => (c.margin ? c.margin(m.coin, m.usd) : Promise.resolve('Adding margin is not available on this exchange in tradoor yet')));
+      return act(m.account, (c) => (c.margin ? c.margin(m.coin, m.usd) : Promise.resolve('Adding margin is not available on this exchange in TradeKit yet')));
     case 'flatten': {
       // One account, or the kill switch: every account that trades. Its algos stop first.
       if (m.coin && isSpot(m.coin)) return { error: 'A coin owned on spot is no position: sell it from Balances' };

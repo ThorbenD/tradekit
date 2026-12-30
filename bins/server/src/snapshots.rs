@@ -307,29 +307,29 @@ main{flex:1;min-height:0;display:flex;overflow:auto}.pic{display:block;margin:au
 footer{flex:none;display:flex;align-items:center;justify-content:center;height:36px;padding:0 16px;border-top:1px solid #232823}h1{margin:0;font-size:12px;font-weight:400;color:#9aa39c;overflow:hidden;overflow-clip-margin:4px;overflow:clip;text-overflow:ellipsis;white-space:nowrap}.gone{margin:auto}\
 @media(max-width:480px){header{padding:8px 10px;gap:4px}.copy{min-width:40px;padding:0 10px}.copy span{display:none}.open{padding:0 12px}}";
 
-const HOME: &str = r#"<a class="home" href="/" aria-label="Tradoor Terminal"><img src="/mark.svg" alt=""><span><b>TRADOOR</b><i>TERMINAL</i></span></a>"#;
+const HOME: &str = r#"<a class="home" href="/" aria-label="TradeKit"><img src="/brand/logo-dark.svg" alt=""><span><b>TradeKit</b></span></a>"#;
 
 fn head(title: &str, tags: &str) -> String {
-    format!(r#"<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>{title}</title>{tags}<link rel="icon" href="/favicon.svg"><style>{STYLE}</style>"#)
+    format!(r#"<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>{title}</title>{tags}<link rel="icon" href="/brand/favicon.svg"><style>{STYLE}</style>"#)
 }
 
 fn page(site: &str, id: &str, name: &str, ending: &str, chart: Option<(&str, &str)>) -> String {
     let name = escape(name);
     let image = format!("/share/{id}.{ending}");
     let tags = format!(
-        r#"<meta property="og:type" content="article"><meta property="og:site_name" content="Tradoor Terminal"><meta property="og:title" content="{name}"><meta property="og:description" content="A chart from Tradoor Terminal"><meta property="og:url" content="{site}/share/{id}"><meta property="og:image" content="{site}{image}"><meta property="og:image:alt" content="{name}"><meta name="twitter:card" content="summary_large_image">"#,
+        r#"<meta property="og:type" content="article"><meta property="og:site_name" content="TradeKit"><meta property="og:title" content="{name}"><meta property="og:description" content="A chart from TradeKit"><meta property="og:url" content="{site}/share/{id}"><meta property="og:image" content="{site}{image}"><meta property="og:image:alt" content="{name}"><meta name="twitter:card" content="summary_large_image">"#,
         site = escape(site)
     );
     // The market as a link carries it: its only sign outside a query's own is the colon, which may stand there.
     let to = chart.map_or("/".into(), |(market, tf)| format!("/?market={}&amp;tf={tf}", escape(market)));
     format!(
         r#"{head}<header>{HOME}<button class="copy" type="button" aria-label="Copy link"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 14a4.5 4.5 0 0 0 6.4 0l3.2-3.2a4.5 4.5 0 0 0-6.4-6.4l-1.1 1.1M14 10a4.5 4.5 0 0 0-6.4 0l-3.2 3.2a4.5 4.5 0 0 0 6.4 6.4l1.1-1.1"/></svg><span>Copy link</span></button><a class="open" href="{to}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4v3m0 8v5M17 4v5m0 7v4M4.5 7h5v8h-5zM14.5 9h5v7h-5z"/></svg><span>Launch terminal</span></a></header><main><button class="pic" type="button" aria-label="Show the picture full size"><img src="{image}" alt="{name}"></button></main><footer><h1>{name}</h1></footer><script src="/shared.js" defer></script></html>"#,
-        head = head(&format!("{name} · Tradoor Terminal"), &tags)
+        head = head(&format!("{name} · TradeKit"), &tags)
     )
 }
 
 fn missing() -> Response {
-    let body = format!(r#"{}<header>{HOME}<a class="open" href="/"><span>Launch terminal</span></a></header><main><h1 class="gone">This picture is no longer here</h1></main></html>"#, head("No such picture · Tradoor Terminal", ""));
+    let body = format!(r#"{}<header>{HOME}<a class="open" href="/"><span>Launch terminal</span></a></header><main><h1 class="gone">This picture is no longer here</h1></main></html>"#, head("No such picture · TradeKit", ""));
     (StatusCode::NOT_FOUND, [(header::CACHE_CONTROL, "no-store")], Html(body)).into_response()
 }
 

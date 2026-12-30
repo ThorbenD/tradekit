@@ -65,7 +65,7 @@ export default function AnnouncementPopup() {
             </div>
           </div>
           <div class="popup-text">
-            <span class="eyebrow">{a.tone === 'warn' ? tl('Notice') : tl('New in tradoor')}</span>
+            <span class="eyebrow">{a.tone === 'warn' ? tl('Notice') : tl('New in TradeKit')}</span>
             <h3>{tl(a.title)}</h3>
             <Show when={a.body}>
               <p>{a.body}</p>

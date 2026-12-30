@@ -525,7 +525,7 @@ export function StudySettings(props: { panel: ChartPanelState; target: string; m
             <p class="dnote">
               {(() => {
                 const by = formula && !isOurs(kind) ? formulaOf(kind)?.by : undefined;
-                return by ? tlf("@{0}'s script from the Community, as it is written. Read it before you trade on it; open a copy to make one of your own.", by) : formula && !isOurs(kind) ? tl('Your script, as it is written.') : tl('How tradoor works it out, written in Frost Script with its usual settings. Open a copy to make a script of your own.');
+                return by ? tlf("@{0}'s script from the Community, as it is written. Read it before you trade on it; open a copy to make one of your own.", by) : formula && !isOurs(kind) ? tl('Your script, as it is written.') : tl('How TradeKit works it out, written in Frost Script with its usual settings. Open a copy to make a script of your own.');
               })()}
             </p>
             <Show when={formula ? formulaOf(kind)?.about : undefined}>{(a) => <p class="fx-described">{a()}</p>}</Show>
@@ -615,7 +615,7 @@ export function StudySettings(props: { panel: ChartPanelState; target: string; m
                 </Show>
                 <Show when={saved()}>
                   <button role="menuitem" data-tip="Forgets the saved default: its usual inputs and colours again" onClick={forget}>
-                    {tl('Back to tradoor’s defaults')}
+                    {tl('Back to TradeKit’s defaults')}
                   </button>
                 </Show>
               </div>

@@ -119,7 +119,7 @@ Deno.test('turned away: the userâ€™s own connection is told apart from tradoorâ€
   h.reach.get = async () => new Response('{}', { status: 403 });
   await assertRejects(() => h.read('https://api.bybit.com/x'), Error, 'Bybit does not serve this network (403)');
   h.reach.route.fail();
-  await assertRejects(() => h.read('https://api.bybit.com/x'), Error, "Bybit refused tradoor's server (403)");
+  await assertRejects(() => h.read('https://api.bybit.com/x'), Error, "Bybit refused TradeKit's server (403)");
 });
 
 Deno.test('refused for its time, or a network left behind: the clock and the way are read again, and the account at once', async () => {

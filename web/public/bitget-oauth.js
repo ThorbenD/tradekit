@@ -23,12 +23,12 @@
   // By the session's cookie; a browser signed out is told of without one.
   let res = await tell({ 'x-tradoor-session': 'cookie' });
   if (res && res.status === 401) res = await tell({});
-  if (!res) return no("tradoor's server could not be reached");
+  if (!res) return no("TradeKit's server could not be reached");
   if (!res.ok) {
     const j = await res.json().catch(() => null);
     return no((j && j.error) || 'Bitget did not connect the account');
   }
-  said.textContent = 'Bitget agreed: tradoor is adding the account';
+  said.textContent = 'Bitget agreed: TradeKit is adding the account';
   // A window this page did not open stays: its owner closes it.
   setTimeout(() => window.close(), 1200);
 })();

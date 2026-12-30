@@ -218,7 +218,7 @@ export function AddAccount(props: { venue?: Venue; onNetwork?: (n: NetTag) => vo
         <input class="om-input" placeholder={name()} maxlength="40" value={label()} onInput={(e) => setLabel(e.currentTarget.value)} />
       </label>
       <Show when={venue() === 'lighter'}>
-        <label class="om-field" data-tip="The API key's place on the account, 4 to 254. tradoor takes its own so it replaces no other app's key">
+        <label class="om-field" data-tip="The API key's place on the account, 4 to 254. TradeKit takes its own so it replaces no other app's key">
           <span>{tl('Key index')}</span>
           <input class="om-input num" type="number" min="4" max="254" value={keyIndex()} onInput={(e) => setKeyIndex(Math.min(254, Math.max(4, Number(e.currentTarget.value) || TRADOOR_KEY_INDEX)))} />
         </label>
@@ -252,7 +252,7 @@ export function AddAccount(props: { venue?: Venue; onNetwork?: (n: NetTag) => vo
       </div>
       <Show when={noWallet()}>
         <div class="om-wallets" role="list" aria-label={tl('Open in a wallet app')}>
-          <span class="dim">{tl("This browser has no wallet. Open tradoor in your wallet app's browser, then connect there:")}</span>
+          <span class="dim">{tl("This browser has no wallet. Open TradeKit in your wallet app's browser, then connect there:")}</span>
           <For each={WALLET_APPS}>
             {(w) => (
               <a class="om-wallet" href={w.link(location.host + location.pathname)} rel="noopener">
@@ -295,7 +295,7 @@ export function AddAccount(props: { venue?: Venue; onNetwork?: (n: NetTag) => vo
       <p class="dim om-note">
         {venue() === 'hyperliquid'
           ? tl('Your wallet signs once to approve a key made here: it places and cancels orders, it cannot withdraw. Nothing is moved.')
-          : tl("Your wallet signs once to register an API key made here. Lighter lets an API key withdraw only back to your own address, and tradoor's signer cannot sign a withdrawal or transfer at all. Nothing is moved.")}
+          : tl("Your wallet signs once to register an API key made here. Lighter lets an API key withdraw only back to your own address, and TradeKit's signer cannot sign a withdrawal or transfer at all. Nothing is moved.")}
       </p>
       <details>
         <summary>{tlf('Paste a key made on {0}', VENUE_NAME[venue()])}</summary>
@@ -343,7 +343,7 @@ const KEY_PAGE: Partial<Record<Venue, { url: string; /** Said where there are no
       'Click Create API key and choose the system-generated key.',
       'Give it a note and a passphrase. Keep the passphrase: Bitget cannot show it again.',
       'Permissions: read-write. Tick Futures orders, Futures holdings and UTA management, and Spot trade if you trade spot.',
-      'Leave Withdrawals off. tradoor never needs it.',
+      'Leave Withdrawals off. TradeKit never needs it.',
       'Confirm with your 2FA code, then copy the API key, secret key and passphrase into the fields below. The secret is shown only once.',
     ],
   },
@@ -354,7 +354,7 @@ const KEY_PAGE: Partial<Record<Venue, { url: string; /** Said where there are no
       'Press Make a key pair below and copy the public key.',
       'On Binance, choose Create API, then Self-generated, and paste the public key there.',
       'Edit its restrictions: tick Enable Futures, and Enable Spot & Margin Trading if you trade spot. Then save.',
-      'Leave Enable Withdrawals off. tradoor never needs it.',
+      'Leave Enable Withdrawals off. TradeKit never needs it.',
       'Copy the API key Binance shows into the field below. The private half is in this browser already.',
     ],
     note: 'A system-generated key and its secret work too, but Binance lets one trade only when it is bound to IP addresses you choose.',
@@ -365,7 +365,7 @@ const KEY_PAGE: Partial<Record<Venue, { url: string; /** Said where there are no
       'Your Bybit account must be a unified trading account (UTA). Upgrade a classic one on Bybit first.',
       'Click Create New Key and choose System-generated API Keys. Under API Key Usage choose Connect to Third-Party Applications, then Tradoor Terminal.',
       'Permissions: read-write. Under Unified Trading, tick Orders and Positions, and Spot trade if you trade spot.',
-      'Leave Withdrawal off. tradoor never needs it, and refuses a key that has it.',
+      'Leave Withdrawal off. TradeKit never needs it, and refuses a key that has it.',
       'Confirm with your 2FA code, then copy the API key and its secret into the fields below. The secret is shown only once.',
     ],
     note: 'A key made for Tradoor Terminal does not expire.',
@@ -376,7 +376,7 @@ const KEY_PAGE: Partial<Record<Venue, { url: string; /** Said where there are no
       'To trade perpetuals, your OKX account must be in Futures mode or above, not Spot mode. Change it under Account mode, in the menu of OKX’s trading page.',
       'Click Create API key. For its purpose, keep API trading.',
       'Give it a name and a passphrase. Keep the passphrase: OKX cannot show it again.',
-      'Permissions: Read and Trade. Leave Withdraw off: tradoor never needs it, and refuses a key that has it.',
+      'Permissions: Read and Trade. Leave Withdraw off: TradeKit never needs it, and refuses a key that has it.',
       'Confirm with your 2FA code, then copy the API key, secret key and passphrase into the fields below. The secret is shown only once.',
     ],
     note: 'Bound to no IP address, OKX removes the key after 14 days without use.',
@@ -387,8 +387,8 @@ const KEY_PAGE: Partial<Record<Venue, { url: string; /** Said where there are no
       'If you have never traded Perpetual Futures on BingX, open it there first and accept its terms.',
       'Click Create API and give the key a name.',
       'A new key can only read. Edit it: tick Perpetual Futures Trading, and Spot Trading if you trade spot. Then save.',
-      'Leave withdrawals and transfers off. tradoor never needs them, and refuses a key that can withdraw.',
-      'Leave its IP addresses empty: requests pass through tradoor’s server, so a key bound to your own address would be refused.',
+      'Leave withdrawals and transfers off. TradeKit never needs them, and refuses a key that can withdraw.',
+      'Leave its IP addresses empty: requests pass through TradeKit’s server, so a key bound to your own address would be refused.',
       'Copy the API key and its secret into the fields below. The secret is shown only once.',
     ],
     note: 'Bound to no IP address, BingX deletes the key after 14 days without use.',
@@ -399,10 +399,10 @@ const KEY_PAGE: Partial<Record<Venue, { url: string; /** Said where there are no
       'Verify your identity on Bitunix first: its API is for verified accounts only.',
       'Click Create API and give the key a name.',
       'For its purpose choose Trading API, and for its permission Trade.',
-      'Leave its IP addresses empty: requests pass through tradoor’s server, so a key bound to your own address would be refused.',
+      'Leave its IP addresses empty: requests pass through TradeKit’s server, so a key bound to your own address would be refused.',
       'Confirm with the code Bitunix sends you, then copy the API key and its secret into the fields below.',
     ],
-    note: 'Perpetuals only: Bitunix’s spot API lacks what tradoor needs. It takes no stop that opens a position either; stops that close one work.',
+    note: 'Perpetuals only: Bitunix’s spot API lacks what TradeKit needs. It takes no stop that opens a position either; stops that close one work.',
   },
   gate: { url: 'https://www.gate.com/myaccount/apikeys', needs: 'Give it Perpetual Futures read and trade (and Spot read and trade, to trade spot), and nothing for withdrawals.' },
 };
@@ -483,7 +483,7 @@ function ApiKeyAccount(props: { venue: Venue; onNetwork?: (n: NetTag) => void; o
             <button class="om-primary om-oauth" disabled={waiting() || busy()} onClick={() => void viaOauth(press())}>
               <span>{waiting() ? tlf('Waiting for {0}…', info().name) : tlf('Connect with {0}', info().name)}</span>
             </button>
-            <p class="dim om-note">{tl(props.venue === 'bitget' ? "Bitget asks you to agree, then makes a key for tradoor that trades and cannot withdraw. Bitget hands it to tradoor's server once, which passes it to this browser and keeps nothing; its requests go through tradoor's server." : "Bybit asks you to agree, then makes a key for tradoor. It is kept only if it trades and cannot withdraw. Bybit hands it to tradoor's server once, which passes it to this browser and keeps nothing; its requests go through tradoor's server.")}</p>
+            <p class="dim om-note">{tl(props.venue === 'bitget' ? "Bitget asks you to agree, then makes a key for TradeKit that trades and cannot withdraw. Bitget hands it to TradeKit's server once, which passes it to this browser and keeps nothing; its requests go through TradeKit's server." : "Bybit asks you to agree, then makes a key for TradeKit. It is kept only if it trades and cannot withdraw. Bybit hands it to TradeKit's server once, which passes it to this browser and keeps nothing; its requests go through TradeKit's server.")}</p>
             <p class="dim om-note">{tlf('Or paste a key you made on {0}:', info().name)}</p>
           </>
         )}
@@ -558,11 +558,11 @@ function ApiKeyAccount(props: { venue: Venue; onNetwork?: (n: NetTag) => void; o
       {/* A Bybit key made for tradoor goes through its server always: said as for the exchanges that take nothing from a page. */}
       <Show when={info().direct && props.venue !== 'bybit'}>
         <p class="dim om-note">
-          {tlf("The secret key stays sealed in this browser and is never sent to tradoor. Requests go from this browser straight to {0}. Only where a network blocks {0} do they pass through tradoor's server, which then sees the {1} and keeps nothing. tradoor places, changes and cancels orders with the key, and has no way to withdraw.", info().name, info().passphrase ? tl('API key and its passphrase') : tlx('sent', 'API key'))}
+          {tlf("The secret key stays sealed in this browser and is never sent to TradeKit. Requests go from this browser straight to {0}. Only where a network blocks {0} do they pass through TradeKit's server, which then sees the {1} and keeps nothing. TradeKit places, changes and cancels orders with the key, and has no way to withdraw.", info().name, info().passphrase ? tl('API key and its passphrase') : tlx('sent', 'API key'))}
         </p>
       </Show>
       <Show when={!info().direct || props.venue === 'bybit'}>
-      <p class="dim om-note">{tl("The secret key stays sealed in this browser and is never sent to tradoor. The API key (for Bitget, its passphrase too) goes with each request through tradoor's server, which keeps neither. tradoor places, changes and cancels orders with the key, and has no way to move funds.")}</p>
+      <p class="dim om-note">{tl("The secret key stays sealed in this browser and is never sent to TradeKit. The API key (for Bitget, its passphrase too) goes with each request through TradeKit's server, which keeps neither. TradeKit places, changes and cancels orders with the key, and has no way to move funds.")}</p>
       </Show>
       <Show when={error()}>
         <p class="warn om-note">▲ {error()}</p>
@@ -590,7 +590,7 @@ export function Vault() {
   return (
     <div class="om-set">
       <Group title="How the keys are kept">
-      <Line title="In this browser only" desc={trying() ? "Every secret key and wallet key stays in this browser; tradoor's server never receives one. Requests signed here go straight to the exchange, except to Bitget, Gate, BingX and Bitunix, which take none from a web page, and to Binance, Bybit or OKX where a network blocks them: those pass through tradoor's server with the API key and, for Bitget and OKX, its passphrase, and it keeps neither. Each key is kept here under layers of encryption:" : "Every secret key and wallet key stays in this browser; tradoor's server never receives one. Bitget and Gate take no orders straight from a web page, and a Bybit key made for tradoor works from its server alone, so requests signed here pass through tradoor's server with the API key and, for Bitget, its passphrase; it keeps neither. Each key is kept here under layers of encryption:"} stack>
+      <Line title="In this browser only" desc={trying() ? "Every secret key and wallet key stays in this browser; TradeKit's server never receives one. Requests signed here go straight to the exchange, except to Bitget, Gate, BingX and Bitunix, which take none from a web page, and to Binance, Bybit or OKX where a network blocks them: those pass through TradeKit's server with the API key and, for Bitget and OKX, its passphrase, and it keeps neither. Each key is kept here under layers of encryption:" : "Every secret key and wallet key stays in this browser; TradeKit's server never receives one. Bitget and Gate take no orders straight from a web page, and a Bybit key made for TradeKit works from its server alone, so requests signed here pass through TradeKit's server with the API key and, for Bitget, its passphrase; it keeps neither. Each key is kept here under layers of encryption:"} stack>
       <ol class="om-layers">
         <li class="on">
           <b>{tl('Its own key')}</b> — {tl('AES-256-GCM, made for that key alone')}
@@ -684,7 +684,7 @@ export function Vault() {
           <li>
             {rich('{0} holds this browser’s key as a locked {1}: not even DevTools can show its bytes.', <b>wrap</b>, <code>CryptoKey</code>)}
           </li>
-          <li>{tl(trying() ? 'None of these keys is kept on tradoor’s server. The Network tab shows what is sent: signed requests, which carry the API key and, for Bitget and OKX, its passphrase, but never a secret or wallet key.' : 'None of these keys is kept on tradoor’s server. The Network tab shows what is sent: signed requests, which carry the API key and, for Bitget, its passphrase, but never a secret or wallet key.')}</li>
+          <li>{tl(trying() ? 'None of these keys is kept on TradeKit’s server. The Network tab shows what is sent: signed requests, which carry the API key and, for Bitget and OKX, its passphrase, but never a secret or wallet key.' : 'None of these keys is kept on TradeKit’s server. The Network tab shows what is sent: signed requests, which carry the API key and, for Bitget, its passphrase, but never a secret or wallet key.')}</li>
         </ol>
         <p class="warn">{rich('Delete nothing there: without {0}, every key kept here is gone for good. Remove accounts from this page instead.', <b>wrap</b>)}</p>
       </details>

@@ -7,6 +7,7 @@
  * mark, and the day — 1200 × 630, the size a post shows whole. Copied to the clipboard or saved as a
  * PNG (lib/save-picture), made in this browser.
  */
+import { brand } from '../brand';
 import { createEffect, createSignal, onMount } from 'solid-js';
 import { readJson, writePref } from '../lib/prefs';
 import { savePicture } from '../lib/save-picture';
@@ -89,7 +90,7 @@ function draw(c: HTMLCanvasElement, p: Shot, showMoney: boolean, showPrices: boo
   if (logo) ctx.drawImage(logo, 64, 56, 56, 56);
   ctx.fillStyle = bull;
   ctx.font = `700 34px ${font}`;
-  ctx.fillText('tradoor', logo ? 134 : 64, 96);
+  ctx.fillText('TradeKit', logo ? 134 : 64, 96);
   ctx.fillStyle = muted;
   ctx.font = `400 20px ${font}`;
   ctx.textAlign = 'right';
@@ -175,7 +176,7 @@ export function PnlCard(props: { shot: Shot; onClose: () => void }) {
   onMount(() => {
     const img = new Image();
     img.onload = () => setLogo(img);
-    img.src = '/logo.svg';
+    img.src = brand.logo;
     // Trade venues are named as the exchanges are: hyperliquid, bybit, okx.
     void import('../lib/exchange-marks').then((m) => setMark((m.MARKS as Record<string, (typeof m.MARKS)[keyof typeof m.MARKS]>)[props.shot.venue] ?? null));
   });
@@ -197,7 +198,7 @@ export function PnlCard(props: { shot: Shot; onClose: () => void }) {
   };
   const save = async () => {
     const b = await file;
-    if (b) savePicture(b, `tradoor ${props.shot.coin} ${props.shot.long ? 'long' : 'short'}.png`);
+    if (b) savePicture(b, `TradeKit ${props.shot.coin} ${props.shot.long ? 'long' : 'short'}.png`);
   };
   return (
     <div class="backdrop" onPointerDown={() => props.onClose()}>

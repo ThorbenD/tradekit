@@ -42,7 +42,7 @@ async function addScript(id: string, target: ChartPanelState): Promise<void> {
       }
       patchPanel(target.id, { studies: [...studies, kind].join(',') });
     }
-    toast({ tone: 'info', title: id.includes('.') ? s.name : `${s.name}, by @${s.username}`, body: id.includes('.') ? 'On the chart: one of tradoor’s own Frost Scripts, its source in its settings.' : 'On the chart, from the Community. Its source is in its settings: read it before you trade on it.' });
+    toast({ tone: 'info', title: id.includes('.') ? s.name : `${s.name}, by @${s.username}`, body: id.includes('.') ? 'On the chart: one of TradeKit’s own Frost Scripts, its source in its settings.' : 'On the chart, from the Community. Its source is in its settings: read it before you trade on it.' });
   } catch (e) {
     toast({ tone: 'warn', title: 'Not added', body: (e as { status?: number }).status === 404 ? 'That script is no longer public.' : errorText(e) });
   }
@@ -85,7 +85,7 @@ export async function followLink(): Promise<void> {
   history.replaceState(history.state, '', url.pathname + url.search + url.hash);
   const target = targetChart();
   if (!target) return;
-  if (script && /^[a-z0-9]{6,16}$|^tradoor\.[a-z]{1,30}$/.test(script)) await addScript(script, target);
+  if (script && /^[a-z0-9]{6,16}$|^TradeKit\.[a-z]{1,30}$/.test(script)) await addScript(script, target);
   if (indicator && /^[a-z0-9]{2,16}$/.test(indicator)) await addIndicator(indicator, target);
   if (id || touched) {
     try {

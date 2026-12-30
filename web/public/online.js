@@ -921,7 +921,7 @@
       stat('fees', sum(list, 'feesRange'), usd(sum(list, 'feesRange')), `${inRange} · ${usd(sum(list, 'fees'))} since the start`);
     }
     const users = Math.max(0, ...rows.map((r) => r.users ?? 0));
-    set('tc-users', `${n(users)} tradoor ${users === 1 ? 'account has' : 'accounts have'} connected an exchange.`);
+    set('tc-users', `${n(users)} TradeKit ${users === 1 ? 'account has' : 'accounts have'} connected an exchange.`);
     const date = (ms) => (ms ? new Date(ms).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric', timeZone: 'UTC' }) : '–');
     const dim = (v, text) => [text ?? n(v), v ? '' : 'zero'];
     $('tc-rows').replaceChildren(
@@ -976,7 +976,7 @@
     stat('volume', volume, usd(volume), withToday ? `${usd(body.volumeToday)} today` : '');
     stat('fees', fees, usd(fees), fees > 0 ? `${share(rebate, fees)} of them paid back` : '');
     stat('traders', body.traders, n(body.traders), `${n(sum(rows, 'trades'))} trades`);
-    set('gc-check', own > 0 ? `tradoor counted ${usd(own)} on Gate in these days; Gate’s own count is ${share(volume, own)} of that.` : 'tradoor counted no volume on Gate in these days.');
+    set('gc-check', own > 0 ? `TradeKit counted ${usd(own)} on Gate in these days; Gate’s own count is ${share(volume, own)} of that.` : 'TradeKit counted no volume on Gate in these days.');
     const dim = (v, text) => [text ?? n(v), v ? '' : 'zero'];
     const name = (s) => s.charAt(0).toUpperCase() + s.slice(1);
     $('gc-rows').replaceChildren(

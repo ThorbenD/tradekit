@@ -31,7 +31,7 @@ async function request<T>(path: string, init: { method?: string; body?: unknown;
   try {
     res = method === 'GET' && !init.once ? await read(path, headers) : await fetch(path, { method, headers, body: init.body === undefined ? undefined : JSON.stringify(init.body) });
   } catch {
-    throw new ApiError(0, 'the tradoor server is not reachable');
+    throw new ApiError(0, 'the TradeKit server is not reachable');
   }
   const text = await res.text();
   if (!text) return { status: res.status, body: null };
@@ -40,7 +40,7 @@ async function request<T>(path: string, init: { method?: string; body?: unknown;
     body = JSON.parse(text) as T;
   } catch {
     // A dev proxy with nothing behind it answers with plain text.
-    throw new ApiError(res.status, res.status >= 500 ? 'the tradoor server is not reachable' : `unexpected response (${res.status})`);
+    throw new ApiError(res.status, res.status >= 500 ? 'the TradeKit server is not reachable' : `unexpected response (${res.status})`);
   }
   if (isSignedOut(res.status, body)) startOver(SIGNED_OUT);
   else if (res.status === 401 && (body as { local?: unknown } | null)?.local === true) signInLocally();
@@ -51,7 +51,7 @@ async function request<T>(path: string, init: { method?: string; body?: unknown;
 export const isSignedOut = (status: number, body: unknown): boolean => status === 401 && (body as { signedOut?: unknown } | null)?.signedOut === true;
 
 /** No word from the server itself: a gateway's 502/503/504 (or a CDN's 52x) is the server out of reach. */
-const failed = (status: number): string => (status >= 500 ? 'the tradoor server is not reachable' : `request failed (${status})`);
+const failed = (status: number): string => (status >= 500 ? 'the TradeKit server is not reachable' : `request failed (${status})`);
 
 /** A call answered with no body (204): only its status matters. */
 async function send(path: string, init?: { method?: string; body?: unknown }): Promise<void> {

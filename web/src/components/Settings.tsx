@@ -561,7 +561,7 @@ function PushCard() {
             <Show when={!pushSupported()}>
               <div class="dim">
                 {onApple() && !installed()
-                  ? tl('On iPhone and iPad: tap Share, then Add to Home Screen, open Tradoor from that icon, and turn notifications on here.')
+                  ? tl('On iPhone and iPad: tap Share, then Add to Home Screen, open TradeKit from that icon, and turn notifications on here.')
                   : tl('This browser cannot show notifications from a site.')}
               </div>
             </Show>
@@ -683,7 +683,7 @@ function DiscordCard() {
           </div>
           <Show when={s().enabled}>
             <Show when={s().users.length === 0}>
-              <div class="dim">{tl('Connecting adds you to the Tradoor Terminal server, so the bot can send you direct messages.')}</div>
+              <div class="dim">{tl('Connecting adds you to the TradeKit server, so the bot can send you direct messages.')}</div>
             </Show>
             <For each={s().users}>
               {(user) => (
@@ -1221,7 +1221,7 @@ function BrowserHistory() {
   return (
     <>
       <h3 class="set-sub">{tl('Candle history in this browser')}</h3>
-      <p class="lead">{tl('The chart you are on keeps its candles in this browser, a month at a time back to its listing, so a jump far back need not wait for them: from the tradoor server where it has them, else from the exchange, within a quarter of what it allows this network. Kept here alone; another device keeps its own.')}</p>
+      <p class="lead">{tl('The chart you are on keeps its candles in this browser, a month at a time back to its listing, so a jump far back need not wait for them: from the TradeKit server where it has them, else from the exchange, within a quarter of what it allows this network. Kept here alone; another device keeps its own.')}</p>
       <div class="set-card">
         <Row label="Fetch" tip="Off, charts page back through the exchange as they scroll, and keep nothing">
           <label class="set-check">
@@ -1353,7 +1353,7 @@ function ThemesSection() {
       </div>
       <div class="set-actions">
         <button class="btn" onClick={() => pick(THEMES[0]!)}>
-          {tl('Back to tradoor dark')}
+          {tl('Back to TradeKit dark')}
         </button>
       </div>
     </>

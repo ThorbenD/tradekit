@@ -8,6 +8,7 @@
  * and a line each on what it is good for and what to watch. Opened from the
  * corner "?" of a kind's tab; ← → switch kinds, space pauses.
  */
+import { brand } from '../brand';
 import { createEffect, createSignal, For, on, onCleanup, onMount, Show, untrack, type JSX } from 'solid-js';
 import { tl, tlf, tlx } from '../lib/i18n';
 import './order-guide.css';
@@ -36,14 +37,14 @@ const scaleX = (t0: number, t1: number, from: number, to: number): F[] => [[0, {
 const pop = (t: number): F[] => [[0, { transform: 'scale(0)' }], [t, { transform: 'scale(0)' }], [clamp(t + 0.03), { transform: 'scale(1.4)' }], [clamp(t + 0.06), { transform: 'scale(1)' }], [1, { transform: 'scale(1)' }]];
 
 /**
- * tradoor's owl, centred on (x, y): one frame of public/owl-fly.svg (four side by side), its wings beating
+ * tradoor's owl, centred on (x, y): one frame of public/brand/mark-motion.svg (four side by side), its wings beating
  * by a CSS step animation, so nothing runs in script while it flies.
  */
 const Owl = (p: { x?: number; y?: number; s?: number }) => {
   const [w, h] = [18 * (p.s ?? 1), 24 * (p.s ?? 1)];
   return (
     <svg class="og-owl" x={(p.x ?? 0) - w / 2} y={(p.y ?? 0) - h / 2} width={w} height={h} viewBox="0 0 690 910" overflow="hidden" aria-hidden="true">
-      <image class="og-owl-strip" href="/owl-fly.svg" width="2760" height="910" />
+      <image class="og-owl-strip" href={brand.markMotion} width="2760" height="910" />
     </svg>
   );
 };
@@ -473,9 +474,8 @@ function Play(props: { kind: (typeof KINDS)[number]; paused: boolean; replay: nu
       <svg class="og-stage" classList={{ 'og-still': props.paused }} viewBox="0 0 360 170" role="img" aria-label={tl(props.kind.what)}>
         {/* tradoor's mark behind every scene, faint and still, as a chart's watermark is. */}
         <g class="og-wm" aria-hidden="true">
-          <image href="/mark.svg" x="96" y="63" width="56" height="44" />
-          <text x="160" y="86" textLength="104" lengthAdjust="spacing" class="og-wm-big">TRADOOR</text>
-          <text x="160" y="101" textLength="104" lengthAdjust="spacing" class="og-wm-sub">TERMINAL</text>
+          <image href={brand.logo} x="96" y="63" width="56" height="44" />
+          <text x="160" y="86" textLength="104" lengthAdjust="spacing" class="og-wm-big">TradeKit</text>
         </g>
         <g ref={at([[0, { opacity: 0 }], [0.03, { opacity: 1 }], [0.92, { opacity: 1 }], [0.97, { opacity: 0 }], [1, { opacity: 0 }]])}>{SCENES[props.kind.id](at)}</g>
       </svg>

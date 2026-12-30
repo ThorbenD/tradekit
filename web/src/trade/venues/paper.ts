@@ -346,10 +346,10 @@ export class PaperConn implements Conn {
       });
       const data = await res.json().catch(() => null);
       // A gateway's 502/504 (or Cloudflare's 52x) carries no word of the server's: the server is out of reach.
-      if (!res.ok) return { error: data?.error ?? (res.status >= 500 ? "tradoor's server could not be reached" : `tradoor answered ${res.status}`), data: null };
+      if (!res.ok) return { error: data?.error ?? (res.status >= 500 ? "TradeKit's server could not be reached" : `TradeKit answered ${res.status}`), data: null };
       return { error: null, data };
     } catch {
-      return { error: "tradoor's server could not be reached", data: null };
+      return { error: "TradeKit's server could not be reached", data: null };
     }
   }
 
@@ -614,7 +614,7 @@ export class PaperConn implements Conn {
     // The account as the server has it now, not the page's copy: just after a load that is empty, and a kill
     // switch pressed then closed nothing and said it had (2026-12-20). One read, of the state alone.
     const now = await this.api('GET', '');
-    if (now.error || !now.data) return "tradoor's server could not be reached: nothing was closed";
+    if (now.error || !now.data) return "TradeKit's server could not be reached: nothing was closed";
     const srv = now.data as ServerState;
     const mine = (symbol: string) => coin === null || coinOfSymbol(symbol) === coin;
     const errors: string[] = [];
