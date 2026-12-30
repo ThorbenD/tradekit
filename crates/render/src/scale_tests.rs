@@ -127,6 +127,18 @@ fn left_ticks_tags_and_crosshair_read_the_left_scale() {
 }
 
 #[test]
+fn pinned_labels_honour_the_chart_and_study_switches() {
+    let mut c = chart();
+    two_lines(&mut c, "scale\t1\t1\n", false);
+    let tag = c.format_value(Group::Formula(0), 5e6 + (c.candles().len() - 1) as f64 * 1e4);
+    for (style, visible) in [("chart/pinnedValues=,1,1", false), ("chart/pinnedValues=,1,1;fx-two:1/values=1", true), ("fx-two:1/values=0", false)] {
+        c.set_styles(style);
+        let gutter = c.other_width;
+        assert_eq!(c.render(NOW).texts.iter().any(|t| t.x < gutter && t.text == tag), visible, "{style}");
+    }
+}
+
+#[test]
 fn with_the_axis_left_the_other_side_is_right() {
     let mut c = chart();
     c.set_axis_left(true);
@@ -278,13 +290,13 @@ fn rsi_keeps_its_guides_away_from_home() {
     let mut c = chart();
     c.set_studies("rsi:14");
     c.render(NOW);
-    let home = c.guide_scales();
-    assert_eq!(home.len(), 1, "in its own pane");
+    let home = c.guides();
+    assert_eq!(home.len(), 2, "one pair in its own pane");
     c.set_study_panes("rsi:14=price");
     c.render(NOW);
-    let away = c.guide_scales();
-    assert_eq!(away.len(), 1, "on the candles too");
-    let (plot, scale) = away[0];
+    let away = c.guides();
+    assert_eq!(away.len(), 2, "one pair on the candles too");
+    let (plot, scale) = (c.panes[away[0].pane].plot, away[0].scale);
     assert_eq!(plot, c.panes[0].plot, "in the price pane");
     let (i, _) = shown(&c, "rsi:14");
     let left = c.pinned(Group::Price, i, 1).expect("RSI's scale");

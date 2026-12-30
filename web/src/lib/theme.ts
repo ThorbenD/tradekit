@@ -74,6 +74,7 @@ export function candleStyles(theme: Record<string, string | undefined>): string 
   // The last price: its line across the chart on or off, its colours the candles' until set.
   if (!on(CANDLE_PARTS.last, '1')) out.push('price/lastLine=,1,1');
   const labels = labelBits(theme);
+  if (theme.indValues === '0') out.push('chart/pinnedValues=,1,1');
   if (labels) out.push(`chart/labels=${labels}`);
   if (theme.lastUp || theme.lastDown) out.push(`price/lastUp=${theme.lastUp ?? ''},1`, `price/lastDown=${theme.lastDown ?? ''},1`);
   // The grid: off unless `grid` is 1, in `gridColor` or the grid and borders' own;

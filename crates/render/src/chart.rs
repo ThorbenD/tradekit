@@ -553,6 +553,8 @@ const NO_GUIDES: [f64; 2] = [f64::NAN; 2];
 /// A level line across a lower pane, `boxed` where its value stands on the scale.
 struct Guide {
     pane: usize,
+    scale: PriceScale,
+    other: bool,
     level: f64,
     color: Color,
     width: f32,
@@ -2661,24 +2663,6 @@ impl Chart {
         self.pinned(group, index, self.line_scale(study, key))
     }
 
-    /// Where RSI's and Stoch RSI's 20 and 80 are drawn: their own panes, and a pane one of them
-    /// was moved into, on its scale there; each once.
-    pub(crate) fn guide_scales(&self) -> Vec<(Rect, PriceScale)> {
-        let mut out: Vec<(Rect, PriceScale)> = self.panes.iter().filter(|p| matches!(p.group, Group::Pct | Group::Stoch)).map(|p| (p.plot, p.scale)).collect();
-        for (index, study) in self.visible_studies().filter(|(_, s)| matches!(s.group, Group::Pct | Group::Stoch)) {
-            let group = self.pane_group(study);
-            let (Some(pane), Some(line)) = (self.panes.iter().find(|p| p.group == group), study.lines.first()) else { continue };
-            if matches!(group, Group::Pct | Group::Stoch) {
-                continue;
-            }
-            let scale = self.pinned(group, index, self.line_scale(study, line.key)).unwrap_or(pane.scale);
-            if !out.iter().any(|(r, s)| *r == pane.plot && s.y(80.0) == scale.y(80.0)) {
-                out.push((pane.plot, scale));
-            }
-        }
-        out
-    }
-
     /// The pane as what a study draws beside its lines sees it (a zero line, boxes, levels, markers
     /// at a price, a script's art): on its first line's scale, a guest's own where that is pinned.
     fn study_view(&self, pane: &PaneView, index: usize, study: &ComputedStudy) -> PaneView {
@@ -3148,15 +3132,19 @@ impl Chart {
     /// and 80 until moved; every other study in a pane of its own has its own, none until the reader sets a level.
     fn guides(&self) -> Vec<Guide> {
         let mut out: Vec<Guide> = Vec::new();
-        for (_, study) in self.visible_studies() {
+        for (index, study) in self.visible_studies() {
             let group = self.pane_group(study);
-            let pair = matches!(group, Group::Pct | Group::Stoch);
-            let Some(pane) = self.panes.iter().position(|p| p.group == group).filter(|i| *i > 0 && !(pair && out.iter().any(|g| g.pane == *i))) else { continue };
+            let pair = matches!(study.group, Group::Pct | Group::Stoch);
+            let Some(pane) = self.panes.iter().position(|p| p.group == group) else { continue };
+            if pane == 0 && !pair { continue; }
+            let scale = self.study_view(&self.panes[pane], index, study).scale;
+            if pair && out.iter().any(|g| g.pane == pane && g.scale == scale) { continue; }
+            let code = study.lines.first().map_or(0, |l| self.line_scale(study, l.key));
             let owner = if pair { "pct" } else { study.id.as_str() };
             let (line, boxed) = (self.styles.of(owner, "guides"), !self.styles.of(owner, "guideTags").off);
             for level in self.guide_levels(owner, if pair { [20.0, 80.0] } else { NO_GUIDES }) {
                 if !level.is_nan() {
-                    out.push(Guide { pane, level, color: line.color.unwrap_or(self.theme.border), width: line.width.unwrap_or(1.0), boxed });
+                    out.push(Guide { pane, scale, other: code == 1, level, color: line.color.unwrap_or(self.theme.border), width: line.width.unwrap_or(1.0), boxed: boxed && code != 2 });
                 }
             }
         }
@@ -3897,7 +3885,7 @@ impl Chart {
         let guides = self.guides();
         for guide in &guides {
             let pane = &self.panes[guide.pane];
-            let y = pane.scale.y(guide.level) as f32;
+            let y = guide.scale.y(guide.level) as f32;
             f.clip(Some(pane.plot));
             f.dashed_line(0.0, y, plot_w, y, guide.width, guide.color, 4.0, 4.0);
         }
@@ -4609,9 +4597,9 @@ impl Chart {
             let Some(pane_index) = self.panes.iter().position(|pn| pn.group == self.pane_group(study)) else { continue };
             let pin = self.pins.iter().find(|p| p.group == self.panes[pane_index].group && p.study.is_none());
             let want = self.study_labels(&study.id, labels);
-            if want == [false; 3] {
-                continue;
-            }
+            // A second axis used to show its value by default. Honour explicit overrides.
+            let pinned_value = pin.is_some() && self.styles.of(&study.id, "values").number.is_none()
+                && !self.styles.of(&study.id, "scale").off && !self.styles.of("chart", "pinnedValues").off;
             for (li, line) in study.lines.iter().enumerate().filter(|(_, l)| l.badge && !self.styles.of(&study.id, l.key).off) {
                 let priced = Self::priced(study, line.key);
                 let pane_index = if priced { 0 } else { pane_index };
@@ -4621,6 +4609,7 @@ impl Chart {
                     _ => continue,
                 };
                 let mark = study.art.as_ref().and(MARK_NAMES.iter().position(|m| line.label.eq_ignore_ascii_case(m))).map(|m| m as u8);
+                let want = [want[0] || other && pinned_value, want[1], want[2]];
                 let (on, alone) = self.label_places(want, edge < line.values.len());
                 for outline in [false, true] {
                     let end = if outline { edge.min(line.values.len()) } else { line.values.len() };
@@ -4716,9 +4705,10 @@ impl Chart {
         // The guides' own levels, boxed where no value stands.
         for guide in guides.iter().filter(|g| g.boxed) {
             let pane = &self.panes[guide.pane];
-            let y = pane.scale.y(guide.level) as f32;
-            if !pane.over && !badges.iter().any(|b| b.pane == guide.pane && !b.text.is_empty() && (b.y - y).abs() < badge_h) {
+            let y = guide.scale.y(guide.level) as f32;
+            if !pane.over && !badges.iter().any(|b| b.pane == guide.pane && b.other == guide.other && !b.text.is_empty() && (b.y - y).abs() < badge_h) {
                 tag(&mut badges, guide.pane, y, self.format_value(pane.group, guide.level), (t.border, Some(t.text)), None, false);
+                if let Some(b) = badges.last_mut() { b.other = guide.other; }
             }
         }
 
@@ -9339,7 +9329,7 @@ mod tests {
     #[test]
     fn every_indicator_with_a_label_switch_writes_its_value() {
         // Those drawn as tags, segments, boxes or marks have none, and no switch either (`NO_SCALE_LABELS`, study-schema.ts).
-        const NONE: [&str; 6] = ["vwaplevels", "vpvr", "liqmap", "sessions", "moon", "flow"];
+        const NONE: [&str; 7] = ["vwaplevels", "svp", "vpvr", "liqmap", "sessions", "moon", "flow"];
         for def in &tradoor_core::studies::STUDIES {
             let kind = def.kind.as_str();
             let mut c = chart();

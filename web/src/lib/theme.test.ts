@@ -49,7 +49,7 @@ Deno.test('the least bar spacing goes to the engine as typed, and what is no suc
 });
 
 Deno.test('each label turned off, or on, is its own bit for the engine; none sends nothing', () => {
-  assertEquals(candleStyles({ lastLabel: '1', indValues: '0', labelOverlap: '0' }), '');
+  assertEquals(candleStyles({ lastLabel: '1', indValues: '0', labelOverlap: '0' }), 'chart/pinnedValues=,1,1');
   assertEquals(candleStyles({ lastLabel: '0' }), 'chart/labels=1');
   assertEquals(candleStyles({ edgeValues: '0', crossLines: '0' }), `chart/labels=${4 | 128}`);
   assertEquals(candleStyles({ labelOverlap: '1', indValues: '1', indEdges: '1' }), `chart/labels=${256 | 512 | 1024}`);
