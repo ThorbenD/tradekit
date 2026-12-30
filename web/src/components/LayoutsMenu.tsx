@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * Layouts: the recommended ones to start from, the reader's own saved by name
  * (an account's, so they follow it to every device), and a layout as a JSON
@@ -7,13 +10,13 @@
  * not the watchlists, which stay the reader's; a saved layout is a copy,
  * changed only by saving over it.
  */
+import { brand } from '../brand';
 import { createResource, For, Show } from 'solid-js';
 import { setOverlay } from '../app/ui';
 import { api, errorText } from '../lib/api';
 import { Icon } from '../lib/icons';
 import { session } from '../lib/owner';
 import { formatDateTime } from '../lib/timezone';
-import { tradingOpen } from '../trade/present';
 import { toast } from '../lib/toasts';
 import { validate, type WorkspaceDoc } from '../workspace/model';
 import { applyLayout, keepWatchlists, LAYOUTS, watchlists } from '../workspace/presets';
@@ -71,7 +74,7 @@ export function LayoutsMenu(props: { onClose?(): void; inSettings?: boolean }) {
   };
 
   const save = async () => {
-    const name = prompt('Save this layout as', doc.name)?.trim();
+    const name = prompt(tl('Save this layout as'), doc.name)?.trim();
     if (!name) return;
     const same = saved()?.layouts.find((l) => l.name === name);
     if (same && !confirm(tlf('Save over {0}?', name))) return;
@@ -102,7 +105,7 @@ export function LayoutsMenu(props: { onClose?(): void; inSettings?: boolean }) {
     const blob = new Blob([JSON.stringify(doc, null, 2)], { type: 'application/json' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
-    a.download = `tradoor-${slug(doc.name)}.json`;
+    a.download = `${brand.shortName.toLowerCase()}-${slug(doc.name)}.json`;
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 1_000);
   };
@@ -117,7 +120,7 @@ export function LayoutsMenu(props: { onClose?(): void; inSettings?: boolean }) {
         next = null;
       }
       if (!next) {
-        toast({ tone: 'warn', title: tlf('{0} is not a tradoor layout', file.name), body: 'Export one from Layouts to see what a layout file holds.' });
+        toast({ tone: 'warn', title: tlf('{0} is not a TradeKit layout', file.name), body: 'Export one from Layouts to see what a layout file holds.' });
         return;
       }
       if (!confirm(tlf('Open {0} from {1}? The layout in use is replaced; save it first to keep it.', next.name, file.name))) return;
@@ -130,10 +133,10 @@ export function LayoutsMenu(props: { onClose?(): void; inSettings?: boolean }) {
   return (
     <div class="layouts" classList={{ menu: !props.inSettings, 'layouts-menu': !props.inSettings }} onPointerDown={(e) => e.stopPropagation()}>
       <div class="cap">{tl('Recommended')}</div>
-      <For each={LAYOUTS.filter((l) => !l.trading || tradingOpen())}>
+      <For each={LAYOUTS}>
         {(l) => (
           <button class="lo-row" onClick={() => pick(l.id)}>
-            <span class="lo-name">{l.name}</span>
+            <span class="lo-name">{tl(l.name)}</span>
             <span class="lo-note">{tl(l.note)}</span>
           </button>
         )}

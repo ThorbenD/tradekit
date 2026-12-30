@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * Signing in to a server in local mode (bins/server local): it keeps one
  * account, its owner's, and gives a browser a session of it — at once on the
@@ -16,7 +19,7 @@ async function ask(password?: string): Promise<{ status: number; body: Answer }>
     const res = await fetch('/api/account/local', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(password === undefined ? {} : { password }) });
     return { status: res.status, body: ((await res.json().catch(() => null)) ?? {}) as Answer };
   } catch {
-    return { status: 0, body: { error: tl('the tradoor server is not reachable') } };
+    return { status: 0, body: { error: tl('the TradeKit server is not reachable') } };
   }
 }
 
@@ -47,7 +50,7 @@ function Screen(props: { first: Answer }) {
     <div class="backdrop local-signin">
       <form class="dialog narrow" onSubmit={(e) => void submit(e)}>
         <header>
-          <span class="title caps">{tl('This tradoor server')}</span>
+          <span class="title caps">{tl('This TradeKit server')}</span>
         </header>
         <div style={{ display: 'flex', 'flex-direction': 'column', gap: '10px', padding: '14px' }}>
           <Show
@@ -60,7 +63,7 @@ function Screen(props: { first: Answer }) {
               {busy() ? tl('Signing in…') : tl('Sign in')}
             </button>
           </Show>
-          <Show when={error()}>{(e) => <div class="warn">▲ {e()}</div>}</Show>
+          <Show when={error()}>{(e) => <div class="warn">▲ {tl(e())}</div>}</Show>
         </div>
       </form>
     </div>

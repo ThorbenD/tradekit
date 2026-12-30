@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * Exchanges and their marks. Those `live` can be charted — they have venues,
  * streams and history loaders.
@@ -6,6 +9,7 @@
 import { createSignal, Show, type Component, type JSX } from 'solid-js';
 import { Dynamic, For } from 'solid-js/web';
 import type { ExchangeMark } from './exchange-marks';
+import { tlf } from './i18n';
 import { parseMarket, ratioLegs, venueLabel, type Venue } from './markets';
 
 export type ExchangeId = 'binance' | 'bybit' | 'okx' | 'bitget' | 'hyperliquid' | 'kraken' | 'lighter' | 'index' | 'gate' | 'htx' | 'bitfinex' | 'aster' | 'deribit' | 'coinbase' | 'bitstamp' | 'bingx' | 'blofin' | 'bitunix' | 'upbit' | 'bithumb' | 'kucoin' | 'cryptocom' | 'hashkey' | 'mexc' | 'woofi' | 'nado' | 'poloniex';
@@ -122,7 +126,7 @@ function OneVenue(props: { market: string; name?: boolean; size?: number }) {
   const ref = () => parseMarket(props.market);
   const exchange = () => exchangeOfVenue(ref()?.venue ?? 'binance');
   return (
-    <span class="venue" data-tip={ref() ? (ref()!.venue === 'index' ? 'Worked out by the tradoor server' : `${exchange().name} ${ref()!.venue.endsWith('perp') ? 'perpetual' : 'spot'}`) : undefined}>
+    <span class="venue" data-tip={ref() ? (ref()!.venue === 'index' ? 'Worked out by the TradeKit server' : tlf(ref()!.venue.endsWith('perp') ? '{0} perpetual' : '{0} spot', exchange().name)) : undefined}>
       <ExchangeLogo exchange={exchange()} size={props.size} />
       {props.name ? <span class="venue-name">{exchange().name}</span> : null}
       <span class="kind">{kindLabel(props.market)}</span>

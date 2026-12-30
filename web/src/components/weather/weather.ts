@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * Weather over the chart's owl (components/ChartMark): a small scene in the owl's
  * own box, each kind its own chunk, fetched only once a chart shows the owl and the

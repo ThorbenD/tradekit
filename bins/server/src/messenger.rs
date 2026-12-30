@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 //! tradoor messenger: one room every reader sees and anyone may write in.
 //!
 //! The newest messages are held in memory and answered from there, so reading
@@ -221,13 +224,13 @@ pub fn cleaned(raw: &str) -> Result<String, &'static str> {
         return Err("a message is 300 characters at most");
     }
     if has_link(&text) {
-        return Err("links can't be sent in tradoor messenger");
+        return Err("links can't be sent in the messenger");
     }
     if wallet(&text) {
-        return Err("wallet addresses and keys can't be sent in tradoor messenger");
+        return Err("wallet addresses and keys can't be sent in the messenger");
     }
     if bait(&text) {
-        return Err("that reads like a scam, so it can't be sent: tradoor never asks anyone for keys, seed phrases or logins");
+        return Err("that reads like a scam, so it can't be sent: we never ask anyone for keys, seed phrases or logins");
     }
     Ok(text)
 }
@@ -586,7 +589,7 @@ fn newest<'a>(messages: impl Iterator<Item = &'a Message>) -> (Vec<Value>, bool)
 }
 
 /// `GET /api/messenger?after=<id>`: the messages newer than a page has, those
-/// taken down lately, and how many have tradoor on screen. With no `after` the
+/// taken down lately, and how many are online. With no `after` the
 /// newest few, and `before=<id>` the few older than that, each saying whether
 /// there are more (`more`): a page opens on the last of the talk, not all of it.
 pub async fn read(State(state): State<AppState>, Query(q): Query<After>) -> Response {

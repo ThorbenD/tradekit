@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * Closing orders that wait on an entry, not on the position: a ladder's stops (the Scale tab's), each sized
  * to a resting order of the other side, which it guards once that one fills. Until then they are no part of

@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 //! A script run again and again over a chart's bars, as the forming one moves:
 //! where only that last bar changed, it goes on from where it stood before it,
 //! and gives exactly what a run over all of them would. It is handed all the

@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 //! The US economic calendar: what is due, when, and what it came to.
 //!
 //! Two sources. Nasdaq's calendar has the figures, a day at a time; it is free

@@ -1,7 +1,10 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /// <reference lib="deno.ns" />
 import { assert, assertAlmostEquals, assertEquals } from 'jsr:@std/assert@1';
-import { covers, distance, exitPnl, guardAt, guardPrice, markOf, orderLiq, stopsOf } from './liq.ts';
-import type { OpenOrder } from './protocol.ts';
+import { covers, distance, exitPnl, guardAt, guardPrice, liqIn, markOf, orderLiq, roiText, roiTyped, stopsOf } from './liq.ts';
+import type { OpenOrder, Position } from './protocol.ts';
 
 const stop = (o: Partial<OpenOrder>): OpenOrder => ({ coin: 'BTC', oid: 1, cloid: null, buy: false, price: 0, size: 1, origSize: 1, kind: 'Stop Market', trigger: 40000, triggerCondition: '', reduceOnly: true, positionTpsl: false, tif: null, time: 0, ...o });
 
@@ -53,6 +56,23 @@ Deno.test('an order not yet sent is liquidated when its margin is gone, or the f
   assertEquals(orderLiq({ ...o, long: true, size: 0 }), null);
 });
 
+Deno.test("a position's liquidation is the exchange's, or worked out from its margin or the account's", () => {
+  // The same figures as the order core's own test (crates/order, ledger).
+  const p = { coin: 'A', size: 2, entry: 100, value: 220, pnl: 20, leverage: 10, cross: false, liquidation: null } as unknown as Position;
+  const other = { ...p, coin: 'B', size: -5, value: 500, pnl: 0, cross: true };
+  const most = (coin: string) => ({ A: 50, B: 20 })[coin] ?? 0;
+  const st = (value: number, ...positions: Position[]) => ({ value, positions });
+  assertEquals(liqIn({ ...p, liquidation: 77 }, undefined, most), 77);
+  assertAlmostEquals(liqIn(p, undefined, most)!, 91);
+  assertAlmostEquals(liqIn({ ...p, size: -2 }, undefined, most)!, 109);
+  assertEquals([liqIn({ ...p, coin: 'C' }, undefined, most), liqIn({ ...p, leverage: 0 }, undefined, most)], [null, null]);
+  // Cross: 2.2 and 12.5 are kept back of the 114.7, and 100 stands behind 2 of it, now at 110.
+  const cross = { ...p, cross: true };
+  assertAlmostEquals(liqIn(cross, st(114.7, cross, other), most)!, 60);
+  assertAlmostEquals(liqIn(other, st(114.7, cross, other), most)!, 120);
+  assertEquals([liqIn(cross, st(1_000, cross, other), most), liqIn(cross, undefined, most), liqIn(cross, st(0, cross), most)], [null, null, null]);
+});
+
 Deno.test('a TP or SL says what the position makes or loses there, after the fee', () => {
   // A short of 2 from 100 on 20 of margin, closed at 90: +20, less 0.1% of 180 closed.
   const at90 = exitPnl({ entry: 100, size: -2, margin: 20, price: 90, fee: 0.001 });
@@ -61,4 +81,15 @@ Deno.test('a TP or SL says what the position makes or loses there, after the fee
   // At 105 it loses 10 and the fee; without margin, no share.
   assertAlmostEquals(exitPnl({ entry: 100, size: -2, margin: 0, price: 105, fee: 0 }).pnl, -10);
   assertEquals(exitPnl({ entry: 100, size: -2, margin: 0, price: 105, fee: 0 }).roe, null);
+});
+
+Deno.test('a TP or stop box shows its ROI with the sign of what it makes, and reads back the same', () => {
+  assertEquals(roiText(true, 0.5), '50.00');
+  assertEquals(roiText(true, -122.747), '-12274.70', 'a take profit under a long\'s entry loses');
+  assertEquals(roiText(false, -1.2831), '-128.31');
+  assertEquals(roiText(false, 0.05), '+5.00', 'a stop in profit');
+  for (const tp of [true, false]) for (const r of [0.05, -0.05]) assertAlmostEquals(roiTyped(tp, roiText(tp, r))!, r, 1e-12);
+  assertEquals(roiTyped(false, '50'), -0.5, 'a stop typed without a sign is a loss');
+  assertEquals(roiTyped(true, '50'), 0.5);
+  for (const t of ['', ' ', '-', '+', 'x']) assertEquals(roiTyped(true, t), null);
 });

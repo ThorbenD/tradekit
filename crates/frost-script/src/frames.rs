@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 //! Which of another timeframe's bars each of the chart's bars reads
 //! (`timeframe(…)`): the last that had closed by the chart bar's own close,
 //! and by `now`, so nothing past is ever seen early.

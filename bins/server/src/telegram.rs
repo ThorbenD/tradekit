@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 //! Alerts on Telegram: linking a chat to a browser id, and the bot that carries
 //! the messages — and signing in with Telegram (`account`), which the bot
 //! confirms with the reader in their chat.
@@ -47,6 +50,8 @@ pub const MAX_CLEAR_HOURS: i32 = 47;
 /// How often messages whose time is up are taken back.
 const SWEEP: Duration = Duration::from_secs(60);
 const MAX_TEXT: usize = 3500;
+/// Said once, to a new account, over a button that opens the channel.
+const HUB: &str = "Follow the upstream Tradoor Terminal Hub for upstream features, updates and announcements.";
 
 pub struct Chat {
     pub chat_id: i64,
@@ -414,7 +419,7 @@ pub fn account_login(telegram: Option<&Telegram>) -> bool {
     telegram.is_some_and(|bot| bot.account_login)
 }
 
-const NOTIFICATIONS_ONLY: &str = "This bot only sends Tradoor notifications. Manage your account in Tradoor.";
+const NOTIFICATIONS_ONLY: &str = "This bot only sends TradeKit notifications. Manage your account in TradeKit.";
 
 /// What the bot says back, if anything. It takes a link code, for alerts, or
 /// a sign-in code, which it asks the reader to confirm.
@@ -425,7 +430,7 @@ async fn handle(telegram: &Telegram, update: &Incoming) -> Option<String> {
     if update.text.starts_with("/stop") {
         return Some(match forget(&telegram.pool, update.chat_id).await {
             Ok(0) => "This chat was not receiving alerts.".to_string(),
-            Ok(_) => "Stopped. This chat will not receive alerts again until you link it from tradoor.".to_string(),
+            Ok(_) => "Stopped. This chat will not receive alerts again until you link it from TradeKit.".to_string(),
             Err(e) => {
                 tracing::warn!(error = %e, "unlinking a chat");
                 "Something went wrong here; try again in a moment.".to_string()
@@ -434,9 +439,9 @@ async fn handle(telegram: &Telegram, update: &Incoming) -> Option<String> {
     }
     let Some(code) = start_code(&update.text) else {
         return Some(if telegram.account_login {
-            "Open Settings in tradoor: Sign in with Telegram keeps your drawings and layout with this account, and Connect Telegram sends your alerts here."
+            "Open Settings in TradeKit: Sign in with Telegram keeps your drawings and layout with this account, and Connect Telegram sends your alerts here."
         } else {
-            "Open Settings → Notifications in Tradoor and choose Connect Telegram to send your alerts here."
+            "Open Settings → Notifications in TradeKit and choose Connect Telegram to send your alerts here."
         }.into());
     };
     if let Some(code) = code.strip_prefix(account::START_PREFIX) {
@@ -446,8 +451,8 @@ async fn handle(telegram: &Telegram, update: &Incoming) -> Option<String> {
         return ask_to_sign_in(telegram, update, code).await;
     }
     Some(match claim(&telegram.pool, code, update).await {
-        Ok(true) => "Linked. Your tradoor alerts will arrive here. Send /stop to end it.".to_string(),
-        Ok(false) => "That link has expired or was already used. Press Connect Telegram in tradoor again.".to_string(),
+        Ok(true) => "Linked. Your TradeKit alerts will arrive here. Send /stop to end it.".to_string(),
+        Ok(false) => "That link has expired or was already used. Press Connect Telegram in TradeKit again.".to_string(),
         Err(e) => {
             tracing::warn!(error = %e, "linking a chat");
             "Something went wrong here; try the link again in a moment.".to_string()
@@ -468,7 +473,7 @@ async fn sign_out_everywhere(telegram: &Telegram, update: &Incoming) -> String {
     .await;
     let mut ended = 0;
     match owners {
-        Ok(owners) if owners.is_empty() => return "You have no tradoor account to sign out of.".to_string(),
+        Ok(owners) if owners.is_empty() => return "You have no TradeKit account to sign out of.".to_string(),
         Ok(owners) => {
             for owner in owners {
                 match telegram.sessions.close_all(&owner).await {
@@ -487,8 +492,8 @@ async fn sign_out_everywhere(telegram: &Telegram, update: &Incoming) -> String {
     }
     match ended {
         0 => "No browser was signed in to your account.".to_string(),
-        1 => "Signed out of 1 browser. Sign in again from Settings in tradoor.".to_string(),
-        n => format!("Signed out of {n} browsers. Sign in again from Settings in tradoor."),
+        1 => "Signed out of 1 browser. Sign in again from Settings in TradeKit.".to_string(),
+        n => format!("Signed out of {n} browsers. Sign in again from Settings in TradeKit."),
     }
 }
 
@@ -500,16 +505,16 @@ async fn ask_to_sign_in(telegram: &Telegram, update: &Incoming, code: &str) -> O
     };
     let mode = match account::opened(&telegram.pool, code, user).await {
         Ok(Some(mode)) => mode,
-        Ok(None) => return Some("That sign-in link has expired or was already used. Press Sign in with Telegram in tradoor again.".to_string()),
+        Ok(None) => return Some("That sign-in link has expired or was already used. Press Sign in with Telegram in TradeKit again.".to_string()),
         Err(e) => {
             tracing::warn!(error = %e, "opening a sign-in");
             return Some("Something went wrong here; try the link again in a moment.".to_string());
         }
     };
     let (text, yes) = if mode == "link" {
-        ("A browser signed in to a Tradoor Terminal account asked to add this Telegram as another way to sign in to it.\n\nWas this you, just now?", "Yes, link it")
+        ("A browser signed in to a TradeKit account asked to add this Telegram as another way to sign in to it.\n\nWas this you, just now?", "Yes, link it")
     } else {
-        ("A browser asked to sign in to tradoor as you. It will get your drawings, layout, watchlists and alerts.\n\nWas this you, just now?", "Yes, sign in")
+        ("A browser asked to sign in to TradeKit as you. It will get your drawings, layout, watchlists and alerts.\n\nWas this you, just now?", "Yes, sign in")
     };
     let body = json!({
         "chat_id": update.chat_id,
@@ -532,6 +537,7 @@ async fn pressed(telegram: &Telegram, press: &Pressed) {
         let _ = telegram.call("answerCallbackQuery", json!({ "callback_query_id": press.id })).await;
         return;
     };
+    let mut hub = false;
     let (toast, text) = if !telegram.account_login {
         ("Sign-in disabled", NOTIFICATIONS_ONLY)
     } else if yes {
@@ -539,16 +545,17 @@ async fn pressed(telegram: &Telegram, press: &Pressed) {
             // The id becomes an account's when the browser collects its session
             // (`Sessions::open`), not before: until then it is still that browser's
             // own, and a request it sends in between must not be refused.
-            Ok(Some(account::Confirmed::SignedIn(owner))) => {
+            Ok(Some(account::Confirmed::SignedIn(owner, new))) => {
                 tracing::debug!(owner = crate::api::short_owner(&owner), "sign-in confirmed, waiting for the browser");
+                hub = new;
                 ("Signed in", "Signed in. Your drawings, layout and alerts are opening in that browser now, and your alerts come to this chat. Send /signout here to sign every browser out.")
             }
-            Ok(Some(account::Confirmed::Linked)) => ("Linked", "Linked. This Telegram now also opens that Tradoor Terminal account, and its alerts come to this chat."),
-            Ok(Some(account::Confirmed::Elsewhere)) => ("Already an account", "This Telegram already opens another Tradoor Terminal account. Go back to Settings → Account in that browser to choose which of the two to keep."),
-            Ok(None) => ("Expired", "That sign-in has expired. Press Sign in with Telegram in tradoor again."),
+            Ok(Some(account::Confirmed::Linked)) => ("Linked", "Linked. This Telegram now also opens that TradeKit account, and its alerts come to this chat."),
+            Ok(Some(account::Confirmed::Elsewhere)) => ("Already an account", "This Telegram already opens another TradeKit account. Go back to Settings → Account in that browser to choose which of the two to keep."),
+            Ok(None) => ("Expired", "That sign-in has expired. Press Sign in with Telegram in TradeKit again."),
             Err(e) => {
                 tracing::warn!(error = %e, "confirming a sign-in");
-                ("Try again", "Something went wrong here; press Sign in with Telegram in tradoor again.")
+                ("Try again", "Something went wrong here; press Sign in with Telegram in TradeKit again.")
             }
         }
     } else {
@@ -556,7 +563,12 @@ async fn pressed(telegram: &Telegram, press: &Pressed) {
         ("Not signed in", "Not signed in. Nothing changed. If you did not ask for this, someone may have sent you their link — ignore it.")
     };
     let _ = telegram.call("answerCallbackQuery", json!({ "callback_query_id": press.id, "text": toast })).await;
-    if let Err(e) = telegram.call("editMessageText", json!({ "chat_id": press.chat_id, "message_id": press.message_id, "text": text })).await {
+    let mut body = json!({ "chat_id": press.chat_id, "message_id": press.message_id, "text": text });
+    if hub {
+        body["text"] = format!("{text}\n\n{HUB}").into();
+        body["reply_markup"] = json!({ "inline_keyboard": [[{ "text": "Join the upstream Telegram channel", "url": "https://t.me/tradoorterminal" }]] });
+    }
+    if let Err(e) = telegram.call("editMessageText", body).await {
         tracing::debug!(error = %e, "answering a sign-in");
     }
 }
@@ -714,7 +726,7 @@ pub async fn notify_fired(notify: Option<&Arc<crate::notify::Notifier>>, owner: 
     let Some(notify) = notify else { return };
     let (market, condition): (String, String) = (market.to_string(), alert.get(2));
     if crate::alerts::on_close(&condition) {
-        let title = crate::alerts::title_of(alert).unwrap_or_else(|| "Indicator alert".into());
+        let title = crate::alerts::told_title(alert.get(11), alert.get(16)).unwrap_or_else(|| "Indicator alert".into());
         let timeframe = alert.get::<_, Option<String>>(12).unwrap_or_default();
         let note = joined(text, alert.get::<_, Option<String>>(4).as_deref());
         notify.send_to_owner(owner, |offset| rule_text(&market, &title, &timeframe, value, note.as_deref(), at, offset)).await;
@@ -792,7 +804,7 @@ pub async fn test(State(state): State<AppState>, headers: HeaderMap) -> ApiResul
         return Err(ApiError::bad_request("no chat is linked to this browser yet"));
     }
     let now = now_ms();
-    telegram.send_to_owner(&owner, |offset| format!("tradoor test message — {}. Alerts will arrive like this.", stamp(now, offset))).await;
+    telegram.send_to_owner(&owner, |offset| format!("TradeKit test message — {}. Alerts will arrive like this.", stamp(now, offset))).await;
     Ok(Json(json!({ "sent": chats.len() })))
 }
 
@@ -826,9 +838,9 @@ mod tests {
             out: tokio::sync::mpsc::channel(1).0,
         };
         let mut update = super::Incoming { id: 1, chat_id: -1, name: None, text: "/start in_oldcode".into(), user: Some(1), private: false };
-        assert_eq!(super::handle(&telegram, &update).await.as_deref(), Some("This bot only sends Tradoor notifications. Manage your account in Tradoor."));
+        assert_eq!(super::handle(&telegram, &update).await.as_deref(), Some("This bot only sends TradeKit notifications. Manage your account in TradeKit."));
         update.text = "/signout".into();
-        assert_eq!(super::handle(&telegram, &update).await.as_deref(), Some("This bot only sends Tradoor notifications. Manage your account in Tradoor."));
+        assert_eq!(super::handle(&telegram, &update).await.as_deref(), Some("This bot only sends TradeKit notifications. Manage your account in TradeKit."));
         update.text = "/start".into();
         assert!(super::handle(&telegram, &update).await.unwrap().contains("Connect Telegram"));
     }

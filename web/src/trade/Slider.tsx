@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 import { createSignal, For } from 'solid-js';
 
 /**
@@ -94,7 +97,7 @@ export function Slider(props: { value: number; set: (f: number) => void; disable
     >
       <div class="om-slide-fill" style={{ width: at() }} />
       <For each={props.marks ? [0, 0.25, 0.5, 0.75, 1] : []}>{(m) => <i classList={{ on: shown() >= m - 1e-9 }} style={{ left: `${m * 100}%` }} />}</For>
-      <b style={{ left: at() }}>
+      <b style={{ left: at(), '--at': shown() }}>
         <em class="num">{props.text ?? `${Math.round(snap(shown()) * 100)}%`}</em>
       </b>
     </div>

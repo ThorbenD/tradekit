@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * The current UTC day of a market, live: its daily candle from the exchange's
  * stream. What the watchlist and the values panel read change and volume from:
@@ -5,18 +8,12 @@
  */
 import { createStore, unwrap } from 'solid-js/store';
 import { StreamHub, type StreamListener } from '../engine/streams';
-import { parseMarket } from './markets';
+import type { Day } from './day';
+import { parseMarket, ratioLegs } from './markets';
 import { nativeOf } from './native';
 import { readPref, writePref } from './prefs';
 
-export interface Day {
-  openTime: number;
-  open: number;
-  high: number;
-  low: number;
-  close: number;
-  volume: number;
-}
+export type { Day };
 
 /** Tickers are few and slow, so the page keeps its own sockets off the engine thread. */
 const hub = new StreamHub();
@@ -53,6 +50,12 @@ const streamed = new Set<string>();
 // Kept for the reload that follows: the figures are there before any socket is.
 for (const type of ['pagehide', 'visibilitychange']) addEventListener(type, () => writePref(SAVE_KEY, JSON.stringify({ at: Date.now(), days: unwrap(days) })));
 
+/** A day a stream has just told of. */
+export function record(market: string, day: Day) {
+  streamed.add(market);
+  setDays(market, day);
+}
+
 /** Today's candle as last seen, here or on the visit before. */
 export const dayOf = (market: string): Day | undefined => {
   const d = days[market];
@@ -68,6 +71,19 @@ export const lastOf = (market: string): { close: number; live: boolean } | undef
  * lags them. Binance's comes about once a second, at times five seconds late.
  */
 export function watchDay(market: string, onDay: (day: Day) => void, trades = false): () => void {
+  const legs = ratioLegs(market);
+  if (legs) {
+    // Its own small chunk, fetched only when a ratio is listed.
+    let off = () => {};
+    let live = true;
+    void import('./day-ratio').then((m) => {
+      if (live) off = m.watchRatio(market, legs, onDay, trades);
+    }, () => {});
+    return () => {
+      live = false;
+      off();
+    };
+  }
   const ref = parseMarket(market);
   if (!ref) return () => {};
   const offs: (() => void)[] = [];
@@ -79,8 +95,7 @@ export function watchDay(market: string, onDay: (day: Day) => void, trades = fal
   const show = () => {
     clearTimeout(timer);
     timer = undefined;
-    streamed.add(market);
-    setDays(market, day!);
+    record(market, day!);
     onDay(day!);
   };
   const listener: StreamListener = {

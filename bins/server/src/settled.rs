@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 //! Footprint minutes, footprint hours and second bars once settled: in
 //! compressed files rather than the database, which keeps only the last days
 //! that are still written to. `{data}/{kind}/{venue}/{SYMBOL}/{period}.tdb.gz`:

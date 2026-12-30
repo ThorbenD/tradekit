@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * The pages copied as they are (public/*.html) load scripts that keep their
  * names (`/doc.js`), and those may be kept by a browser for hours, while the
@@ -5,6 +8,7 @@
  * its old script. Each such script is named with a piece of its content's hash
  * (`/doc.js?v=…`), so a new script is a new address the moment its page is.
  */
+import { createHash } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import type { Plugin } from 'vite';
 
@@ -33,12 +37,13 @@ export function scriptVersions(): Plugin {
     configResolved(config) {
       out = config.build.outDir;
     },
-    // After the public files are copied, before nothing else: compress() reads only the bundle.
-    async closeBundle() {
+    // Once the pages and the public files are on disk, and before compress(), which stands after
+    // it in vite.config.ts: nginx sends the compressed copy, so a page versioned later goes out
+    // without its versions. Nothing here waits, so the two cannot overlap.
+    writeBundle() {
       const hashes = new Map<string, string>();
       for (const name of readdirSync(out).filter((f) => f.endsWith('.js'))) {
-        const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', readFileSync(`${out}/${name}`) as Uint8Array<ArrayBuffer>));
-        hashes.set(name, Array.from(digest.slice(0, 5), (b) => b.toString(16).padStart(2, '0')).join(''));
+        hashes.set(name, createHash('sha256').update(readFileSync(`${out}/${name}`)).digest('hex').slice(0, 10));
       }
       const hashOf = (name: string) => (existsSync(`${out}/${name}`) ? (hashes.get(name) ?? null) : null);
       // The learn pages sit in folders of their own (learn/{page}/index.html).

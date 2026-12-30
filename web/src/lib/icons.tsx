@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /** Stroke icons, drawn on a 24-unit grid in the current text colour. */
 
 const PATHS = {
@@ -49,6 +52,7 @@ const PATHS = {
   callout: 'M3 4h18v11H11l-5 5v-5H3z',
   flag: 'M5 21V3M5 4h13l-3 4 3 4H5',
   pin: 'M12 22s-6-7-6-12a6 6 0 0 1 12 0c0 5-6 12-6 12zM12 10h.01',
+  tack: 'M8 3h8l-1.5 7 3.5 4v1H6v-1l3.5-4zM12 15v6',
   regression: 'M3 15L21 5M3 20L21 10M3 10L21 0.5',
   flat: 'M3 18L21 8M3 6h18',
   disjoint: 'M3 16L12 8M12 20l9-8',
@@ -97,10 +101,14 @@ const PATHS = {
   minimize: 'M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5',
   splitRight: 'M4 5h16v14H4zM12 5v14',
   splitDown: 'M4 5h16v14H4zM4 12h16',
+  dock: 'M12 4v10M8 10.5l4 4 4-4M5 19h14',
+  undock: 'M12 14.5V4.5M8 8.5l4-4 4 4M5 19h14',
+  calendar: 'M4 6h16v14H4zM4 10h16M8 3v4M16 3v4',
   layout: 'M4 5h16v14H4zM12 5v14M4 12h16',
   /** A gear of eight teeth around a hole (it was a sun of rays, and read as one). */
   settings: 'M9.9 4.9L10.2 2.2L13.8 2.2L14.1 4.9L15.5 5.5L17.7 3.8L20.2 6.3L18.5 8.5L19.1 9.9L21.8 10.2L21.8 13.8L19.1 14.1L18.5 15.5L20.2 17.7L17.7 20.2L15.5 18.5L14.1 19.1L13.8 21.8L10.2 21.8L9.9 19.1L8.5 18.5L6.3 20.2L3.8 17.7L5.5 15.5L4.9 14.1L2.2 13.8L2.2 10.2L4.9 9.9L5.5 8.5L3.8 6.3L6.3 3.8L8.5 5.5zM15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0z',
   command: 'M4 7l5 5-5 5M11 17h9',
+  keyboard: 'M3 6h18v12H3zM7 10h.01M11 10h.01M15 10h.01M18 10h.01M8 14h8',
   indicators: 'M3 17l5-6 4 3 8-9M3 21h18',
   replay: 'M11 6l-7 6 7 6zM20 6l-7 6 7 6z',
   flask: 'M9 3h6M10 3v6l-5.4 9.2A1.9 1.9 0 0 0 6.2 21h11.6a1.9 1.9 0 0 0 1.6-2.8L14 9V3M7.2 15h9.6',
@@ -111,10 +119,13 @@ const PATHS = {
   reset: 'M4 12a8 8 0 1 0 2.3-5.7M4 4v5h5',
   link: 'M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1',
   server: 'M4 4h16v6H4zM4 14h16v6H4zM7 7h4M7 17h4',
+  /** A signal into a station and on from it. */
+  relay: 'M1.5 12h5M3.8 9l3 3-3 3M12.5 8.2a3.8 3.8 0 1 0 0 7.6a3.8 3.8 0 1 0 0-7.6M17.5 12h5M19.8 9l3 3-3 3',
   up: 'M6 15l6-6 6 6',
   alarm: 'M12 21a8 8 0 1 0 0-16 8 8 0 0 0 0 16zM12 9v4l2.5 2M3.5 6.5l3-3M20.5 6.5l-3-3',
   camera: 'M3 8h3.5L8 5.5h8L17.5 8H21v11H3zM12 16.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7z',
   info: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 11v6M12 7.5v.5',
+  warn: 'M12 3.5l9.5 17h-19zM12 10v5M12 17.5v.5',
   more: 'M5 12h.01M12 12h.01M19 12h.01',
   pencil: 'M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4',
   undo: 'M9 14L4 9l5-5M4 9h10.5a5.5 5.5 0 0 1 0 11H11',
@@ -136,6 +147,8 @@ const PATHS = {
   /** The chart's types: candles, a line through the closes, a footprint's rows, TPO's letters stacked by price. */
   candles: 'M7 3v3M7 18v3M5 6h4v12H5zM17 4v4M17 14v4M15 8h4v6h-4z',
   linechart: 'M3 17l5-6 4 3 9-9',
+  /** A strip with a window on it. */
+  minimap: 'M3 8h18v8H3zM9 5v14M15 5v14',
   footprint: 'M3 4h18v16H3zM12 4v16M3 9h18M3 14h18',
   tpo: 'M4 4h3M4 8h8M4 12h14M4 16h9M4 20h4',
   check: 'M5 12l4.5 4.5L19 7',

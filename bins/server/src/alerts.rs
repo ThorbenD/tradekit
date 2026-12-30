@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 //! Price alerts, stored per browser id as drawings are. Two watchers report a
 //! trigger here: the page, which holds the exchanges' streams already and so
 //! fires the moment a chart sees it, and the server's own watcher in
@@ -56,6 +59,12 @@ pub fn on_close(condition: &str) -> bool {
 /// A rule's title, as the page and Telegram show it.
 pub fn rule_title(rule: Option<&str>) -> Option<String> {
     rule.and_then(|r| Rule::parse(r).ok()).map(|r| r.describe())
+}
+
+/// The title a message about an alert carries: its rule's, or its script's name —
+/// the reader's own words, so with no address in them.
+pub fn told_title(rule: Option<&str>, script: Option<&str>) -> Option<String> {
+    rule_title(rule).or_else(|| script.map(crate::telegram::unlinked))
 }
 
 /// An alert row's title: its rule's, or its script's name.
@@ -840,6 +849,13 @@ async fn admin_list(State(state): State<AppState>, headers: HeaderMap, condition
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_message_names_a_script_with_no_address_in_its_name() {
+        assert_eq!(told_title(None, Some("Claim at tradoor-bonus.example")).as_deref(), Some("Claim at [link removed]"));
+        assert_eq!(told_title(Some(""), Some("EMA 9/21 cross v1.2")).as_deref(), Some("EMA 9/21 cross v1.2"), "no rule: the script's");
+        assert_eq!(told_title(None, None), None);
+    }
 
     #[test]
     fn a_level_set_above_the_price_rises_to_it_and_one_below_falls() {

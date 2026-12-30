@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * The server's live liquidations for one ticker: every exchange it follows, as
  * server-sent events over one fetch. Read with fetch rather than EventSource so

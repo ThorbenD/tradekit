@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * The indicators as a reader meets them: what each is called, where the picker
  * files it, and how its settings ask for its inputs and styles. Loaded with the
@@ -37,11 +40,11 @@ const STUDIES: Record<string, Described> = {
   svp: { name: 'Session Volume Profile', category: 'Levels and structure', keywords: 'svp session volume profile daily poc vah val value area asia london new york breakout range', about: 'A volume profile for every day, or for its Asian, European and US stretch, from one-minute candles: point of control and value area, yesterday’s levels carried into today, and where the last closed candle stands against them.' },
   vpvr: { name: 'Volume Profile, Visible Range', category: 'Levels and structure', keywords: 'vp vrvp vpvr poc value area vah val', about: 'Volume by price over the bars on screen, with its point of control and value area, in one colour or split into what market buyers and sellers took. It redraws as you scroll. Each bar’s volume is spread evenly over its range, so the levels are zones.' },
   swingmap: { name: 'Range Swing Structure Map', category: 'Levels and structure', keywords: 'pivot zigzag hh hl lh ll market structure', about: 'Zigzag of confirmed pivots tagged HH/HL/LH/LL, with each leg’s move and duration, and the averages across the window.' },
-  flow: { name: 'Net Taker Flow Marks', category: 'Flow and positioning', keywords: 'delta orderflow buyers sellers', about: 'Minutes whose net taker flow ran hard one way, marked where they traded, the dot larger the harder it ran. What counts as hard is the size set per market in the Flow panel, and the server keeps two days of them.' },
+  flow: { name: 'Net Taker Flow Marks', category: 'Flow and positioning', keywords: 'delta orderflow buyers sellers', about: 'Minutes whose net taker flow ran hard one way, marked where they traded, the bubble larger the harder it ran, its size in it, in dollars or coins. What counts as hard is the size set here, or per market in the Flow panel, and the server keeps two days of them.' },
   volumedelta: { name: 'Volume Delta', category: 'Flow and positioning', keywords: 'cvd cumulative taker buyers sellers orderflow', about: 'What market buyers took less what market sellers did, in coins, bar by bar or added up. Exact where the exchange reports its buyers, as Binance does. Any other bar is estimated from where it closed in its range, and the legend says how many are.' },
   cvd: { name: 'Cumulative Volume Delta', category: 'Flow and positioning', keywords: 'cvd delta cumulative taker buyers sellers orderflow divergence', about: 'What market buyers took less what market sellers did, added up bar by bar in a pane of its own, as a line or as candles of each bar’s move. It can start again from zero each session, week, month, quarter or year, and carry an EMA of itself. Exact where the exchange reports its buyers, as Binance does; elsewhere, and on the forming bar until it closes, each bar is estimated from where it closed in its range, and the legend says which.' },
-  liqmap: { name: 'Liquidation Levels', category: 'Flow and positioning', keywords: 'liquidation map heatmap levels liq clusters leverage longs shorts', about: 'Where the positions opened over the last day, week or month would be liquidated, estimated by the tradoor server from each rise in open interest on every exchange it records, spread over a mix of leverage from 5× to 100×. A level goes once price trades through it. Longs below the price, shorts above, against the edge of the pane; the Liquidation Map panel shows each exchange’s share.' },
-  oi: { name: 'Aggregated Open Interest', category: 'Flow and positioning', keywords: 'oi positioning derivatives perpetuals', about: 'Open interest summed across Binance, Bybit, OKX, Deribit and Hyperliquid perpetuals, stablecoin- and coin-margined. Recorded by the tradoor server.' },
+  liqmap: { name: 'Liquidation Levels', category: 'Flow and positioning', keywords: 'liquidation map heatmap levels liq clusters leverage longs shorts', about: 'Where the positions opened over the last day, week or month would be liquidated, estimated by the TradeKit server from each rise in open interest on every exchange it records, spread over a mix of leverage from 5× to 100×. A level goes once price trades through it. Longs below the price, shorts above, against the edge of the pane; the Liquidation Map panel shows each exchange’s share.' },
+  oi: { name: 'Aggregated Open Interest', category: 'Flow and positioning', keywords: 'oi positioning derivatives perpetuals', about: 'Open interest summed across Binance, Bybit, OKX, Deribit and Hyperliquid perpetuals, stablecoin- and coin-margined. Recorded by the TradeKit server.' },
   sessions: { name: 'Trading Sessions', category: 'Time and cycles', keywords: 'asia london new york ny killzone range', about: 'Each day’s Asia, London and New York sessions boxed from high to low, with London and New York following their summer time. Needs bars of an hour or less.' },
   moon: { name: 'Moon Phases', category: 'Time and cycles', keywords: 'full new lunar', about: 'A disc over the bar a full moon falls in, a ring under the bar a new moon does.' },
 };
@@ -52,11 +55,20 @@ export interface NumberInput {
   owner?: string;
   key: string;
   label: string;
+  /** NaN for one that may be left empty, and is until given. */
   default: number;
   min: number;
   max: number;
   step?: number;
   hint?: string;
+  /** One of these, by its place, rather than a number typed. */
+  options?: readonly string[];
+  /** A box to tick: 1 or 0. */
+  toggle?: true;
+  /** A size, typed as `750K` or `5M`. */
+  size?: true;
+  /** Shown only while another of the same study's is at this value: its key, that and its default. */
+  when?: readonly [key: string, value: number, none: number];
 }
 
 /** One row of the Style tab. */
@@ -71,6 +83,10 @@ export interface StylePlot {
   width?: number;
   /** Shows or hides, and has nothing else to set. */
   onlyToggle?: boolean;
+  /** Of the guides: nothing to show or hide until a level is set under Inputs. */
+  guides?: boolean;
+  /** A label on the price scale: a switch of its own (`1`, `0`), as every indicator's is, by this name in the theme, until set. */
+  follows?: 'indNames' | 'indValues' | 'indEdges';
   noToggle?: boolean;
   noWidth?: boolean;
   /** Under a row with a box to tick, and lined up with it. */
@@ -90,6 +106,13 @@ export interface LayerDef extends Described {
   plots: readonly StylePlot[];
 }
 
+/** Its name by the price scale, its newest value on it and, scrolled back, its value at the last bar on screen: each on or off for it alone. */
+const VALUE_ROWS: readonly StylePlot[] = [
+  { key: 'name', label: 'Name label', onlyToggle: true, follows: 'indNames' },
+  { key: 'values', label: 'Latest value label', onlyToggle: true, follows: 'indValues' },
+  { key: 'edge', label: 'Last visible value label', onlyToggle: true, follows: 'indEdges' },
+];
+
 export const LAYER_DEFS: readonly LayerDef[] = [
   {
     id: 'ribbon',
@@ -107,6 +130,7 @@ export const LAYER_DEFS: readonly LayerDef[] = [
       { key: 'bull', label: 'Fast above slow', theme: 'ribbonFast', alpha: '33', noWidth: true },
       { key: 'bear', label: 'Fast below slow', theme: 'ribbonSlow', alpha: '33', noWidth: true },
       { key: 'marks', label: 'Cross marks', onlyToggle: true },
+      ...VALUE_ROWS,
     ],
   },
   {
@@ -119,8 +143,9 @@ export const LAYER_DEFS: readonly LayerDef[] = [
     candles: true,
     inputs: [{ key: 'height', label: 'Height, % of pane', default: 18, min: 5, max: 60 }],
     plots: [
-      { key: 'up', label: 'Up bars', theme: 'bull', alpha: '40', noToggle: true, noWidth: true },
-      { key: 'down', label: 'Down bars', theme: 'bear', alpha: '40', noToggle: true, noWidth: true },
+      { key: 'up', label: 'Up bars', theme: 'bull', alpha: '40', noWidth: true },
+      { key: 'down', label: 'Down bars', theme: 'bear', alpha: '40', noWidth: true },
+      ...VALUE_ROWS,
     ],
   },
   {
@@ -340,19 +365,44 @@ const PANE_GUIDES: readonly NumberInput[] = [
   { owner: 'pct', key: 'upper', label: 'Upper guide', default: 80, min: 0, max: 100, hint: 'Shared by every study in this pane' },
   { owner: 'pct', key: 'lower', label: 'Lower guide', default: 20, min: 0, max: 100, hint: 'Shared by every study in this pane' },
 ];
-const GUIDES_PLOT: StylePlot = { owner: 'pct', key: 'guides', label: 'Guides', theme: 'border', width: 1, noPattern: true };
+/** Any other study in a pane of its own has its own pair, none until set: what is far on one market's MACD is nothing on another's. */
+const LEVEL = { default: NaN, min: -1e15, max: 1e15, hint: 'A line across this indicator’s pane, its level on the price scale. Empty for none; one far from the indicator’s values shows once they come near' };
+const OWN_GUIDES: readonly NumberInput[] = [
+  { key: 'upper', label: 'Upper guide', ...LEVEL },
+  { key: 'lower', label: 'Lower guide', ...LEVEL },
+];
+const paired = (kind: string): boolean => kind === 'rsi' || kind === 'stochrsi';
+/** Guides belong to a pane apart from the price's (`group`, as the engine names it): every study in one has them, those to come too. */
+const guidesOf = (kind: string, group: string | undefined): readonly NumberInput[] => (paired(kind) ? PANE_GUIDES : group && group !== 'price' ? OWN_GUIDES : []);
+/** Their lines, and their levels boxed on the price scale. */
+const guideRows = (kind: string, group: string | undefined): StylePlot[] =>
+  guidesOf(kind, group).length === 0
+    ? []
+    : [
+        { owner: paired(kind) ? 'pct' : undefined, key: 'guides', label: 'Guides', theme: 'border', width: 1, noPattern: true, guides: true },
+        { owner: paired(kind) ? 'pct' : undefined, key: 'guideTags', label: 'Guide labels', onlyToggle: true, guides: true },
+      ];
 
 const KEY_LEVEL_NUMBERS: readonly NumberInput[] = [
   { key: 'ahead', label: 'Line past the last bar', default: 8, min: 0, max: 500, hint: 'How many bars a level still in force runs on into the space ahead; 0 stops it at the last bar' },
 ];
 
-export const studyNumbers = (kind: string): readonly NumberInput[] => (kind === 'rsi' || kind === 'stochrsi' ? PANE_GUIDES : kind === 'keylevels' ? KEY_LEVEL_NUMBERS : []);
+/** The Flow marks' own: read by the page (ChartPanel, lib/flow), bar `numbers`, which the engine reads. */
+const FLOW_LEAST = { default: NaN, min: 1e-9, max: 1e12, size: true, hint: 'The least a minute must run one way to be marked, as 750K or 5M. Empty: the size set for the market in the Flow panel' } as const;
+const FLOW_NUMBERS: readonly NumberInput[] = [
+  { key: 'coins', label: 'Counted in', default: 0, min: 0, max: 1, options: ['USD', 'Coins'] },
+  { key: 'minUsd', label: 'Smallest size, USD', ...FLOW_LEAST, when: ['coins', 0, 0] },
+  { key: 'minCoins', label: 'Smallest size, coins', ...FLOW_LEAST, when: ['coins', 1, 0] },
+  { key: 'numbers', label: 'Sizes in the bubbles', default: 1, min: 0, max: 1, toggle: true, hint: 'Where bubbles crowd, the largest have theirs: zoom in for the rest' },
+];
+
+export const studyNumbers = (kind: string, group?: string): readonly NumberInput[] => (kind === 'keylevels' ? KEY_LEVEL_NUMBERS : kind === 'flow' ? FLOW_NUMBERS : guidesOf(kind, group));
 /** The owners besides a study's own that its settings change. */
-export const otherOwners = (kind: string): readonly string[] => (kind === 'rsi' || kind === 'stochrsi' ? ['pct'] : []);
+export const otherOwners = (kind: string): readonly string[] => (paired(kind) ? ['pct'] : []);
 
 /** Written under the inputs, where the description does not say it. */
 export const NOTES: Record<string, string> = {
-  oi: 'Recorded by the tradoor server every 15 seconds. Binance and Bybit are backfilled for the last month and OKX for five days. Before a venue’s own record begins, it is estimated at the share it held when it began.',
+  oi: 'Recorded by the TradeKit server every 15 seconds. Binance and Bybit are backfilled for the last month and OKX for five days. Before a venue’s own record begins, it is estimated at the share it held when it began.',
 };
 
 // ---------------------------------------------------------------- styles
@@ -384,13 +434,13 @@ export function toHex(css: string): string {
 }
 
 /** The ones with no value on the axis to show or hide: drawn as tags, segments, boxes or marks. */
-const NO_SCALE_LABELS = new Set(['vwaplevels', 'keylevels', 'vpvr', 'svp', 'liqmap', 'sessions', 'moon', 'flow']);
+const NO_SCALE_LABELS = new Set(['vwaplevels', 'vpvr', 'svp', 'liqmap', 'sessions', 'moon', 'flow']);
 
-/** Its Style rows and, where it has values on the axis, one to keep them off it. */
-export const withScaleRow = (id: string, plots: StylePlot[]): StylePlot[] => (NO_SCALE_LABELS.has(id.split(':')[0]!) ? plots : [...plots, { key: 'scale', label: 'Labels on price scale', onlyToggle: true }]);
+/** Its Style rows and, where it has values for the price scale, their labels'. */
+export const withValueRows = (id: string, plots: StylePlot[]): StylePlot[] => (NO_SCALE_LABELS.has(id.split(':')[0]!) ? plots : [...plots, ...VALUE_ROWS]);
 
-/** A study's rows on the Style tab: the lines it draws, and what else it paints. */
-export function studyPlots(id: string, lines: readonly StudyLine[]): StylePlot[] {
+/** A study's rows on the Style tab: the lines it draws, what else it paints, and its pane's guides. */
+export function studyPlots(id: string, lines: readonly StudyLine[], group?: string): StylePlot[] {
   const kind = id.split(':')[0]!;
   const out: StylePlot[] = lines
     // A width of 0 only carries values for the legend; key levels draw theirs as segments.
@@ -427,8 +477,7 @@ export function studyPlots(id: string, lines: readonly StudyLine[]): StylePlot[]
     out.push({ key: 'zero', label: 'Zero line', theme: 'text', alpha: '66', width: 1, pattern: '1' });
   }
   if (kind === 'oi' && id.split(':')[3] !== '1') out.push({ key: 'up', label: 'Rising', theme: 'bull', noToggle: true, noWidth: true }, { key: 'down', label: 'Falling', theme: 'bear', noToggle: true, noWidth: true });
-  if (kind === 'rsi' || kind === 'stochrsi') out.push(GUIDES_PLOT);
-  return out;
+  return [...out, ...guideRows(kind, group)];
 }
 
 // ---------------------------------------------------------------- saved defaults

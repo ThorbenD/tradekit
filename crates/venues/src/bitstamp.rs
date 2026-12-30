@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 //! Bitstamp's spot markets and perpetuals, named `btcusd` and `btcusd-perp`. One
 //! list and one set of tickers serve both.
 

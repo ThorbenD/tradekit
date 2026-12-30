@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 //! Kraken spot and Kraken Futures' multi-collateral perpetuals.
 //!
 //! Spot pairs are named as Kraken's v2 API writes them, `BTC/USD` — the REST

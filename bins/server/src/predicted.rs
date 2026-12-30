@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 //! The funding rate a venue showed while its period ran, put back together from its
 //! premium index: for the stretches the server was away. The exchanges keep only the
 //! rates settled, one a period, which held for a whole period draw steps where the

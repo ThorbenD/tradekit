@@ -1,10 +1,14 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 //! Alerts on Discord, for readers whose network blocks Telegram.
 //!
 //! A bot can only write to someone it shares a server with, so connecting does
 //! both at once: Settings opens Discord's authorize page (`identify` and
 //! `guilds.join`) with a one-use state minted here, Discord sends the reader back
 //! to `/api/discord/callback`, and the server adds them to the Tradoor server,
-//! opens a direct message with them and keeps its id. Alerts go there.
+//! gives them the members' role when one is set, opens a direct message with them
+//! and keeps its id. Alerts go there.
 //!
 //! Everything is plain REST, so nothing holds a connection open; Discord only
 //! asks a bot to have identified on its gateway once before it may send, which
@@ -15,7 +19,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use axum::extract::{Path, Query, State};
-use axum::http::{HeaderMap, StatusCode};
+use axum::http::{HeaderMap, HeaderValue, StatusCode};
 use axum::response::{Html, IntoResponse, Response};
 use axum::Json;
 use futures_util::{SinkExt, StreamExt};
@@ -54,8 +58,8 @@ const NO_MUTUAL_GUILD: i64 = 50278;
 /// What to tell a reader whose message Discord would not deliver.
 fn undelivered(e: &Refused) -> String {
     match e.code {
-        CANNOT_MESSAGE => "Discord will not let the bot message you. In Discord, open the Tradoor Terminal server's menu → Privacy Settings and turn on Direct Messages, then press Send a test in Settings.".into(),
-        NO_MUTUAL_GUILD => "The bot could not add you to the Tradoor Terminal server, so it may not message you yet. This is on our side; try again later.".into(),
+        CANNOT_MESSAGE => "Discord will not let the bot message you. In Discord, open the TradeKit server's menu → Privacy Settings and turn on Direct Messages, then press Send a test in Settings.".into(),
+        NO_MUTUAL_GUILD => "The bot could not add you to the TradeKit server, so it may not message you yet. This is on our side; try again later.".into(),
         _ => format!("Discord refused the message: {}.", e.message),
     }
 }
@@ -76,6 +80,8 @@ pub struct Discord {
     client_id: String,
     client_secret: String,
     guild: String,
+    /// The role everyone added is given; none when the server has no such role.
+    role: Option<String>,
     pool: deadpool_postgres::Pool,
     out: mpsc::Sender<(i64, String)>,
 }
@@ -95,10 +101,10 @@ impl std::fmt::Display for Refused {
 }
 
 impl Discord {
-    pub fn start(pool: deadpool_postgres::Pool, token: String, client_id: String, client_secret: String, guild: String, doh: &Arc<Doh>) -> anyhow::Result<Arc<Self>> {
+    pub fn start(pool: deadpool_postgres::Pool, token: String, client_id: String, client_secret: String, guild: String, role: Option<String>, doh: &Arc<Doh>) -> anyhow::Result<Arc<Self>> {
         let http = reqwest::Client::builder().dns_resolver(doh.resolver()).timeout(Duration::from_secs(20)).build()?;
         let (out, rx) = mpsc::channel(QUEUE);
-        let discord = Arc::new(Self { http, token, client_id, client_secret, guild, pool, out });
+        let discord = Arc::new(Self { http, token, client_id, client_secret, guild, role, pool, out });
         tokio::spawn(send_queued(discord.clone(), rx));
         let (doh, token) = (doh.clone(), discord.token.clone());
         tokio::spawn(async move {
@@ -170,15 +176,17 @@ impl Discord {
 
     /// Discord's authorize page for this browser, coming back to `redirect`:
     /// to connect alerts (`notify`), to sign in (`signin`), or to add Discord to
-    /// the account the session `session_hash` is signed in to (`link`).
-    pub async fn link(&self, owner: &str, redirect: &str, offset: i32, zone: Option<&str>, mode: &str, session_hash: Option<&str>) -> ApiResult<String> {
+    /// the account the session `session_hash` is signed in to (`link`). `browser`
+    /// is the hash of the cookie the way back must carry.
+    #[allow(clippy::too_many_arguments)]
+    pub async fn link(&self, owner: &str, redirect: &str, offset: i32, zone: Option<&str>, mode: &str, session_hash: Option<&str>, browser: &str) -> ApiResult<String> {
         let state = fresh_code();
         let client = self.pool.get().await?;
         client.execute("DELETE FROM discord_link WHERE created_at < $1", &[&(now_ms() - STATE_GOOD_FOR)]).await?;
         client
             .execute(
-                "INSERT INTO discord_link (state, owner, redirect, created_at, utc_offset, zone, mode, session_hash) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
-                &[&state, &owner, &redirect, &now_ms(), &offset, &zone, &mode, &session_hash],
+                "INSERT INTO discord_link (state, owner, redirect, created_at, utc_offset, zone, mode, session_hash, browser) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
+                &[&state, &owner, &redirect, &now_ms(), &offset, &zone, &mode, &session_hash, &browser],
             )
             .await?;
         Ok(authorize_url(&self.client_id, redirect, &state))
@@ -186,10 +194,17 @@ impl Discord {
 
     /// The reader said yes on Discord's page: who they are, into the server,
     /// a direct message opened; then, by what was asked, an account signed in
-    /// to or a key linked; and a first message.
-    async fn finish(&self, code: &str, state: &str, sessions: &crate::session::Sessions) -> anyhow::Result<Finished> {
+    /// to or a key linked; and a first message. Only in the browser that asked:
+    /// anyone could otherwise send their own link to someone, and collect the
+    /// account that person's yes opened.
+    async fn finish(&self, code: &str, state: &str, browser: Option<&str>, sessions: &crate::session::Sessions) -> anyhow::Result<Finished> {
         let row = {
             let client = self.pool.get().await?;
+            let asked = client.query_opt("SELECT browser FROM discord_link WHERE state = $1 AND NOT finished AND created_at >= $2", &[&state, &(now_ms() - STATE_GOOD_FOR)]).await?;
+            let Some(asked) = asked else { return Ok(Finished::Stale) };
+            if !same_browser(asked.get(0), browser) {
+                return Ok(Finished::Elsewhere);
+            }
             // Spent at once: a callback opened twice does the work once.
             client
                 .query_opt(
@@ -273,6 +288,14 @@ impl Discord {
             // Unknown Guild here means the bot was never invited to it, or the id is wrong.
             tracing::warn!(error = %e, guild = %self.guild, "adding a discord user to the server");
         }
+        // Its own call, not `roles` in the one above: that is ignored for someone
+        // already a member, and a role the bot may not give would stop the join.
+        if let Some(role) = &self.role
+            && let Err(e) = self.bot(reqwest::Method::PUT, &format!("/guilds/{}/members/{user_id}/roles/{role}", self.guild), None).await
+        {
+            // Missing Permissions: the bot needs Manage Roles, and its own role above this one.
+            tracing::warn!(error = %e, role = %role, "giving a discord user the members' role");
+        }
         let dm = self.bot(reqwest::Method::POST, "/users/@me/channels", Some(json!({ "recipient_id": subject }))).await.map_err(|e| anyhow::anyhow!("opening a direct message: {e}"))?;
         let dm_channel: i64 = dm["id"].as_str().and_then(|id| id.parse().ok()).ok_or_else(|| anyhow::anyhow!("opening a direct message: no id"))?;
         client
@@ -282,7 +305,7 @@ impl Discord {
                 &[&owner, &user_id, &name, &dm_channel, &now_ms(), &offset, &zone],
             )
             .await?;
-        let hello = format!("Tradoor Terminal is connected — {}. Your alerts will arrive here.", stamp(now_ms(), offset));
+        let hello = format!("TradeKit is connected — {}. Your alerts will arrive here.", stamp(now_ms(), offset));
         let undelivered = match self.send_now(dm_channel, &hello).await {
             Ok(_) => None,
             Err(e) => {
@@ -296,6 +319,8 @@ impl Discord {
 
 enum Finished {
     Stale,
+    /// Opened by a browser other than the one that asked: nothing was done.
+    Elsewhere,
     /// What was asked, how it ended (`connected`, `signedin`, `linked`,
     /// `elsewhere`, `gone`), and why the first message did not arrive, if not.
     Done { mode: String, outcome: String, name: Option<String>, undelivered: Option<String>, site: String },
@@ -303,6 +328,21 @@ enum Finished {
 
 /// Where Discord sends the reader back to, on whichever site they came from.
 pub const CALLBACK_PATH: &str = "/api/discord/callback";
+
+/// The cookie that says a browser is the one that opened Discord's page.
+const BROWSER_COOKIE: &str = "tradoor_discord";
+
+/// `Lax`, not `Strict` as the session's is: Discord's page sends the reader back
+/// here from another site, and a strict cookie would stay behind.
+fn browser_cookie(token: &str, secure: bool) -> HeaderValue {
+    let secure = if secure { "; Secure" } else { "" };
+    HeaderValue::from_str(&format!("{BROWSER_COOKIE}={token}; Path=/api/discord; Max-Age={}; HttpOnly; SameSite=Lax{secure}", STATE_GOOD_FOR / 1_000)).expect("a token is hex")
+}
+
+/// Whether the browser holding `token` is the one a link was made for.
+fn same_browser(asked: Option<&str>, token: Option<&str>) -> bool {
+    matches!((asked, token), (Some(asked), Some(token)) if crate::session::hash(token) == asked)
+}
 
 async fn answer(res: reqwest::Result<reqwest::Response>, secret: &str) -> Result<Value, Refused> {
     let res = res.map_err(|e| Refused { status: 0, code: 0, message: strip(&e.to_string(), secret) })?;
@@ -405,7 +445,7 @@ fn strip(message: &str, secret: &str) -> String {
 /// The site a request came from, to send Discord back to the same one: the
 /// page's own origin. Discord itself refuses any redirect not registered with
 /// the application, so this cannot send a reader anywhere else.
-fn origin(headers: &HeaderMap) -> Option<String> {
+pub fn origin(headers: &HeaderMap) -> Option<String> {
     let origin = headers.get("origin")?.to_str().ok()?;
     let ok = (origin.starts_with("https://") || origin.starts_with("http://localhost:") || origin.starts_with("http://127.0.0.1:")) && !origin[8..].contains('/');
     ok.then(|| origin.to_string())
@@ -419,7 +459,7 @@ fn escape(text: &str) -> String {
 /// `back` is the address of the link home: the site, or the site carrying a
 /// sign-in to collect when Discord's page took the tab the sign-in began in.
 fn page(title: &str, body: &str, back: Option<&str>) -> Html<String> {
-    let back = back.map(|b| format!(r#"<p><a href="{}">Back to Tradoor Terminal</a></p>"#, escape(b))).unwrap_or_default();
+    let back = back.map(|b| format!(r#"<p><a href="{}">Back to TradeKit</a></p>"#, escape(b))).unwrap_or_default();
     Html(format!(
         r#"<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>{t}</title>
 <style>body{{font:15px/1.5 system-ui,sans-serif;background:#111418;color:#e4e7eb;display:grid;place-items:center;min-height:90vh;margin:0}}main{{max-width:30em;padding:1.5em}}h1{{font-size:1.2em}}a{{color:#84c50f}}</style>
@@ -449,7 +489,7 @@ pub async fn status(State(state): State<AppState>, headers: HeaderMap) -> ApiRes
 
 /// `POST /api/discord/link`: Discord's authorize page for this browser. The
 /// body carries the reader's clock, as Telegram's link does.
-pub async fn link(State(state): State<AppState>, headers: HeaderMap, body: Option<Json<Value>>) -> ApiResult<Json<Value>> {
+pub async fn link(State(state): State<AppState>, headers: HeaderMap, body: Option<Json<Value>>) -> ApiResult<Response> {
     let owner = owner(&headers)?;
     let site = origin(&headers).ok_or_else(|| ApiError::bad_request("the request carries no page origin to come back to"))?;
     let body = body.map_or(Value::Null, |Json(b)| b);
@@ -463,8 +503,12 @@ pub async fn link(State(state): State<AppState>, headers: HeaderMap, body: Optio
         _ => return Err(ApiError::bad_request("mode must be notify, signin or link")),
     };
     let link_session = if mode == "link" { session.as_deref() } else { None };
-    let url = enabled(&state)?.link(&owner, &format!("{site}{CALLBACK_PATH}"), offset, zone, mode, link_session).await?;
-    Ok(Json(json!({ "url": url, "state": url.split("state=").nth(1).and_then(|r| r.split('&').next()).unwrap_or_default(), "goodForMs": STATE_GOOD_FOR })))
+    // One it holds already is kept: another tab of this browser may have Discord's page open too.
+    let browser = crate::session::token_in(&headers, BROWSER_COOKIE).unwrap_or_else(crate::session::fresh_token);
+    let url = enabled(&state)?.link(&owner, &format!("{site}{CALLBACK_PATH}"), offset, zone, mode, link_session, &crate::session::hash(&browser)).await?;
+    let mut res = Json(json!({ "url": url, "state": url.split("state=").nth(1).and_then(|r| r.split('&').next()).unwrap_or_default(), "goodForMs": STATE_GOOD_FOR })).into_response();
+    res.headers_mut().append(axum::http::header::SET_COOKIE, browser_cookie(&browser, state.local.is_none()));
+    Ok(res)
 }
 
 /// `GET /api/discord/collect/{state}`: how a sign-in or a link this browser
@@ -522,7 +566,7 @@ pub async fn test(State(state): State<AppState>, headers: HeaderMap) -> ApiResul
     }
     let now = now_ms();
     for user in &users {
-        let text = format!("Tradoor Terminal test message — {}. Alerts will arrive like this.", stamp(now, user.utc_offset));
+        let text = format!("TradeKit test message — {}. Alerts will arrive like this.", stamp(now, user.utc_offset));
         if let Err(e) = discord.send_now(user.dm_channel, &text).await {
             tracing::warn!(error = %e, "sending a discord test message");
             return Err(ApiError(StatusCode::BAD_GATEWAY, undelivered(&e)));
@@ -539,7 +583,7 @@ pub struct Callback {
 }
 
 /// `GET /api/discord/callback`: where Discord's authorize page sends the reader.
-pub async fn callback(State(state): State<AppState>, Query(q): Query<Callback>) -> Html<String> {
+pub async fn callback(State(state): State<AppState>, headers: HeaderMap, Query(q): Query<Callback>) -> Html<String> {
     let Some(discord) = state.discord.as_ref() else {
         return page("Discord is not set up", "This server has no Discord bot.", None);
     };
@@ -547,25 +591,31 @@ pub async fn callback(State(state): State<AppState>, Query(q): Query<Callback>) 
         let why = if q.error.as_deref() == Some("access_denied") { "You chose not to connect. Nothing was changed." } else { "Discord did not say yes. Try again from Settings." };
         return page("Not connected", why, None);
     };
-    match discord.finish(code, link, &state.sessions).await {
+    let browser = crate::session::token_in(&headers, BROWSER_COOKIE);
+    match discord.finish(code, link, browser.as_deref(), &state.sessions).await {
         Ok(Finished::Done { mode, outcome, name, undelivered, site }) => {
             let home = format!("{site}/");
             let site = if mode == "signin" { format!("{site}/?discord={link}") } else { home };
             let who = name.map(|n| format!(" as {}", escape(&n))).unwrap_or_default();
-            let back = "Back in Tradoor Terminal it opens by itself.";
+            let back = "Back in TradeKit it opens by itself.";
             let dm = match &undelivered {
                 Some(why) => format!(" No message reached you yet: {}", escape(why)),
                 None => String::new(),
             };
             match (mode.as_str(), outcome.as_str()) {
                 ("signin", _) => page("Signed in with Discord", &format!("Signed in{who}. {back}{dm}"), Some(&site)),
-                (_, "linked") => page("Discord linked", &format!("Discord{who} now also opens your Tradoor Terminal account. {back}{dm}"), Some(&site)),
-                (_, "elsewhere") => page("Already another account", &format!("This Discord already opens another Tradoor Terminal account. {back} Settings → Account asks which of the two to keep."), Some(&site)),
+                (_, "linked") => page("Discord linked", &format!("Discord{who} now also opens your TradeKit account. {back}{dm}"), Some(&site)),
+                (_, "elsewhere") => page("Already another account", &format!("This Discord already opens another TradeKit account. {back} Settings → Account asks which of the two to keep."), Some(&site)),
                 (_, "gone") => page("Not linked", "That browser is no longer signed in, so nothing was linked. Sign in there and try again.", Some(&site)),
                 _ if undelivered.is_none() => page("Discord connected", &format!("Connected{who}. The bot sent you a direct message, and your alerts will arrive there. You can close this tab."), Some(&site)),
                 _ => page("Almost there", &format!("Connected, but no message arrived yet.{dm}"), Some(&site)),
             }
         }
+        Ok(Finished::Elsewhere) => page(
+            "Open this in the browser you started in",
+            "Discord has to be finished in the same browser it was started from, so nothing was changed. Open TradeKit in this browser and start again there. If you did not start this, someone may have sent you their link — ignore it.",
+            None,
+        ),
         Ok(Finished::Stale) => page("Link expired", "This link was used already or is too old. Start again from Settings.", None),
         Err(e) => {
             tracing::warn!(error = %e, "connecting a discord user");
@@ -581,6 +631,26 @@ mod tests {
     #[test]
     fn a_form_encodes_what_a_query_cannot_carry() {
         assert_eq!(form(&[("scope", "identify guilds.join"), ("redirect_uri", "http://localhost:5173/api/discord/callback")]), "scope=identify%20guilds.join&redirect_uri=http%3A%2F%2Flocalhost%3A5173%2Fapi%2Fdiscord%2Fcallback");
+    }
+
+    #[test]
+    fn only_the_browser_that_asked_finishes_a_link() {
+        let token = crate::session::fresh_token();
+        let asked = crate::session::hash(&token);
+        let cookie = browser_cookie(&token, true);
+        let text = cookie.to_str().unwrap();
+        assert!(text.contains("HttpOnly") && text.contains("SameSite=Lax") && text.ends_with("; Secure"), "{text}");
+        assert!(CALLBACK_PATH.starts_with("/api/discord"), "the cookie's path covers the way back");
+        assert!(!browser_cookie(&token, false).to_str().unwrap().contains("Secure"));
+
+        let mut headers = HeaderMap::new();
+        headers.insert("cookie", format!("tradoor_session={}; tradoor_discord={token}", crate::session::fresh_token()).parse().unwrap());
+        let held = crate::session::token_in(&headers, BROWSER_COOKIE);
+        assert!(same_browser(Some(&asked), held.as_deref()));
+        assert!(!same_browser(Some(&asked), None), "a browser that never asked");
+        assert!(!same_browser(Some(&asked), Some(&crate::session::fresh_token())), "one that asked for itself");
+        assert!(!same_browser(Some(&asked), Some(&asked)), "what is kept is not what is held");
+        assert!(!same_browser(None, held.as_deref()), "a link from before links had a browser");
     }
 
     #[test]

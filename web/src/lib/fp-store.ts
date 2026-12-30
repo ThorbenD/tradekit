@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * Footprints recorded in this browser, kept in its own database (IndexedDB) and
  * nowhere else: a minute a record, keyed by market and minute, and a record a

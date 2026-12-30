@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: AGPL-3.0-only
+# Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
 # Prints the name of the Pi's release archive for a tag: bash scripts/release-archive.sh <tag>
 #
 # The name carries the archive generation from deploy/pi/tradoor-update (ARCHIVE_GEN). A release that

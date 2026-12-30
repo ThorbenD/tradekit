@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 //! TPO profiles drawn in place of candles, laid out and named the usual way.
 //!
 //! The chart's own candles are the brackets, and a session — a UTC day, week or
@@ -9,8 +12,8 @@
 //! prints, poor highs and lows, and how long each level has stayed untouched
 //! ("naked"). Painting only places it.
 
-use tradoor_core::num::Within;
-use tradoor_core::format::{format_price, format_turnover};
+use tradoor_core::num::{magnitude, Within};
+use tradoor_core::format::{format_price, format_turnover, whole};
 use tradoor_core::indicators::profile::value_area;
 use tradoor_core::indicators::tpo::{tpo_session, TpoOptions, TpoSession};
 use tradoor_core::time::{civil, london, new_york, weekday, DAY, HOUR, MINUTE};
@@ -118,8 +121,8 @@ impl Session {
                 let (times, color) = part.trim().split_once('#')?;
                 let (a, b) = times.split_once('-')?;
                 let minutes = |s: &str| -> Option<i64> {
-                    let s = s.replace(':', "");
-                    let (h, m) = (s.get(..2)?.parse::<i64>().ok()?, s.get(2..4)?.parse::<i64>().ok()?);
+                    let s: String = s.chars().filter(|c| *c != ':').collect();
+                    let (h, m) = (whole::<i64>(s.get(..2)?)?, whole::<i64>(s.get(2..4)?)?);
                     (s.len() == 4 && h <= 24 && m < 60 && h * 60 + m <= 1440).then_some(h * 60 + m)
                 };
                 Some(Self { start: minutes(a)?, end: minutes(b)?, color: Color::parse(&format!("#{color}"))? })
@@ -205,7 +208,7 @@ impl Edits {
         let mut e = Self::default();
         for pair in raw.split(';') {
             let Some((key, list)) = pair.split_once('=') else { continue };
-            let times = list.split(',').filter_map(|t| t.trim().parse::<i64>().ok());
+            let times = list.split(',').filter_map(|t| whole::<i64>(t.trim()));
             match key.trim() {
                 "e" => e.expanded.extend(times),
                 "m" => e.merged.extend(times),
@@ -277,6 +280,8 @@ pub struct Settings {
     pub poc_color: Option<Color>,
     pub poc_ray_color: Option<Color>,
     pub naked_poc: bool,
+    /// Each naked POC's price on the axis, the volume's too.
+    pub poc_scale: bool,
     // Value area
     pub va_pct: f64,
     pub va_color: Option<Color>,
@@ -389,6 +394,7 @@ impl Default for Settings {
             poc_color: None,
             poc_ray_color: None,
             naked_poc: false,
+            poc_scale: true,
             va_pct: 70.0,
             va_color: None,
             va_rays: true,
@@ -460,7 +466,7 @@ impl Settings {
             _ => None,
         };
         let color = || Color::parse(v);
-        let count = |lo: usize, hi: usize| v.parse::<usize>().ok().filter(|n| (lo..=hi).contains(n));
+        let count = |lo: usize, hi: usize| whole::<usize>(v).filter(|n| (lo..=hi).contains(n));
         let number = |lo: f64, hi: f64| tradoor_core::format::parse_number(v).filter(|n| (lo..=hi).contains(n));
         macro_rules! apply {
             ($slot:expr, $value:expr) => {
@@ -470,7 +476,7 @@ impl Settings {
             };
         }
         match key {
-            "rowTicks" => apply!(self.row_ticks, v.parse::<u32>().ok().filter(|n| *n <= 1_000_000)),
+            "rowTicks" => apply!(self.row_ticks, whole::<u32>(v).filter(|n| *n <= 1_000_000)),
             "profileColor" => apply!(self.profile_color, color().map(Some)),
             "blockMode" => apply!(
                 self.block_mode,
@@ -489,7 +495,7 @@ impl Settings {
             "endColor" => apply!(self.end_color, color().map(Some)),
             "hideText" => apply!(self.hide_text, flag()),
             "letters" => apply!(self.letters, flag()),
-            "spacing" => apply!(self.spacing, v.parse::<u32>().ok().filter(|n| *n <= 50)),
+            "spacing" => apply!(self.spacing, whole::<u32>(v).filter(|n| *n <= 50)),
             "sessions" => self.sessions = Session::parse_list(v),
             "sessionHeader" => apply!(self.session_header, flag()),
             "poc" => apply!(self.poc, flag()),
@@ -497,6 +503,7 @@ impl Settings {
             "pocColor" => apply!(self.poc_color, color().map(Some)),
             "pocRayColor" => apply!(self.poc_ray_color, color().map(Some)),
             "nakedPoc" => apply!(self.naked_poc, flag()),
+            "pocScale" => apply!(self.poc_scale, flag()),
             "vaPct" => apply!(self.va_pct, number(1.0, 100.0)),
             "vaColor" => apply!(self.va_color, color().map(Some)),
             "vaRays" => apply!(self.va_rays, flag()),
@@ -683,7 +690,7 @@ pub struct Profile {
     /// D, P, b or DD: where its brackets sit in its range.
     pub shape: &'static str,
     /// Rotation factor: each bracket's high and low against the one before, +1 up and -1 down.
-    pub rotation: i32,
+    pub rotation: i64,
     /// Where it opened against the last profile's value area: 1 above, -1 below, 0 inside.
     pub open_vs: Option<i8>,
     /// The 80% rule: opened outside the last value area and back in it for an
@@ -701,6 +708,23 @@ impl Profile {
     /// Its lowest and highest row.
     fn bounds(&self) -> (i64, i64) {
         (self.session.rows.first().map_or(0, |r| r.index), self.session.rows.last().map_or(0, |r| r.index))
+    }
+
+    /// The last bar any level this chart runs on until traded back into ends at,
+    /// its own last where it runs none; none while one is still untouched.
+    fn reach(&self, s: &Settings) -> Option<usize> {
+        let n = &self.naked;
+        // One switched off ends where the profile does, and an untouched one past every bar.
+        let of = |on: bool, touch: Option<usize>| if on { touch.unwrap_or(usize::MAX) } else { self.last };
+        let poor = s.poor && s.naked_poor;
+        let (vp_poc, vp_va) = (s.vp && s.vp_poc && s.vp_naked_poc, s.vp && s.vp_naked_va);
+        let mut last = of(s.poc && s.naked_poc, n.poc).max(of(s.naked_va, n.vah)).max(of(s.naked_va, n.val));
+        last = last.max(of(poor && self.poor_high, n.high)).max(of(poor && self.poor_low, n.low));
+        last = last.max(of(vp_poc, n.vp_poc)).max(of(vp_va, n.vp_vah)).max(of(vp_va, n.vp_val));
+        for touch in &n.singles {
+            last = last.max(of(s.singles && s.naked_singles, *touch));
+        }
+        (last < usize::MAX).then_some(last)
     }
 }
 
@@ -808,7 +832,7 @@ fn touched(bars: &[Candle], after: usize, low: f64, high: f64) -> Option<usize> 
     bars.iter().enumerate().skip(after + 1).find(|(_, b)| b.low <= high && b.high >= low).map(|(i, _)| i)
 }
 
-fn sign(x: f64) -> i32 {
+fn sign(x: f64) -> i64 {
     if x > 0.0 {
         1
     } else if x < 0.0 {
@@ -937,7 +961,7 @@ fn row_size(bars: &[Candle], tick: f64, row_ticks: u32) -> f64 {
         ranges.push(day.1 - day.2);
     }
     if ranges.is_empty() {
-        return tick.max(1e-9);
+        return tick.max(1e-15);
     }
     tradoor_core::sort::heap_sort_by(&mut ranges, |a, b| a < b);
     let raw = ranges[ranges.len() / 2] / AUTO_DAY_ROWS;
@@ -946,7 +970,7 @@ fn row_size(bars: &[Candle], tick: f64, row_ticks: u32) -> f64 {
     }
     // The nearest round number of ticks, not the next one up.
     let ticks = (raw / tick).max(1.0);
-    let pow = 10f64.powi(ticks.log10().floor() as i32);
+    let pow = 10f64.powi(magnitude(ticks));
     let off = |a: f64| (a / ticks).max(ticks / a);
     let best = [1.0, 2.0, 2.5, 5.0, 10.0].into_iter().map(|m| m * pow).min_by(|a, b| off(*a).total_cmp(&off(*b))).unwrap_or(1.0);
     tick * best.round().max(1.0)
@@ -1155,6 +1179,10 @@ enum Role {
     Single,
 }
 
+/// How far past the chart's left edge a profile has to end to be off it: a pixel, as an
+/// end just short of the edge is snapped onto it.
+const EDGE: f32 = 1.0;
+
 /// Draws every profile with any part on screen; returns the levels the price
 /// axis should carry.
 pub fn paint(f: &mut Frame, v: &View, p: &Profiles, s: &Settings) -> Vec<Tag> {
@@ -1178,14 +1206,15 @@ pub fn paint(f: &mut Frame, v: &View, p: &Profiles, s: &Settings) -> Vec<Tag> {
     let text = !s.hide_text;
     // x where a level stops: the bar that traded back into it, or the chart's edge.
     let naked_end = |touch: Option<usize>| touch.map_or(plot_w, |i| touch_x(v, p, i));
-    let reach_naked = s.naked_poc || s.naked_va || s.naked_singles || s.naked_poor || (s.vp && (s.vp_naked_poc || s.vp_naked_va));
 
     for (k, profile) in p.list.iter().enumerate() {
         let session = &profile.session;
         let x0 = (v.edge_x)(profile.first as f64);
         let slot_end = x0 + profile.columns as f32 * col;
         let blocks_right = x0 + profile.block_columns as f32 * col;
-        if x0 > plot_w || (slot_end < 0.0 && !reach_naked) {
+        // Off the left edge: nothing of it shows but a level still naked there, and
+        // a chart of a year holds hundreds of them, most traded back into in days.
+        if x0 > plot_w || slot_end < 0.0 && profile.reach(s).is_some_and(|i| touch_x(v, p, i) < -EDGE) {
             continue;
         }
         let y_top = |index: i64| (v.y)(p.grid_low + (index + 1) as f64 * p.row_size);
@@ -1228,7 +1257,7 @@ pub fn paint(f: &mut Frame, v: &View, p: &Profiles, s: &Settings) -> Vec<Tag> {
         let open_row = row_of(profile.open);
         let close_row = row_of(profile.close);
         let last_index = session.periods.len().saturating_sub(1);
-        for row in &session.rows {
+        for row in session.rows.iter().filter(|_| slot_end >= -EDGE) {
             let top_y = y_top(row.index);
             let bottom_y = y_bottom(row.index);
             if bottom_y < v.plot.y || top_y > v.plot.bottom() {
@@ -1349,7 +1378,7 @@ pub fn paint(f: &mut Frame, v: &View, p: &Profiles, s: &Settings) -> Vec<Tag> {
                     f.text(right - 2.0, y, "TPOC", c.poc_ray.contrast_text(), Align::Right, Baseline::Middle, label_size, Some(c.poc_ray), Some(v.plot));
                 }
             }
-            if s.naked_poc && profile.naked.poc.is_none() {
+            if s.poc_scale && s.naked_poc && profile.naked.poc.is_none() {
                 tags.push(Tag { price: session.poc, color: c.poc_ray });
             }
         }
@@ -1459,7 +1488,7 @@ pub fn paint(f: &mut Frame, v: &View, p: &Profiles, s: &Settings) -> Vec<Tag> {
                 }
             }
         }
-        if s.vp && s.vp_naked_poc && s.vp_poc && profile.naked.vp_poc.is_none() {
+        if s.poc_scale && s.vp && s.vp_naked_poc && s.vp_poc && profile.naked.vp_poc.is_none() {
             tags.push(Tag { price: profile.vp_poc, color: c.vp_poc });
         }
     }
@@ -1510,7 +1539,7 @@ fn paint_volume(f: &mut Frame, v: &View, p: &Profiles, s: &Settings, profile: &P
     }
     let alpha = if under { 0x99 } else { 0xff };
     let label_size = (t.font_px - 3.0).max(7.0);
-    for (index, buy, sell) in rows {
+    for (index, buy, sell) in rows.into_iter().filter(|_| slot_end >= -EDGE) {
         let total = buy + sell;
         if total < busiest * s.vp_bin_filter / 100.0 {
             continue;
@@ -1682,6 +1711,39 @@ mod tests {
             assert!(!gaps_x.is_empty() && !gaps_y.is_empty());
             assert!(gaps_x.iter().chain(&gaps_y).all(|g| (g - gaps_x[0]).abs() < 1e-3), "one gap at dpr {dpr}: {gaps_x:?} {gaps_y:?}");
         }
+    }
+
+    /// Days at prices of their own, the second's traded again on the fourth and the others' never.
+    #[test]
+    fn a_profile_off_the_left_edge_leaves_only_what_still_reaches_the_chart() {
+        let mut bars: Vec<Candle> = Vec::new();
+        for (d, base) in [100.0, 200.0, 300.0, 201.0, 320.0].into_iter().enumerate() {
+            bars.extend(day().iter().enumerate().map(|(i, b)| Candle { open_time: (d * 24 + i) as i64 * HOUR, open: b.open - 100.0 + base, high: b.high - 100.0 + base, low: b.low - 100.0 + base, close: b.close - 100.0 + base, ..*b }));
+        }
+        let s = Settings { row_ticks: 10, naked_poc: true, naked_va: true, naked_poor: true, hide_text: true, ..Settings::default() };
+        let p = build_day(&bars, &s, &Edits::default());
+        assert_eq!(p.list.len(), 5);
+        let theme = Theme::default();
+        let y = |price: f64| (500.0 - price) as f32 * 2.0;
+        let w = 600.0;
+        let drawn_with = |first: usize, s: &Settings| {
+            let edge = |b: f64| (b - p.list[first].first as f64) as f32 * 2.0 + 1.0;
+            let v = View { plot: Rect { x: 0.0, y: 0.0, w, h: 1000.0 }, column: 1.0, char_width: 6.0, theme: &theme, edge_x: &edge, y: &y, bars: &bars, hovered: None, decimals: 1 };
+            let mut f = Frame::default();
+            f.begin(w, 1000.0, 1.0, theme.background);
+            let tags = paint(&mut f, &v, &p, s);
+            (f.positions, tags.iter().map(|t| t.price).collect::<Vec<_>>())
+        };
+        let drawn = |first: usize| drawn_with(first, &s);
+        let untouched: Vec<f64> = p.list.iter().filter(|q| q.naked.poc.is_none()).map(|q| q.session.poc).collect();
+        assert!(untouched.contains(&p.list[0].session.poc) && !untouched.contains(&p.list[1].session.poc), "the first day's stands, the second's was traded through: {untouched:?}");
+        // Scrolled to the last day: every price still naked is tagged as with all on screen.
+        let (positions, tags) = drawn(4);
+        assert_eq!(tags, untouched);
+        assert!(drawn_with(4, &Settings { poc_scale: false, ..s.clone() }).1.is_empty(), "none on the scale, where the reader wants none");
+        // A row's blocks are two pixels high here and three wide at most: none of them left of the chart, where the days before are.
+        let blocks: Vec<f32> = positions.chunks(12).filter(|q| q.len() == 12 && q[2] - q[0] <= 3.0 && q[5] - q[1] == 2.0).map(|q| q[2]).collect();
+        assert!(blocks.len() > 5 && blocks.iter().all(|right| *right > 0.0), "blocks drawn off the chart: {blocks:?}");
     }
 
     /// A day of hourly brackets: a thin run up, a fat middle, a thin run down.

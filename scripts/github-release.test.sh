@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: AGPL-3.0-only
+# Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
 # Runs github-release.sh against stub `gh` and `git`: bash scripts/github-release.test.sh
 set -euo pipefail
 
@@ -64,7 +66,7 @@ assets_for() {  # tags: a fresh assets directory with an archive for each
 export RELEASE_ASSETS_DIR="$work/assets"
 
 run "$new_release" publish
-grep -q '^release create v0.14.2.1 .*--latest ' "$STUB_LOG" && grep -q 'tradoor-v0.14.2.1-linux-aarch64-gen2.tar.gz' "$STUB_LOG" && grep -q 'SHA256SUMS' "$STUB_LOG" || fail "publish did not attach the files: $(cat "$STUB_LOG")"
+grep -q '^release create v0.14.2.1 .*--latest ' "$STUB_LOG" && grep -q 'tradoor-v0.14.2.1-linux-aarch64-gen2.tar.gz#TradeKit v0.14.2.1 · Linux ARM64' "$STUB_LOG" && grep -q 'SHA256SUMS' "$STUB_LOG" || fail "publish did not attach the files: $(cat "$STUB_LOG")"
 echo 'ok publish attaches the files to a new release, under the fork tag v0.14.2.1'
 
 run "$draft_release" publish

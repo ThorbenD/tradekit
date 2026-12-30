@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 //! Every colour the chart draws with. The defaults are rsalianto's trading-chart
 //! palette; a workspace can override any of them by name.
 
@@ -89,7 +92,7 @@ impl Theme {
     /// Set one entry by the name a workspace stores it under. Returns false for an
     /// unknown name or an unparseable value, leaving the theme unchanged.
     pub fn set(&mut self, key: &str, value: &str) -> bool {
-        if let Some(i) = key.strip_prefix("study").and_then(|n| n.parse::<usize>().ok()) {
+        if let Some(i) = key.strip_prefix("study").and_then(tradoor_core::format::whole::<usize>) {
             return match (self.study_palette.get_mut(i), Color::parse(value)) {
                 (Some(slot), Some(c)) => {
                     *slot = c;

@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 //! USD taker buys and sells from Flow's closed minutes, with one column per
 //! market and side. Missing markets remain NaN. The recorder imports every
 //! market in the CVD set that Flow actually recorded, including BTC and ETH.

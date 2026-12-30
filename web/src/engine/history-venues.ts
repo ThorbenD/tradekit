@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * Candle loaders of the exchanges beyond Binance and Bybit, loaded with the
  * first market on one of them. Each returns `[time, open, high, low, close,

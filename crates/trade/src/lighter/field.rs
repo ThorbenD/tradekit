@@ -1,3 +1,7 @@
+// SPDX-License-Identifier: AGPL-3.0-only AND Apache-2.0
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+// Ported in part from elliottech/lighter-go and elliottech/poseidon_crypto, Apache-2.0: LICENSE-APACHE beside this file.
+
 //! The Goldilocks field, integers modulo p = 2^64 - 2^32 + 1, and its degree-5
 //! extension GF(p^5) = GF(p)[x] / (x^5 - 3), the field Lighter's curve lives in.
 //!

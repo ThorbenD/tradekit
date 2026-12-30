@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /** Sorting a table's rows by one column (panels/sort-table draws the headers). */
 
 /** What a column sorts by in a row: a number or words; nothing sorts last, whichever way. */

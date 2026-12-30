@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 import type { ChartPanelState, Desktop, LinkColor, Panel, readPanel, WorkspaceDoc } from './model';
 import { chartLayout } from './chart-layout';
 import { hasLayout, layoutOf, type DesktopLayout } from './desktops';

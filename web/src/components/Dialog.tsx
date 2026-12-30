@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * A dialog over the page: the backdrop closes it, so does Escape, and its
  * header carries the title and the close button. Focused as it opens, so

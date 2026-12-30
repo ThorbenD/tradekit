@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 //! An account key earned at the Pocket ID gate in front of this server.
 
 use anyhow::{Context, ensure};
@@ -110,7 +113,7 @@ pub async fn sign_in(State(state): State<AppState>, headers: HeaderMap, Json(bod
 async fn exchange(pool: &deadpool_postgres::Pool, sessions: &Sessions, proxy: &Proxy, headers: &HeaderMap, mode: Mode) -> ApiResult<Response> {
     let subject = proxy
         .subject(headers)
-        .ok_or_else(|| ApiError::forbidden("open Tradoor through the Pocket ID sign-in first"))?;
+        .ok_or_else(|| ApiError::forbidden("open TradeKit through the Pocket ID sign-in first"))?;
     let browser_owner = owner(headers)?;
     let session_hash = crate::account::session_hash(headers);
     let mut client = pool.get().await?;
@@ -120,7 +123,7 @@ async fn exchange(pool: &deadpool_postgres::Pool, sessions: &Sessions, proxy: &P
         Mode::Link => {
             let key = session_hash
                 .as_ref()
-                .ok_or_else(|| ApiError::forbidden("sign in to your Tradoor account before linking Pocket ID"))?;
+                .ok_or_else(|| ApiError::forbidden("sign in to your TradeKit account before linking Pocket ID"))?;
             // Check the database as well so a concurrent sign-out or merge cannot leave a link on a stale account.
             let live = tx
                 .query_opt(
@@ -132,7 +135,7 @@ async fn exchange(pool: &deadpool_postgres::Pool, sessions: &Sessions, proxy: &P
                 .query_opt("SELECT 1 FROM account WHERE owner = $1 LIMIT 1 FOR SHARE", &[&browser_owner])
                 .await?;
             if live.is_none() || account.is_none() {
-                return Err(ApiError::forbidden("sign in to your Tradoor account before linking Pocket ID"));
+                return Err(ApiError::forbidden("sign in to your TradeKit account before linking Pocket ID"));
             }
             add_key(&tx, &subject, &browser_owner).await?;
             Some(key)
@@ -160,7 +163,7 @@ async fn exchange(pool: &deadpool_postgres::Pool, sessions: &Sessions, proxy: &P
         .ok_or_else(|| {
             ApiError(
                 StatusCode::CONFLICT,
-                "this Pocket ID has no Tradoor account yet: link an existing account or create one".into(),
+                "this Pocket ID has no TradeKit account yet: link an existing account or create one".into(),
             )
         })?
         .get(0);

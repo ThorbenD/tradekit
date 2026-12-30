@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 import { lazy as solidLazy, type Component } from 'solid-js';
 import { tl } from '../lib/i18n';
 
@@ -9,7 +12,7 @@ import { tl } from '../lib/i18n';
 function NotLoaded() {
   return (
     <div class="not-loaded" role="alert">
-      <span>{tl('This part of Tradoor did not load: the connection to the server dropped.')}</span>
+      <span>{tl('This part of TradeKit did not load: the connection to the server dropped.')}</span>
       <button class="tb" onClick={() => location.reload()}>
         {tl('Reload the page')}
       </button>

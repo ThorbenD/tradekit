@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * tradoor's own execution algorithms, run in the trade worker on any account,
  * on any venue: they place, change and cancel their orders through the
@@ -16,12 +19,16 @@
  *   sizes likewise.
  * - Swarm: one size as many market slices, sent together.
  *
+ * On spot they trade what is owned: a buy the free USDT, a sell the free coin,
+ * checked before anything is sent; there is no position to reduce or close.
+ *
  * Each is held to the guards as one order: its whole size at most the limit.
  * They run while tradoor is open; a reload ends them, and their resting
  * orders stay on the exchange.
  */
-import type { AlgoSpec, AlgoState, Books, Condition, FromWorker, Guards, MarketInfo } from './protocol';
-import { guard, TF_MS, throttle, type Candle, type Child, type Conn } from './venues/common';
+import { inFull, six } from './price-text';
+import { baseOf, isSpot, LEFT, SPOT_QUOTE, type AlgoSpec, type AlgoState, type Books, type Condition, type FromWorker, type Guards, type MarketInfo } from './protocol';
+import { guard, HALTED, SPOT_REDUCE, TF_MS, throttle, unanswered, type Candle, type Child, type ChildConn, type ChildNow } from './venues/common';
 
 /** A size summed from fills, in words: 0.018, not 0.018000000000000002. */
 const amt = (n: number): string => String(+n.toFixed(8));
@@ -44,7 +51,7 @@ export function split(total: number, weights: number[], decimals: number): numbe
 }
 
 export interface Place {
-  conn(account: string): Conn | undefined;
+  conn(account: string): ChildConn | undefined;
   books(account: string): Books;
   market(account: string, coin: string): MarketInfo | undefined;
   /** Coins an algorithm watches, on the account's venue; an empty list lets go. */
@@ -54,20 +61,42 @@ export interface Place {
   best?(account: string, coin: string): Promise<{ bid: number; ask: number }>;
 }
 
+/** Why a spot account cannot pay for this: too little USDT free to buy with, or coin to sell. Not read yet, the exchange says. */
+function spotShort(c: ChildConn, coin: string, buy: boolean, size: number, worth: number): string | null {
+  const held = c.state.holdings;
+  if (!held) return null;
+  const asset = buy ? SPOT_QUOTE : baseOf(coin);
+  const free = held.find((h) => h.asset === asset)?.available ?? 0;
+  const need = buy ? worth : size;
+  return need > free * (1 + 1e-9) ? `Takes ${amt(buy ? Math.ceil(need * 100) / 100 : need)} ${asset}${buy ? ', its slippage counted' : ''}: ${amt(buy ? Math.floor(free * 100) / 100 : free)} is free on spot` : null;
+}
+
 const MIN_MOVE_MS = 400;
 /** How long an order just placed counts as resting while the exchange has not shown it. */
 const PENDING_MS = 5_000;
+/** One that was there and is not: how long its last fills may take, where the exchange cannot be asked how it ended. */
+const FILLS_MS = 1_500;
+/** How long the account's own stream has to say it, before the exchange is asked. */
+const ASK_MS = 700;
+/** How often what an algorithm left behind is cancelled again, and for how long. */
+const AGAIN_MS = 2_000;
+const SETTLE_MS = 10 * 60_000;
 
-/**
- * An error that leaves it open whether the exchange took the order: no answer came, rather than a refusal. Such
- * an order is kept and looked for, as one placed, until the account shows it or the wait runs out: sent again
- * unseen, a TWAP slice or a chase's order whose answer was lost could fill twice.
- */
-export const unanswered = (no: string): boolean =>
-  // Each venue's words for it: Bitget and Gate "did not answer in 10 s", Hyperliquid's socket "No answer … in 10 s"
-  // and "The connection closed", a gateway's 5xx ("Hyperliquid answered 502"), the browser's own failed fetch
-  // (Chrome "Failed to fetch", Safari "Load failed", Firefox "NetworkError").
-  /could not be reached|did not answer|no answer|connection closed|answered 5\d\d|timed? ?out|failed to fetch|load failed|network/i.test(no);
+/** What an algorithm keeps of each order it placed, until it knows how that ended. */
+interface Placed {
+  at: number;
+  size: number;
+  /** Shown resting; and when it was shown no more. */
+  seen: boolean;
+  lost: number;
+  /** The exchange asked what became of it: under way, when next, how often in vain, how often refused. */
+  asking: boolean;
+  next: number;
+  tries: number;
+  refused: number;
+  /** The exchange never had it. */
+  absent: boolean;
+}
 
 abstract class Algo {
   state: AlgoState;
@@ -110,23 +139,45 @@ abstract class Algo {
     return Number((n * t).toPrecision(12));
   }
 
-  /** When each child was placed, and those the exchange has shown resting. */
-  private placed = new Map<string, number>();
-  private seen = new Set<string>();
+  private placed = new Map<string, Placed>();
 
   /**
-   * A child as the exchange has it — but one just placed and not shown yet
-   * counts as resting. Lighter's update comes a few hundred ms after it took
-   * the order; read as gone, a chase placed it again each step (2026-11-15:
-   * 118 orders on testnet). Shown or done, or 5 s unseen, it is read as it is.
+   * A child as the exchange has it. One whose end is not known counts as resting, `unsure`, until it is: read as
+   * gone, what it filled unheard of was bought again. An exchange that can be asked is (its line may have been down
+   * as the order filled); another is waited for: Lighter's update comes a few hundred ms after it took the order, and
+   * a chase placed it again each step (2026-11-15: 118 orders on testnet).
    */
-  protected stateOf(ch: Child) {
-    const st = this.conn?.childState(ch);
-    if (!st) return st;
-    if (!this.placed.has(ch.id)) this.placed.set(ch.id, Date.now());
-    if (st.open) this.seen.add(ch.id);
-    else if (!st.known && !this.seen.has(ch.id) && Date.now() - this.placed.get(ch.id)! < PENDING_MS) return { ...st, open: true, remaining: ch.size - st.filled };
-    return st;
+  protected stateOf(ch: Child): (ChildNow & { unsure?: boolean }) | undefined {
+    const c = this.conn;
+    const st = c?.childState(ch);
+    if (!c || !st) return undefined;
+    const now = Date.now();
+    let p = this.placed.get(ch.id);
+    if (!p) this.placed.set(ch.id, (p = { at: now, size: ch.size, seen: false, lost: 0, asking: false, next: 0, tries: 0, refused: 0, absent: false }));
+    if (st.open) return (p.seen = true), (p.lost = 0), (p.absent = false), st;
+    if ((st.sure ?? st.known) || p.absent) return st;
+    p.lost ||= now;
+    const waits = { ...st, open: true, remaining: Math.max(0, p.size - st.filled) };
+    if (!c.childLook) return now < (p.seen ? p.lost + FILLS_MS : p.at + PENDING_MS) ? waits : st;
+    if (!p.asking && now >= p.next && now - (p.seen ? p.lost : p.at) >= ASK_MS) void this.ask(c, ch, p);
+    return { ...waits, unsure: true };
+  }
+
+  private async ask(c: ChildConn, ch: Child, p: Placed) {
+    p.asking = true;
+    const from = p.seen ? p.lost : p.at;
+    const said = await c.childLook!(ch).catch(() => 'unanswered' as const);
+    p.asking = false;
+    // Too soon after it was sent, not there may be not there yet; and shown resting since it was asked about, it was
+    // there: believed all the same, what it filled after was bought again.
+    if (said === 'absent' && from === (p.seen ? p.lost : p.at) && Date.now() - from >= PENDING_MS) p.absent = true;
+    else if (said === 'refused') p.refused++;
+    p.next = Date.now() + Math.min(5_000, 500 * 2 ** p.tries++);
+  }
+
+  /** An order the exchange will not say the end of: nothing is sent after it, as it may have filled. */
+  lost(): boolean {
+    return this.children.some((ch) => (this.placed.get(ch.id)?.refused ?? 0) > 5);
   }
 
   /** Children that are done are counted and let go; what open ones filled is counted as it goes. */
@@ -170,7 +221,7 @@ abstract class Algo {
   protected leastText(price: number) {
     const m = this.market();
     const lot = m ? 10 ** -m.szDecimals : 0;
-    return lot * price > (m?.minUsd ?? 10) ? `$${(lot * price).toFixed(2)} (${lot} ${this.spec.coin})` : `$${m?.minUsd ?? 10}`;
+    return lot * price > (m?.minUsd ?? 10) ? `$${(lot * price).toFixed(2)} (${lot} ${baseOf(this.spec.coin)})` : `$${m?.minUsd ?? 10}`;
   }
 
   protected finish(status: AlgoState['status'], detail: string) {
@@ -185,19 +236,53 @@ abstract class Algo {
     return this.state.status === 'running' || this.state.status === 'paused';
   }
 
-  /** Its own open orders cancelled. */
+  /** Its own open orders cancelled. What is not known of them yet is settled after. */
   async stop(detail = 'Stopped') {
-    const open = this.children.filter((c) => this.stateOf(c)?.open);
-    if (open.length) await this.conn?.childCancel(open, null);
-    this.account();
     this.finish('stopped', detail);
+    await this.off();
+    this.account();
+    this.onChange();
   }
+
+  private lastOff = 0;
+  /** Its orders that may rest cancelled. */
+  protected async off() {
+    const open = this.children.filter((ch) => ch.tif !== 'Ioc' && this.stateOf(ch)?.open);
+    if (!open.length) return;
+    this.lastOff = Date.now();
+    await this.conn?.childCancel(open, null);
+  }
+
+  /** Over, with an order of its own that is not: its cancel was lost, what it filled is not known, or it is only now on its way. */
+  get settling(): boolean {
+    return !this.live && (this.busy || (this.children.length > 0 && Date.now() - this.state.ended < SETTLE_MS));
+  }
+
+  /** Cancelled until it is off, and what it filled counted. */
+  async settle() {
+    if (this.busy) return;
+    this.busy = true;
+    const was = this.state.filled;
+    try {
+      this.account();
+      if (this.children.length && Date.now() - this.lastOff >= AGAIN_MS) await this.off();
+      this.account();
+      if (!this.children.length) this.settled();
+    } catch {
+      // Asked again on the next round.
+    } finally {
+      this.busy = false;
+      if (this.state.filled !== was || !this.children.length) this.onChange();
+    }
+  }
+  protected settled() {}
 
   async step() {
     if (this.busy || !this.live) return;
     this.busy = true;
     try {
-      await this.run();
+      if (this.lost()) this.finish('failed', 'The exchange does not say what became of an order of it: check it there');
+      else await this.run();
     } catch (e) {
       this.state.detail = e instanceof Error ? e.message : String(e);
     } finally {
@@ -262,18 +347,19 @@ class Chase extends Algo {
     if (!c) return this.finish('failed', 'The account is gone');
     const bs = sides(this.book(), s.buy);
     this.account();
+    if (this.ending) return this.wind(this.ending);
     const left = this.remaining();
-    const open = this.children.find((ch) => this.stateOf(ch)?.open);
+    const open = this.children[0];
     if (!bs) return void (this.state.detail = 'Waiting for a price');
     if (!this.start) this.start = bs.near;
-    if (this.small(left, bs.near) && !open) return this.finish('done', `Filled ${amt(this.state.filled)} at ${this.state.avg.toPrecision(6)}`);
+    if (this.small(left, bs.near) && !open) return this.finish('done', `Filled ${amt(this.state.filled)} at ${six(this.state.avg)}`);
     // Out of time: as asked.
-    if (s.minutes > 0 && Date.now() - this.state.started > s.minutes * 60_000) return this.end(open, 'Its time ran out');
+    if (s.minutes > 0 && Date.now() - this.state.started > s.minutes * 60_000) return this.wind('Its time ran out');
     const price = this.target(bs.near, bs.far);
-    if (this.atLimit && open && Math.abs(open.price - price) < this.tick(price) / 2 && (s.buy ? bs.near > price : bs.near < price)) return this.end(open, 'The price went past its limit');
+    if (this.atLimit && open && Math.abs(open.price - price) < this.tick(price) / 2 && (s.buy ? bs.near > price : bs.near < price)) return this.wind('The price went past its limit');
     if (!open) {
       if (Date.now() < this.retry) return;
-      const child: Child = { id: c.childId(), coin: s.coin, buy: s.buy, size: left, price, tif: 'Alo', reduceOnly: s.reduceOnly };
+      const child: Child = { id: c.childId(s.coin), coin: s.coin, buy: s.buy, size: left, price, tif: 'Alo', reduceOnly: s.reduceOnly };
       const no = await c.childPlace([child], null);
       if (no && !unanswered(no)) {
         // A post-only order that would have taken, most often: try again at the next price.
@@ -282,13 +368,21 @@ class Chase extends Algo {
         return;
       }
       this.children.push(child);
+      // Stopped while it was on its way: what stopping cancelled did not have it yet.
+      if (!this.live) return this.off();
       this.lastMove = Date.now();
-      this.state.detail = `Resting at ${price}`;
+      this.state.detail = `Resting at ${inFull(price)}`;
       return;
     }
+    const st = this.stateOf(open)!;
+    if (st.unsure) return void (this.state.detail = 'Asking the exchange what became of its order');
     const t = this.tick(price);
     if (Math.abs(open.price - price) >= t * 0.999 && Date.now() - this.lastMove >= MIN_MOVE_MS) {
-      const st = this.stateOf(open)!;
+      if (c.childAnew) {
+        this.lastMove = Date.now();
+        this.state.detail = `Following at ${inFull(price)}`;
+        return this.off();
+      }
       const moved: Child = { ...open, price, size: st.remaining || open.size };
       const no = await c.childMove(moved, null);
       this.lastMove = Date.now();
@@ -298,30 +392,52 @@ class Chase extends Algo {
         return;
       }
       Object.assign(open, moved);
-      this.state.detail = `Following at ${price}`;
+      this.state.detail = `Following at ${inFull(price)}`;
     }
   }
 
-  private async end(open: Child | undefined, why: string) {
+  /** Why it ends, once it does; and that the rest went to the market. */
+  private ending = '';
+  private last = false;
+
+  /**
+   * Its end, as asked. A step at a time: its order off, and only once that is over and what it filled is known, the
+   * rest at the market; and done only once that is known as well. Counted sooner, what filled last was bought again.
+   */
+  private async wind(why: string) {
     const s = this.s;
     const c = this.conn!;
-    if (s.onEnd === 'keep') return this.finish('done', `${why}: left resting at ${open?.price ?? '—'}`);
-    if (open) await c.childCancel([open], null);
-    this.account();
+    this.ending = why;
+    if (s.onEnd === 'keep') {
+      const at = this.children[0]?.price;
+      this.children = [];
+      return this.finish('done', `${why}: left resting at ${at ?? '—'}`);
+    }
+    if (this.children.length && !this.last && Date.now() - this.offAt >= AGAIN_MS) {
+      this.offAt = Date.now();
+      await this.off();
+      // Stopped while that was on its way, the kill switch with it: nothing more is sent.
+      if (!this.live) return;
+      this.account();
+    }
+    if (this.children.length) return void (this.state.detail = `${why}: ${this.last ? 'the rest is at the market' : 'cancelling its order'}`);
     const left = this.remaining();
-    if (s.onEnd === 'market' && left > 0) {
+    if (s.onEnd === 'market' && left > 0 && !this.last) {
       const bs = sides(this.book(), s.buy);
       if (bs && !this.small(left, bs.far)) {
         const px = this.onGrid(s.buy ? bs.far * (1 + this.guards.slippage) : bs.far * (1 - this.guards.slippage));
-        const child: Child = { id: c.childId(), coin: s.coin, buy: s.buy, size: left, price: px, tif: 'Ioc', reduceOnly: s.reduceOnly };
-        await c.childPlace([child], null);
+        const child: Child = { id: c.childId(s.coin, true), coin: s.coin, buy: s.buy, size: left, price: px, tif: 'Ioc', reduceOnly: s.reduceOnly };
+        const no = await c.childPlace([child], null);
+        if (no && !unanswered(no)) return this.finish('failed', `${why}, and the rest was refused at the market: ${no}`);
         this.children.push(child);
+        this.last = true;
         this.account();
-        return this.finish('done', `${why}: the rest at the market`);
+        if (this.children.length) return;
       }
     }
-    this.finish('done', `${why}: ${this.state.filled > 0 ? `${amt(this.state.filled)} filled, the rest cancelled` : 'cancelled'}`);
+    this.finish('done', this.last ? `${why}: the rest at the market` : `${why}: ${this.state.filled > 0 ? `${amt(this.state.filled)} filled, the rest cancelled` : 'cancelled'}`);
   }
+  private offAt = 0;
 }
 
 class Twap extends Algo {
@@ -350,8 +466,40 @@ class Twap extends Algo {
   }
 
   override async stop(detail = 'Stopped') {
+    this.finish('stopped', detail);
     if (this.chase) await this.chase.stop();
+    this.absorb();
     await super.stop(detail);
+  }
+
+  /** A slice chased, once it is over and what it filled is known: counted, and let go. */
+  private absorb() {
+    if (!this.chase || this.chase.live || this.chase.settling) return;
+    this.done.size += this.chase.state.filled;
+    this.done.value += this.chase.state.filled * this.chase.state.avg;
+    this.chase = null;
+  }
+
+  /** With what the slice being chased has filled so far: one given up on may never be let go. */
+  protected override account() {
+    super.account();
+    const { filled, avg } = this.chase?.state ?? { filled: 0, avg: 0 };
+    if (!(filled > 0)) return this.state.filled;
+    this.state.avg = (this.state.filled * this.state.avg + filled * avg) / (this.state.filled + filled);
+    return (this.state.filled += filled);
+  }
+
+  override lost(): boolean {
+    return super.lost() || !!this.chase?.lost();
+  }
+  override get settling(): boolean {
+    return super.settling || (!this.live && !!this.chase);
+  }
+  override async settle() {
+    // Given up on while a slice was chased: that ends as well, and what it filled counts.
+    if (this.chase?.live) await this.chase.stop();
+    if (this.chase) await this.chase.settle(), this.absorb();
+    await super.settle();
   }
 
   protected async run() {
@@ -360,11 +508,12 @@ class Twap extends Algo {
     if (!c) return this.finish('failed', 'The account is gone');
     // A slice being chased: let it run, and count what it filled when it ends.
     if (this.chase) {
-      await this.chase.step();
-      if (this.chase.live) return;
-      this.done.size += this.chase.state.filled;
-      this.done.value += this.chase.state.filled * this.chase.state.avg;
-      this.chase = null;
+      if (this.chase.live) await this.chase.step();
+      else await this.chase.settle();
+      // Stopped meanwhile: no slice goes after that.
+      if (!this.live) return;
+      this.absorb();
+      if (this.chase) return void this.account();
     }
     this.account();
     // A slice not yet answered for: what it fills is not counted yet, so the next would buy it again.
@@ -372,7 +521,7 @@ class Twap extends Algo {
     const bs = sides(this.book(), s.buy);
     if (!bs) return void (this.state.detail = 'Waiting for a price');
     const left = this.remaining();
-    if (this.lot >= s.lots || this.small(left, bs.near)) return this.finish('done', `Filled ${amt(this.state.filled)} at ${this.state.avg.toPrecision(6)}`);
+    if (this.lot >= s.lots || this.small(left, bs.near)) return this.finish('done', `Filled ${amt(this.state.filled)} at ${six(this.state.avg)}`);
     if (Date.now() < this.next) return;
     // Its bounds: the middle of the book within them, or as asked.
     if (s.bounds) {
@@ -387,15 +536,23 @@ class Twap extends Algo {
         }
         if (s.bounds.action === 'abort') return this.finish('stopped', 'The price left its bounds');
         if (s.bounds.action === 'close') {
-          await c.flatten(s.coin, this.guards);
-          return this.finish('stopped', 'The price left its bounds: the position was closed');
+          // Held both ways (hedge mode): the side it trades alone.
+          const both = c.state.positions.filter((p) => p.coin === s.coin && p.size !== 0).length > 1;
+          const no = await c.flatten(s.coin, this.guards, both ? s.buy !== s.reduceOnly : undefined);
+          if (no?.startsWith(LEFT)) return this.finish('stopped', `The price left its bounds. ${no}`);
+          return no ? this.finish('failed', `The price left its bounds, but the position was not closed: ${no}`) : this.finish('stopped', 'The price left its bounds: the position was closed');
         }
         // finish: what is left, all at once.
         await this.slice(left, 'market');
         this.lot = s.lots;
         return;
       }
-      this.state.status = 'running';
+      // Said before its slice goes, whose answer may take its time.
+      if (this.state.status === 'paused') {
+        this.state.status = 'running';
+        this.state.detail = 'Back inside its bounds';
+        this.onChange();
+      }
       // Back in its bounds: the time paused added to the schedule, or every slice it missed went at once.
       if (this.pausedAt) {
         this.shift += Date.now() - this.pausedAt;
@@ -441,7 +598,7 @@ class Twap extends Algo {
       return null;
     }
     const px = this.onGrid(s.buy ? bs.far * (1 + this.guards.slippage) : bs.far * (1 - this.guards.slippage));
-    const child: Child = { id: c.childId(), coin: s.coin, buy: s.buy, size, price: px, tif: 'Ioc', reduceOnly: s.reduceOnly };
+    const child: Child = { id: c.childId(s.coin, true), coin: s.coin, buy: s.buy, size, price: px, tif: 'Ioc', reduceOnly: s.reduceOnly };
     const no = await c.childPlace([child], null);
     if (!no || unanswered(no)) this.children.push(child);
     return no;
@@ -451,6 +608,8 @@ class Twap extends Algo {
 /** Orders across a range, or a size as market slices at once: placed in one go, then done — a swarm once its slices are answered for. */
 class OneShot extends Algo {
   private sent = false;
+  /** Why some of them were refused. */
+  private no = '';
 
   protected async run() {
     const s = this.spec;
@@ -459,30 +618,49 @@ class OneShot extends Algo {
     if (this.sent) {
       // The swarm's slices filled or not: done when none is left unanswered, with what they filled.
       this.account();
-      if (!this.children.length) this.finish('done', `${this.state.lotsTotal} slices: ${amt(this.state.filled)} filled${this.state.filled > 0 ? ` at ${this.state.avg.toPrecision(6)}` : ''}`);
+      const got = `${amt(this.state.filled)} filled${this.state.filled > 0 ? ` at ${six(this.state.avg)}` : ''}`;
+      if (!this.children.length) this.no ? this.finish('failed', this.state.filled > 0 ? `${this.no}: ${got}` : this.no) : this.finish('done', `${this.state.lotsTotal} slices: ${got}`);
       return;
     }
     const bs = sides(this.book(), s.buy);
     if (!bs) return void (this.state.detail = 'Waiting for a price');
     const list = this.make(c, bs);
     if (typeof list === 'string') return this.finish('failed', list);
-    for (let i = 0; i < list.length; i += 40) {
-      const no = await c.childPlace(list.slice(i, i + 40), null);
+    const spot = isSpot(s.coin);
+    const short = spot ? spotShort(c, s.coin, s.buy, s.size, list.reduce((t, o) => t + o.size * o.price, 0)) : null;
+    if (short) return this.finish('failed', short);
+    // Gate takes ten a second on spot: a stop pressed meanwhile is heard between tens.
+    const at = spot ? 10 : 40;
+    for (let i = 0; i < list.length; i += at) {
+      if (!this.live) return this.off();
+      const some = list.slice(i, i + at);
+      const no = await c.childPlace(some, null);
+      this.children.push(...some);
       if (no) {
+        this.no = no;
+        // The slices that were taken may have filled: over once each is answered for.
+        if (s.kind !== 'scale') return (this.sent = true), void (this.state.detail = no);
         // All or none: a scale cut short by a refusal (the venue's most open orders, margin) took back what it
         // placed, where it had left 49 of 60 orders resting under a "failed" (2026-12-20).
-        if (s.kind === 'scale') await c.childCancel(list.slice(0, i + 40), null);
-        return this.finish('failed', s.kind === 'scale' ? `${no}: none of its orders were left` : no);
+        await this.off();
+        return this.finish('failed', `${no}: none of its orders were left`);
       }
     }
-    this.children.push(...list);
+    if (!this.live) return this.off();
     this.state.lotsDone = this.state.lotsTotal = list.length;
-    if (s.kind === 'scale') return this.finish('done', `${list.length} orders placed from ${list[0]!.price} to ${list[list.length - 1]!.price}`);
+    if (s.kind === 'scale') {
+      this.children = [];
+      return this.finish('done', `${list.length} orders placed from ${inFull(list[0]!.price)} to ${inFull(list[list.length - 1]!.price)}`);
+    }
     this.sent = true;
     this.state.detail = `${list.length} slices sent`;
   }
 
-  private make(c: Conn, bs: { near: number; far: number }): Child[] | string {
+  protected override settled() {
+    if (this.spec.kind === 'scale' && this.no && this.state.filled > 0) this.state.detail = `${this.no}: ${amt(this.state.filled)} filled before the rest was taken back`;
+  }
+
+  private make(c: ChildConn, bs: { near: number; far: number }): Child[] | string {
     const s = this.spec;
     if (s.kind === 'scale') {
       const n = Math.max(2, Math.min(100, Math.round(s.count)));
@@ -492,7 +670,7 @@ class OneShot extends Algo {
       const prices = at.map((t) => this.onGrid(s.from + (s.to - s.from) * bend(t, -s.priceSkew)));
       const weights = at.map((t) => Math.exp(s.sizeSkew * 2 * (t - 0.5)));
       const sizes = split(s.size, weights, this.market()?.szDecimals ?? 8);
-      const out = prices.map((price, i): Child => ({ id: c.childId(), coin: s.coin, buy: s.buy, size: sizes[i]!, price, tif: s.postOnly ? 'Alo' : 'Gtc', reduceOnly: s.reduceOnly }));
+      const out = prices.map((price, i): Child => ({ id: c.childId(s.coin), coin: s.coin, buy: s.buy, size: sizes[i]!, price, tif: s.postOnly ? 'Alo' : 'Gtc', reduceOnly: s.reduceOnly }));
       const tiny = out.find((o) => this.small(o.size, o.price));
       if (tiny) return `The smallest of the ${n} orders comes to $${(tiny.size * tiny.price).toFixed(2)}, under the smallest order, ${this.leastText(tiny.price)}: fewer orders, or a larger size`;
       return out;
@@ -507,13 +685,16 @@ class OneShot extends Algo {
       const w = Array.from({ length: n }, () => 1 + irregular * (Math.random() * 2 - 1));
       const sizes = split(s.size, w, this.market()?.szDecimals ?? 8);
       const px = this.onGrid(s.buy ? bs.far * (1 + this.guards.slippage) : bs.far * (1 - this.guards.slippage));
-      const out = sizes.map((size): Child => ({ id: c.childId(), coin: s.coin, buy: s.buy, size, price: px, tif: 'Ioc', reduceOnly: s.reduceOnly }));
+      const out = sizes.map((size): Child => ({ id: c.childId(s.coin, true), coin: s.coin, buy: s.buy, size, price: px, tif: 'Ioc', reduceOnly: s.reduceOnly }));
       if (out.some((o) => this.small(o.size, bs.far))) return `${n} slices are under the smallest order, ${this.leastText(bs.far)}: fewer slices, or a larger size`;
       return out;
     }
     return 'Not a one-shot algorithm';
   }
 }
+
+/** A time as the person reads it, where they are. */
+export const timeText = (at: number): string => new Date(at).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 
 /** In words: what a condition waits for. */
 export function conditionText(c: Condition): string {
@@ -528,7 +709,7 @@ export function conditionText(c: Condition): string {
     case 'volume':
       return `${c.tf} ${c.coin} volume ${op} $${c.value.toLocaleString('en-US')}`;
     case 'time':
-      return `at ${new Date(c.at).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}`;
+      return `at ${timeText(c.at)}`;
   }
 }
 
@@ -543,6 +724,8 @@ class When extends Algo {
   private met = new Map<number, boolean>();
   private checked = new Map<number, number>();
   private retry = new Map<number, number>();
+  /** Why its candles would not come, while they do not. */
+  private why = '';
   constructor(
     id: string,
     spec: AlgoSpec,
@@ -589,16 +772,17 @@ class When extends Algo {
         // Read after each close, a few seconds in; a volume over a level, every 5 s as well. Only a candle
         // that closes after the order was set counts: the one closed before it would fire it at once.
         const last = this.checked.get(i) ?? 0;
-        const due = forming ? now - last > 5000 : last < closedAt && closedAt > this.state.started && now - closedAt > 3000 && now >= (this.retry.get(i) ?? 0);
+        const due = now >= (this.retry.get(i) ?? 0) && (forming ? now - last > 5000 : last < closedAt && closedAt > this.state.started && now - closedAt > 3000);
         if (!due) return this.met.get(i) ?? false;
-        const list = await this.place.candles(this.spec.account, c.coin, c.tf, 3);
+        // Not come, or not of that candle yet, it is asked for again shortly: each step, a refusal for too many got five more a second.
+        this.retry.set(i, now + 2000);
+        const list = await this.place.candles(this.spec.account, c.coin, c.tf, 3).catch((e) => ((this.why = e instanceof Error ? e.message : String(e)), null));
+        if (!list) return this.met.get(i) ?? false;
+        this.why = '';
         const done = list.filter((k) => k.t + tf <= now);
         const k = forming ? list.at(-1) : done.at(-1);
         // The exchange may not have the candle just closed yet: read again shortly, never the one before it.
-        if (!forming && k?.t !== closedAt - tf) {
-          this.retry.set(i, now + 2000);
-          return this.met.get(i) ?? false;
-        }
+        if (!forming && k?.t !== closedAt - tf) return this.met.get(i) ?? false;
         this.checked.set(i, now);
         if (!k) return false;
         const v = c.kind === 'close' ? k.c : k.usd;
@@ -618,24 +802,33 @@ class When extends Algo {
     const s = this.s;
     const results: boolean[] = [];
     for (const [i, c] of s.conditions.entries()) results.push(await this.holds(i, c));
+    // Stopped as a candle was read, the kill switch with it: met or not, nothing is sent.
+    if (!this.live) return;
     const go = s.join === 'and' ? results.every(Boolean) : results.some(Boolean);
     if (!go) {
       const n = results.filter(Boolean).length;
-      this.state.detail = `Waiting: ${s.conditions.map((c, i) => `${results[i] ? '✓ ' : ''}${conditionText(c)}`).join(s.join === 'and' ? ' and ' : ' or ')}${s.join === 'and' && s.conditions.length > 1 ? ` (${n} of ${s.conditions.length})` : ''}`;
+      this.state.detail = this.why || `Waiting: ${s.conditions.map((c, i) => `${results[i] ? '✓ ' : ''}${conditionText(c)}`).join(s.join === 'and' ? ' and ' : ' or ')}${s.join === 'and' && s.conditions.length > 1 ? ` (${n} of ${s.conditions.length})` : ''}`;
       return;
     }
-    this.place.want(this.spec.account, this.id, []);
+    // Its coins are let go once it has sent what it held: the prices of one on no chart or ticket go with that.
+    const letGo = () => this.place.want(this.spec.account, this.id, []);
     if (s.then.kind === 'order') {
       const no = await this.conn?.place({ ...s.then.req, guards: this.guards });
+      letGo();
       return no ? this.finish('failed', `Met, but the order was refused: ${no}`) : this.finish('done', 'Met: the order was sent');
     }
     const no = this.launch(s.then.spec, this.guards);
+    letGo();
     this.finish(no ? 'failed' : 'done', no ? `Met, but the algorithm did not start: ${no}` : `Met: the ${s.then.spec.kind} started`);
   }
 }
 
 export class Runner {
   private algos = new Map<string, Algo>();
+  /** Those whose coin's book is followed for them: the ticket may move on to another coin, and its last prices would stand still. */
+  private following = new Set<Algo>();
+  /** Those still asking for a price to start by, and whether they are called off. */
+  private beginning = new Set<{ account: string; off: boolean }>();
   private timer = 0;
   private say = throttle(150, () => this.out({ t: 'algos', algos: [...this.algos.values()].map((a) => a.state) }));
 
@@ -661,12 +854,24 @@ export class Runner {
     );
   }
 
+  /** Its prices there first, then started; or not, where the kill switch was pressed meanwhile. */
+  async begin(spec: AlgoSpec, g: Guards): Promise<string | null> {
+    const it = { account: spec.account, off: false };
+    this.beginning.add(it);
+    await this.prime(spec).finally(() => this.beginning.delete(it));
+    return it.off ? HALTED : this.start(spec, g);
+  }
+
   start(spec: AlgoSpec, g: Guards): string | null {
     const m = this.place.market(spec.account, spec.coin);
     const conn = this.place.conn(spec.account);
     if (!m || !conn) return `${spec.coin} is not traded on this account's exchange`;
     if (conn.ref.mode !== 'trade') return 'Watching only: this account has no key';
     const b = this.place.books(spec.account)[spec.coin];
+    const spot = isSpot(spec.coin);
+    if (spot && spec.reduceOnly) return SPOT_REDUCE;
+    if (spot && spec.kind === 'when') return 'Orders held on a condition trade perpetuals only for now';
+    if (spot && spec.kind === 'twap' && spec.bounds?.action === 'close') return 'A coin owned on spot is no position to close: pause, abort or finish outside the bounds';
     if (spec.kind === 'when') {
       if (!spec.conditions.length || spec.conditions.length > 5) return 'One to five conditions';
       // Its order or algorithm is held to the guards when it fires: the price may well be another by then.
@@ -682,9 +887,14 @@ export class Runner {
     // The guards, for the whole of it as one order; the price band only for what is placed near the book.
     const no = guard(m, spec.kind === 'scale' ? undefined : b, spec.buy, spec.size, ref, { ...g, band: spec.kind === 'chase' ? g.band : 0 }, spec.reduceOnly || spec.kind === 'scale');
     if (no) return no;
+    // A chase rests at its price; a TWAP's last slice needs room for its slippage. A scale's and a swarm's are counted order by order.
+    const short = spot && (spec.kind === 'chase' || spec.kind === 'twap') ? spotShort(conn, spec.coin, spec.buy, spec.size, spec.kind === 'chase' ? spec.size * (b?.bid || ref) : spec.size * ref * (1 + g.slippage / spec.lots)) : null;
+    if (short) return short;
     const id = crypto.randomUUID();
     const algo = spec.kind === 'chase' ? new Chase(id, spec, this.place, g, this.say) : spec.kind === 'twap' ? new Twap(id, spec, this.place, g, this.say) : new OneShot(id, spec, this.place, g, this.say);
     this.algos.set(id, algo);
+    this.following.add(algo);
+    this.place.want(spec.account, id, [spec.coin]);
     this.run();
     this.say();
     return null;
@@ -697,6 +907,7 @@ export class Runner {
 
   /** Every running algo of an account stopped: before its kill switch closes everything. */
   async stopAccount(account: string | null) {
+    for (const it of this.beginning) it.off ||= account === null || it.account === account;
     await Promise.all([...this.algos.values()].filter((a) => a.live && (account === null || a.spec.account === account)).map((a) => a.stop('Stopped by the kill switch')));
     this.say();
   }
@@ -704,13 +915,14 @@ export class Runner {
   private run() {
     if (this.timer) return;
     this.timer = setInterval(() => {
-      const live = [...this.algos.values()].filter((a) => a.live);
+      const live = [...this.algos.values()].filter((a) => a.live || a.settling);
+      for (const a of this.following) if (!a.live) this.following.delete(a), this.place.want(a.spec.account, a.id, []);
       if (!live.length) {
         clearInterval(this.timer);
         this.timer = 0;
         return;
       }
-      for (const a of live) void a.step();
+      for (const a of live) void (a.live ? a.step() : a.settle());
     }, 200) as unknown as number;
   }
 }

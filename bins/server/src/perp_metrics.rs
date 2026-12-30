@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 //! Premium and funding per venue, as Velo shows them: each of Velo's eight
 //! perpetuals' mark and index price and running funding rate, kept a minute at
 //! a time, and summed up only when a chart asks, over the venues it wants.

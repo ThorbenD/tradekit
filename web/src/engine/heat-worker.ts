@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * The order book heatmap's worker: a canvas of its own under each chart that
  * shows one. Everything is worked out in Rust (crates/heatmap-wasm): the
@@ -26,7 +29,8 @@ const downsample = new OffscreenCanvas(1, 1).getContext('2d')!;
 const TIME_AXIS = 22;
 
 export type HeatIn =
-  | { t: 'chart'; id: string; canvas: OffscreenCanvas; port: MessagePort }
+  | { t: 'chart'; id: string; canvas: OffscreenCanvas }
+  | { t: 'port'; id: string; port: MessagePort }
   | { t: 'set'; id: string; layers: HeatLayerStyle[]; settings: HeatSettings; sides: [string, string]; bg: string; light: boolean; barMs: number; width: number; height: number; dpr: number }
   | { t: 'drop'; id: string }
   | { t: 'col'; market: string; time: number; step: number; mid: number; base: number; sizes: Float32Array; bid: number; reach?: [number, number] }
@@ -457,9 +461,16 @@ class Chart {
   private frame = 0;
   private shown: Layer[] = [];
 
-  constructor(private readonly canvas: OffscreenCanvas, private readonly port: MessagePort) {
+  constructor(private readonly canvas: OffscreenCanvas) {
     this.ctx = canvas.getContext('2d')!;
+  }
+
+  private port?: MessagePort;
+  listen(port: MessagePort): void {
+    this.port?.close();
+    this.port = port;
     port.onmessage = (e: MessageEvent<number[]>) => {
+      if (e.data.length < 5) return;
       const key = e.data.join();
       if (key === this.viewKey && !this.frame) return;
       this.viewKey = key;
@@ -550,7 +561,7 @@ class Chart {
 
   close(): void {
     cancelAnimationFrame(this.frame);
-    this.port.close();
+    this.port?.close();
     for (const layer of this.layers.values()) layer.close();
   }
 }
@@ -574,7 +585,8 @@ function freeTapes(): void {
 }
 
 function handle(m: HeatIn): void {
-  if (m.t === 'chart') charts.set(m.id, new Chart(m.canvas, m.port));
+  if (m.t === 'chart') charts.set(m.id, new Chart(m.canvas));
+  else if (m.t === 'port') charts.get(m.id)?.listen(m.port);
   else if (m.t === 'drop') {
     charts.get(m.id)?.close();
     charts.delete(m.id);

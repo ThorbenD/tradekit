@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: AGPL-3.0-only
+# Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
 # Runs release-tag.sh against fake manifests: bash scripts/release-tag.test.sh
 set -euo pipefail
 
@@ -35,6 +37,10 @@ rejects() {  # message-pattern, description, then the script's arguments
   if err=$(tag "$@" 2>&1 >/dev/null); then fail "$what was accepted"; fi
   grep -q -- "$pattern" <<<"$err" || fail "$what failed with the wrong message: $err"
 }
+
+manifest 0.17.2
+[ "$(tag)" = v0.17.2.1 ] || fail "first revision after upstream sync: $(tag)"
+ok 'the first fork revision of upstream 0.17.2'
 
 manifest 0.14.1
 [ "$(tag)" = v0.14.1.1 ] || fail "tag with revision 1: $(tag)"

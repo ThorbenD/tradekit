@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 // The owner's status page: reads /api/admin/status with the admin key every
 // fifteen seconds while shown. The key stays in this tab (sessionStorage) and
 // goes only in the Authorization header. Everything is written as text.
@@ -154,7 +157,7 @@
     if (!announced) void announcement();
   }
 
-  // ---- the graph: the most on screen at once in each five minutes, the last day.
+  // ---- the graph: the most online in each five minutes, the last day.
   const SVG = 'http://www.w3.org/2000/svg';
   const svg = (tag, attrs) => {
     const e = document.createElementNS(SVG, tag);
@@ -221,9 +224,9 @@
     const left = 30 / 700;
     const at = Date.now() - 86_400_000 + ((frac - left) / (1 - left)) * 86_400_000;
     const near = points.reduce((a, p) => (Math.abs(p[0] - at) < Math.abs(a[0] - at) ? p : a));
-    set('graph-tip', `${clock(near[0])}: ${n(near[1])} on screen at most`);
+    set('graph-tip', `${clock(near[0])}: ${n(near[1])} online at most`);
   });
-  $('graph').addEventListener('mouseleave', () => set('graph-tip', 'The most on screen at once in each five minutes, the last 24 hours.'));
+  $('graph').addEventListener('mouseleave', () => set('graph-tip', 'The most online in each five minutes, the last 24 hours.'));
 
   // ---- alert messages a day, per channel.
   function days(rows) {
@@ -553,6 +556,53 @@
     if ($('ms-fold').open && Date.now() - messagesRead > 5_000) void messages();
   });
 
+  // ---- pictures of charts shared by link: the newest, each taken down.
+  let picturesRead = 0;
+  async function pictures() {
+    picturesRead = Date.now();
+    const list = $('pc-list');
+    const res = await admin('/api/admin/snapshots').catch(() => null);
+    if (!res?.ok) {
+      list.replaceChildren(el('div', 'empty', res ? `The server answered ${res.status}.` : 'No answer from the server.'));
+      return;
+    }
+    const { snapshots: rows, count, bytes } = await res.json();
+    set('pc-summary', `${n(count)} ${count === 1 ? 'picture' : 'pictures'} shared by link · ${(bytes / 1e6).toFixed(1)} MB`);
+    if (!rows.length) {
+      list.replaceChildren(el('div', 'empty', 'No pictures yet.'));
+      return;
+    }
+    list.replaceChildren(
+      ...rows.map((s) => {
+        const box = el('div', 'pr-card');
+        const link = el('a');
+        link.href = s.path;
+        link.target = '_blank';
+        link.rel = 'noopener';
+        const img = el('img');
+        img.src = s.image;
+        img.alt = '';
+        img.loading = 'lazy';
+        link.append(img);
+        const what = el('div', 'what');
+        what.append(el('div', 'name', s.name), el('div', 'nums', `${s.by ? `@${s.by}` : 'no username'} · ${when(s.at)}`));
+        const acts = el('div', 'acts');
+        const down = el('button', 'danger');
+        down.append(el('span', '', 'Take down'));
+        down.onclick = async () => {
+          if (!confirm(`Take down ${s.name}? Its link will show nothing.`)) return;
+          const r = await admin(`/api/admin/snapshots/${encodeURIComponent(s.id)}`, { method: 'DELETE' }).catch(() => null);
+          if (!r?.ok) alert(`Not done: the server answered ${r ? r.status : 'nothing'}.`);
+          void pictures();
+        };
+        acts.append(down);
+        box.append(link, what, acts);
+        return box;
+      }),
+    );
+  }
+  $('pc-refresh').addEventListener('click', () => void pictures());
+
   // ---- the announcement atop the app: what is up, put up anew, or taken down.
   let announced = false;
   async function announcement() {
@@ -575,7 +625,7 @@
   }
   $('an-form').addEventListener('submit', async (e) => {
     e.preventDefault();
-    const body = { title: $('an-title').value, body: $('an-body').value, link: $('an-link').value || null, tone: $('an-tone').value, place: $('an-place').value, image: $('an-image').value || null, days: Number($('an-days').value) };
+    const body = { title: $('an-title').value, body: $('an-body').value, link: $('an-link').value || null, tone: $('an-tone').value, place: $('an-place').value, image: $('an-place').value === 'centre' ? $('an-image').value || null : null, days: Number($('an-days').value) };
     const r = await admin('/api/admin/announcement', { method: 'PUT', body: JSON.stringify(body) }).catch(() => null);
     if (r?.ok) {
       set('an-note', 'Published: every reader sees it within a few minutes.');
@@ -802,10 +852,14 @@
 
   // ---- the order system's use: accounts, and what tradoor's own orders filled.
   let tradingRead = 0;
-  const NAMES = { hyperliquid: 'Hyperliquid', lighter: 'Lighter', bitget: 'Bitget', gate: 'Gate' };
+  const NAMES = { hyperliquid: 'Hyperliquid', lighter: 'Lighter', bitget: 'Bitget', gate: 'Gate', binance: 'Binance', bybit: 'Bybit', okx: 'OKX', bingx: 'BingX', bitunix: 'Bitunix' };
   const usd = (v) => (typeof v !== 'number' ? '–' : v >= 1e6 ? `$${(v / 1e6).toFixed(2)}M` : `$${v.toLocaleString('en-US', { maximumFractionDigits: v < 100 ? 2 : 0, minimumFractionDigits: v > 0 && v < 100 ? 2 : 0 })}`);
   const live = (r) => r.network === 'mainnet';
-  const tag = (r) => el('span', `tag ${live(r) ? 'real' : 'test'}`, live(r) ? 'real' : r.venue === 'bitget' ? 'demo' : 'test');
+  const tag = (r) => {
+    const t = el('span', `tag ${live(r) ? 'real' : 'test'}`);
+    t.append(el('span', '', live(r) ? 'live' : r.venue === 'bitget' ? 'demo' : 'test'));
+    return t;
+  };
   const place = (r) => {
     const s = el('span', 'ex');
     s.append(el('span', '', NAMES[r.venue] ?? r.venue), tag(r));
@@ -832,6 +886,7 @@
   for (const id of ['tc-from', 'tc-to']) $(id).addEventListener('change', () => tcPick(-1));
   async function trading() {
     tradingRead = Date.now();
+    void gateCount();
     const res = await admin(`/api/admin/trade-counts${tcQuery()}`).catch(() => null);
     const body = res?.ok ? await res.json().catch(() => null) : null;
     if (!body) {
@@ -866,7 +921,7 @@
       stat('fees', sum(list, 'feesRange'), usd(sum(list, 'feesRange')), `${inRange} · ${usd(sum(list, 'fees'))} since the start`);
     }
     const users = Math.max(0, ...rows.map((r) => r.users ?? 0));
-    set('tc-users', `${n(users)} tradoor ${users === 1 ? 'account has' : 'accounts have'} connected an exchange.`);
+    set('tc-users', `${n(users)} TradeKit ${users === 1 ? 'account has' : 'accounts have'} connected an exchange.`);
     const date = (ms) => (ms ? new Date(ms).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric', timeZone: 'UTC' }) : '–');
     const dim = (v, text) => [text ?? n(v), v ? '' : 'zero'];
     $('tc-rows').replaceChildren(
@@ -885,8 +940,56 @@
     $('tc-days').replaceChildren(...(days.length ? days.map((d) => tr([[label(d.day)], [place(d), 'left'], [n(d.fills)], [usd(d.volume)], bar(d)])) : [tr([['No fills in these days.', 'zero', 5]])]));
   }
 
+  // ---- Gate's own count of what came in under tradoor's channel id, for the same days.
+  let gateAsked = 0;
+  let gateAgain = 0;
+  async function gateCount() {
+    clearTimeout(gateAgain);
+    const asked = ++gateAsked;
+    const res = await admin(`/api/admin/gate-channel${tcQuery()}`).catch(() => null);
+    const body = res?.ok ? await res.json().catch(() => null) : null;
+    // Other days were asked for since.
+    if (asked !== gateAsked) return;
+    if (!body) return set('gc-state', res ? `● the server answered ${res.status}` : '● no answer', 'bad');
+    // Before Gate has answered once there is nothing to show, not noughts.
+    $('gc-on').hidden = !body.configured || !body.readAt;
+    $('gc-off').hidden = body.configured;
+    if (!body.configured) return set('gc-state', '');
+    if (body.reading) set('gc-state', '● reading Gate…', 'warn');
+    else if (body.error) set('gc-state', `● ${body.error}`, 'bad');
+    else set('gc-state', body.readAt ? `● read ${clock(body.readAt)}` : '', 'ok');
+    // Shown again once Gate has been read, while this section is on screen.
+    if (body.reading && tab === 'trading') gateAgain = setTimeout(() => void gateCount(), 3_000);
+
+    const rows = body.sources ?? [];
+    const days = body.days ?? [];
+    const sum = (list, k) => list.reduce((a, r) => a + (r[k] ?? 0), 0);
+    const [volume, fees, rebate, own] = [sum(rows, 'volume'), sum(rows, 'fees'), sum(rows, 'rebate'), sum(days, 'ownVolume')];
+    const share = (a, b) => (b > 0 ? `${((100 * a) / b).toFixed(1)}%` : '–');
+    const stat = (id, value, text, sub) => {
+      set(`gc-${id}`, text);
+      $(`gc-${id}`).classList.toggle('none', !value);
+      set(`gc-${id}-sub`, sub);
+    };
+    const withToday = tcDays !== 1 && (body.to ?? 0) >= Date.now() - (Date.now() % DAY);
+    stat('rebate', rebate, usd(rebate), `${withToday ? `${usd(body.rebateToday)} today · ` : ''}${usd(body.rebateEver)} since the start`);
+    stat('volume', volume, usd(volume), withToday ? `${usd(body.volumeToday)} today` : '');
+    stat('fees', fees, usd(fees), fees > 0 ? `${share(rebate, fees)} of them paid back` : '');
+    stat('traders', body.traders, n(body.traders), `${n(sum(rows, 'trades'))} trades`);
+    set('gc-check', own > 0 ? `TradeKit counted ${usd(own)} on Gate in these days; Gate’s own count is ${share(volume, own)} of that.` : 'TradeKit counted no volume on Gate in these days.');
+    const dim = (v, text) => [text ?? n(v), v ? '' : 'zero'];
+    const name = (s) => s.charAt(0).toUpperCase() + s.slice(1);
+    $('gc-rows').replaceChildren(
+      ...(rows.length ? rows.map((r) => tr([[name(r.source)], dim(r.traders), dim(r.trades), dim(r.volume, usd(r.volume)), dim(r.fees, usd(r.fees)), dim(r.rebate, usd(r.rebate))])) : [tr([['Gate has no trades in these days.', 'zero', 6]])]),
+    );
+    const label = (ms) => new Date(ms).toLocaleDateString('en-GB', { weekday: 'short', day: '2-digit', month: 'short', timeZone: 'UTC' });
+    $('gc-days').replaceChildren(
+      ...(days.length ? days.map((d) => tr([[label(d.day)], dim(d.trades), dim(d.volume, usd(d.volume)), dim(d.ownVolume, usd(d.ownVolume)), dim(d.fees, usd(d.fees)), dim(d.rebate, usd(d.rebate))])) : [tr([['No trades in these days.', 'zero', 6]])]),
+    );
+  }
+
   // ---- the sections, one shown at a time, kept in the address's #.
-  const TABS = ['dashboard', 'scripts', 'alerts', 'messenger', 'sponsors', 'trading'];
+  const TABS = ['dashboard', 'scripts', 'alerts', 'messenger', 'pictures', 'sponsors', 'trading'];
   let tab = 'dashboard';
   function open(name) {
     tab = TABS.includes(name) ? name : 'dashboard';
@@ -898,6 +1001,7 @@
     // A list is read only when its section is shown.
     if (key && tab === 'scripts' && Date.now() - scriptsRead > 5_000) void scripts();
     if (key && tab === 'alerts' && Date.now() - alertsRead > 5_000) void alerts();
+    if (key && tab === 'pictures' && Date.now() - picturesRead > 5_000) void pictures();
     if (key && tab === 'sponsors' && Date.now() - sponsorsRead > 5_000) void sponsors();
     if (key && tab === 'trading' && Date.now() - tradingRead > 5_000) void trading();
   }
@@ -937,6 +1041,7 @@
     if (key && tab === 'scripts' && Date.now() - scriptsRead > 60_000) void scripts();
     if (key && tab === 'alerts' && Date.now() - alertsRead > 60_000) void alerts();
     if (key && tab === 'trading' && Date.now() - tradingRead > 60_000) void trading();
+    if (key && tab === 'pictures' && Date.now() - picturesRead > 60_000) void pictures();
     if (key && $('ms-fold').open && Date.now() - messagesRead > 15_000) void messages();
     if (document.visibilityState === 'visible') timer = setTimeout(read, EVERY_MS);
   }

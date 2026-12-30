@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * What every exchange module in this folder is built from, in three files a
  * bundle takes only as much of as it uses (README.md): here the few helpers

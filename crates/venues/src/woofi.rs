@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 //! WOOFi Pro: perpetuals on Orderly's order book (`PERP_BTC_USDC`, sized in
 //! coins), read from Orderly's public API. Its REST answers a page; its
 //! socket wants an account in its address; any name served for public data

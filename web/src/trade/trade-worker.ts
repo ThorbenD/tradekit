@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /// <reference lib="webworker" />
 /**
  * The trade worker: the one place trading keys are handled. It keeps every
@@ -13,16 +16,18 @@
  */
 import { API } from './hyperliquid';
 import { Runner } from './algos';
+import { bitgetOauth, bybitOauth, connect, type Ways } from './connect';
+import { askHolder, untilAnswered, type Holder } from './holder';
 import * as keys from './keystore';
-import type { AccountRef, Activity, FromWorker, Network, ToWorker, Venue } from './protocol';
-import { fromHex, loadSigner, toHex, type Signer } from './signer';
-import type { Conn, Env, Hub } from './venues/common';
+import { LIGHTER, lighterGet, lighterSend, type Tx } from './lighter';
+import { loadLighterSigner } from './lighter-signer';
+import { spelt } from './price-text';
+import { isSpot, VENUE_INFO, type AccountRef, type Activity, type AlgoState, type FromWorker, type Network, type ProtectAsk, type ToWorker, type Venue } from './protocol';
+import { fromHex, loadSigner, toHex } from './signer';
+import type { ChildConn, Conn, Env, Hub } from './venues/common';
+import { keyPair } from './venues/rest';
 import { moduleOf } from './venues/index';
 import { PAPER_REF } from './venues/paper';
-import type { LighterHub } from './venues/lighter';
-
-/** Lighter's addresses, with its module: loaded only for a Lighter account. */
-const lighterApi = async () => (await import('./venues/lighter')).LIGHTER;
 
 const scope = self as unknown as DedicatedWorkerGlobalScope;
 // An account's fills (up to 2000) cross to the page only when they changed: its state goes up to
@@ -38,8 +43,13 @@ const say = (m: FromWorker) => {
 
 let urls = { hyperliquid: '', lighter: '' };
 let auth: Record<string, string> = {};
-let hlSigner: Promise<Signer> | null = null;
-const signer = () => (hlSigner ??= loadSigner(urls.hyperliquid));
+/** Loaded the first time it is needed; one that did not load is tried again the next. */
+function once<T>(load: () => Promise<T>): () => Promise<T> {
+  let it: Promise<T> | undefined;
+  return () => (it ??= load().catch((e) => ((it = undefined), Promise.reject(e))));
+}
+const signer = once(() => loadSigner(urls.hyperliquid));
+const lighterSigner = once(() => loadLighterSigner(urls.lighter));
 
 const hubs = new Map<string, Hub>();
 const conns = new Map<string, Conn>();
@@ -47,20 +57,27 @@ const hubFor = (account: string) => {
   const c = conns.get(account);
   return c ? hubs.get(`${c.ref.venue}:${c.ref.network}`) : undefined;
 };
+/** Every algorithm as one list, in the order they were started: an exchange's on the order core, which runs its own, and the rest here. */
+const algos = new Map<string, AlgoState[]>();
+const sayAlgos = (of: string, list: AlgoState[]) => {
+  algos.set(of, list);
+  say({ t: 'algos', algos: [...algos.values()].flat().sort((a, b) => a.started - b.started) });
+};
 const runner = new Runner(
   {
-    conn: (id) => conns.get(id),
+    // None but those whose algorithms run here: an exchange's core has its own (`algoStart`).
+    conn: (id) => ((c) => (c && !c.algoStart ? (c as ChildConn) : undefined))(conns.get(id)),
     books: (id) => hubFor(id)?.books ?? {},
     market: (id, coin) => hubFor(id)?.markets.get(coin),
     want: (id, owner, coins) => hubFor(id)?.want(owner, coins),
-    candles: async (id, coin, tf, count) => (await hubFor(id)?.candles(coin, tf, count)) ?? [],
+    candles: async (id, coin, tf, count) => (await hubFor(id)?.candles?.(coin, tf, count)) ?? [],
     best: async (id, coin) => {
       const hub = hubFor(id);
       if (!hub?.best) throw new Error('no book');
       return hub.best(coin);
     },
   },
-  say,
+  (m) => m.t === 'algos' && sayAlgos('', m.algos),
 );
 
 // ---- the vault and its lock ---------------------------------------------------
@@ -79,20 +96,30 @@ async function touch() {
 let activityId = 0;
 const env: Env = {
   say,
-  async secret(account) {
+  algos: sayAlgos,
+  async secret(account, quiet) {
     const s = await keys.readSecret(account);
-    void touch();
+    if (!quiet) void touch();
     return s;
   },
   activity(account, what) {
     const id = ++activityId;
     const t0 = performance.now();
-    return (state, detail, late) => say({ t: 'activity', activity: { id, account, at: Date.now(), what, state, detail, ms: Math.round(performance.now() - t0), ...(late ? { late } : {}) } satisfies Activity });
+    return (state, detail, late) => say({ t: 'activity', activity: { id, account, at: Date.now(), what: spelt(what), state, detail: spelt(detail), ms: Math.round(performance.now() - t0), ...(late ? { late } : {}) } satisfies Activity });
+  },
+  async expires(account, until) {
+    const a = (await keys.listAccounts()).find((x) => x.id === account);
+    if (!a || a.validUntil === until) return;
+    await keys.saveAccount({ ...a, validUntil: until });
+    await sayAccounts();
   },
   auth: () => auth,
 };
 
 // ---- hubs and accounts --------------------------------------------------------
+
+/** How the accounts on the order core are protected from liquidation, for an exchange that starts later. */
+let protect: ProtectAsk | null = null;
 
 /** Hubs on their way: their module loading, their markets read. Two accounts on one exchange wait on one. */
 const starting = new Map<string, Promise<Hub>>();
@@ -104,7 +131,7 @@ async function hubOf(venue: Venue, network: Network): Promise<Hub> {
   let next = starting.get(key);
   if (!next) {
     next = (async () => {
-      const hub = (await moduleOf(venue)).hub(network, env, { hlSigner: signer, lighterSignerUrl: () => urls.lighter });
+      const hub = (await moduleOf(venue)).hub(network, env, { hlSigner: signer, lighterSigner });
       try {
         await hub.start();
       } catch (e) {
@@ -113,6 +140,7 @@ async function hubOf(venue: Venue, network: Network): Promise<Hub> {
         throw e;
       }
       hubs.set(key, hub);
+      if (protect) hub.protect?.(protect);
       say({ t: 'venueDown', venue, network, error: null });
       return hub;
     })();
@@ -122,11 +150,11 @@ async function hubOf(venue: Venue, network: Network): Promise<Hub> {
   return next;
 }
 
-/** An account attached, or tried again every 15 s while its exchange will not start. */
-function attachSoon(a: AccountRef): void {
+/** An account attached, or tried again while its exchange will not start: in 2 s, then ever later, every 15 s at last. */
+function attachSoon(a: AccountRef, wait = 2_000): void {
   void attach(a).catch((e) => {
     say({ t: 'error', message: `${a.label}: ${e instanceof Error ? e.message : e}` });
-    setTimeout(() => attachSoon(a), 15_000);
+    setTimeout(() => attachSoon(a, Math.min(15_000, wait * 2)), wait);
   });
 }
 
@@ -136,6 +164,7 @@ async function attach(ref: AccountRef) {
   if (old) hub.remove(ref.id);
   const conn = (await moduleOf(ref.venue)).conn(ref, hub);
   conns.set(ref.id, conn);
+  say({ t: 'unread', account: ref.id, why: null });
   hub.add(conn);
   say({ t: 'state', account: ref.id, state: conn.state });
 }
@@ -149,7 +178,7 @@ async function allAccounts(): Promise<AccountRef[]> {
 }
 
 async function sayAccounts() {
-  say({ t: 'accounts', accounts: await allAccounts() });
+  say({ t: 'accounts', accounts: await allAccounts(), held });
 }
 
 /** The same account once: a key added to a watched account takes its place. */
@@ -157,7 +186,11 @@ async function sameAs(ref: Omit<AccountRef, 'id' | 'created'>): Promise<AccountR
   return (await keys.listAccounts()).find((a) => a.venue === ref.venue && a.network === ref.network && a.owner === ref.owner && (a.accountIndex ?? null) === (ref.accountIndex ?? null));
 }
 
+/** The private half of a key pair made here, held until its API key comes back from the exchange; never sent out of this worker. */
+let pair = '';
+
 async function keep(ref: Omit<AccountRef, 'id' | 'created'>, secret?: Uint8Array): Promise<string | null> {
+  if (held) return "TradeKit's server is not answering yet, so the account cannot be kept: try again in a moment";
   const same = await sameAs(ref);
   const full: AccountRef = { ...ref, id: same?.id ?? crypto.randomUUID(), created: same?.created ?? Date.now() };
   const no = await keys.saveAccount(full, secret);
@@ -167,10 +200,21 @@ async function keep(ref: Omit<AccountRef, 'id' | 'created'>, secret?: Uint8Array
   return null;
 }
 
+/** How an API key is tried and kept. */
+const ways: Ways = {
+  async tried(venue, network, key, bound) {
+    const { tried } = await moduleOf(venue);
+    if (!tried) throw new Error('This exchange connects with a wallet');
+    return tried(network, env, key, bound);
+  },
+  keep,
+  auth: () => auth,
+};
+
 const isAddress = (v: string) => /^0x[0-9a-f]{40}$/.test(v);
 
 async function lighterMaster(network: Network, owner: string): Promise<number> {
-  const res = await fetch(`${(await lighterApi())[network].http}/api/v1/accountsByL1Address?l1_address=${owner}`);
+  const res = await fetch(`${LIGHTER[network].http}/api/v1/accountsByL1Address?l1_address=${owner}`);
   const r = await res.json();
   if (r.code === 21100 || !r.sub_accounts?.length) throw new Error('No Lighter account for this address yet: deposit on Lighter first');
   const master = (r.sub_accounts as { account_type: number; index: number }[]).find((a) => a.account_type === 0) ?? r.sub_accounts[0];
@@ -252,21 +296,16 @@ async function hlImport(network: Network, owner: string, label: string, keyHex: 
 
 // ---- Lighter's API keys --------------------------------------------------------
 
-const lighterPending = new Map<string, { privateKey: string; publicKey: string; txType: number; txInfo: string }>();
-
-async function lighterHub(network: Network) {
-  return (await hubOf('lighter', network)) as LighterHub;
-}
+const lighterPending = new Map<string, Tx & { privateKey: string; publicKey: string }>();
 
 /** A new API key made here, and its registration signed by it: the owner's wallet signs the message next. */
 async function lighterKey(network: Network, owner: string, accountIndex: number, apiKeyIndex: number) {
-  const hub = await lighterHub(network);
-  const call = await hub.signer();
+  const call = await lighterSigner();
   const k = call({ op: 'generate' });
   if (k.error) throw new Error(k.error);
   const idx = accountIndex > 0 ? accountIndex : await lighterMaster(network, owner);
-  const nonce = (await hub.get(`/api/v1/nextNonce?account_index=${idx}&api_key_index=${apiKeyIndex}`)).nonce;
-  const tx = call({ op: 'changePubKey', key: k.privateKey, chain: (await lighterApi())[network].chain, account: idx, apiKey: apiKeyIndex, nonce, pubKey: k.publicKey });
+  const nonce = (await lighterGet(network, `/api/v1/nextNonce?account_index=${idx}&api_key_index=${apiKeyIndex}`)).nonce;
+  const tx = call({ op: 'changePubKey', key: k.privateKey, chain: LIGHTER[network].chain, account: idx, apiKey: apiKeyIndex, nonce, pubKey: k.publicKey });
   if (tx.error) throw new Error(tx.error);
   lighterPending.set(`${network}:${owner}:${idx}`, { privateKey: k.privateKey, publicKey: k.publicKey, txType: tx.txType, txInfo: tx.txInfo });
   return { messageToSign: tx.messageToSign as string, accountIndex: idx };
@@ -276,16 +315,15 @@ async function lighterRegister(m: Extract<ToWorker, { t: 'lighterRegister' }>): 
   const slot = `${m.network}:${m.owner}:${m.accountIndex}`;
   const p = lighterPending.get(slot);
   if (!p) return 'The API key was not kept: start again';
-  const hub = await lighterHub(m.network);
   const info = JSON.parse(p.txInfo);
   info.L1Sig = m.l1Sig;
-  const sent = await hub.sendTx([{ txType: p.txType, txInfo: JSON.stringify(info) }]);
+  const sent = await lighterSend(m.network, [{ txType: p.txType, txInfo: JSON.stringify(info) }]);
   if (sent.error) return sent.error;
   // Accepted is not yet done: wait until the exchange lists the key.
   const want = p.publicKey.replace(/^0x/, '').toLowerCase();
   const until = Date.now() + 30_000;
   for (;;) {
-    const r = await hub.get(`/api/v1/apikeys?account_index=${m.accountIndex}&api_key_index=${m.apiKeyIndex}`).catch(() => null);
+    const r = await lighterGet(m.network, `/api/v1/apikeys?account_index=${m.accountIndex}&api_key_index=${m.apiKeyIndex}`).catch(() => null);
     if (r?.api_keys?.[0]?.public_key?.toLowerCase() === want) break;
     if (Date.now() > until) return 'Lighter took the key but has not listed it yet: try connecting again in a minute';
     await new Promise((r) => setTimeout(r, 1000));
@@ -301,14 +339,13 @@ async function lighterRegister(m: Extract<ToWorker, { t: 'lighterRegister' }>): 
 
 /** A key made on Lighter's own API page, pasted: kept once the exchange takes an auth token it signed. */
 async function lighterImport(network: Network, owner: string, label: string, keyHex: string, accountIndex: number | undefined, apiKeyIndex: number): Promise<string | null> {
-  const hub = await lighterHub(network);
-  const call = await hub.signer();
+  const call = await lighterSigner();
   const idx = accountIndex && accountIndex > 0 ? accountIndex : await lighterMaster(network, owner);
   const hex = keyHex.trim().startsWith('0x') ? keyHex.trim() : `0x${keyHex.trim()}`;
-  const r = call({ op: 'auth', key: hex, chain: (await lighterApi())[network].chain, account: idx, apiKey: apiKeyIndex, deadline: Math.floor(Date.now() / 1000) + 600 });
+  const r = call({ op: 'auth', key: hex, chain: LIGHTER[network].chain, account: idx, apiKey: apiKeyIndex, deadline: Math.floor(Date.now() / 1000) + 600 });
   if (r.error) return `That is not a Lighter API key: ${r.error}`;
   try {
-    await hub.get(`/api/v1/accountLimits?account_index=${idx}`, r.authToken);
+    await lighterGet(network, `/api/v1/accountLimits?account_index=${idx}`, r.authToken);
   } catch {
     return `That key is not registered at index ${apiKeyIndex} of account ${idx}`;
   }
@@ -322,49 +359,58 @@ async function lighterImport(network: Network, owner: string, label: string, key
 
 // ---- whose keys --------------------------------------------------------------
 
-/**
- * The keys opened are the signed-in account's alone: the server names it
- * (`holder`) and hands its key, the layer they are sealed with. Signed out,
- * or with the server not answering, none are.
- */
-async function holderNow(): Promise<{ holder: string; key: Uint8Array } | null> {
-  if (!auth['x-tradoor-session']) return null;
-  for (let tries = 0; tries < 3; tries++) {
-    try {
-      const res = await fetch(new URL('/api/account/trade-key', self.location.href), { headers: auth, credentials: 'same-origin', cache: 'no-store' });
-      if (res.ok) {
-        const { holder, key } = (await res.json()) as { holder?: unknown; key?: unknown };
-        if (typeof holder !== 'string' || !/^[0-9a-f]{32}$/.test(holder) || typeof key !== 'string') return null;
-        const bin = atob(key);
-        return { holder, key: Uint8Array.from(bin, (c) => c.charCodeAt(0)) };
-      }
-      if (res.status < 500) return null;
-    } catch {
-      // Not reached: once more, a little later.
-    }
-    await new Promise((r) => setTimeout(r, 1000 * (tries + 1)));
-  }
-  return null;
+/** Counts the openings, so a newer one ends an older still asking. */
+let opening = 0;
+/** Why the accounts are not known yet: being opened, or the server not answering. The page then takes none listed as unknown, not as none. */
+let held: 'opening' | 'unanswered' | undefined;
+
+/** The keystore opened for whoever is signed in now (holder.ts). */
+async function openFor(): Promise<void> {
+  const turn = ++opening;
+  held = 'opening';
+  const url = new URL('/api/account/trade-key', self.location.href);
+  const got = await untilAnswered(
+    () => askHolder(url, auth),
+    () => turn !== opening,
+    async () => {
+      held = 'unanswered';
+      // No one's until the server says whose: an account signed in before is not left open.
+      await holdFor(null);
+      await sayAccounts();
+    },
+    // Back online: asked at once, not at the end of the wait.
+    (ms) =>
+      new Promise((resolve) => {
+        const go = () => (clearTimeout(timer), scope.removeEventListener('online', go), resolve());
+        const timer = setTimeout(go, ms);
+        scope.addEventListener('online', go);
+      }),
+  );
+  if (!got) return;
+  await holdFor(got.who);
+  if (turn !== opening) return;
+  held = undefined;
+  say({ t: 'vault', vault: await keys.vaultState() });
 }
 
-/** The keystore opened for whoever is signed in now; the accounts of anyone before, let go. */
-async function openFor(): Promise<void> {
+/** The keystore opened for `who`, or for no one; the accounts of anyone before, let go. */
+async function holdFor(who: Holder | null): Promise<void> {
   const before = new Set((await keys.listAccounts()).map((a) => a.id));
-  await keys.setHolder(await holderNow());
+  await keys.setHolder(who);
   const now = new Set((await keys.listAccounts()).map((a) => a.id));
   for (const id of before) {
     if (now.has(id)) continue;
-    await runner.stopAccount(id);
+    await Promise.all([runner.stopAccount(id), hubFor(id)?.algosOff?.(id)]);
     const c = conns.get(id);
     if (c) hubs.get(`${c.ref.venue}:${c.ref.network}`)?.remove(id);
     conns.delete(id);
   }
   for (const a of await keys.listAccounts()) if (!before.has(a.id)) attachSoon(a);
-  say({ t: 'vault', vault: await keys.vaultState() });
 }
 
 // ---- the page's asks --------------------------------------------------------
 
+const SPOT_NONE = 'A spot market has no leverage, margin or position TP / SL';
 const conn = (id: string | null) => (id ? conns.get(id) : undefined);
 
 /** One account's action: its refusal, null once done, or that the account is gone. (A bare `?? 'No such account'` read every success as missing.) */
@@ -379,8 +425,7 @@ async function handle(m: ToWorker): Promise<{ error: string | null; data?: unkno
       urls = m.signers;
       auth = m.auth ?? {};
       await openFor();
-      say({ t: 'accounts', accounts: await allAccounts() });
-      return;
+      return void (await sayAccounts());
     }
     case 'paper': {
       // Signed in since the worker started: the server knows the browser by its session now.
@@ -412,10 +457,25 @@ async function handle(m: ToWorker): Promise<{ error: string | null; data?: unkno
       return { error: await hlApprove(m) };
     case 'importKey':
       return { error: m.venue === 'hyperliquid' ? await hlImport(m.network, m.owner.toLowerCase(), m.label, m.key) : await lighterImport(m.network, m.owner.toLowerCase(), m.label, m.key, m.accountIndex, m.apiKeyIndex ?? 128) };
-    case 'apiKey':
-      if (m.venue === 'bitget') return { error: await (await import('./venues/bitget')).bitgetImport(m.network, m.label, m.apiKey, m.secret, m.passphrase, keep, env.auth) };
-      if (m.venue === 'gate') return { error: await (await import('./venues/gate')).gateImport(m.network, m.label, m.apiKey, m.secret, keep) };
-      return { error: 'This exchange connects with a wallet' };
+    case 'keyPair': {
+      const made = await keyPair().catch(() => null);
+      if (!made) return { error: 'This browser cannot make a key pair: use a secret key instead' };
+      pair = made.secret;
+      return { error: null, data: made.shared };
+    }
+    case 'apiKey': {
+      // Binance's may be a pair made here, whose secret half was never shown.
+      const { keyPair: paired } = VENUE_INFO[m.venue];
+      const secret = m.secret.trim() || (paired ? pair : '');
+      if (paired && !secret) return { error: 'Make the key pair again: it is kept only until this page is reloaded' };
+      const error = await connect(ways, m.venue, m.network, m.label, { k: m.apiKey, s: secret, p: m.passphrase });
+      if (paired && !error) pair = '';
+      return { error };
+    }
+    case 'bybitOauth':
+      return { error: await bybitOauth(ways, m.label, m.code) };
+    case 'bitgetOauth':
+      return { error: await bitgetOauth(ways, m.label, m.serial) };
     case 'lighterKey':
       return { error: null, data: await lighterKey(m.network, m.owner, m.accountIndex, m.apiKeyIndex) };
     case 'lighterRegister':
@@ -463,13 +523,16 @@ async function handle(m: ToWorker): Promise<{ error: string | null; data?: unkno
     case 'move':
       return act(m.account, (c) => c.move(m.order, m.price));
     case 'leverage':
+      if (isSpot(m.coin)) return { error: SPOT_NONE };
       return act(m.account, (c) => c.leverage(m.coin, m.leverage, m.cross));
     case 'exits':
+      if (isSpot(m.coin)) return { error: SPOT_NONE };
       return act(m.account, (c) => c.exits(m.coin, m.tp, m.sl, m.share));
     case 'margin':
-      return act(m.account, (c) => (c.margin ? c.margin(m.coin, m.usd) : Promise.resolve('Adding margin is not available on this exchange in tradoor yet')));
+      return act(m.account, (c) => (c.margin ? c.margin(m.coin, m.usd) : Promise.resolve('Adding margin is not available on this exchange in TradeKit yet')));
     case 'flatten': {
       // One account, or the kill switch: every account that trades. Its algos stop first.
+      if (m.coin && isSpot(m.coin)) return { error: 'A coin owned on spot is no position: sell it from Balances' };
       if (!m.coin) await runner.stopAccount(m.account);
       // The kill switch reaches the real accounts; training's is closed from training.
       // An account not attached yet (just after a load) closes nothing: said so, never taken for done.
@@ -477,27 +540,37 @@ async function handle(m: ToWorker): Promise<{ error: string | null; data?: unkno
       const targets = m.account ? [conn(m.account)].filter(Boolean) : [...conns.values()].filter((c) => c.ref.mode === 'trade' && c.ref.venue !== 'paper');
       // Attached but nothing read from the exchange yet: its positions are an empty list, and closing them all
       // would close nothing and say done (Training did, 2026-12-20). Training reads its server itself.
-      const unread = targets.filter((c) => c!.ref.venue !== 'paper' && !c!.state.at).map((c) => `${c!.ref.label}: not loaded yet, nothing was closed. Try again in a moment.`);
-      const errors = [...unread, ...(await Promise.all(targets.filter((c) => c!.ref.venue === 'paper' || c!.state.at).map((c) => c!.flatten(m.coin, m.guards))))].filter(Boolean);
+      const waiting = targets.filter((c) => c!.ref.venue !== 'paper' && !c!.state.at);
+      // The order core stops an account's algorithms as it closes it: one not closed has them stopped apart, and nothing waits for that.
+      for (const c of waiting) void hubFor(c!.ref.id)?.algosOff?.(c!.ref.id);
+      const unread = waiting.map((c) => `${c!.ref.label}: not loaded yet, nothing was closed. Try again in a moment.`);
+      const errors = [...unread, ...(await Promise.all(targets.filter((c) => c!.ref.venue === 'paper' || c!.state.at).map((c) => c!.flatten(m.coin, m.guards, m.long))))].filter(Boolean);
       return { error: errors.length ? errors.join('; ') : null };
     }
     case 'history': {
       const c = conn(m.account);
-      return { error: null, data: c ? await c.history() : [] };
+      // Not attached yet is no answer, not an account without a past.
+      return c ? { error: null, data: await c.history() } : { error: 'still connecting' };
     }
     case 'funding': {
       const c = conn(m.account);
       try {
-        return { error: null, data: c ? await c.fundingHistory(m.since) : [] };
+        return c ? { error: null, data: await c.fundingHistory(m.since) } : { error: 'still connecting' };
       } catch (e) {
-        return { error: e instanceof Error ? e.message : String(e), data: [] };
+        return { error: e instanceof Error ? e.message : String(e) };
       }
     }
-    case 'algo':
-      await runner.prime(m.spec);
-      return { error: runner.start(m.spec, m.guards) };
+    case 'algo': {
+      const c = conn(m.spec.account);
+      if (c?.algoStart) return { error: await c.algoStart(m.spec, m.guards) };
+      return { error: await runner.begin(m.spec, m.guards) };
+    }
+    case 'protect':
+      protect = { ...m.ask, kept: m.ask.kept ?? protect?.kept };
+      for (const h of hubs.values()) h.protect?.(m.ask);
+      return;
     case 'algoStop':
-      return void (await runner.stop(m.algo));
+      return void (await Promise.all([runner.stop(m.algo), ...[...hubs.values()].map((h) => h.algoStop?.(m.algo))]));
   }
 }
 

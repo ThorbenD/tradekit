@@ -1,30 +1,33 @@
-import { setSettingsSection, settingsSection, setSmoothZoom, smoothZoom } from '../app/ui';
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
+import { mobile, setSettingsSection, settingsSection, setSmoothZoom, smoothZoom } from '../app/ui';
 import { createSignal, For, type JSX, lazy, onCleanup, Show } from 'solid-js';
 import { api, type DiscordStatus, errorText, json, type PushStatus, type TelegramStatus } from '../lib/api';
 import { OWNER_PATTERN, ownerId, session, switchOwner } from '../lib/owner';
+import { onApple } from '../lib/apple';
 import { ALL_EXCHANGES, ExchangeLogo } from '../lib/exchanges';
 import { Icon, type IconName } from '../lib/icons';
 import { deviceZone, LOCAL_ZONE, offsetLabel, offsetMinutes, TIME_ZONE_KEY, timeZone } from '../lib/timezone';
-import { CANDLE_PARTS, CHART_THEME, FONT_BOLD, FONT_PX, LEGEND, TEXT_SCALE, UI_THEME, WATERMARK } from '../lib/theme';
+import { CANDLE_PARTS, CHART_THEME, FONT_BOLD, FONT_PX, LEGEND, numberIn, SPACING, TEXT_SCALE, UI_THEME, WATERMARK } from '../lib/theme';
 import { WATERMARK_PARTS, WATERMARK_PLACES } from './Watermark';
 import { THEMES, themeOf, withTheme, type ThemePreset } from '../lib/themes';
 import { LayoutsMenu } from './LayoutsMenu';
 import { formatDateTime } from '../lib/timezone';
 import { historySettings, KEEP_MB, storeHistorySettings, type HistorySettings } from '../lib/history-settings';
-import { doc, resetWorkspace, setThemeValue, update } from '../workspace/store';
+import { doc, minimapOn, resetWorkspace, setThemeValue, switchMinimap, update } from '../workspace/store';
 import { AccountCard, Brand, clock, localServer } from './Account';
 import { forgetRecorded, KEEP_DAYS, recorderSettings, setRecorderSettings } from '../lib/fp-recorder';
 import { usage } from '../lib/fp-store';
 import { symbolOf, venueLabel } from '../lib/markets';
-import { CAPTURE_NAME, username } from '../lib/username';
-import { readPref, writePref } from '../lib/prefs';
+import { signPictures, signsPictures, username } from '../lib/username';
 import { tl, tlf } from '../lib/i18n';
 import { LANGS, useLang } from '../lib/i18n-load';
 import { liquidationShape, PER_SECOND, SOUND_IDS, SOUND_MIN_USD, tradeShape, type SizedUse, type SoundPrefs, type SoundUse } from '../lib/sound-logic';
 import { setSoundPrefs, soundPrefs } from '../lib/sound-prefs';
 import { playSound, SOUND_NAMES } from '../lib/sounds';
 import { pointerDrag } from '../lib/drag';
-import { tradingOpen } from '../trade/present';
+import { tfCompare, tfLabel } from '../lib/timeframes';
 
 function Swatch(props: { name: string; label: string; fallback: string }) {
   const value = () => doc.theme[props.name] ?? props.fallback;
@@ -225,7 +228,7 @@ function zoneChoices(): { value: string; label: string }[] {
     .map((z) => ({ zone: z, offset: offsetMinutes(z, now) }))
     .sort((a, b) => a.offset - b.offset || a.zone.localeCompare(b.zone));
   return [
-    { value: LOCAL_ZONE, label: `Local — ${deviceZone()} (${offsetLabel(offsetMinutes(LOCAL_ZONE, now))})` },
+    { value: LOCAL_ZONE, label: tlf('Local — {0} ({1})', deviceZone(), offsetLabel(offsetMinutes(LOCAL_ZONE, now))) },
     { value: 'UTC', label: 'UTC' },
     ...named.map((z) => ({ value: z.zone, label: `${z.zone.replaceAll('_', ' ')} (${offsetLabel(z.offset)})` })),
   ];
@@ -326,7 +329,7 @@ function TelegramSection() {
     <>
       <h2>{tl('Notifications')}</h2>
       <p class="lead">{tl('Price alerts and the signals you turn on fire on the server, so they reach your phone whether or not a tab is open. Use Telegram, Discord, this device\'s own notifications, or all of them, and turn each one on or off.')}</p>
-      <Show when={status()} fallback={<div class="dim">{error() ?? tl('Reading…')}</div>}>
+      <Show when={status()} fallback={<div class="dim">{tl(error() ?? 'Reading…')}</div>}>
         {(s) => (
           <Show
             when={s().enabled}
@@ -408,8 +411,8 @@ function TelegramSection() {
           </Show>
         )}
       </Show>
-      <Show when={error()}>{(e) => <div class="warn">▲ {e()}</div>}</Show>
-      <Show when={note() && !error()}>{(n) => <div class="dim">{n()}</div>}</Show>
+      <Show when={error()}>{(e) => <div class="warn">▲ {tl(e())}</div>}</Show>
+      <Show when={!error() && note()}>{(n) => <div class="dim">{tl(n())}</div>}</Show>
       <DiscordCard />
       <PushCard />
     </>
@@ -417,7 +420,6 @@ function TelegramSection() {
 }
 
 const pushSupported = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
-const onApple = () => /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
 const installed = () => matchMedia('(display-mode: standalone)').matches || (navigator as { standalone?: boolean }).standalone === true;
 
 /** What a device is called in the list: its system first, as the status page counts them. */
@@ -545,7 +547,7 @@ function PushCard() {
   };
 
   return (
-    <Show when={status()} fallback={<Show when={error()}>{(e) => <div class="warn">▲ {e()}</div>}</Show>}>
+    <Show when={status()} fallback={<Show when={error()}>{(e) => <div class="warn">▲ {tl(e())}</div>}</Show>}>
       {(s) => (
         <div class="set-card notify-card">
           <div class="notify-head">
@@ -559,7 +561,7 @@ function PushCard() {
             <Show when={!pushSupported()}>
               <div class="dim">
                 {onApple() && !installed()
-                  ? tl('On iPhone and iPad: tap Share, then Add to Home Screen, open Tradoor from that icon, and turn notifications on here.')
+                  ? tl('On iPhone and iPad: tap Share, then Add to Home Screen, open TradeKit from that icon, and turn notifications on here.')
                   : tl('This browser cannot show notifications from a site.')}
               </div>
             </Show>
@@ -603,8 +605,8 @@ function PushCard() {
               </Show>
             </div>
           </Show>
-          <Show when={error()}>{(e) => <div class="warn">▲ {e()}</div>}</Show>
-          <Show when={note() && !error()}>{(n) => <div class="dim">{n()}</div>}</Show>
+          <Show when={error()}>{(e) => <div class="warn">▲ {tl(e())}</div>}</Show>
+          <Show when={!error() && note()}>{(n) => <div class="dim">{tl(n())}</div>}</Show>
         </div>
       )}
     </Show>
@@ -671,7 +673,7 @@ function DiscordCard() {
   };
 
   return (
-    <Show when={status()} fallback={<Show when={error()}>{(e) => <div class="warn">▲ {e()}</div>}</Show>}>
+    <Show when={status()} fallback={<Show when={error()}>{(e) => <div class="warn">▲ {tl(e())}</div>}</Show>}>
       {(s) => (
         <div class="set-card notify-card">
           <div class="notify-head">
@@ -681,7 +683,7 @@ function DiscordCard() {
           </div>
           <Show when={s().enabled}>
             <Show when={s().users.length === 0}>
-              <div class="dim">{tl('Connecting adds you to the Tradoor Terminal server, so the bot can send you direct messages.')}</div>
+              <div class="dim">{tl('Connecting adds you to the TradeKit server, so the bot can send you direct messages.')}</div>
             </Show>
             <For each={s().users}>
               {(user) => (
@@ -716,8 +718,8 @@ function DiscordCard() {
               </Show>
             </div>
           </Show>
-          <Show when={error()}>{(e) => <div class="warn">▲ {e()}</div>}</Show>
-          <Show when={note() && !error()}>{(n) => <div class="dim">{n()}</div>}</Show>
+          <Show when={error()}>{(e) => <div class="warn">▲ {tl(e())}</div>}</Show>
+          <Show when={!error() && note()}>{(n) => <div class="dim">{tl(n())}</div>}</Show>
         </div>
       )}
     </Show>
@@ -865,21 +867,29 @@ function WatermarkCard() {
 const splitParts = (raw: string) => raw.split(',').filter(Boolean);
 
 /** A number kept in the theme, empty for the engine's own. */
-function NumberRow(props: { label: string; tip: string; name: string; fallback: number; min: number; max: number; unit: string }) {
+/** A number of the charts' look, the app's own while it is the `fallback` or, where that depends on the chart (none given), left empty. */
+function NumberRow(props: { label: string; tip: string; name: string; fallback?: number; min: number; max: number; step?: number; unit: string; wide?: boolean }) {
   return (
     <Row label={props.label} tip={props.tip}>
-      <div class="set-inline">
-        <input
-          class="box num"
-          type="number"
-          min={props.min}
-          max={props.max}
-          value={doc.theme[props.name] ?? props.fallback}
-          onChange={(e) => {
-            const v = Number(e.currentTarget.value);
-            setThemeValue(props.name, Number.isFinite(v) && v >= props.min && v <= props.max && v !== props.fallback ? String(v) : null);
-          }}
-        />
+      <div class="set-inline set-field">
+        <label class="field num" classList={{ wide: props.wide }}>
+          <span>
+            <input
+              type="number"
+              step={props.step ?? 'any'}
+              // The arrows count their steps from `min`: from 0, a step of 0.01 lands on 0.02 and 0.03, not 0.0201.
+              min={props.step ? 0 : props.min}
+              max={props.max}
+              placeholder={props.fallback === undefined ? tl('Auto') : undefined}
+              value={doc.theme[props.name] ?? props.fallback ?? ''}
+              onChange={(e) => {
+                const v = numberIn(e.currentTarget.value, props.min, props.max);
+                setThemeValue(props.name, v === String(props.fallback) ? null : v);
+                e.currentTarget.value = doc.theme[props.name] ?? String(props.fallback ?? '');
+              }}
+            />
+          </span>
+        </label>
         <span class="dim">{tl(props.unit)}</span>
       </div>
     </Row>
@@ -889,11 +899,6 @@ function NumberRow(props: { label: string; tip: string; name: string; fallback: 
 /** The charts' room around the bars, the lines between panes, and the crosshair. */
 function ChartCard() {
   const sepOff = () => doc.theme.separatorOff === '1';
-  const [signed, setSigned] = createSignal(readPref(CAPTURE_NAME) === '1');
-  const sign = (on: boolean) => {
-    setSigned(on);
-    writePref(CAPTURE_NAME, on ? '1' : '0');
-  };
   return (
     <>
       <h3 class="set-sub">{tl('Chart')}</h3>
@@ -902,6 +907,7 @@ function ChartCard() {
         <NumberRow label="Top margin" tip="Empty room above the highest bar on screen" name="marginTop" fallback={20} min={0} max={45} unit="%" />
         <NumberRow label="Bottom margin" tip="Empty room under the lowest bar on screen" name="marginBottom" fallback={10} min={0} max={45} unit="%" />
         <NumberRow label="Right margin" tip="Empty bars right of the last one, where the chart opens or resets" name="rightBars" fallback={2} min={0} max={200} unit="bars" />
+        <NumberRow label="Minimum bar spacing" tip={SPACING.tip} name="minSpacing" min={SPACING.least} max={SPACING.most} step={SPACING.step} unit="px" wide />
         <Row label="Pane separators" tip="The line between the price pane and each pane under it">
           <div class="set-inline">
             <label class="set-check">
@@ -914,9 +920,17 @@ function ChartCard() {
         <Row label="Crosshair" tip="The crosshair's lines; the theme's colour unless you pick one">
           <input type="color" value={doc.theme.crosshair ?? '#7c847d'} onInput={(e) => setThemeValue('crosshair', e.currentTarget.value)} />
         </Row>
+        <Show when={!mobile()}>
+          <Row label="Minimap" tip="A strip along the bottom with the history of the chart in use: see where you are and jump to a date. The Minimap button under a chart gives that chart one of its own. On or off in this browser">
+            <label class="set-check">
+              <input type="checkbox" checked={minimapOn()} onChange={(e) => switchMinimap(e.currentTarget.checked)} />
+              <span>{minimapOn() ? tl('Shown') : tl('Off')}</span>
+            </label>
+          </Row>
+        </Show>
         <Row label="Username on pictures" tip="Chart pictures carry your @username in the line over the chart, in this browser">
           <label class="set-check">
-            <input type="checkbox" disabled={!username()} checked={signed() && !!username()} onChange={(e) => sign(e.currentTarget.checked)} />
+            <input type="checkbox" disabled={!username()} checked={signsPictures() && !!username()} onChange={(e) => signPictures(e.currentTarget.checked)} />
             <span>{username() ? `@${username()}` : tl('Choose a username in Account first')}</span>
           </label>
         </Row>
@@ -1196,7 +1210,7 @@ function BrowserHistory() {
   const total = () => (kept() ?? []).reduce((sum, m) => sum + m.bytes, 0);
   const remove = (market?: string) => {
     const what = market ? tlf('{0} ({1})', symbolOf(market), venueLabel(market)) : tl('every market');
-    if (!confirm(tlf('Delete the candle history of {0} kept in this browser? Charts fetch it again from the exchange.', what))) return;
+    if (!confirm(tlf('Delete the candle history of {0} kept in this browser? Charts fetch it again.', what))) return;
     void store()
       .then((c) => c.forget(market))
       .then(() => import('../lib/history-fill'))
@@ -1207,7 +1221,7 @@ function BrowserHistory() {
   return (
     <>
       <h3 class="set-sub">{tl('Candle history in this browser')}</h3>
-      <p class="lead">{tl('For every market the server keeps no history of, the chart you are on fetches its older candles from the exchange into this browser, a month at a time back to its listing, within a quarter of what the exchange allows this network. Kept here alone; another device keeps its own.')}</p>
+      <p class="lead">{tl('The chart you are on keeps its candles in this browser, a month at a time back to its listing, so a jump far back need not wait for them: from the TradeKit server where it has them, else from the exchange, within a quarter of what it allows this network. Kept here alone; another device keeps its own.')}</p>
       <div class="set-card">
         <Row label="Fetch" tip="Off, charts page back through the exchange as they scroll, and keep nothing">
           <label class="set-check">
@@ -1240,13 +1254,19 @@ function BrowserHistory() {
           <div class="fp-used">
             <For each={kept()!}>
               {(m) => (
-                <div class="fp-used-row">
+                <div class="fp-used-row kept">
                   <span class="sym">
                     {symbolOf(m.market)} <span class="dim">{venueLabel(m.market)}</span>
                   </span>
-                  <span class="num dim">
-                    {m.lengths.join(' ')} · {tl('from')} {formatDateTime(m.from).slice(0, 7)}
-                  </span>
+                  {/* One line, short to long; cut at its end, whole in the tip. */}
+                  {(() => {
+                    const text = `${[...m.lengths].sort(tfCompare).map(tfLabel).join(' ')} · ${tl('from')} ${formatDateTime(m.from).slice(0, 7)}`;
+                    return (
+                      <span class="num dim tfs" data-tip={text}>
+                        {text}
+                      </span>
+                    );
+                  })()}
                   <span class="num">{megabytes(m.bytes)}</span>
                   <button class="dim" data-tip={tlf("Delete {0}'s candle history", symbolOf(m.market))} aria-label={tlf("Delete {0}'s candle history", symbolOf(m.market))} onClick={() => remove(m.market)}>
                     ✕
@@ -1333,7 +1353,7 @@ function ThemesSection() {
       </div>
       <div class="set-actions">
         <button class="btn" onClick={() => pick(THEMES[0]!)}>
-          {tl('Back to tradoor dark')}
+          {tl('Back to TradeKit dark')}
         </button>
       </div>
     </>
@@ -1382,7 +1402,7 @@ function AdvancedSection(props: { onClose(): void }) {
           <button
             class="btn danger"
             onClick={() => {
-              if (!confirm('Replace this workspace with the default layout?')) return;
+              if (!confirm(tl('Replace this workspace with the default layout?'))) return;
               resetWorkspace();
               props.onClose();
             }}
@@ -1420,7 +1440,7 @@ function OwnerRows() {
             class="btn"
             disabled={!OWNER_PATTERN.test(other().trim())}
             onClick={() => {
-              if (confirm("Switch to that id's drawings and layout? This browser's stay under its own id.")) switchOwner(other().trim());
+              if (confirm(tl("Switch to that id's drawings and layout? This browser's stay under its own id."))) switchOwner(other().trim());
             }}
           >
             {tl('Use')}
@@ -1440,6 +1460,8 @@ const SECTIONS: { id: string; label: string; icon: IconName; short?: string }[] 
   // Trading accounts need a signed-in Tradoor account.
   { id: 'trading', label: 'Trading accounts', icon: 'layers', short: 'Trading' },
   { id: 'general', label: 'General', icon: 'settings' },
+  { id: 'scales', label: 'Scales and lines', icon: 'pricerange', short: 'Scales' },
+  { id: 'keys', label: 'Shortcuts', icon: 'keyboard' },
   { id: 'themes', label: 'Themes', icon: 'droplet' },
   { id: 'layouts', label: 'Layouts', icon: 'layout' },
   { id: 'advanced', label: 'Advanced', icon: 'command' },
@@ -1449,6 +1471,8 @@ const section = settingsSection;
 const setSection = setSettingsSection;
 /** The trading accounts, loaded with the order system the first time they are opened. */
 const TradingSettings = lazy(() => import('../trade/TradingSettings'));
+const ShortcutsSection = lazy(() => import('./ShortcutsSection'));
+const ScalesSection = lazy(() => import('./ScalesSection'));
 
 /** Where the dialog was dragged to, from its place: kept while the page is open, so it opens there again. */
 const [moved, setMoved] = createSignal({ x: 0, y: 0 });
@@ -1498,7 +1522,7 @@ export function Settings(props: { onClose(): void }) {
         </header>
         <div class="set">
           <nav class="set-nav">
-            <For each={SECTIONS.filter((s) => s.id !== 'trading' || tradingOpen())}>
+            <For each={SECTIONS}>
               {(s) => (
                 <button classList={{ on: section() === s.id }} onClick={() => setSection(s.id)}>
                   <Icon name={s.icon} size={14} />
@@ -1517,12 +1541,16 @@ export function Settings(props: { onClose(): void }) {
               <SoundsSection />
             </Show>
             <Show when={section() === 'trading'}>
-              <Show when={tradingOpen()} fallback={<p class="dim">{tl('Trading is not open yet.')}</p>}>
-                <TradingSettings />
-              </Show>
+              <TradingSettings />
             </Show>
             <Show when={section() === 'general'}>
               <GeneralSection />
+            </Show>
+            <Show when={section() === 'scales'}>
+              <ScalesSection />
+            </Show>
+            <Show when={section() === 'keys'}>
+              <ShortcutsSection />
             </Show>
             <Show when={section() === 'themes'}>
               <ThemesSection />

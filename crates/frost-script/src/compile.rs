@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 //! The tree into a program the machine runs, and every rule checked on the
 //! way: names known, each value a number, a text or a list and used as one,
 //! calls given what they take, a length a fixed number, the functions that
@@ -306,7 +309,13 @@ const CONSTS: [(&str, f64); 13] = [
 const ALERT_COLOUR: u32 = 0xff98_00ff;
 
 /// What a script draws along the bars, at its top level.
-const DRAWS: [&str; 12] = ["plot", "candles", "ohlc", "histogram", "hline", "fill", "mark", "alert", "background", "barcolor", "overlay", "title"];
+const DRAWS: [&str; 14] = ["plot", "candles", "ohlc", "histogram", "hline", "fill", "mark", "alert", "background", "barcolor", "overlay", "behind", "title", "compare"];
+/// The one of them a script may have a function of its own by the name of, and keeps: some did before it was added.
+const YIELDS: &str = "compare";
+/// What `compare`'s per cent counts from.
+const SINCE: [(&str, f64); 4] = [("screen", 0.0), ("day", 1.0), ("week", 2.0), ("month", 3.0)];
+/// Its colour, width, since, names and bold: what each is where not given, its least and its most.
+const LOOK: [(f64, f64, f64); 5] = [(f64::NAN, 0.0, 4_294_967_295.0), (1.0, 0.5, 10.0), (0.0, 0.0, 3.0), (10.0, 0.0, 50.0), (0.0, 0.0, 1.0)];
 /// Shapes it keeps and moves, anywhere.
 const SHAPES: [&str; 23] = [
     "line", "label", "box", "drawing", "delete", "set_x1", "set_y1", "set_x2", "set_y2", "set_xy1", "set_xy2", "set_x", "set_y", "set_xy", "set_text", "set_color", "set_textcolor", "set_width", "get_x1", "get_y1", "get_x2", "get_y2",
@@ -331,7 +340,7 @@ fn reserved(w: &str) -> bool {
 /// A built-in only ever called, as `rising(close, 3)`. A variable may share its name, as
 /// scripts written before it was added do: a call has brackets, and a variable has none.
 fn called(w: &str) -> bool {
-    MATH.iter().any(|(n, ..)| *n == w) || KEEPS.iter().any(|(n, ..)| *n == w) || DRAWS.contains(&w) || SHAPES.contains(&w) || OTHERS.contains(&w) || ORDERS.iter().any(|(n, _)| *n == w)
+    MATH.iter().any(|(n, ..)| *n == w) || KEEPS.iter().any(|(n, ..)| *n == w) || (DRAWS.contains(&w) && w != YIELDS) || SHAPES.contains(&w) || OTHERS.contains(&w) || ORDERS.iter().any(|(n, _)| *n == w)
 }
 
 /// A line's scale: the pane's own side, the other side, or a range of its own without an axis.
@@ -564,6 +573,8 @@ pub struct MarkSpec {
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Program {
+    /// `compare(…)`: other coins as lines of per cent. Nothing of it runs here: the page reads and draws them (lib.rs, `describe_with`).
+    pub compares: Vec<crate::Compared>,
     pub own_pane: bool,
     /// Marks of alerts that are not drawn.
     pub unmarked: Vec<usize>,
@@ -607,8 +618,11 @@ pub struct Program {
     pub draws: bool,
     /// `overlay(height, gap)`: drawn in the candle pane along its foot, this share of it tall, the candles kept the other share above it.
     pub overlay: Option<(f64, f64)>,
+    /// `behind()`: on the price chart, the candles are drawn over all of it.
+    pub behind: bool,
     /// `title(text)`: its name in the legend, from its settings — `CVD · Spot · USD`.
-    pub title: Option<String>,
+    /// Which of its texts holds it.
+    pub title: Option<usize>,
     /// The orders it gives, each once at most: a strategy where it gives an entry.
     pub orders: Vec<Order>,
     /// Its `timeframe(…)` calls.
@@ -1405,7 +1419,7 @@ impl<'a> Compiler<'a> {
         if let Some((_, order)) = ORDERS.iter().find(|(n, _)| *n == name.as_str()) {
             return Ok(vec![self.order(node, name, *order, args, named, top && self.frames.is_empty())?]);
         }
-        if DRAWS.contains(&name.as_str()) {
+        if self.draws(name) {
             if !top || !self.frames.is_empty() {
                 return Err(Error::at(node.at, format!("{name}(…) draws on every bar: put it at the script's top level, outside if, for, while and functions")));
             }
@@ -1496,6 +1510,11 @@ impl<'a> Compiler<'a> {
             return Ok(vec![Run::Eval(self.num(node, top)?)]);
         }
         Err(Error::at(node.at, format!("{name}(…) works out a value and keeps it nowhere: name it, as x = {name}(…)")))
+    }
+
+    /// Whether a call draws, and is no function of the script's by the same name.
+    fn draws(&self, name: &str) -> bool {
+        DRAWS.contains(&name) && !(name == YIELDS && self.functions.iter().any(|f| f.name == name))
     }
 
     /// Positional, then named, into the order `spec` writes them.
@@ -1799,15 +1818,16 @@ impl<'a> Compiler<'a> {
             }
             "title" => {
                 let [t] = args else { return Err(Error::at(node.at, "title(text)")) };
-                // Worked out once: a text of words and settings, never one that changes bar to bar.
-                let Tx::Lit(text) = self.text(t, true)? else { return Err(Error::at(t.at, "a title is written from texts and settings alone, the same on every bar")) };
-                if text.chars().count() > 2 * MAX_TITLE {
+                // Kept as a variable of the script's is: one that changes from bar to bar is the last bar's.
+                let text = self.text(t, true)?;
+                if matches!(&text, Tx::Lit(l) if l.chars().count() > 2 * MAX_TITLE) {
                     return Err(Error::at(t.at, format!("a title is {} characters at most", 2 * MAX_TITLE)));
                 }
-                if self.program.title.replace(text.to_string()).is_some() {
+                let slot = self.new_text(t.at)?;
+                if self.program.title.replace(slot).is_some() {
                     return Err(Error::at(node.at, "title(…) once a script"));
                 }
-                Ok(None)
+                Ok(Some(Run::SetText(slot, text)))
             }
             "overlay" => {
                 let a = self.bind(node.at, name, &["height", "gap"], args, named)?;
@@ -1827,6 +1847,29 @@ impl<'a> Compiler<'a> {
                     return Err(Error::at(node.at, "overlay(…) once a script"));
                 }
                 self.program.own_pane = true;
+                Ok(None)
+            }
+            // Which coins and how they look comes from the script's text and settings alone, never from a bar.
+            "compare" => {
+                let a = self.bind(node.at, name, &["coins", "color", "width", "since", "names", "bold"], args, named)?;
+                // One message for whatever is wrong with it, and one way through its settings: it weighs a third of a check each.
+                let wrong = || Error::at(node.at, "compare(coins, color, width, since, names, bold), each the same on every bar: coins as \"top 100\" or \"BTC, ETH\", width 0.5 to 10, since screen, day, week or month, names 0 to 50; 16 of these at most");
+                let Tx::Lit(coins) = self.text(a[0].ok_or_else(wrong)?, true)? else { return Err(wrong()) };
+                let mut look = LOOK.map(|(otherwise, ..)| otherwise);
+                for (k, (otherwise, low, high)) in LOOK.into_iter().enumerate() {
+                    let e = self.word(a[k + 1], if k == 2 { &SINCE } else { &[] }, otherwise)?;
+                    // No colour is one: each coin then has its own.
+                    look[k] = constant(&e).filter(|v| (low..=high).contains(v) || (k == 0 && v.is_nan())).ok_or_else(wrong)?;
+                }
+                if self.program.compares.len() == crate::MAX_COMPARES {
+                    return Err(wrong());
+                }
+                self.program.compares.push(crate::Compared { coins: coins.to_string(), look });
+                Ok(None)
+            }
+            "behind" => {
+                self.bind(node.at, name, &[], args, named)?;
+                self.program.behind = true;
                 Ok(None)
             }
             _ => {
@@ -2233,7 +2276,7 @@ impl<'a> Compiler<'a> {
             }
             return self.keep(node, name, args, *series, *lengths, top);
         }
-        if DRAWS.contains(&name) || name == "cell" {
+        if self.draws(name) || name == "cell" {
             return Err(Error::at(node.at, format!("{name}(…) draws, and gives no value: a line of its own")));
         }
         Err(Error::at(node.at, format!("{name}(…) is not a function here")))
@@ -2386,55 +2429,32 @@ impl<'a> Compiler<'a> {
         self.program.draws = true;
         let at = node.at;
         let op = match name {
-            "line" => {
-                let spec = ["x1", "y1", "x2", "y2", "color", "width", "style", "extend", "on_price"];
-                let a = self.bind(at, name, &spec, args, named)?;
-                if a[..4].iter().any(Option::is_none) {
-                    return Err(Error::at(at, shape(name, &spec)));
-                }
-                let mut v = Vec::new();
-                for n in &a[..4] {
-                    v.push(self.num(n.unwrap_or(node), false)?);
-                }
-                v.push(self.opt_num(a[4], f64::from(BLUE))?);
-                v.push(self.opt_num(a[5], 1.0)?);
-                v.push(self.word(a[6], &LINE_STYLES, 0.0)?);
-                v.push(self.word(a[7], &EXTENDS, 0.0)?);
-                v.push(self.word(a[8], &YES_NO, 0.0)?);
-                return Ok(Any::N(Ex::Shape(ShapeOp::Line, v, None, at)));
-            }
-            "label" => {
-                let spec = ["x", "y", "text", "color", "textcolor", "place", "size", "box", "on_price"];
-                let a = self.bind(at, name, &spec, args, named)?;
-                let (Some(x), Some(y)) = (a[0], a[1]) else { return Err(Error::at(at, shape(name, &spec))) };
-                let mut v = vec![self.num(x, false)?, self.num(y, false)?];
-                let text = match a[2] {
-                    Some(t) => self.text(t, false)?,
-                    None => Tx::Lit(Rc::from("")),
+            "line" | "label" | "box" => {
+                // After its points and a label's text: the words each may be written as, and what it is where not given.
+                type Rest = &'static [(&'static [(&'static str, f64)], f64)];
+                const LINE: Rest = &[(&[], BLUE as f64), (&[], 1.0), (&LINE_STYLES, 0.0), (&EXTENDS, 0.0), (&YES_NO, 0.0), (&YES_NO, f64::NAN)];
+                const LABEL: Rest = &[(&[], BLUE as f64), (&[], f64::NAN), (&PLACES, 0.0), (&SIZES, 1.0), (&YES_NO, 1.0), (&YES_NO, 0.0), (&YES_NO, f64::NAN)];
+                const BOX: Rest = &[(&[], (BLUE & 0xffff_ff00 | 0x33) as f64), (&[], BLUE as f64), (&[], 1.0), (&YES_NO, 0.0), (&YES_NO, f64::NAN)];
+                let (op, spec, rest): (_, &[&str], _) = match name {
+                    "line" => (ShapeOp::Line, &["x1", "y1", "x2", "y2", "color", "width", "style", "extend", "on_price", "behind"], LINE),
+                    "label" => (ShapeOp::Label, &["x", "y", "text", "color", "textcolor", "place", "size", "box", "on_price", "behind"], LABEL),
+                    _ => (ShapeOp::Box, &["x1", "y1", "x2", "y2", "color", "border", "width", "on_price", "behind"], BOX),
                 };
-                v.push(self.opt_num(a[3], f64::from(BLUE))?);
-                v.push(self.opt_num(a[4], f64::NAN)?);
-                v.push(self.word(a[5], &PLACES, 0.0)?);
-                v.push(self.word(a[6], &SIZES, 1.0)?);
-                v.push(self.word(a[7], &YES_NO, 1.0)?);
-                v.push(self.word(a[8], &YES_NO, 0.0)?);
-                return Ok(Any::N(Ex::Shape(ShapeOp::Label, v, Some(Box::new(text)), at)));
-            }
-            "box" => {
-                let spec = ["x1", "y1", "x2", "y2", "color", "border", "width", "on_price"];
-                let a = self.bind(at, name, &spec, args, named)?;
-                if a[..4].iter().any(Option::is_none) {
-                    return Err(Error::at(at, shape(name, &spec)));
-                }
+                let a = self.bind(at, name, spec, args, named)?;
                 let mut v = Vec::new();
-                for n in &a[..4] {
-                    v.push(self.num(n.unwrap_or(node), false)?);
+                for n in &a[..if op == ShapeOp::Label { 2 } else { 4 }] {
+                    let Some(n) = n else { return Err(Error::at(at, shape(name, spec))) };
+                    v.push(self.num(n, false)?);
                 }
-                v.push(self.opt_num(a[4], f64::from(BLUE & 0xffff_ff00 | 0x33))?);
-                v.push(self.opt_num(a[5], f64::from(BLUE))?);
-                v.push(self.opt_num(a[6], 1.0)?);
-                v.push(self.word(a[7], &YES_NO, 0.0)?);
-                return Ok(Any::N(Ex::Shape(ShapeOp::Box, v, None, at)));
+                let text = match a[2] {
+                    _ if op != ShapeOp::Label => None,
+                    Some(t) => Some(Box::new(self.text(t, false)?)),
+                    None => Some(Box::new(Tx::Lit(Rc::from("")))),
+                };
+                for (n, (words, otherwise)) in a[spec.len() - rest.len()..].iter().zip(rest) {
+                    v.push(if words.is_empty() { self.opt_num(*n, *otherwise)? } else { self.word(*n, words, *otherwise)? });
+                }
+                return Ok(Any::N(Ex::Shape(op, v, text, at)));
             }
             "drawing" => return self.drawing(node, args, named),
             "get_text" => {
@@ -2485,11 +2505,11 @@ impl<'a> Compiler<'a> {
         Ok(Any::N(Ex::Shape(op, v, None, at)))
     }
 
-    /// `drawing(kind, x1, y1, x2, y2, …, text, color, width, style, options)`: one of the chart's
+    /// `drawing(kind, x1, y1, x2, y2, …, text, color, width, style, options, behind)`: one of the chart's
     /// drawing tools, its kind written out and its points as many as the kind takes.
     fn drawing(&mut self, node: &Node, args: &[Node], named: &[(String, Node)]) -> Result<Any, Error> {
         let at = node.at;
-        let usage = "drawing(kind, x1, y1, x2, y2, …, text, color, width, style, options)";
+        let usage = "drawing(kind, x1, y1, x2, y2, …, text, color, width, style, options, behind)";
         let Some(Node { expr: Expr::Text(kind), .. }) = args.first() else { return Err(Error::at(at, format!("{usage}: its kind first, written out, as \"fib\""))) };
         let Some(index) = DRAWING_KINDS.iter().position(|(k, _)| k == kind) else {
             return Err(Error::at(args[0].at, format!("no drawing is called {kind}: the kinds are listed under Drawing tools in the docs")));
@@ -2501,8 +2521,8 @@ impl<'a> Compiler<'a> {
             let takes = if wants == 0 { format!("2 to {MAX_DRAWING_POINTS} points") } else if wants == 1 { "1 point: x, y".to_string() } else { format!("{wants} points, an x and a y each") };
             return Err(Error::at(at, format!("a {kind} drawing takes {takes}")));
         }
-        let spec = ["text", "color", "width", "style", "options"];
-        let mut a: [Option<&Node>; 5] = [None; 5];
+        let spec = ["text", "color", "width", "style", "options", "behind"];
+        let mut a: [Option<&Node>; 6] = [None; 6];
         for (key, value) in named {
             let key = if key == "colour" { "color" } else { key.as_str() };
             let Some(i) = spec.iter().position(|s| *s == key) else { return Err(Error::at(value.at, format!("drawing(…) has no {key}: {usage}"))) };
@@ -2511,7 +2531,7 @@ impl<'a> Compiler<'a> {
             }
             a[i] = Some(value);
         }
-        let mut v = vec![Ex::Num(index as f64), self.opt_num(a[1], 0.0)?, self.opt_num(a[2], 0.0)?, self.word(a[3], &LINE_STYLES, 0.0)?, Ex::Num((given / 2) as f64)];
+        let mut v = vec![Ex::Num(index as f64), self.opt_num(a[1], 0.0)?, self.opt_num(a[2], 0.0)?, self.word(a[3], &LINE_STYLES, 0.0)?, self.word(a[5], &YES_NO, f64::NAN)?];
         for n in &args[1..] {
             v.push(self.num(n, false)?);
         }

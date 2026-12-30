@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 //! Technical indicators with Pine Script semantics.
 //!
 //! Hand-written rather than taken from a TA library because the numbers MUST be
@@ -22,7 +25,7 @@ pub mod volatility;
 
 pub type Series = Vec<Option<f64>>;
 
-pub use cross::{cross_over, cross_under};
+pub use cross::{cross_at, cross_over, cross_under};
 pub use flow::bar_delta;
 pub use momentum::{macd, rsi, stoch_rsi, Macd, StochRsi};
 pub use pivots::{pivot_highs, pivot_lows, Pivot};

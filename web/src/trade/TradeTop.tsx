@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * The order system's buttons in the top bar, there while a Trade panel is open
  * (loaded then, not at start): amounts hidden or shown, and the circuit
@@ -8,16 +11,15 @@
 import { createMemo, createSignal, For, Show } from 'solid-js';
 import { Icon } from '../lib/icons';
 import { useDismiss } from '../lib/dismiss';
-import { readJson } from '../lib/prefs';
 import { toast } from '../lib/toasts';
 import { tl, tlf } from '../lib/i18n';
 import { doc } from '../workspace/store';
-import { chartPrefs, closePrefs, flatten, setChartPrefs, start, trade } from './client';
+import { chartPrefs, closePrefs, flatten, openAccounts, pickedAccount, setChartPrefs, trade } from './client';
 import { netName, VENUE_NAME } from './protocol';
 import './trade.css';
 
 export default function TradeTop() {
-  start();
+  openAccounts();
   const [open, setOpen] = createSignal(false);
   const [busy, setBusy] = createSignal(false);
   useDismiss(open, () => setOpen(false));
@@ -25,7 +27,7 @@ export default function TradeTop() {
   // The account the first Trade panel trades with, first in the list.
   const panelAccount = () => {
     const panel = Object.values(doc.panels).find((p) => p.type === 'trade');
-    return panel ? String((readJson(`tradePanel:${panel.id}`) as { account?: string } | null)?.account ?? '') : '';
+    return panel ? pickedAccount(panel.id) : '';
   };
   const [chosen, setChosen] = createSignal('');
   const account = () => trading().find((a) => a.id === chosen()) ?? trading().find((a) => a.id === panelAccount()) ?? trading()[0];

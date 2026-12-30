@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 //! Bithumb spot: Upbit's API to the letter — `KRW-BTC`, the same socket frames
 //! (see upbit) — on its own hosts. Its 24h figures come from its older public
 //! ticker, which lists every won market in one answer.

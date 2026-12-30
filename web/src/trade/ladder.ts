@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * A scaled ladder of limit orders: N orders evenly spaced from the end
  * nearest the price to the far end, each worth `mult` times the one before,
@@ -92,6 +95,9 @@ export function fromPicks(ref: number, a: number, b: number): { buy: boolean; ne
   const [near, far] = Math.abs(a - ref) <= Math.abs(b - ref) ? [a, b] : [b, a];
   return { buy, near, far };
 }
+
+/** A ladder's two ends with the one nearer a price moved to it. */
+export const nearerTo = (e: [number, number], p: number): [number, number] => (Math.abs(p - e[0]) <= Math.abs(p - e[1]) ? [p, e[1]] : [e[0], p]);
 
 /** The first order's worth that makes the stop lose `risk` USD: the loss grows with the worth, in step. */
 export function amountForRisk(spec: Omit<LadderSpec, 'amount'>, risk: number): number {

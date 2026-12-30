@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * The TPO settings dialog's layout: its tabs, field names and hints.
  * Loaded with the dialog; the defaults themselves live in tpo-settings, which
@@ -76,7 +79,7 @@ export const TPO_SECTIONS: readonly TpoSection[] = [
   },
   {
     title: 'Point of Control',
-    fields: [bool('poc', 'Show POC'), bool('pocTag', 'TPOC tag', 'The POC named in a tag, apart from the volume POC'), number('pocWidth', 'Thickness', 1, 6), color('pocColor', 'Profile Color', 'The POC row’s blocks'), color('pocRayColor', 'Ray Color'), naked('nakedPoc')],
+    fields: [bool('poc', 'Show POC'), bool('pocTag', 'TPOC tag', 'The POC named in a tag, apart from the volume POC'), number('pocWidth', 'Thickness', 1, 6), color('pocColor', 'Profile Color', 'The POC row’s blocks'), color('pocRayColor', 'Ray Color'), naked('nakedPoc'), bool('pocScale', 'Naked POC on the price scale', 'The price of each POC not traded back to, the volume POC’s too, while its Naked Extension is on')],
   },
   {
     title: 'Value Area',
@@ -125,7 +128,7 @@ export const TPO_SECTIONS: readonly TpoSection[] = [
           { value: 'total', label: 'Total Volume' },
           { value: 'delta', label: 'Delta' },
         ],
-        'Bought and sold need the market’s trades, which tradoor records for a few markets; elsewhere it is total volume',
+        'Bought and sold need the market’s trades, which TradeKit records for a few markets; elsewhere it is total volume',
       ),
       color('vpColor', 'Total Volume color'),
       choice('vpOrigin', 'Origin', [

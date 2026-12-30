@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * What an open position has already made or lost: its partial closes, the fees of every fill since it
  * opened (from flat, or flipped), and the funding it has paid or taken. Read from the fills the

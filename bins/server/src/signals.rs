@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 //! The Signal panel's screener. A minute after each four-hour bar closes, the
 //! two hundred coins with the most turnover on Binance's and Bybit's USDT
 //! perpetuals are read — five hundred closed bars each — and searched for three

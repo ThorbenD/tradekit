@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /** The few Node calls web/compress.ts, web/script-versions.ts and web/release-version.ts make at build, typed here rather than with the whole of @types/node. */
 declare module 'node:zlib' {
   export const constants: { BROTLI_PARAM_QUALITY: number; BROTLI_PARAM_SIZE_HINT: number; BROTLI_MAX_QUALITY: number };
@@ -15,4 +18,7 @@ declare module 'node:fs' {
 
 declare module 'node:child_process' {
   export function execFileSync(file: string, args: string[], options: { cwd: URL; encoding: 'utf8'; stdio: 'pipe' }): string;
+}
+declare module 'node:crypto' {
+  export function createHash(algorithm: string): { update(data: Uint8Array): { digest(encoding: 'hex'): string } };
 }

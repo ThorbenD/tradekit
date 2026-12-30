@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 import { assertEquals } from 'jsr:@std/assert';
 import { basketPnl, closeOrder, roundDown, topWorth, type OpenLeg } from './basket-plan.ts';
 
@@ -15,12 +18,28 @@ Deno.test('a leg held on its side closes reduce-only, no more than is held', () 
   assertEquals(closeOrder(leg({ buy: false }), -0.004), { buy: true, size: 0.002, reduceOnly: true });
 });
 
-Deno.test('a long that only made a short smaller closes by giving the short back', () => {
-  assertEquals(closeOrder(leg(), -0.00728), { buy: false, size: 0.002, reduceOnly: false });
-});
-
 Deno.test('a leg closed by hand already has nothing to close', () => {
   assertEquals(closeOrder(leg(), 0), null);
+  assertEquals(closeOrder(leg({ buy: false }), 0), null);
+});
+
+Deno.test('an old basket never adds to a newer position held the other way', () => {
+  // 2026-12-26: a short basket closed by hand, then Close with a long held: it bought 0.002 more.
+  assertEquals(closeOrder(leg({ buy: false }), 0.002), null);
+  assertEquals(closeOrder(leg(), -0.00728), null);
+});
+
+Deno.test('whatever is held, a close is reduce-only, against what is held, and never past none', () => {
+  for (const buy of [true, false]) {
+    for (const size of [0.001, 0.002, 3, 1e9]) {
+      for (const held of [-1e9, -5, -0.002, -0.0005, -0, 0, 0.0005, 0.002, 5, 1e9, NaN]) {
+        const o = closeOrder(leg({ buy, size }), held);
+        if (!o) continue;
+        const after = held + (o.buy ? o.size : -o.size);
+        assertEquals([o.reduceOnly, o.size > 0, o.size <= size, Math.abs(after) < Math.abs(held), after === 0 || after > 0 === held > 0], [true, true, true, true, true], `${buy} ${size} ${held}`);
+      }
+    }
+  }
 });
 
 Deno.test('a basket made money on its long and its short', () => {

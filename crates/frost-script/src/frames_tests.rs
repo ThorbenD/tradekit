@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 //! `timeframe(…)`: a function of the script's run on another timeframe's bars.
 use super::*;
 
@@ -257,7 +260,7 @@ fn on_price_marks_lines_and_labels() {
 
 #[test]
 fn the_references_example_runs() {
-    let page = include_str!("../../../web/public/doc.html");
+    let page = include_str!("../../../web/doc.html");
     let from = page.find("<h2 id=\"timeframes\">").expect("the section");
     let code = &page[from..];
     let code = &code[code.find("<pre><code>").expect("an example") + 11..code.find("</code></pre>").expect("its end")];

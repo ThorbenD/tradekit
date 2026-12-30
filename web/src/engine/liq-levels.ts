@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * The liquidation levels study's ladder: the server's estimate summed over
  * every exchange, ±30% of the price in rows of about a twenty-fifth of a

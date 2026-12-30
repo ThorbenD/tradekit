@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * A watchlist is one ordered list of items: markets, and section headers
  * written `#Name`. A section holds the markets after it, up to the next one;
@@ -81,3 +84,11 @@ export function visible(items: readonly string[], collapsed: readonly string[]):
   });
   return out;
 }
+
+/** The columns after the symbol, in the order they stand; a list says which it shows. */
+export const WL_COLS = ['last', 'chg', 'pct', 'vol'] as const;
+export type WlCol = (typeof WL_COLS)[number];
+export const DEFAULT_WL_COLS: readonly WlCol[] = ['last', 'pct', 'vol'];
+
+/** The columns a stored list names, in their own order; none named, the usual ones. */
+export const readCols = (raw: unknown): WlCol[] | undefined => (Array.isArray(raw) ? WL_COLS.filter((c) => raw.includes(c)) : undefined);

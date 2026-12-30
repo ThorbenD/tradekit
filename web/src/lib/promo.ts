@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * The sponsors' cards (bins/server promos), set on the status page: one shown
  * at a time in the bottom-right corner, each in turn. First a few minutes into

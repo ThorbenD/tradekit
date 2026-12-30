@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 //! The long/short account ratio: the share of accounts long on Binance, Bybit
 //! and OKX, every five minutes, for the coins open interest is recorded for.
 //! The exchanges keep about a month of it, so a coin's month is backfilled when
@@ -235,10 +238,9 @@ pub async fn history(State(state): State<AppState>, Query(p): Query<Params>) -> 
         return Err(ApiError::bad_request("step is one of 300000, 900000, 1800000, 3600000 or 86400000 ms"));
     }
     let to = p.to.unwrap_or_else(now_ms);
-    let from = p.from - p.from.rem_euclid(p.step);
-    if to <= from || (to - from) / p.step > oi::MAX_BUCKETS {
+    let Some((from, to)) = crate::span::span(p.from, to, p.step, oi::MAX_BUCKETS).filter(|(from, to)| to > from) else {
         return Err(ApiError::bad_request(format!("from..to must span 1 to {} steps", oi::MAX_BUCKETS)));
-    }
+    };
     let open_interest = recorder.open_interest();
     if !open_interest.coins().contains(&coin.name) {
         if !state.catalog.lists_perp(&coin.name).await {
@@ -255,7 +257,7 @@ pub async fn history(State(state): State<AppState>, Query(p): Query<Params>) -> 
     };
     let mut out: Vec<(i64, Vec<f64>)> = Vec::new();
     if from < closed {
-        let kept = state.archive.read(&LONG_SHORT, &coin.name, from, to.min(closed), p.step);
+        let kept = state.archive.read_aside(&LONG_SHORT, &coin.name, from, to.min(closed), p.step).await?;
         out = archive::buckets(&kept, p.step, 3, archive::Fold::Mean);
     }
     if to > closed {

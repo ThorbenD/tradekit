@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * Stream protocols of the exchanges beyond Binance and Bybit, loaded with the
  * first market on one of them so the rest of the app does not carry them.
@@ -61,7 +64,7 @@ const lighterRead: Read = async (keys) => {
     keys.map(async (key): Promise<[string, Bar[]]> => {
       const [id = '', resolution] = key.split('|');
       const test = id.startsWith('testnet:');
-      const res = await fetch(`https://${test ? 'testnet' : 'mainnet'}.zklighter.elliot.ai/api/v1/candles?market_id=${test ? id.slice(8) : id}&resolution=${resolution}&start_timestamp=${now - 3 * 86_400_000}&end_timestamp=${now}&count_back=2`);
+      const res = await fetch(`https://${test ? 'api.testnet.lighter.xyz' : 'mainnet.zklighter.elliot.ai'}/api/v1/candles?market_id=${test ? id.slice(8) : id}&resolution=${resolution}&start_timestamp=${now - 3 * 86_400_000}&end_timestamp=${now}&count_back=2`);
       const body = (await res.json()) as { c?: { t: number; o: number; h: number; l: number; c: number; v: number }[] };
       return [key, (body.c ?? []).slice(-2).map((k) => [k.t, k.o, k.h, k.l, k.c, k.v])];
     }),

@@ -1,23 +1,22 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * The history fill: a market's candles fetched back to its listing, a closed
  * month at a time, and kept in this browser (candle-store) for the charts to
- * read. For the markets the server keeps no files of — every ticker but a few.
+ * read. One market at a time, the one the page says a chart shows; only while
+ * the page is on screen.
  *
- * One market at a time, the one the page says a chart shows; only while the
- * page is on screen. Straight to the exchange from this browser, never through
- * the tradoor server: an exchange a page reaches only through the server's
- * relay, or that this network blocks, is not filled. Inside a quarter of what
- * each exchange allows this address (fill-limits), stopping at its first
- * refusal. The months that closed since the last visit come first, then the
- * older ones, newest first, until a month comes back empty: the listing, or
- * as far as the exchange keeps. What it is doing is told to the page.
+ * Of a market the server keeps files of, those files, newest first, each checked
+ * against the hash its manifest gives. Of any other — every ticker but a few —
+ * what its exchange has, by a file loaded then (fill-exchange). What it is doing
+ * is told to the page.
  */
-import { parseMarket, type MarketRef } from '../lib/markets';
-import { isBinance, listen, quietUntil, throttled } from '../lib/binance-quiet';
-import { intervalEnd, intervalMs, pageLimit, RELAYED, rowsIn, type Row } from './exchange-rest';
-import { held, keyOf, mark, monthAfter, monthOf, STORABLE, type Held } from './candle-store';
-import { makeRoom as room, storeMonth as store, storeSettings } from './candle-keep';
-import { FillLimits, weightOf } from './fill-limits';
+import { forget, held, keep, keyOf, monthAfter, monthOf, prune } from './candle-store';
+import { makeRoom, storeSettings } from './candle-keep';
+import { STEP } from './tdc-write';
+import exchangeUrl from './fill-exchange.ts?worker&url';
+import type { Fill } from './fill-exchange';
 
 export type FillState =
   /** Fetching: back to `from` so far. */
@@ -56,14 +55,10 @@ export type FillMessage =
   | { t: 'settings'; on: boolean; cap: number }
   | { t: 'forgot' };
 
-/** Exchanges whose history pages do not go through a page's own call: Nado's through the relay, Hyperliquid's a POST that keeps only its last 5,000 bars. */
-const NOT_FILLED = /^(nado|hyperliquid|index)/;
-
 let target: { market: string; interval: string } | null = null;
 let visible = true;
 let on = true;
 let cap = 500e6;
-const limits = new FillLimits();
 let wake: (() => void) | null = null;
 
 /** Sleeps `ms`, or until a message changes what to do. */
@@ -93,124 +88,71 @@ class Stop extends Error {
   }
 }
 
-/** A page of the exchange's, asked from this browser only, inside the fill's share. */
-function asker(job: NonNullable<typeof target>, report: (until: number, host: string) => void) {
-  return async (url: string): Promise<unknown> => {
-    const host = new URL(url).host;
-    if (RELAYED.has(host)) throw new Stop('relayed', host);
-    for (;;) {
-      if (target !== job || !visible || !on) throw new Stop(null);
-      const quiet = Math.max(quietUntil(host), limits.pausedUntil(host));
-      if (quiet) {
-        report(quiet, host);
-        await nap(quiet - Date.now());
-        continue;
-      }
-      const wait = limits.reserve(host, weightOf(url));
-      if (wait > 5_000) report(Date.now() + wait, host);
-      if (wait > 0) await nap(wait);
-      if (target !== job || !visible || !on) throw new Stop(null);
-      let res: Response;
-      try {
-        res = await fetch(url, { signal: AbortSignal.timeout(30_000) });
-      } catch {
-        throw new Stop('unreachable', host);
-      }
-      limits.heard(host, res.status, (name) => res.headers.get(name));
-      if (res.status === 429 || res.status === 418) {
-        // The chart's own calls hear it too (binance-quiet): none asks into a ban.
-        if (isBinance(host)) throttled(host, res.status);
-        void res.body?.cancel();
-        continue;
-      }
-      if (!res.ok) throw new Error(`${host} answered ${res.status}`);
-      return res.json();
-    }
-  };
+/** One of the server's files, as its manifest lists it. */
+interface ServerFile {
+  /** `2024`, `2026-11` or `2026-12-26`. */
+  period: string;
+  sha256: string;
+  bytes: number;
 }
 
-/** A closed month's bars, newest page first, stopping where the market began. */
-async function fetchMonth(ref: MarketRef, interval: string, month: number, ask: (url: string) => Promise<unknown>): Promise<Row[]> {
-  const ms = intervalMs(interval);
-  const limit = pageLimit(ref);
-  const rows = new Map<number, Row>();
-  const now = Date.now();
-  for (let end = monthAfter(month); end > month; ) {
-    const start = Math.max(month, end - limit * ms);
-    const page = await rowsIn(ref, interval, { start, end: end - 1 }, limit, ask);
-    let found = 0;
-    for (const r of page) {
-      if (r[0]! >= start && r[0]! < end && intervalEnd(interval, r[0]!) <= now && r.slice(1, 6).every(Number.isFinite)) {
-        rows.set(r[0]!, r);
-        found += 1;
-      }
-    }
-    // Nothing in a window once bars were found: the market had not begun.
-    if (found === 0 && rows.size > 0) break;
-    // Nothing in the month's newest window: nothing in the month.
-    if (found === 0 && end === monthAfter(month)) break;
-    end = start;
-  }
-  return [...rows.values()].sort((a, b) => a[0]! - b[0]!);
+/** The files the server keeps of a market, by length; null for none. Throws where it does not say: a market of its is not to be filled from the exchange for one lost answer. */
+async function serverFiles(market: string): Promise<Record<string, ServerFile[] | undefined> | null> {
+  const res = await fetch(`/data/${market.replace(':', '/')}/manifest.json`, { cache: 'no-cache' });
+  if (res.status >= 500) throw new Error(`the server answered ${res.status}`);
+  if (!res.ok || !(res.headers.get('content-type') ?? '').includes('json')) return null;
+  return ((await res.json()) as { bases: Record<string, ServerFile[] | undefined> }).bases;
 }
 
-/** Room for `need` more bytes, under the cap set. */
-const makeRoom = (key: string, need: number) => room(key, need, cap);
+/** The length of its files a chart asking for `interval` reads: that one, else what it is folded from (history.ts `openSeries`). */
+const servedAt = (bases: Record<string, ServerFile[] | undefined>, interval: string): string | undefined =>
+  [interval, STEP[interval]! < 3_600e3 ? '1m' : STEP[interval]! < 86_400e3 ? '1h' : '1d'].find((b) => bases[b]?.length);
 
-async function hasServerFiles(ref: MarketRef): Promise<boolean> {
-  try {
-    const res = await fetch(`/data/${ref.venue}/${ref.symbol}/manifest.json`, { cache: 'no-cache' });
-    return res.ok && (res.headers.get('content-type') ?? '').includes('json');
-  } catch {
-    return false;
+/** A pause between two of the server's files: a visitor gone in a minute has not been sent years of them. */
+const FILE_PAUSE_MS = 1_000;
+
+/** Whether this browser pays for what it is sent, as far as it says: files a chart may never read are left then. */
+const metered = (): boolean => {
+  const c = (navigator as unknown as { connection?: { saveData?: boolean; type?: string } }).connection;
+  return c?.saveData === true || c?.type === 'cellular';
+};
+
+/** The server's files of the months and years over, kept as they are. The days of this month come with each chart: a month's file takes their place soon. */
+async function keepFiles(job: NonNullable<typeof target>, bases: Record<string, ServerFile[] | undefined>, at: string): Promise<void> {
+  const key = keyOf(job.market, at);
+  // From its exchange, before the server had them: read by no chart now.
+  await forget((h) => h.market === job.market && !h.files && !!servedAt(bases, h.interval));
+  const files = bases[at]!.filter((f) => f.period.length < 8 && f.sha256).map((f) => ({ ...f, start: Date.parse(f.period) })).sort((a, b) => b.start - a.start);
+  for (const f of files) {
+    if ((await held(key))?.files?.[f.start] === f.sha256) continue;
+    if (metered()) return;
+    if (!(await makeRoom(key, f.bytes, cap))) throw new Stop('full');
+    const res = await fetch(`/data/${job.market.replace(':', '/')}/${at}/${f.period}.tdc.gz?v=${f.sha256.slice(0, 12)}`, { cache: 'no-store', signal: AbortSignal.timeout(60_000) });
+    if (!res.ok) throw new Error(`history file ${at}/${f.period} answered ${res.status}`);
+    const data = new Uint8Array(await res.arrayBuffer());
+    const sha = [...new Uint8Array(await crypto.subtle.digest('SHA-256', data))].map((b) => b.toString(16).padStart(2, '0')).join('');
+    // Not the file the manifest means: cut short, or unzipped on the way.
+    if (sha !== f.sha256) throw new Error(`history file ${at}/${f.period} is not what the server lists`);
+    if (target !== job || !visible || !on) throw new Stop(null);
+    const to = f.period.length === 4 ? Date.UTC(Number(f.period) + 1, 0, 1) : monthAfter(f.start);
+    if (!(await keep({ key, month: f.start, data, sha }, to))) throw new Stop('full');
+    await nap(FILE_PAUSE_MS);
+    if (target !== job || !visible || !on) throw new Stop(null);
   }
+  await prune(key, new Set(files.map((f) => f.start)));
 }
 
 async function fill(job: NonNullable<typeof target>): Promise<void> {
   const { market, interval } = job;
-  const ref = parseMarket(market);
-  if (!ref || NOT_FILLED.test(ref.venue) || !STORABLE.has(interval)) throw new Stop('relayed');
-  if (await hasServerFiles(ref)) throw new Stop('server');
-  const key = keyOf(market, interval);
-  let h: Held = (await held(key)) ?? { key, market, interval, from: Infinity, to: -Infinity, listed: false, bytes: 0, usedAt: Date.now() };
-  const status = (state: FillState, extra: Partial<FillStatus> = {}) => tell({ market, interval, state, from: Number.isFinite(h.from) ? h.from : undefined, listed: h.listed, bytes: h.bytes, ...extra });
-  const ask = asker(job, (until, host) => status('waiting', { until, host }));
-  const open = monthOf(Date.now());
-  const save = async (month: number, rows: Row[]) => {
-    if (!(await makeRoom(key, rows.length * 10))) throw new Stop('full');
-    h = (await held(key)) ?? h;
-    const out = await store(h, month, rows);
-    if (!out.ok) throw new Stop('full');
-    h = out.held;
-  };
-  // The months that closed since the last visit.
-  if (Number.isFinite(h.to)) {
-    for (let m = h.to; m < open; m = monthAfter(m)) {
-      status('filling');
-      await save(m, await fetchMonth(ref, interval, m, ask));
-    }
+  const bases = market.startsWith('index:') ? null : await serverFiles(market);
+  const at = bases && servedAt(bases, interval);
+  if (at) {
+    await keepFiles(job, bases, at);
+    throw new Stop('server');
   }
-  // Then back, newest first, until a month comes back empty.
-  while (!h.listed) {
-    // A chart may have kept months meanwhile (fromChart).
-    h = (await held(key)) ?? h;
-    if (h.listed) break;
-    const m = Number.isFinite(h.from) ? monthAfter(h.from, -1) : monthAfter(open, -1);
-    status('filling');
-    const rows = await fetchMonth(ref, interval, m, ask);
-    if (rows.length === 0) {
-      h = { ...h, listed: true };
-      if (Number.isFinite(h.from)) await mark(h);
-      break;
-    }
-    await save(m, rows);
-    // A month that starts late is the listing's: nothing older to ask for.
-    if (rows[0]![0]! > m + 2 * intervalMs(interval) && rows[0]![0]! > m + 86_400_000) {
-      h = { ...h, listed: true };
-      await mark(h);
-    }
-  }
-  status('done');
+  await import(/* @vite-ignore */ exchangeUrl);
+  const over = () => target !== job || !visible || !on;
+  await (self as unknown as { tradoorFill: Fill }).tradoorFill({ market, interval, cap: () => cap, over, nap, tell, stop: (state, host) => new Stop(state, host) });
 }
 
 async function run(): Promise<void> {
@@ -222,8 +164,8 @@ async function run(): Promise<void> {
     }
     try {
       await fill(job);
-      // Done: looked at again when a month closes, or when told.
-      await nap(monthAfter(monthOf(Date.now())) - Date.now() + 60_000);
+      // Done: looked at again when a month closes (candle-keep `openMonth`), or when told.
+      await nap(monthAfter(monthOf(Date.now())) - Date.now() + 360_000);
     } catch (e) {
       if (e instanceof Stop && e.state === null) continue;
       if (e instanceof Stop) tell({ market: job.market, interval: job.interval, state: e.state!, host: e.host });
@@ -249,5 +191,4 @@ onmessage = (e: MessageEvent<FillMessage>) => {
   rouse();
 };
 
-listen();
 void run();

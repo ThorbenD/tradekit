@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 //! Alerts as the browser's own notifications (Web Push).
 //!
 //! The page asks the browser for a subscription — the push service's address
@@ -325,7 +328,7 @@ pub async fn subscribe(State(state): State<AppState>, headers: HeaderMap, Json(b
         )
         .await?;
     // The first one says it works, the way Telegram's and Discord's do.
-    let hello = format!("Tradoor Terminal notifications are on\nAlerts will arrive on this device like this. {}", stamp(now_ms(), offset));
+    let hello = format!("TradeKit notifications are on\nAlerts will arrive on this device like this. {}", stamp(now_ms(), offset));
     let _ = push.out.try_send(Outgoing { endpoint: endpoint.to_string(), p256dh: p256dh.to_string(), auth: auth.to_string(), payload: payload(&hello) });
     Ok(Json(json!({ "id": id })))
 }
@@ -369,7 +372,7 @@ pub async fn test(State(state): State<AppState>, headers: HeaderMap) -> ApiResul
     }
     let now = now_ms();
     for device in &devices {
-        let text = format!("Tradoor Terminal test\nAlerts will arrive like this. {}", stamp(now, device.utc_offset));
+        let text = format!("TradeKit test\nAlerts will arrive like this. {}", stamp(now, device.utc_offset));
         let to = Outgoing { endpoint: device.endpoint.clone(), p256dh: device.p256dh.clone(), auth: device.auth.clone(), payload: payload(&text) };
         match push.deliver(&to).await {
             Ok(true) => {}

@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * A rule with `:hover` in it, only where something hovers: on a phone a tap is a hover that stays, so a button
  * pressed kept its hover look until the next tap elsewhere. A rule with other selectors beside the hover ones

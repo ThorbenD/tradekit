@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 use super::{Bars, FrameBars, Frames, Output, run_frames};
 
 const START: f64 = 1_767_571_200_000.0;

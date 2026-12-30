@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * The desktop strip in the top bar: a button a desktop, the one on screen lit,
  * and + for another, up to ten. Alt+1…9 (0 for the tenth) switches;

@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * What a chart needs for a footprint beyond the main script: the browser's
  * recorder, the exchanges' trade streams and the minute book. Loaded the first
@@ -8,6 +11,6 @@ export { MinuteBook, toMinute } from './fp-minutes';
 export { listenPrints } from './orderflow';
 export { onRecorded, recordedFootprint, recordStatus, want } from './fp-recorder';
 export { filledOver, handFills } from './fp-hand';
-export { fetchFootprint, flatten, foldMinutes, fromHours, SeenBars } from './footprint';
+export { fetchFootprint, flatten, followHistory, foldMinutes, fromHours, SeenBars } from './footprint';
 export { replayFootprint } from './replay';
 export { feedFootprint } from './fp-feed';

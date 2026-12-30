@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * Keys bound to trading lines (`bind alt+1 = buy $500`): listened for on the
  * whole page once any is bound, and done as if typed in the Commands palette.

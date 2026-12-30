@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 //! A one-time import of the history from before the recording began, from a
 //! public aggregator's API (a free key, 40 calls a minute): daily for as far as
 //! it goes, hourly for its last 2000 hours. Two steps:

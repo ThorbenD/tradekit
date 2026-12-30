@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 //! tradoor-server — the small API next to the static files.
 //!
 //! It serves the market catalogue, drawings and workspaces, and (in development)
@@ -15,6 +18,8 @@ mod announce;
 mod promos;
 mod api;
 mod catalog;
+mod closes;
+mod depth;
 mod discord;
 mod dns;
 mod drives;
@@ -56,6 +61,7 @@ mod vol_index;
 mod basis;
 mod perp_metrics;
 mod predicted;
+mod gate_channel;
 mod history_import;
 mod presence;
 mod pocket_id;
@@ -66,10 +72,15 @@ mod relay;
 mod rule_watch;
 mod research;
 mod session;
+mod showcase;
 mod signals;
+mod snapshots;
+mod span;
 mod telegram;
 mod trade_counts;
 mod trade_relay;
+mod bitget_oauth;
+mod bybit_oauth;
 mod trades;
 mod training;
 mod workspaces;
@@ -84,7 +95,7 @@ use tradoor_store::{DataDir, Db};
 use tradoor_venues::binance;
 
 #[derive(Parser)]
-#[command(about = "tradoor API server")]
+#[command(about = "TradeKit API server")]
 struct Cli {
     #[command(subcommand)]
     command: Option<Command>,
@@ -134,6 +145,10 @@ struct Cli {
     discord_client_secret: String,
     #[arg(long, env = "TRADOOR_DISCORD_GUILD_ID", default_value = "")]
     discord_guild_id: String,
+    /// The role a reader is given on that server, by id. The bot needs Manage
+    /// Roles and its own role above this one. Unset, no role is given.
+    #[arg(long, env = "TRADOOR_DISCORD_ROLE_ID", default_value = "")]
+    discord_role_id: String,
     /// The site's address (https://your-domain), for the link in a Telegram
     /// message that opens its chart. Without it the messages carry none.
     #[arg(long, env = "TRADOOR_SITE_URL", default_value = "")]
@@ -349,7 +364,8 @@ async fn main() -> anyhow::Result<()> {
                 None
             } else {
                 let [token, client_id, secret, guild] = discord_keys;
-                Some(discord::Discord::start(pool.clone(), token, client_id, secret, guild, &doh)?)
+                let role = Some(cli.discord_role_id.trim().to_string()).filter(|r| !r.is_empty());
+                Some(discord::Discord::start(pool.clone(), token, client_id, secret, guild, role, &doh)?)
             };
             // Web push needs no keys of anyone's: a server that cannot start it still serves.
             let push = match push::Push::start(pool.clone(), &doh, Some(cli.site_url.trim()).filter(|s| !s.is_empty())).await {
@@ -366,6 +382,8 @@ async fn main() -> anyhow::Result<()> {
             catalog.keep_fresh();
             let econ = econ::Calendar::start(&doh)?;
             let screener = screener::Screener::start(&doh, &cli.data_dir, catalog.clone())?;
+            let screener_history = screener.clone();
+            let closes = closes::Keeper::start(&doh, screener.clone())?;
             alert_watch::start(work.clone(), doh.clone(), catalog.clone(), notify.clone());
             rule_watch::start(work.clone(), &doh, catalog.clone(), notify.clone());
             let flow = Some(flow::Flow::start(work.clone(), doh.clone(), catalog.clone(), notify.clone()));
@@ -385,6 +403,8 @@ async fn main() -> anyhow::Result<()> {
                 Ok(archive)
             }).transpose()?;
             let heatmap = heatmap::Heatmap::start(work.clone(), doh.clone(), heat_archive);
+            snapshots::start(work.clone(), &cli.data_dir);
+            depth::Recorder::start(work.clone(), heatmap.clone(), &doh)?;
             heatmap_history::start(work.clone(), doh.clone());
             let history: Vec<String> = cli.footprint_history.iter().map(|h| h.trim().to_string()).filter(|h| !h.is_empty()).collect();
             footprint_history::start(work.clone(), &doh, cli.data_dir.join("footprint-archive"), history)?;
@@ -395,9 +415,12 @@ async fn main() -> anyhow::Result<()> {
             training::start(work.clone(), doh.clone(), training.clone());
             let presence = presence::Presence::start(&cli.admin_key, work.clone());
             let liq_map = if open_interest.is_some() { Some(liq_map::LiqMap::new(&doh, DataDir::new(&cli.data_dir))?) } else { None };
+            let gate_channel = gate_channel::Channel::start(work.clone(), &doh)?;
             let state = api::AppState {
+                gate_channel,
                 liq_map,
                 screener,
+                closes,
                 econ,
                 open_interest,
                 funding,
@@ -419,7 +442,8 @@ async fn main() -> anyhow::Result<()> {
                 data: DataDir::new(&cli.data_dir),
                 heatmap: heatmap.clone(),
                 catalog,
-                relay: relay::Relay::new(doh)?,
+                showcase: Arc::default(),
+                relay: relay::Relay::new(doh.clone())?,
                 limits: Arc::new(limits::Limits::default()),
                 indices,
                 training,
@@ -429,6 +453,7 @@ async fn main() -> anyhow::Result<()> {
                 messenger,
                 local,
             };
+            showcase::start(state.clone(), &doh)?;
             let app = api::router(state, cli.data_dir.clone(), cli.web_dir.clone());
             let listener = tokio::net::TcpListener::bind(cli.bind).await.with_context(|| format!("binding {}", cli.bind))?;
             tracing::info!(addr = %cli.bind, "listening");
@@ -455,6 +480,7 @@ async fn main() -> anyhow::Result<()> {
                 } => {}
             }
             heatmap.finish().await;
+            screener_history.write().await;
             Ok(())
         }
     }

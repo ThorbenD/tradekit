@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 //! Chart timeframes, exchange intervals, and folding one into the other.
 //!
 //! Boundaries must match the usual charting conventions exactly: all arithmetic is UTC, weeks start
@@ -111,7 +114,7 @@ impl Interval {
             }
             Self::W1 => (ts - FIRST_MONDAY_OFFSET).div_euclid(WEEK) * WEEK + FIRST_MONDAY_OFFSET,
             fixed => {
-                let ms = fixed.ms().expect("fixed interval");
+                let ms = fixed.ms().unwrap();
                 ts.div_euclid(ms) * ms
             }
         }
@@ -124,7 +127,7 @@ impl Interval {
                 let c = civil(open_time);
                 utc(c.year, i64::from(c.month0) + 1, 1)
             }
-            fixed => open_time + fixed.ms().expect("fixed interval"),
+            fixed => open_time + fixed.ms().unwrap(),
         }
     }
 }
@@ -221,7 +224,7 @@ impl ChartTimeframe {
             Interval::W1 => (self.group, 'w'),
             Interval::Mo1 => (self.group, 'M'),
             fixed => {
-                let len = fixed.ms().expect("fixed interval") * i64::from(self.group);
+                let len = fixed.ms().unwrap() * i64::from(self.group);
                 if len % HOUR == 0 {
                     ((len / HOUR) as u32, 'h')
                 } else if len % MINUTE == 0 {
@@ -285,7 +288,7 @@ impl ChartTimeframe {
                 weeks.div_euclid(group) * group * WEEK + FIRST_MONDAY_OFFSET
             }
             fixed => {
-                let ms = fixed.ms().expect("fixed interval") * group;
+                let ms = fixed.ms().unwrap() * group;
                 let from = if ms < DAY { ts.div_euclid(DAY) * DAY } else { 0 };
                 from + (ts - from).div_euclid(ms) * ms
             }
@@ -302,7 +305,7 @@ impl ChartTimeframe {
             }
             Interval::W1 => open_time + group * WEEK,
             fixed => {
-                let ms = fixed.ms().expect("fixed interval") * group;
+                let ms = fixed.ms().unwrap() * group;
                 if ms < DAY { (open_time + ms).min(open_time.div_euclid(DAY) * DAY + DAY) } else { open_time + ms }
             }
         }

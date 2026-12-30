@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * The chart's owl let off its perch (components/ChartMark): it hangs on the
  * pointer with its wings beating, flies home in a curve when let go, and thrown

@@ -1,9 +1,25 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto and contributors, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 //! Price precision and formatting for axis labels and readouts.
 //!
 //! Crypto prices span 0.00000285 to 63,749 in one list, so precision is read off
 //! the instrument's own traded prices rather than pinned.
 
+/// Eight keep a computed price's float noise out; one under 0.0001 has more (`most_decimals`).
 pub const MAX_PRICE_DECIMALS: usize = 8;
+
+/// The decimals that show three figures of a value under one, `0.0000312`; `least` of any other.
+pub fn three_figures(v: f64, least: usize) -> usize {
+    let a = v.abs();
+    if a > 0.0 && a < 1.0 { (3 + crate::num::magnitude(1.0 / a) as usize).clamp(least, 16) } else { least }
+}
+
+/// The most decimals a price of this size is written with: seven figures of one under
+/// 0.0001, where a coin at 0.00000000615 read as 0.00000001 on every label of its axis.
+fn most_decimals(v: f64) -> usize {
+    if v.abs() < 0.0001 { three_figures(v, 4) + 4 } else { MAX_PRICE_DECIMALS }
+}
 
 /// A decimal number, `-12.5` or `1e-7`, as a page writes one. The standard parser
 /// brings a 10 kB table to the wasm for digits nobody sends here: to 15 significant
@@ -32,10 +48,31 @@ pub fn parse_number(s: &str) -> Option<f64> {
         if b[i] != b'e' && b[i] != b'E' {
             return None;
         }
-        scale += s.get(i + 1..)?.parse::<i32>().ok()?;
+        scale += whole::<i32>(s.get(i + 1..)?)?;
     }
     let v = if scale < 0 { mantissa / 10f64.powi(-scale) } else { mantissa * 10f64.powi(scale) };
     Some(if negative { -v } else { v })
+}
+
+/// A whole number of any kind, as the standard parser reads it, by the one reader for all: each kind's own is as
+/// much wasm again.
+pub fn whole<T: TryFrom<i64>>(s: &str) -> Option<T> {
+    signed(s.as_bytes())?.try_into().ok()
+}
+
+fn signed(b: &[u8]) -> Option<i64> {
+    let negative = *b.first()? == b'-';
+    let digits = &b[usize::from(negative || b[0] == b'+')..];
+    let mut v = 0i64;
+    for c in digits {
+        let digit = i64::from(c.wrapping_sub(b'0'));
+        if digit > 9 {
+            return None;
+        }
+        // Downwards, where there is room for one more.
+        v = v.checked_mul(10)?.checked_sub(digit)?;
+    }
+    if digits.is_empty() { None } else if negative { Some(v) } else { v.checked_neg() }
 }
 
 /// `v` to `decimals` places, as `{v:.decimals$}` writes it: a tie goes to the even
@@ -70,7 +107,43 @@ pub fn fixed(v: f64, decimals: usize) -> String {
         int += 1;
         part = 0;
     }
-    if decimals == 0 { format!("{sign}{int}") } else { format!("{sign}{int}.{part:0decimals$}") }
+    let mut out = String::from(sign);
+    push_int(&mut out, int, 1);
+    if decimals > 0 {
+        out.push('.');
+        push_int(&mut out, part, decimals);
+    }
+    out
+}
+
+/// `v` written on to `out`, in at least `least` digits. Every label of every frame comes through here:
+/// the standard formatter is both slower and heavier.
+#[inline(never)]
+pub fn push_int(out: &mut String, mut v: u64, least: usize) {
+    let (mut digits, mut at) = ([b'0'; 20], 20);
+    while v > 0 {
+        at -= 1;
+        digits[at] = b'0' + (v % 10) as u8;
+        v /= 10;
+    }
+    for d in &digits[at.min(20usize.saturating_sub(least))..] {
+        out.push(char::from(*d));
+    }
+}
+
+/// `09:05`, `09:05:30`: two digits each, after what `out` holds.
+pub fn push_clock(out: &mut String, parts: &[u64]) {
+    for (i, v) in parts.iter().enumerate() {
+        if i > 0 {
+            out.push(':');
+        }
+        push_int(out, *v, 2);
+    }
+}
+
+/// How many letters `s` has. By hand: the library's count is a fast one for long texts, and weighs at each place it is asked.
+pub fn letters(s: &str) -> usize {
+    s.bytes().filter(|b| b & 0xc0 != 0x80).count()
 }
 
 /// `v` with the decimals it carries: `50`, `2.5`.
@@ -95,12 +168,13 @@ pub fn decimals_of(v: f64) -> usize {
 /// seventeen decimals of float noise and would push everything to the cap. Two
 /// decimals is the floor.
 pub fn price_precision(values: impl IntoIterator<Item = f64>) -> usize {
-    let mut digits = 2;
+    let (mut digits, mut most) = (2, 0);
     for v in values {
         if v.is_finite() {
+            most = most.max(most_decimals(v));
             digits = digits.max(decimals_of(v));
-            if digits >= MAX_PRICE_DECIMALS {
-                return MAX_PRICE_DECIMALS;
+            if digits >= most {
+                return most;
             }
         }
     }
@@ -113,7 +187,7 @@ fn bucket(abs: f64) -> usize {
         a if a >= 1.0 => 4,
         a if a >= 0.01 => 5,
         a if a >= 0.0001 => 6,
-        _ => MAX_PRICE_DECIMALS,
+        _ => three_figures(abs, MAX_PRICE_DECIMALS),
     }
 }
 
@@ -122,7 +196,7 @@ pub fn price_decimals(v: f64) -> usize {
     if !v.is_finite() {
         return 2;
     }
-    MAX_PRICE_DECIMALS.min(bucket(v.abs()).max(decimals_of(v)))
+    most_decimals(v).min(bucket(v.abs()).max(decimals_of(v)))
 }
 
 /// `62,685.10`. `None` digits falls back to `price_decimals`, which is only safe
@@ -200,13 +274,19 @@ pub fn format_turnover(v: f64) -> String {
     banded(v, &TURNOVER)
 }
 
-/// A bar's volume: `27.4M` and `412K` as turnover, and under a thousand three
-/// figures at least, so a tick bar's 0.012 coins is not written `0`.
+const VOLUME: [Band; 5] = [[12, 12, 2, b'T'], [9, 9, 2, b'B'], [6, 6, 2, b'M'], [3, 3, 2, b'K'], [0, 0, 2, 0]];
+
+/// A bar's volume, `1.25K`, `100.68K`, `27.40M`: two decimals, so a live one is seen to move.
+/// Under a thousand no zeros on the end, and under one three figures, so a tick bar's 0.0123
+/// coins is not written `0.01`.
 pub fn format_volume(v: f64) -> String {
-    if !(v.abs() < 999.5) {
-        return format_turnover(v);
+    if !v.is_finite() {
+        return "—".to_string();
     }
-    let (mut decimals, mut scale) = (0, 1.0);
+    if v.abs() >= 999.995 {
+        return banded(v, &VOLUME);
+    }
+    let (mut decimals, mut scale) = (2, 100.0);
     while decimals < 8 && v.abs() * scale < 99.95 {
         decimals += 1;
         scale *= 10.0;
@@ -237,22 +317,40 @@ pub fn format_countdown(ms: i64) -> String {
     if ms <= 0 {
         return "00:00".to_string();
     }
-    let total = ms / 1000;
+    let total = ms as u64 / 1000;
     let (days, hours, minutes, seconds) = (total / 86_400, total % 86_400 / 3600, total % 3600 / 60, total % 60);
+    let mut out = String::new();
     if days > 999 {
         // A bar years long (a reader's own 120M) keeps to the width of the price scale.
-        format!("{}y", days / 365)
+        push_int(&mut out, days / 365, 1);
+        out.push('y');
     } else if days > 0 {
-        format!("{days}d {hours:02}h")
-    } else if hours > 0 {
-        format!("{hours}:{minutes:02}:{seconds:02}")
+        push_int(&mut out, days, 1);
+        out.push_str("d ");
+        push_int(&mut out, hours, 2);
+        out.push('h');
     } else {
-        format!("{minutes:02}:{seconds:02}")
+        if hours > 0 {
+            push_int(&mut out, hours, 1);
+            out.push(':');
+        }
+        push_clock(&mut out, &[minutes, seconds]);
     }
+    out
 }
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_whole_number_reads_as_the_standard_parser_reads_it() {
+        let max = i64::MAX.to_string();
+        let min = i64::MIN.to_string();
+        for s in ["", "-", "+", "0", "-0", "+7", "12", "-12", "007", "1.5", " 1", "1 ", "1e3", "--1", "+-1", "a", "１", "9223372036854775808", "-9223372036854775809", "99999999999999999999", max.as_str(), min.as_str()] {
+            assert_eq!(super::whole::<i64>(s), s.parse().ok(), "{s:?}");
+            assert_eq!(super::whole::<u8>(s), s.parse::<i64>().ok().and_then(|v| v.try_into().ok()), "{s:?}");
+        }
+    }
+
     #[test]
     fn fixed_writes_what_the_standard_printer_writes() {
         use super::{fixed, plain};
@@ -313,8 +411,12 @@ mod tests {
         assert_eq!(format_turnover(999_400.0), "999K");
         assert_eq!(format_turnover(1e15), "1000.0T");
         assert_eq!(
-            [12_345.0, 999.6, 412.4, 46.26, 5.5, 0.123, 0.002, 0.000_15, 0.0, 0.1 + 0.6].map(format_volume),
-            ["12K", "1K", "412", "46.3", "5.5", "0.123", "0.002", "0.00015", "0", "0.7"]
+            [1_250.0, 10_150.0, 100_680.0, 1_250_000.0, 64_700_000.0, 999_999.0, 999.996].map(format_volume),
+            ["1.25K", "10.15K", "100.68K", "1.25M", "64.70M", "1.00M", "1.00K"]
+        );
+        assert_eq!(
+            [999.6, 412.0, 46.268, 5.5, 0.123, 0.002, 0.000_15, 0.0, 0.1 + 0.6].map(format_volume),
+            ["999.6", "412", "46.27", "5.5", "0.123", "0.002", "0.00015", "0", "0.7"]
         );
     }
 
@@ -332,6 +434,20 @@ mod tests {
         assert_eq!(price_precision([100.0, 200.0]), 2);
         assert_eq!(price_precision([0.2612345678901234]), MAX_PRICE_DECIMALS);
         assert_eq!(price_precision([f64::NAN, 0.0062015]), 7);
+    }
+
+    #[test]
+    fn a_price_of_many_zeros_is_written_in_full() {
+        // SATS on Gate, its step 0.00000000001; PEPE on Bitget, 0.0000000001; BABYDOGE on Gate spot, thirteen decimals.
+        assert_eq!(price_precision([6.13e-9, 6.151e-9, 6.2e-9]), 12);
+        assert_eq!(price_precision([4.0077e-6, 4.008e-6]), 10);
+        assert_eq!(price_precision([2.263e-10, 2.281e-10]), 13);
+        assert_eq!(format_price(6.15e-9, Some(price_precision([6.15e-9, 6.13e-9]))), "0.00000000615");
+        assert_eq!(format_price(6.1e-9, None), "0.00000000610");
+        // One worked out keeps seven figures, not its float noise; and 0.0001 and up read as they did.
+        assert_eq!(price_precision([6.0123456789012e-9]), 15);
+        assert_eq!(price_precision([0.00012345678901]), 8);
+        assert_eq!([0.0000312, 0.5, 0.0123, 1.5, 0.0, f64::INFINITY].map(|v| three_figures(v, 2)), [7, 3, 4, 2, 2, 2]);
     }
 
     #[test]

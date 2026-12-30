@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * One indicator's settings, under Inputs, Style and Source tabs, beside the
  * chart rather than over it: every change shows at once. Ok keeps them, Cancel
@@ -8,10 +11,11 @@
  */
 import { createEffect, createMemo, createResource, createSignal, For, onCleanup, onMount, Show, untrack, type JSX } from 'solid-js';
 import { pointerDrag } from '../lib/drag';
+import { readUsd, typedSize } from '../lib/flow';
 import { Portal } from 'solid-js/web';
 import { studyCatalog } from '../engine/client';
 import type { StudyMeta, StudyParam } from '../engine/protocol';
-import { currentDefault, entries, LAYER_DEFS, NOTES, otherOwners, paramOrder, paramUi, savedDefault, startingStyles, startingValues, studyId, studyNumbers, studyPlots, toHex, withScaleRow, withDefault, type NumberInput, type ParamUi, type StudyDefault, type StylePlot } from '../lib/study-schema';
+import { currentDefault, entries, LAYER_DEFS, NOTES, otherOwners, paramOrder, paramUi, savedDefault, startingStyles, startingValues, studyId, studyNumbers, studyPlots, toHex, withValueRows, withDefault, type NumberInput, type ParamUi, type StudyDefault, type StylePlot } from '../lib/study-schema';
 import { toast } from '../lib/toasts';
 import { dropOwner, numberOf, paneOf, plotStyle, replaceStudy, splitList, withNumber, withPlot, withStudyPane } from '../lib/study-style';
 import { CHART_THEME } from '../lib/theme';
@@ -130,13 +134,19 @@ export function StudySettings(props: { panel: ChartPanelState; target: string; m
     props.onClose();
   };
 
-  const numbers = (): readonly NumberInput[] => layer?.inputs ?? studyNumbers(kind);
+  /** Its pane; as it was while the engine works out one just swapped in. */
+  const group = createMemo<string | undefined>((was) => props.meta(current())?.group ?? was);
+  const numbers = createMemo((): readonly NumberInput[] => layer?.inputs ?? studyNumbers(kind, group()));
+  /** Drawn on the price pane by the engine's studies, it can go under the candles (volume and the ribbon are already). */
+  const overCandles = () => !layer && kind !== 'flow' && (group() ?? 'price') === 'price' && plotKeys().length > 0;
+  /** Where it stands until its reader says: behind them where its script asks for it. */
+  const under = () => Number(def()?.behind ?? false);
   /** A script's settings by its sub-tabs and sections; one plain list for the rest. */
   const groups = createMemo(() => settingGroups(def()?.params ?? [], paramOrder(kind, def()?.params.length ?? 0)));
   const [subTab, setSubTab] = createSignal<string | null>(null);
-  const group = () => groups().find((g) => g.tab === subTab()) ?? groups()[0];
+  const activeGroup = () => groups().find((g) => g.tab === subTab()) ?? groups()[0];
   const hasInputs = () => numbers().length > 0 || (def()?.params.length ?? 0) > 0;
-  const plots = createMemo((): readonly StylePlot[] => layer?.plots ?? withScaleRow(current(), studyPlots(current(), props.meta(current())?.lines ?? [])));
+  const plots = createMemo((): readonly StylePlot[] => layer?.plots ?? withValueRows(current(), studyPlots(current(), props.meta(current())?.lines ?? [], group())));
   /** Keyed by plot, not by the row built from each new reading: a row made anew would shut the colour palette open on it. */
   const plotKeys = createMemo(() => plots().map((p) => p.key), undefined, { equals: (a, b) => a.length === b.length && a.every((k, i) => k === b[i]) });
   const [tab, setTab] = createSignal<'inputs' | 'style' | 'source'>('inputs');
@@ -302,17 +312,62 @@ export function StudySettings(props: { panel: ChartPanelState; target: string; m
 
   const Num = (p: { input: NumberInput }) => {
     const i = p.input;
+    /** May be left empty: a level in whatever the indicator counts, to any decimal. */
+    const free = Number.isNaN(i.default);
+    const put = (v: number) => patch({ studyStyles: withNumber(styles(), owner(i.owner), i.key, v, i.default) });
+    const value = () => numberOf(styles(), owner(i.owner), i.key, i.default);
+    const Size = () => (
+      <input
+        class="dinput narrow num"
+        inputmode="text"
+        aria-label={tl(i.label)}
+        placeholder={tl('auto')}
+        value={Number.isNaN(value()) ? '' : typedSize(value())}
+        onFocus={(e) => e.currentTarget.select()}
+        onChange={(e) => {
+          const text = e.currentTarget.value.trim();
+          const typed = text === '' ? NaN : readUsd(text);
+          const wrong = typed === null || typed < i.min || typed > i.max;
+          setProblem(wrong ? 'A size is typed as 750K, 5M or 12.5' : null);
+          if (!wrong) put(typed);
+          // As it now is: 5000000 becomes 5M, and what does not read goes.
+          e.currentTarget.value = Number.isNaN(value()) ? '' : typedSize(value());
+        }}
+      />
+    );
+    if (i.options || i.toggle || i.size) {
+      return (
+        <Show when={!i.when || numberOf(styles(), owner(i.owner), i.when[0], i.when[2]) === i.when[1]}>
+          <SettingRow label={i.label} tip={i.hint}>
+            <Show when={!i.size} fallback={<Size />}>
+              <Show when={i.options} fallback={<input type="checkbox" aria-label={tl(i.label)} checked={value() !== 0} onChange={(e) => put(+e.currentTarget.checked)} />}>
+                <select class="dinput" aria-label={tl(i.label)} onChange={(e) => put(Number(e.currentTarget.value))}>
+                  <For each={i.options}>
+                    {(name, at) => (
+                      <option value={at()} selected={value() === at()}>
+                        {tl(name)}
+                      </option>
+                    )}
+                  </For>
+                </select>
+              </Show>
+            </Show>
+          </SettingRow>
+        </Show>
+      );
+    }
     return (
       <SettingRow label={i.label} tip={i.hint}>
         <NumField
           class="dinput narrow num"
-          value={numberOf(styles(), owner(i.owner), i.key, i.default)}
-          step={i.step ?? 1}
+          value={value()}
+          step={free ? 'any' : i.step ?? 1}
           label={tl(i.label)}
+          onEmpty={free ? () => put(NaN) : undefined}
           onValue={(v) => {
             if (v >= i.min && v <= i.max) {
               setProblem(null);
-              patch({ studyStyles: withNumber(styles(), owner(i.owner), i.key, Math.round(v), i.default) });
+              put(free ? v : Math.round(v));
             } else {
               setProblem(tlf('{0} runs from {1} to {2}.', tl(i.label), i.min, i.max));
             }
@@ -358,13 +413,26 @@ export function StudySettings(props: { panel: ChartPanelState; target: string; m
       return toHex(r?.color ?? '#000000');
     };
     const width = () => own().width || String(row()?.width ?? 1);
+    /** A value's label: as every indicator's is, but off where this one was told to keep off the scale before all had a switch. */
+    const all = (follows: string) => +(doc.theme[follows] === '1' && !plotStyle(styles(), current(), 'scale').off);
+    const shown = () => {
+      const r = row();
+      return r?.follows ? numberOf(styles(), current(), r.key, all(r.follows)) > 0.5 : !own().off;
+    };
+    const show = (on: boolean) => {
+      const r = row();
+      if (r?.follows) patch({ studyStyles: withNumber(styles(), current(), r.key, +on, all(r.follows)) });
+      else set({ off: !on });
+    };
+    /** A guide's, while there is no level to draw one at. */
+    const idle = () => !!row()?.guides && numbers().every((n) => Number.isNaN(numberOf(styles(), owner(n.owner), n.key, n.default)));
     return (
       <Show when={row()}>
         {(r) => (
           <div class="dplot">
             <Show when={!r().noToggle} fallback={<span class="dplot-name" classList={{ indent: r().indent }}>{tl(r().label)}</span>}>
-              <label class="dcheck dplot-name">
-                <input type="checkbox" checked={!own().off} onChange={(e) => set({ off: !e.currentTarget.checked })} />
+              <label class="dcheck dplot-name" classList={{ off: idle() }}>
+                <input type="checkbox" disabled={idle()} checked={shown() && !idle()} onChange={(e) => show(e.currentTarget.checked)} />
                 {tl(r().label)}
               </label>
             </Show>
@@ -375,11 +443,14 @@ export function StudySettings(props: { panel: ChartPanelState; target: string; m
                 {tl('Value')}
               </label>
             </Show>
-            <Show when={!r().onlyToggle}>
-              <ColorField value={color()} onChange={(c) => set({ color: c })} title={tlf('{0} colour', r().label)} />
+            <Show when={idle() && !r().onlyToggle}>
+              <span class="dim">{tl('Set a level under Inputs')}</span>
+            </Show>
+            <Show when={!r().onlyToggle && !idle()}>
+              <ColorField value={color()} onChange={(c) => set({ color: c })} title={tlf('{0} colour', tl(r().label))} />
               <Show when={!r().noWidth}>
                 <Show when={!r().noPattern}>
-                  <select class="dinput dpattern" aria-label={tlf('{0} line style', r().label)} onChange={(e) => set({ pattern: e.currentTarget.value })}>
+                  <select class="dinput dpattern" aria-label={tlf('{0} line style', tl(r().label))} onChange={(e) => set({ pattern: e.currentTarget.value })}>
                     <For each={PATTERNS}>
                       {([value, name]) => (
                         <option value={value} selected={(own().pattern || r().pattern || '0') === value}>
@@ -389,7 +460,7 @@ export function StudySettings(props: { panel: ChartPanelState; target: string; m
                     </For>
                   </select>
                 </Show>
-                <select class="dinput dwidth" aria-label={tlf('{0} width', r().label)} onChange={(e) => set({ width: e.currentTarget.value })}>
+                <select class="dinput dwidth" aria-label={tlf('{0} width', tl(r().label))} onChange={(e) => set({ width: e.currentTarget.value })}>
                   <For each={WIDTHS}>
                     {(w) => (
                       <option value={w} selected={width() === String(w)}>
@@ -454,7 +525,7 @@ export function StudySettings(props: { panel: ChartPanelState; target: string; m
             <p class="dnote">
               {(() => {
                 const by = formula && !isOurs(kind) ? formulaOf(kind)?.by : undefined;
-                return by ? tlf("@{0}'s script from the Community, as it is written. Read it before you trade on it; open a copy to make one of your own.", by) : formula && !isOurs(kind) ? tl('Your script, as it is written.') : tl('How tradoor works it out, written in Frost Script with its usual settings. Open a copy to make a script of your own.');
+                return by ? tlf("@{0}'s script from the Community, as it is written. Read it before you trade on it; open a copy to make one of your own.", by) : formula && !isOurs(kind) ? tl('Your script, as it is written.') : tl('How TradeKit works it out, written in Frost Script with its usual settings. Open a copy to make a script of your own.');
               })()}
             </p>
             <Show when={formula ? formulaOf(kind)?.about : undefined}>{(a) => <p class="fx-described">{a()}</p>}</Show>
@@ -484,15 +555,28 @@ export function StudySettings(props: { panel: ChartPanelState; target: string; m
                 <For each={plotKeys()} fallback={<p class="dnote">{tl('Nothing to style while it draws nothing.')}</p>}>
                   {(key) => <Plot plotKey={key} />}
                 </For>
+                <Show when={overCandles()}>
+                  <SettingRow label="Visual order" tip="Behind the candles, its lines and labels no longer cover them">
+                    <select class="dinput fit" aria-label={tl('Visual order')} onChange={(e) => patch({ studyStyles: withNumber(styles(), current(), 'behind', Number(e.currentTarget.value), under()) })}>
+                      <For each={['Over the candles', 'Behind the candles']}>
+                        {(name, i) => (
+                          <option value={i()} selected={numberOf(styles(), current(), 'behind', under()) === i()}>
+                            {tl(name)}
+                          </option>
+                        )}
+                      </For>
+                    </select>
+                  </SettingRow>
+                </Show>
               </>
             }
           >
             <Show when={groups().length > 1}>
               <div class="dsubtabs">
-                <Tabs items={groups().map((g) => ({ id: g.tab, label: tl(g.tab || 'Other') }))} value={group()?.tab ?? ''} onChange={setSubTab} />
+                <Tabs items={groups().map((g) => ({ id: g.tab, label: tl(g.tab || 'Other') }))} value={activeGroup()?.tab ?? ''} onChange={setSubTab} />
               </div>
             </Show>
-            <For each={group()?.sections}>
+            <For each={activeGroup()?.sections}>
               {(section, at) => {
                 const rows = () => <For each={section.items}>{(i) => <Param param={def()!.params[i]!} index={i} />}</For>;
                 // A named section folds under its heading, the tab's first one open.
@@ -507,11 +591,11 @@ export function StudySettings(props: { panel: ChartPanelState; target: string; m
               }}
             </For>
             <For each={numbers()}>{(input) => <Num input={input} />}</For>
-            <p class="dnote">{NOTES[kind] ?? about()?.about}</p>
+            <p class="dnote">{tl(NOTES[kind] ?? about()?.about)}</p>
           </Show>
           </Show>
           <Show when={problem()}>
-            <p class="dnote warn">▲ {problem()}</p>
+            <p class="dnote warn">▲ {tl(problem()!)}</p>
           </Show>
         </div>
         <footer>
@@ -531,7 +615,7 @@ export function StudySettings(props: { panel: ChartPanelState; target: string; m
                 </Show>
                 <Show when={saved()}>
                   <button role="menuitem" data-tip="Forgets the saved default: its usual inputs and colours again" onClick={forget}>
-                    {tl('Back to tradoor’s defaults')}
+                    {tl('Back to TradeKit’s defaults')}
                   </button>
                 </Show>
               </div>

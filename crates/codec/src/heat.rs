@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 //! The order book heatmap's columns as they are stored and sent: what rested in
 //! the book at each price, sampled every few seconds (bins/server/src/heatmap.rs
 //! records them; crates/heatmap-wasm reads them in the browser).

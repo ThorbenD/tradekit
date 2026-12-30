@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 //! HashKey Global: spot (`BTCUSDT`) and USDT perpetuals (`BTCUSDT-PERPETUAL`,
 //! sized in contracts of `contractMultiplier` coins). One exchange list holds
 //! both. Its socket sends a day of trades on subscribing, then each one.

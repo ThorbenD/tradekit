@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 //! Anchor Levels against the owner's screenshot of the reference (testdata/anchor_reference.csv), and
 //! on Binance spot hours (testdata/btcusdt_pvsra_1h.csv) where more than one picture is needed.
 

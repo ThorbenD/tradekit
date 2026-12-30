@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /// <reference lib="deno.ns" />
 import { assert, assertEquals, assertStrictEquals } from 'jsr:@std/assert@1';
 import type { AccountState, Fill, OpenOrder } from './protocol.ts';
@@ -28,6 +31,12 @@ Deno.test('keepItems keeps unchanged items and the list itself', () => {
 Deno.test('settle returns the earlier state when only the time moved', () => {
   const prev = state();
   assertStrictEquals(settle(prev, state({ at: 2 })), prev);
+});
+
+Deno.test('an account read for the first time is taken, empty as it may be', () => {
+  const prev = state({ at: 0 });
+  const next = state({ at: 2 });
+  assertStrictEquals(settle(prev, next), next);
 });
 
 Deno.test('settle keeps unchanged lists and takes changed numbers', () => {

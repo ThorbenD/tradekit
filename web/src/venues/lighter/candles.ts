@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * Lighter: perpetuals, each market a number.
  *
@@ -15,7 +18,7 @@ export const rows: Rows = async (venue, native, interval, range, limit, getJson,
   switch (venue) {    case 'lighter-perp': {
       const from = range.start ?? end - limit * ms;
       const test = testnetName(native);
-      const url = `https://${test ? 'testnet' : 'mainnet'}.zklighter.elliot.ai/api/v1/candles?market_id=${test ?? native}&resolution=${name}&start_timestamp=${from}&end_timestamp=${end}&count_back=${limit}`;
+      const url = `https://${test ? 'api.testnet.lighter.xyz' : 'mainnet.zklighter.elliot.ai'}/api/v1/candles?market_id=${test ?? native}&resolution=${name}&start_timestamp=${from}&end_timestamp=${end}&count_back=${limit}`;
       const body = (await getJson(url)) as { code?: number; message?: string; c?: { t: number; o: number; h: number; l: number; c: number; v: number }[] };
       if (body.code !== 200) throw new Error(body.message || 'Lighter refused the candle request');
       return inRange((body.c ?? []).map((k) => [k.t, k.o, k.h, k.l, k.c, k.v]), range);

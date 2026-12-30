@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * The ticket's algorithms: chase (and stalk), TWAP, scale (and scale near the
  * price), swarm — their settings, the buy and sell that start them, and the
@@ -8,8 +11,10 @@ import { setDraft } from './chart-live';
 import { toast } from '../lib/toasts';
 import { runAlgo, stopAlgo, trade } from './client';
 import { coins, price } from './format';
-import type { AlgoSpec, AlgoState, BoundsAction } from './protocol';
+import { inFull } from './price-text';
+import { baseOf, isSpot, type AlgoSpec, type AlgoState, type BoundsAction } from './protocol';
 import { tl, tlf } from '../lib/i18n';
+import { Owner } from './owner';
 import { Slider } from './Slider';
 
 export type AlgoKind = 'chase' | 'twap' | 'scale' | 'swarm';
@@ -32,7 +37,7 @@ function Field(props: { label: string; tip?: string; value: string; set: (v: str
   const fit = (v: number, r: Slide) => Math.min(r.max, Math.max(r.min, Math.round(v / r.step) * r.step));
   const toPos = (v: number, r: Slide) => Math.min(1, Math.max(0, r.log ? Math.log(Math.max(v, r.min) / r.min) / Math.log(r.max / r.min) : (v - r.min) / (r.max - r.min)));
   const fromPos = (f: number, r: Slide) => fit(r.log ? r.min * (r.max / r.min) ** f : r.min + (r.max - r.min) * f, r);
-  const say = (v: number) => String(Number(v.toFixed(6)));
+  const say = (v: number) => inFull(Number(v.toFixed(6)));
   return (
     <label class="om-field" classList={{ slid: !!props.slide }} data-tip={props.tip}>
       <span>{tl(props.label)}</span>
@@ -90,7 +95,9 @@ export function AlgoForm(props: { kind: AlgoKind; account: string; coin: string;
   const [boundsOn, setBoundsOn] = createSignal(false);
   const [low, setLow] = createSignal('');
   const [high, setHigh] = createSignal('');
-  const [boundsAction, setBoundsAction] = createSignal<BoundsAction>('pause');
+  const [boundsSet, setBoundsAction] = createSignal<BoundsAction>('pause');
+  /** A coin owned on spot is no position to close: a TWAP left on that by a perpetual stops instead. */
+  const boundsAction = () => (isSpot(props.coin) && boundsSet() === 'close' ? 'abort' : boundsSet());
   // Scale
   const [from, setFrom] = createSignal('');
   const [to, setTo] = createSignal('');
@@ -123,7 +130,7 @@ export function AlgoForm(props: { kind: AlgoKind; account: string; coin: string;
       const end = i === 0 ? 'from' : i === n - 1 ? 'to' : undefined;
       return { price: px, label: end || n <= 12 ? `Scale ${i + 1}/${n}${sz > 0 ? ` · ${coins(sz, props.szDecimals)}` : ''}` : '', tone: 'entry' as const, field: end };
     });
-    setDraft(draftKey, { account: a, coin: props.coin, lines, move: (field, px) => (field === 'from' ? setFrom : setTo)(String(Number(px.toPrecision(6)))) });
+    setDraft(draftKey, { account: a, coin: props.coin, lines, move: (field, px) => (field === 'from' ? setFrom : setTo)(inFull(Number(px.toPrecision(6)))) });
   });
   onCleanup(() => setDraft(draftKey, null));
 
@@ -134,8 +141,8 @@ export function AlgoForm(props: { kind: AlgoKind; account: string; coin: string;
     const ref = buy ? b.bid : b.ask;
     const a = buy ? ref * (1 - offset) : ref * (1 + offset);
     const z = buy ? ref * (1 - offset - range) : ref * (1 + offset + range);
-    setFrom(String(Number(a.toPrecision(6))));
-    setTo(String(Number(z.toPrecision(6))));
+    setFrom(inFull(Number(a.toPrecision(6))));
+    setTo(inFull(Number(z.toPrecision(6))));
   };
 
   const spec = (buy: boolean): AlgoSpec | string => {
@@ -246,7 +253,9 @@ export function AlgoForm(props: { kind: AlgoKind; account: string; coin: string;
               <option value="pause">{tl('Pause until it is back')}</option>
               <option value="abort">{tl('Stop the TWAP')}</option>
               <option value="finish">{tl('Do the rest at once')}</option>
-              <option value="close">{tl('Stop and close the position')}</option>
+              <Show when={!isSpot(props.coin)}>
+                <option value="close">{tl('Stop and close the position')}</option>
+              </Show>
             </select>
           </label>
         </Show>
@@ -299,7 +308,7 @@ export function AlgoForm(props: { kind: AlgoKind; account: string; coin: string;
           {tlf('{0} sell', tl(ALGO_KINDS.find((k) => k.id === props.kind)!.label))}
         </button>
       </div>
-      <Show when={last()}>{(l) => <p class={`om-note ${l().ok ? 'dim' : 'warn'}`}>{l().ok ? '✓' : '▲'} {l().text}</p>}</Show>
+      <Show when={last()}>{(l) => <p class={`om-note ${l().ok ? 'dim' : 'warn'}`}>{l().ok ? '✓' : '▲'} {tl(l().text)}</p>}</Show>
       <AlgoList account={props.account} coin={props.coin} szDecimals={props.szDecimals} />
     </>
   );
@@ -308,12 +317,12 @@ export function AlgoForm(props: { kind: AlgoKind; account: string; coin: string;
 const KIND_NAME: Record<AlgoSpec['kind'], string> = { chase: 'Chase', twap: 'TWAP', scale: 'Scale', swarm: 'Swarm', when: 'When' };
 
 /** Algorithms of an account (and a coin), running first: how far each has got, and a stop. */
-export function AlgoList(props: { account?: string; coin?: string; szDecimals?: number; all?: boolean }) {
+export function AlgoList(props: { account?: string; coin?: string; szDecimals?: number; all?: boolean; /** Several accounts' together: each says whose it is. */ many?: boolean }) {
   const list = () => trade.algos().filter((a) => (!props.account || a.spec.account === props.account) && (!props.coin || a.spec.coin === props.coin) && (props.all || a.status === 'running' || a.status === 'paused' || Date.now() - a.ended < 60_000));
   return (
     <Show when={list().length}>
       <div class="om-algos">
-        <For each={list()}>{(a) => <AlgoRow a={a} szDecimals={props.szDecimals ?? 4} />}</For>
+        <For each={list()}>{(a) => <AlgoRow a={a} szDecimals={props.szDecimals ?? 4} many={props.many} />}</For>
       </div>
     </Show>
   );
@@ -332,7 +341,7 @@ const clock = (ms: number): string => {
  * average, and for a TWAP its slices, the time to the next (a ring emptying, the seconds beside it) and to
  * its end. Its own words only where they say more than the card: waiting, paused, why it ended.
  */
-export function AlgoRow(props: { a: AlgoState; szDecimals: number }) {
+export function AlgoRow(props: { a: AlgoState; szDecimals: number; many?: boolean }) {
   const a = () => props.a;
   const live = () => a().status === 'running' || a().status === 'paused';
   const share = () => (a().spec.size > 0 ? Math.min(1, a().filled / a().spec.size) : 0);
@@ -350,6 +359,7 @@ export function AlgoRow(props: { a: AlgoState; szDecimals: number }) {
           {tl(KIND_NAME[a().spec.kind])} {tl(a().spec.buy ? 'buy' : 'sell')}
         </b>
         <span class="dim">{a().spec.coin}</span>
+        <Show when={props.many && trade.accounts().find((x) => x.id === a().spec.account)}>{(x) => <Owner a={x()} />}</Show>
         <span class="spacer" />
         <Show when={live()}>
           <button class="tb" data-tip="Stop it: what is filled stays, nothing more is sent" onClick={() => stopAlgo(a().id)}>
@@ -366,7 +376,7 @@ export function AlgoRow(props: { a: AlgoState; szDecimals: number }) {
       <dl class="om-algo-facts num">
         <dt>{tl('Filled')}</dt>
         <dd>
-          {coins(a().filled, props.szDecimals)} / {coins(a().spec.size, props.szDecimals)} {a().spec.coin}
+          {coins(a().filled, props.szDecimals)} / {coins(a().spec.size, props.szDecimals)} {baseOf(a().spec.coin)}
         </dd>
         <dt>{tl('Avg price')}</dt>
         <dd>{a().avg > 0 ? price(a().avg) : '—'}</dd>

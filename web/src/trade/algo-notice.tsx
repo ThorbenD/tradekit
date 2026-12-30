@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * Algos run in this tab's trade worker: a TWAP's slices are sent from here, a chase moved from here.
  * While one runs, leaving asks first (the browser's own words: a page may not choose them), and a bar

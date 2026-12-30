@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * Rule and script alerts watched by the page: each is weighed when a bar of its timeframe
  * closes, never on a trade, on the bars every chart reads (lib/rule-check).

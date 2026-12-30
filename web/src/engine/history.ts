@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * Candle history for one market at one interval, shared by every chart that
  * reads it.
@@ -49,6 +52,18 @@ export function sliceCols(c: Cols, from: number, to: number = c.time.length): Co
   const out = emptyCols();
   for (const key of KEYS) out[key] = c[key].subarray(from, to);
   return out;
+}
+
+/**
+ * The closed ones of these bars, where they are of a chart's length already, as a minute chart's
+ * are: folding 200,000 of them into themselves takes the engine longer than all it works out of
+ * them. Null: to be folded. Seconds are, for theirs are written over as trades come.
+ */
+export function unfolded(c: Cols, barMs: number, now: number): Cols | null {
+  const { time } = c;
+  // Lengths that fill a day, whose bars open on their own multiples whatever the day (core `align`).
+  if (barMs < 60_000 || 864e5 % barMs || !time.every((t, i) => t % barMs === 0 && !(t <= time[i - 1]!))) return null;
+  return sliceCols(c, 0, lowerBound(time, now - barMs + 1));
 }
 
 /** First index whose time is at or after `t`. */
@@ -144,7 +159,11 @@ function manifest(ref: MarketRef): Promise<Manifest | null> {
   return value;
 }
 
-async function fetchPartition(ref: MarketRef, base: string, { period, sha256 }: PartitionInfo): Promise<Cols> {
+async function fetchPartition(ref: MarketRef, base: string, file: PartitionInfo): Promise<Cols> {
+  const { period, sha256 } = file;
+  // A month or a year of them may be in this browser already; a day never is.
+  const own = period.length < 8 && (await kept?.().then((k) => k.file(`${ref.venue}:${ref.symbol}|${base}`, file, decode), () => null));
+  if (own) return own;
   const res = await fetch(`/data/${ref.venue}/${ref.symbol}/${base}/${period}.tdc.gz?v=${sha256?.slice(0, 12) ?? ''}`);
   if (!res.ok) throw new Error(`history file ${base}/${period} answered ${res.status}`);
   let bytes = new Uint8Array(await res.arrayBuffer());
@@ -153,30 +172,24 @@ async function fetchPartition(ref: MarketRef, base: string, { period, sha256 }: 
     const inflated = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'));
     bytes = new Uint8Array(await new Response(inflated).arrayBuffer());
   }
-  return decode_partition(bytes) as unknown as Cols;
+  return decode(bytes);
 }
 
 /** Oldest first, skipping any file that overlaps one before it. */
 function disjoint(list: readonly PartitionInfo[]): PartitionInfo[] {
   const out: PartitionInfo[] = [];
   for (const p of [...list].sort((a, b) => a.firstOpen - b.firstOpen)) {
-    if (out.length === 0 || p.firstOpen > out[out.length - 1]!.lastOpen) out.push(p);
+    if (out.length === 0 || p.firstOpen > out.at(-1)!.lastOpen) out.push(p);
   }
   return out;
 }
 
 // ---------------------------------------------------------------- series
 
-/**
- * The months this browser keeps of a market (candle-store), before `before`,
- * newest last, enough for `want` bars; `all` when the oldest is the market's
- * listing. Null when nothing kept reaches back from `before`. The worker sets
- * it, loading the reader as a file of its own. A `want` below zero tells it
- * instead the bars a chart fetched before `before`, to keep (kept.ts `told`).
- */
-type Kept = (key: string, before: number, want: number, fetched?: Cols) => Promise<{ parts: Cols[]; all: boolean } | null>;
-let kept: Kept | null = null;
-export const readKept = (read: Kept): void => void (kept = read);
+/** The reader of what this browser keeps, and of stretches far back (kept.ts): a file of its own, loaded by the worker when first needed. */
+let kept: (() => Promise<typeof import('./kept').kept>) | null = null;
+export const readKept = (load: typeof kept): void => void (kept = load);
+const decode = (bytes: Uint8Array): Cols => decode_partition(bytes) as unknown as Cols;
 
 /** `ratio`: one market priced in another, its two sides each archive or exchange. `trades`: seconds built from the market's trades, `bars`: ticks and ranges built from them (seconds.ts). */
 export type SeriesSource = 'archive' | 'exchange' | 'ratio' | 'trades' | 'bars';
@@ -192,8 +205,14 @@ export interface CandleSeries {
   readonly aim?: number;
   subscribe(listener: () => void): () => void;
   ensure(bars: number): Promise<void>;
-  older(): Promise<boolean>;
+  older(want?: number): Promise<boolean>;
   refreshTail(force?: boolean): Promise<void>;
+  /** The closed bars opening from `from` and before `to`, read apart from those held: for a chart taken far back (mini.ts). None where a market's bars are built from its live trades. */
+  between?(from: number, to: number): Promise<Cols>;
+  /** Where its stored files begin; 0 where the exchange is asked, and only it knows. */
+  readonly first?: number;
+  /** The most bars `between` should be asked for at once, where an exchange answers a page at a time. */
+  readonly most?: number;
 }
 
 /** Base bars fetched per scroll past the oldest one held. */
@@ -219,10 +238,21 @@ export class Series {
   cols: Cols = emptyCols();
   exhausted = false;
   aim = 0;
+  /**
+   * Older bars held apart from `cols`, a stretch between them not read yet:
+   * the pages since them ran out first (`tailFrom`), as where the server's
+   * files stopped weeks ago. Joined at once, a chart drew the two as
+   * neighbours, a jump in price that never was. Scrolling back reads the
+   * stretch first (`olderChunk`), and they are joined once it is whole. With
+   * them, when the first bar after them opens.
+   */
+  private behind: [Cols, number] | null = null;
   private readonly listeners = new Set<() => void>();
   private chain: Promise<unknown> = Promise.resolve();
   private tailAt = 0;
   private evictTimer: ReturnType<typeof setTimeout> | undefined;
+  readonly first: number;
+  readonly most: number;
 
   constructor(
     private readonly key: string,
@@ -231,7 +261,10 @@ export class Series {
     readonly source: SeriesSource,
     /** Stored files not loaded yet, oldest first. */
     private readonly partitions: PartitionInfo[],
-  ) {}
+  ) {
+    this.first = partitions[0]?.firstOpen ?? 0;
+    this.most = source === 'archive' ? Number.POSITIVE_INFINITY : MAX_TAIL_PAGES * pageLimit(ref);
+  }
 
   subscribe(listener: () => void): () => void {
     clearTimeout(this.evictTimer);
@@ -275,9 +308,9 @@ export class Series {
       // next one closed: an hour on an hour's bars. Nothing closed, nothing
       // is asked; the exchange not answering leaves what is held.
       if (held) {
-        const before = this.cols.time.length;
+        const was = this.cols;
         await this.tail().catch(() => undefined);
-        if (this.cols.time.length !== before) this.emit();
+        if (this.cols !== was) this.emit();
       }
     });
     // The rest a chunk at a time, each queued anew behind whatever was asked
@@ -309,22 +342,21 @@ export class Series {
     if (this.cols.time.length === 0 && this.source === 'archive') {
       // The stored files and the bars since them are fetched together: the
       // manifest already says where the newest file ends.
-      const newest = this.partitions.length > 0 ? this.partitions[this.partitions.length - 1]!.lastOpen : 0;
+      const newest = this.partitions.at(-1)?.lastOpen ?? 0;
       const [, tail] = await Promise.all([this.loadPartitions(bars), this.tailFrom(intervalEnd(this.interval, newest))]);
       const held = this.cols.time;
-      const from = held.length > 0 ? intervalEnd(this.interval, held[held.length - 1]!) : 0;
-      this.cols = joinCols(this.cols, sliceCols(tail, lowerBound(tail.time, from)));
+      this.addTail(tail, held.length > 0 ? intervalEnd(this.interval, held.at(-1)!) : 0);
     }
     while (this.cols.time.length < bars && !this.exhausted) {
       if ((await this.olderChunk(bars - this.cols.time.length)) === 0) this.exhausted = true;
     }
   }
 
-  /** Load bars older than the oldest held. Resolves false once there are none. */
-  older(): Promise<boolean> {
+  /** Load bars older than the oldest held, `want` or a few more. Resolves false once there are none. */
+  older(want = OLDER_BARS): Promise<boolean> {
     return this.run(async () => {
       if (this.exhausted) return false;
-      const added = await this.olderChunk(OLDER_BARS);
+      const added = await this.olderChunk(want);
       if (added === 0) this.exhausted = true;
       else this.emit();
       return added > 0;
@@ -344,10 +376,32 @@ export class Series {
     });
   }
 
+  /** Add the bars read since `from`, or start from them where they do not reach back that far. */
+  private addTail([cols, whole]: [Cols, boolean], from: number): void {
+    if (whole) this.cols = joinCols(this.cols, sliceCols(cols, lowerBound(cols.time, from)));
+    else {
+      // Already apart from older bars: those between the two holes are read again with them.
+      this.behind ??= [this.cols, from];
+      this.cols = cols;
+      this.exhausted = false;
+    }
+  }
+
   private async olderChunk(want: number): Promise<number> {
+    if (this.behind) {
+      const [older, from] = this.behind;
+      const added = await this.pageBack(Math.min(want, Math.ceil((this.cols.time[0]! - from) / intervalMs(this.interval))));
+      // The exchange having no more before they are reached leaves nothing to wait for.
+      if (this.cols.time[0]! > from && !this.exhausted) return added;
+      this.behind = null;
+      this.exhausted = false;
+      this.cols = joinCols(older, this.cols);
+      return 1;
+    }
     if (this.source === 'archive' && this.partitions.length > 0) return this.loadPartitions(want);
     const end = this.cols.time[0];
-    const got = this.source === 'exchange' && kept && end !== undefined ? await kept(this.key, end, want) : null;
+    const own = this.source === 'exchange' && end !== undefined ? await kept?.() : null;
+    const got = own && (await own.read(this.key, end!, want, decode));
     if (got) {
       const all = concatCols(got.parts);
       const loaded = sliceCols(all, 0, lowerBound(all.time, end!));
@@ -358,8 +412,26 @@ export class Series {
     // Before the first stored file, or a market with none: page back through the exchange.
     const added = await this.pageBack(want);
     // What was fetched, to be kept for next time (kept.ts `told`).
-    if (added > 0 && this.source === 'exchange') void kept?.(this.key, end ?? 1e15, -1, this.cols);
+    if (added > 0 && this.source === 'exchange') void kept?.().then((k) => k.told(this.key, end ?? 1e15, this.cols));
     return added;
+  }
+
+  async between(from: number, to: number): Promise<Cols> {
+    const { key, ref, interval } = this;
+    const files = this.source === 'archive' ? disjoint((await manifest(ref))?.bases[interval] ?? []) : [];
+    return (await kept!()).between(
+      {
+        key,
+        files,
+        decode,
+        ms: intervalMs(interval),
+        limit: pageLimit(ref),
+        file: (i) => fetchPartition(ref, interval, files[i]!),
+        page: async (start, end) => (await klines(ref, interval, { start, end })).cols,
+      },
+      from,
+      to,
+    );
   }
 
   private async loadPartitions(want: number): Promise<number> {
@@ -428,43 +500,44 @@ export class Series {
     const before = this.cols.time.length;
     this.cols = joinCols(loaded, this.cols);
     // The oldest window coming back empty is the start of the market.
-    if (pages[pages.length - 1]!.cols.time.length === 0) this.exhausted = true;
+    if (pages.at(-1)!.cols.time.length === 0) this.exhausted = true;
     return this.cols.time.length - before;
   }
 
   private async tail(): Promise<void> {
     const times = this.cols.time;
     if (times.length === 0) return;
-    const last = times[times.length - 1]!;
+    const last = times.at(-1)!;
     // A bar that closed seconds ago may have been read before the exchange had it
     // final: asked for again, the newer copy wins (joinCols).
     const from = Date.now() - intervalEnd(this.interval, last) < YOUNG_BAR_MS ? last : intervalEnd(this.interval, last);
-    const tail = await this.tailFrom(from);
-    this.cols = joinCols(this.cols, sliceCols(tail, lowerBound(tail.time, from)));
+    this.addTail(await this.tailFrom(from), from);
   }
 
-  /** The bars that closed since `from`, without touching what is held. */
-  private async tailFrom(from: number): Promise<Cols> {
+  /** The bars that closed since `from`, without touching what is held, and whether they reach back to it. */
+  private async tailFrom(from: number): Promise<[Cols, boolean]> {
     this.tailAt = Date.now();
     const now = Date.now();
-    if (from <= 0 || intervalEnd(this.interval, from) > now) return emptyCols(); // the next bar has not closed yet
+    if (from <= 0 || intervalEnd(this.interval, from) > now) return [emptyCols(), true]; // the next bar has not closed yet
     const limit = pageLimit(this.ref);
     const pages: Cols[] = [];
+    let whole = true;
     if ((now - from) / intervalMs(this.interval) < limit - 1) {
       pages.push((await klines(this.ref, this.interval, { start: from, end: now })).cols);
     } else {
       // A long gap — the recorder has not run for a while. Newest first, so the
       // chart is current even if the pages run out before the gap is closed.
       let end = now;
-      for (let i = 0; i < MAX_TAIL_PAGES; i += 1) {
+      whole = false;
+      for (let i = 0; i < MAX_TAIL_PAGES && !whole; i += 1) {
         const page = await klines(this.ref, this.interval, { end });
-        if (page.cols.time.length === 0) break;
         pages.unshift(page.cols);
-        if (page.cols.time[0]! <= from || page.raw < limit) break;
+        // A page not full, an empty one too, is all the exchange has.
+        whole = page.raw < limit || page.cols.time[0]! <= from;
         end = page.cols.time[0]! - 1;
       }
     }
-    return concatCols(pages);
+    return [concatCols(pages), whole];
   }
 }
 

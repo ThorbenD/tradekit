@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 //! The recorded metrics kept for good, in compressed files rather than the
 //! database: `{data}/metrics/{kind}/{COIN}/{step}/{period}.tds.gz` (TDS1, see
 //! docs/format.md). The finest step goes in day files, hours in month files,
@@ -62,6 +65,8 @@ pub const PERP_LAST: Kind = Kind { name: "perp-last", step: MINUTE, scales: &cra
 /// Takers' dollars bought and sold on each of `cvd::MARKETS`, by minute.
 /// CVD folds the original minutes for each query's market selection.
 pub const CVD: Kind = Kind { name: "cvd", step: MINUTE, scales: &crate::cvd::SCALES, fold: Fold::Sum };
+/// Dollars bid and asked at each depth of each exchange, in `depth::VENUES` order.
+pub const DEPTH: Kind = Kind { name: "depth", step: MINUTE, scales: &[0; crate::depth::WIDTH], fold: Fold::Last };
 
 pub fn step_name(step: i64) -> String {
     match step {
@@ -609,6 +614,13 @@ impl Archive {
         out
     }
 
+    /// The same for a request, off the threads that answer everyone else: a span
+    /// of years opens and unpacks hundreds of files.
+    pub async fn read_aside(self: &std::sync::Arc<Self>, kind: &'static Kind, coin: &str, from: i64, to: i64, want: i64) -> crate::api::ApiResult<Vec<(i64, i64, Vec<f64>)>> {
+        let (archive, coin) = (self.clone(), coin.to_string());
+        crate::api::aside(move || archive.read(kind, &coin, from, to, want)).await
+    }
+
     /// When the kept history begins, if any is kept.
     pub fn since(&self, kind: &Kind, coin: &str) -> Option<i64> {
         Self::levels(kind)
@@ -665,6 +677,12 @@ pub const SOURCES: &[Source] = &[
     // Both kinds come from one table: perp_metrics.rs drops its rows once both have the day.
     Source { kind: &PERP_AVG, day: crate::perp_metrics::DAY_QUERY_AVG, venues: false, drop: None },
     Source { kind: &PERP_LAST, day: crate::perp_metrics::DAY_QUERY_LAST, venues: false, drop: None },
+    Source {
+        kind: &DEPTH,
+        day: "SELECT coin, time, data FROM depth_minute WHERE time >= $1 AND time < $2 ORDER BY coin, time",
+        venues: false,
+        drop: Some("depth_minute"),
+    },
 ];
 
 /// The tables the fork's kinds are filed from, made by their modules rather than by
@@ -782,6 +800,8 @@ async fn close(pool: &deadpool_postgres::Pool, archive: &Archive, source: &Sourc
                     row[i] = r.get(3);
                 }
                 row
+            } else if *r.columns()[2].type_() == tokio_postgres::types::Type::FLOAT8_ARRAY {
+                r.get(2)
             } else {
                 (0..width).map(|c| r.get::<_, Option<f64>>(c + 2).unwrap_or(f64::NAN)).collect()
             };

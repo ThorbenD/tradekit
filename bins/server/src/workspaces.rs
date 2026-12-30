@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 //! The terminal layout, stored whole, one set per browser (the owner the
 //! request names). Writes carry the version they were based on, so two tabs
 //! editing one workspace get a 409 instead of silently overwriting each other.

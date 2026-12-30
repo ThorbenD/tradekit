@@ -1,9 +1,12 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 //! An account's username: what it goes by where others see it — the chat and
 //! the Frost Scripts it shares — in place of its Telegram name, which it need
-//! not give away. A new account gets one of tradoor's making (`tradoor-k3x`),
+//! not give away. A new account gets a generated username (`tk-k3x`),
 //! and changes it in Settings when it likes. A name it leaves stays its own, so
 //! no one else can take it and pass for it in old messages. Plain letters,
-//! digits and `_`, so that no two look alike; the `-` is tradoor's alone.
+//! digits and `_`, so that no two look alike; the `-` is reserved for generated names.
 use axum::extract::State;
 use axum::http::HeaderMap;
 use axum::Json;
@@ -16,8 +19,8 @@ use crate::limits::Rate;
 
 /// A username's length, in characters.
 const LENGTH: std::ops::RangeInclusive<usize> = 3..=20;
-/// Names no account may take, wherever they fall in it and whatever the capitals: tradoor's own, and its moderator's.
-const NOT_YOURS: [&str; 7] = ["tradoor", "admin", "moderator", "official", "support", "staff", "telegram"];
+/// Names no account may take, wherever they fall in it and whatever the capitals: the product and moderation names.
+const NOT_YOURS: [&str; 8] = ["tradoor", "tradekit", "admin", "moderator", "official", "support", "staff", "telegram"];
 
 /// A username as it is kept, or why it cannot be one.
 pub fn checked(raw: &str) -> Result<String, String> {
@@ -33,7 +36,7 @@ pub fn checked(raw: &str) -> Result<String, String> {
     }
     let bare = name.replace('_', "").to_ascii_lowercase();
     if NOT_YOURS.iter().any(|w| bare.contains(w)) {
-        return Err("that name is tradoor's own: choose another".into());
+        return Err("that username is reserved: choose another".into());
     }
     Ok(name.to_string())
 }
@@ -43,12 +46,12 @@ pub async fn of(client: &deadpool_postgres::Client, owner: &str) -> ApiResult<Op
     Ok(client.query_opt("SELECT name FROM account_username WHERE owner = $1", &[&owner]).await?.map(|r| r.get(0)))
 }
 
-/// What an account tradoor named starts with: a user's own name can't (`checked`).
-const MADE: &str = "tradoor-";
+/// New generated names use a hyphen, which is reserved for generated names.
+const MADE: &str = "tk-";
 /// Letters a made name is drawn from: none that read as another.
 const DRAWN: &[u8] = b"abcdefghjkmnpqrstuvwxyz23456789";
 
-/// A name of tradoor's making, `letters` long after its start.
+/// A generated name, `letters` long after its start.
 fn made(letters: usize) -> String {
     let mut bytes = [0u8; 8];
     getrandom::fill(&mut bytes).expect("the system's randomness");
@@ -65,7 +68,7 @@ async fn telegram_user(client: &deadpool_postgres::Client, owner: &str) -> ApiRe
         .map(|r| r.get::<_, Option<i64>>(0)))
 }
 
-/// The account's username, one of tradoor's making given first if it has none.
+/// The account's username, generated on first use.
 /// None for a browser that is no account.
 pub async fn ensure(client: &deadpool_postgres::Client, owner: &str) -> ApiResult<Option<String>> {
     if let Some(had) = of(client, owner).await? {
@@ -174,10 +177,11 @@ mod tests {
         assert!(checked("Ström").is_err(), "letters a to z only: none that look like another's");
         assert!(checked("frost fox").is_err() && checked("a.b").is_err() && checked("<b>x</b>").is_err());
         assert!(checked("_lead").is_err() && checked("4you").is_err());
-        for taken in ["tradoor", "Tradoor_Team", "t_r_a_d_o_o_r", "TheAdmin", "Moderator1", "official", "tg_support"] {
+        for taken in ["tradoor", "Tradoor_Team", "TradeKit_Team", "t_r_a_d_o_o_r", "TheAdmin", "Moderator1", "official", "tg_support"] {
             assert!(checked(taken).is_err(), "{taken}");
         }
-        assert!(checked("tradoor-k3x").is_err(), "a made name is tradoor's alone");
+        assert!(checked("tradoor-k3x").is_err(), "legacy names remain reserved");
+        assert!(checked("tk-k3x").is_err(), "new generated names are reserved");
     }
 
     #[test]

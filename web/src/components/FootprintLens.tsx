@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * The footprint's magnifier on the row under the pointer, in the heatmap's
  * lens style: the bar's time and the row's prices, a bar of who took the row,

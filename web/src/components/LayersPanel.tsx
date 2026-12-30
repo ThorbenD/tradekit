@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * A chart's drawings as a tree: each one shown, hidden, copied or deleted,
  * and gathered into groups that fold, hide and go as one. A group is a name

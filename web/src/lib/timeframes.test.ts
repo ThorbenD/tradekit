@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /// <reference lib="deno.ns" />
 import { assertEquals } from 'jsr:@std/assert@1';
 import { allTimeframes, barStart, isChartTimeframe, isTimeframe, isTradeBars, stepTimeframe, TIMEFRAMES, tfCompare, tfGroup, tfLabel, tfName } from './timeframes.ts';
@@ -52,6 +55,19 @@ Deno.test('the arrow keys step through them all, and out of one taken away', () 
   assertEquals(stepTimeframe('1s', -1, list), '1s');
   assertEquals(stepTimeframe('45m', 1), '1h', 'from where it would stand');
   assertEquals(stepTimeframe('45m', -1), '30m');
+});
+
+Deno.test('through the favourites alone, never the wrong way from one outside them', () => {
+  const list = ['1m', '5m', '15m', '1h', '4h', '1d', '1w'];
+  assertEquals(stepTimeframe('4h', 1, list), '1d', 'past 6h and 12h');
+  assertEquals(stepTimeframe('1d', -1, list), '4h');
+  assertEquals(stepTimeframe('2h', 1, list), '4h');
+  assertEquals(stepTimeframe('2h', -1, list), '1h');
+  assertEquals(stepTimeframe('1w', 1, list), '1w');
+  assertEquals(stepTimeframe('1M', 1, list), '1M', 'nothing longer: stays');
+  assertEquals(stepTimeframe('1M', -1, list), '1w');
+  assertEquals(stepTimeframe('30s', -1, list), '30s');
+  assertEquals(stepTimeframe('30s', 1, list), '1m');
 });
 
 Deno.test('the built-in ones keep their spelling', () => {

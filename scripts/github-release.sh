@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: AGPL-3.0-only
+# Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
 set -euo pipefail
 
 mode=${1:-}
@@ -82,6 +84,12 @@ if [[ -n "${RELEASE_ASSETS_DIR:-}" ]]; then
     echo "$RELEASE_ASSETS_DIR has no $archive: the build was packed for another tag or archive generation." >&2
     exit 1
   fi
+  # GitHub displays the label. The updater still selects the original filename.
+  for i in "${!assets[@]}"; do
+    if [[ "${assets[$i]}" == "$RELEASE_ASSETS_DIR/$archive" ]]; then
+      assets[$i]+="#TradeKit $tag · Linux ARM64"
+    fi
+  done
 fi
 
 release_head=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/$branch" --jq .object.sha)
@@ -99,7 +107,7 @@ fi
 
 if [[ "$mode" == draft ]]; then
   if [[ "$release" == null ]]; then
-    gh release create "$tag" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "$tag" --generate-notes --draft ${assets[@]+"${assets[@]}"}
+    gh release create "$tag" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "TradeKit $tag" --generate-notes --draft ${assets[@]+"${assets[@]}"}
   else
     if [[ ${#assets[@]} -gt 0 ]]; then gh release upload "$tag" --repo "$GITHUB_REPOSITORY" --clobber "${assets[@]}"; fi
     gh release edit "$tag" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA"
@@ -112,8 +120,8 @@ if [[ -z "$tag_sha" ]]; then
   gh api --method POST "repos/$GITHUB_REPOSITORY/git/refs" -f "ref=refs/tags/$tag" -f "sha=$GITHUB_SHA" >/dev/null
 fi
 if [[ "$release" == null ]]; then
-  gh release create "$tag" --repo "$GITHUB_REPOSITORY" --title "$tag" --generate-notes --verify-tag --latest ${assets[@]+"${assets[@]}"}
+  gh release create "$tag" --repo "$GITHUB_REPOSITORY" --title "TradeKit $tag" --generate-notes --verify-tag --latest ${assets[@]+"${assets[@]}"}
 else
   if [[ ${#assets[@]} -gt 0 ]]; then gh release upload "$tag" --repo "$GITHUB_REPOSITORY" --clobber "${assets[@]}"; fi
-  gh release edit "$tag" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --draft=false --latest
+  gh release edit "$tag" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "TradeKit $tag" --draft=false --latest
 fi

@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 //! Liquidations for a few tickers, collected on every perpetual exchange and
 //! kept for a day, so the panel's 1H to 24H totals are whole the moment it opens.
 //!
@@ -485,6 +488,16 @@ impl Answer {
         Self { at: Instant::now(), plain: plain.into(), gzip: gzip.into(), brotli: brotli.into() }
     }
 
+    /// It as it is, not compressed.
+    pub(crate) fn plain(&self) -> &[u8] {
+        &self.plain
+    }
+
+    /// What it takes to keep, its three forms together.
+    pub(crate) fn bytes(&self) -> usize {
+        self.plain.len() + self.gzip.len() + self.brotli.len()
+    }
+
     /// The best the asker takes: brotli, gzip, or as it is.
     pub(crate) fn send(self, headers: &axum::http::HeaderMap) -> axum::response::Response {
         use axum::http::header;
@@ -633,23 +646,22 @@ pub async fn history(State(state): State<AppState>, Query(p): Query<HistoryParam
         return Err(ApiError::bad_request("step is one of 60000, 300000, 900000, 1800000, 3600000 or 86400000 ms"));
     }
     let to = p.to.unwrap_or_else(now_ms);
-    let from = p.from - p.from.rem_euclid(p.step);
-    if to <= from || (to - from) / p.step > MAX_BUCKETS {
+    let Some((from, to)) = crate::span::span(p.from, to, p.step, MAX_BUCKETS).filter(|(from, to)| to > from) else {
         return Err(ApiError::bad_request(format!("from..to must span 1 to {MAX_BUCKETS} steps")));
-    }
+    };
     let picked = p.venues.as_deref().map(venue_columns).transpose()?;
     let client = state.pool.get().await?;
     if let Some(cols) = picked {
         return venue_history(&state, &client, &p, from, to, &cols).await;
     }
     // Closed days from the files, the rest from the database.
-    let kind = &crate::archive::LIQUIDATIONS;
+    let kind: &'static crate::archive::Kind = &crate::archive::LIQUIDATIONS;
     let mut since: Option<i64> = client.query_one("SELECT MIN(time) FROM liquidation_minute WHERE coin = $1", &[&p.coin]).await?.get(0);
     // Before any day is closed, the files hold what came before the database's first day.
     let closed = state.archive.closed(kind).unwrap_or_else(|| since.map_or(i64::MAX, |t| t - t.rem_euclid(DAY_MS)));
     let mut out: Vec<(i64, Vec<f64>)> = Vec::new();
     if from < closed {
-        let kept = state.archive.read(kind, &p.coin, from, to.min(closed), p.step);
+        let kept = state.archive.read_aside(kind, &p.coin, from, to.min(closed), p.step).await?;
         out = crate::archive::buckets(&kept, p.step, 4, crate::archive::Fold::Sum);
     }
     if let Some(kept) = state.archive.since(kind, &p.coin) {
@@ -836,6 +848,7 @@ mod tests {
         let pool = deadpool_postgres::Config { url: Some(url), ..Default::default() }.create_pool(Some(deadpool_postgres::Runtime::Tokio1), tokio_postgres::NoTls).unwrap();
         const T: &str = "ZZTESTUSDT";
         let client = pool.get().await.unwrap();
+        client.batch_execute(VENUE_TABLE).await.unwrap();
         client.execute("DELETE FROM liquidation WHERE ticker = $1", &[&T]).await.unwrap();
 
         let now = now_ms();

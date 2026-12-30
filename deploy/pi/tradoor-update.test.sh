@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: AGPL-3.0-only
+# Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
 # Tests the release choice and the download checks of tradoor-update with a stub curl and ldd:
 #   bash deploy/pi/tradoor-update.test.sh
 set -euo pipefail
@@ -132,6 +134,14 @@ ok 'packaging uses the generation of this updater, which an updater before the g
 # ---- decide ----
 CAND=""
 try_decide() { CAND=""; CAND_SHA=""; decide 2>/dev/null; }
+
+printf '{"sha":"%s"}\n' "$sha" > "$FIX/commits-v0.17.2.1.json"
+install_current v0.15.0.6
+set_releases "$(release_json v0.17.2.1 "$newer" 1)" "$(release_json v0.15.0.6 "$old" 1)"
+try_decide || fail 'the upstream bump with revision reset was missed'
+[ "$CAND" = v0.17.2.1 ] && [ "$CAND_SHA" = "$sha" ] || fail "wrong sync candidate: $CAND $CAND_SHA"
+[ "$(bash "$repo_root/scripts/release-archive.sh" "$CAND")" = "$(archive_name "$CAND")" ] || fail 'archive name after sync'
+ok 'the updater accepts v0.17.2.1 after v0.15.0.6 with its packaged archive name'
 
 install_current v0.12.105
 set_releases "$(release_json v0.14.2 "$old" 1)"
@@ -369,5 +379,5 @@ ok 'failed checks still count and skip after two'
 got=$(env -u TRADOOR_UPDATE_TEST REPO=evil/repo APP_DIR=/evil CONF=/evil/conf STATE=/evil/state OUT=/evil/out \
   BUILD_USER=evil BUILD_HOME=/evil/home MAX_UNPACKED_BYTES=999999999999 \
   bash -c 'source "$1"; echo "$REPO $APP_DIR $STATE $BUILD_USER $BUILD_HOME $MAX_UNPACKED_BYTES"' _ "$here/tradoor-update")
-[ "$got" = "ThorbenD/tradoor /var/www/tradoor /var/lib/tradoor-update tradoor-build /var/lib/tradoor-build 500000000" ] || fail "the environment redirected the updater: $got"
+[ "$got" = "ThorbenD/tradekit /var/www/tradoor /var/lib/tradoor-update tradoor-build /var/lib/tradoor-build 500000000" ] || fail "the environment redirected the updater: $got"
 ok 'REPO, paths, build user and size limit are not taken from the environment'

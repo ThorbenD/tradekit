@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * A table's headers that sort it: a click sorts by that column (numbers biggest or newest first, words A to Z),
  * a second the other way, a third back to the table's own order. Each table keeps its choice in this browser.

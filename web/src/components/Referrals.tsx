@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * The partners to sign up with through tradoor's referral links: a
  * dialog anyone can open from the top bar or the phone's menu, and the card
@@ -62,8 +65,8 @@ const PARTNERS: readonly Partner[] = [
     Logo: NadoLogo,
     url: 'https://app.nado.xyz?join=tradoor',
   },
-  { name: 'Bybit', Logo: exchangeLogo('bybit'), url: 'https://www.bybitglobal.com/invite?ref=EWPZAPL&medium=referral&utm_campaign=evergreen' },
-  { name: 'OKX', Logo: exchangeLogo('okx'), url: 'https://okx.ac/join/XVG7SEEM' },
+  { name: 'Bybit', Logo: exchangeLogo('bybit'), url: 'https://www.bybit.com/invite?ref=EWPZAPL' },
+  { name: 'OKX', Logo: exchangeLogo('okx'), url: 'https://www.okx.com/join/XVG7SEEM' },
 ];
 
 /** The marks in the ways to give: one stroke, one size, so none outweighs the others. */
@@ -97,7 +100,7 @@ function Gifts(props: { card?: boolean }) {
           <img src={kofiCup} alt="" width="16" height="13" />
         </span>
         <span class="who">
-          <b>{tl(props.card ? 'Support on Ko-fi' : 'Support tradoor on Ko-fi')}</b>
+          <b>{tl(props.card ? 'Support on Ko-fi' : 'Support the upstream project on Ko-fi')}</b>
           <span>{tl(props.card ? 'A one-off tip, for servers, market data and tools' : 'A one-off tip, any amount. It pays for servers, market data, tools and development time.')}</span>
         </span>
         {go('Support')}
@@ -105,9 +108,9 @@ function Gifts(props: { card?: boolean }) {
       <a class="ref-sponsor" href="https://github.com/sponsors/rsalianto" target="_blank" rel="noopener" onClick={() => props.card && dismissReferralCard()}>
         <GiftMark name="heart" />
         <span class="who">
-          <b>{tl(props.card ? 'Support on GitHub' : 'Support tradoor on GitHub')}</b>
+          <b>{tl(props.card ? 'Support on GitHub' : 'Support the upstream project on GitHub')}</b>
           <span>
-            {tl(props.card ? 'Monthly or one-time, for the same' : 'Monthly or one-time. Free and open source, with nothing behind a paywall. Sponsors help cover servers, tools and development time, and keep tradoor moving.')}
+            {tl(props.card ? 'Monthly or one-time, for the same' : 'Monthly or one-time. Free and open source, with nothing behind a paywall. Sponsors help cover servers, tools and development time, and keep the upstream project moving.')}
           </span>
         </span>
         {go('Support')}
@@ -239,11 +242,11 @@ function Partners(props: { card?: boolean }) {
 
 export function ReferralDialog(props: { onClose(): void }) {
   return (
-    <Dialog class="narrow ref" title={tl('Support Tradoor Terminal')} onClose={() => props.onClose()}>
+    <Dialog class="narrow ref" title={tl('Upstream support and exchange rewards')} onClose={() => props.onClose()}>
       <div class="ref-body">
         <Gifts />
         <p class="ref-intro">
-          {tl('Sign up through these links and tradoor earns a share, at no extra cost to you — it keeps the charts free. Each exchange adds its new-user rewards.')}
+          {tl('Sign up through these links and the upstream project earns a share, at no extra cost to you — it keeps the charts free. Each exchange adds its new-user rewards.')}
         </p>
         <Partners />
         <Show when={SPONSORS.length > 0}>
@@ -268,16 +271,16 @@ export function ReferralDialog(props: { onClose(): void }) {
 
 export function ReferralCard() {
   return (
-    <aside class="ref-card" aria-label={tl('Support Tradoor Terminal')}>
+    <aside class="ref-card" aria-label={tl('Upstream support and exchange rewards')}>
       <header>
         <span class="eyebrow">
-          <Icon name="gift" size={12} /> {tl('Support Tradoor Terminal')}
+          <Icon name="gift" size={12} /> {tl('Upstream support and exchange rewards')}
         </span>
         <button class="x" aria-label={tl('Close')} onClick={dismissReferralCard}>
           <Icon name="close" size={10} stroke={2.4} />
         </button>
       </header>
-      <p>{tl('tradoor is free and open source, and stays that way thanks to the people who use it.')}</p>
+      <p>{tl('TradeKit is free and open source, and stays that way thanks to the people who use it.')}</p>
       <Gifts card />
       <p class="or">{tl('Or open an account through our partners: no extra cost, with new-user rewards.')}</p>
       <Partners card />

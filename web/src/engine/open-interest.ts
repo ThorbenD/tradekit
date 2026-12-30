@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * Aggregated open interest for a chart that shows it: the server's summed
  * candles, fetched by `OpenInterestFeed` (served.ts) and folded by the engine

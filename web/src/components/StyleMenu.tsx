@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /** A drawing kind's saved styles: apply one to this drawing, save its look
  *  under a name, or let one go. In the drawing's toolbar and its settings. */
 import { createSignal, For, Show } from 'solid-js';

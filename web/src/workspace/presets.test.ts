@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 import { assert, assertEquals } from 'jsr:@std/assert';
 import { defaultWorkspace, validate, type LayoutNode, type WorkspaceDoc } from './model.ts';
 import { unpack } from './desktops.ts';
@@ -83,6 +86,11 @@ Deno.test('a first visit opens on Trading, laid out as Trading advanced, with Ma
   assertEquals(opened.active, back.desktops[0]!.id);
   assertEquals(types(opened.doc), types(preset('trading-advanced').build()));
   assertEquals(types(back.desktops[1]!), types(defaultWorkspace()));
-  const lists = Object.values(back.panels).concat(Object.values(back.desktops[1]!.panels!)).filter((p) => p.type === 'watchlist');
+  const all = Object.values(back.panels).concat(Object.values(back.desktops[1]!.panels!));
+  const drawn = all.flatMap((p) => (p.type === 'chart' ? [[p.footprintMode, p.footprintMore]] : []));
+  assert(drawn.length > 2, 'charts on both desktops');
+  for (const d of drawn) assertEquals(d, ['sides', { centre: true, nakedPoc: true, nakedStacks: true }], 'a visitor’s footprints are two-sided');
+  assert(Object.values(preset('trading-advanced').build().panels!).every((p) => p.type !== 'chart' || p.footprintMode === 'bidask'), 'the menu’s layout is as it was');
+  const lists = all.filter((p) => p.type === 'watchlist');
   assert(lists.length > 0 && lists.every((p) => p.type === 'watchlist' && !p.markets.includes('index:IHSG')), 'no IHSG in the watchlists');
 });

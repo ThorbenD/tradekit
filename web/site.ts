@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * What the built page tells search engines and browsers about the site:
  * absolute URLs for its canonical address and preview image, robots.txt and a
@@ -12,6 +15,7 @@
  * itself (Automatic setup): the policy allows that one host for it.
  */
 import type { Plugin } from 'vite';
+import { brand } from './src/brand.ts';
 
 declare const process: { env: Record<string, string | undefined> };
 
@@ -49,25 +53,48 @@ export function siteUrl(raw: string | undefined): string {
 
 export function site(): Plugin {
   const url = siteUrl(process.env.SITE_URL);
+  const manifest = JSON.stringify({
+    name: brand.name,
+    short_name: brand.shortName,
+    description: 'A high-performance, open-source trading terminal: footprint, TPO, order book heatmap and order flow from 26 exchanges.',
+    start_url: '/',
+    display: 'standalone',
+    background_color: brand.themeColor,
+    theme_color: brand.themeColor,
+    icons: brand.icons,
+  }, null, 2);
+  const fields: Record<string, string> = {
+    NAME: brand.name, SHORT_NAME: brand.shortName, TITLE: brand.title, THEME: brand.themeColor,
+    FAVICON: brand.favicon, TOUCH_ICON: brand.appleTouchIcon, PREVIEW: brand.preview, MANIFEST: brand.manifest,
+  };
   return {
     name: 'tradoor-site',
+    configureServer(server) {
+      server.middlewares.use((req, res, next) => {
+        if ((req as { url?: string }).url?.split('?')[0] !== brand.manifest) return next();
+        res.setHeader('Content-Type', 'application/manifest+json');
+        res.end(manifest);
+      });
+    },
     transformIndexHtml: {
       order: 'post',
       handler(html, ctx) {
         // Development runs Vite's own client, which a policy would have to allow.
-        if (ctx.server) return html;
-        let out = html.replace('<meta charset="UTF-8" />', `<meta charset="UTF-8" />\n    <meta http-equiv="Content-Security-Policy" content="${csp()}" />`);
+        let out = html.replace(/%BRAND_([A-Z_]+)%/g, (token, key: string) => fields[key] ?? token);
+        if (ctx.server) return out;
+        out = out.replace('<meta charset="UTF-8" />', `<meta charset="UTF-8" />\n    <meta http-equiv="Content-Security-Policy" content="${csp()}" />`);
         if (url) {
           // Each page its own address: the app at the root, the showcase at its file, a learn page at its folder.
           const page = ctx.path.replace(/(^|\/)index\.html$/, '$1');
           out = out
-            .replaceAll('content="/og.png', `content="${url}/og.png`)
+            .replaceAll(`content="${brand.preview}`, `content="${url}${brand.preview}`)
             .replace('<meta property="og:type"', `<link rel="canonical" href="${url}${page}" />\n    <meta property="og:url" content="${url}${page}" />\n    <meta property="og:type"`);
         }
         return out;
       },
     },
     generateBundle() {
+      this.emitFile({ type: 'asset', fileName: brand.manifest.slice(1), source: manifest });
       const robots = ['User-agent: *', 'Allow: /', 'Disallow: /api/', 'Disallow: /data/', ...(url ? ['', `Sitemap: ${url}/sitemap.xml`] : [])].join('\n');
       this.emitFile({ type: 'asset', fileName: 'robots.txt', source: `${robots}\n` });
       if (url) {

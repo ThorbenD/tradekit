@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * Minutes folded into footprint bars: pure arithmetic with no page in it, so the
  * footprint's own worker (fp-fold-worker.ts) can run it off the main thread too.

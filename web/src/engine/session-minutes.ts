@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * The one-minute bars the session volume profiles read (`svp`): the chart's market's, back to the
  * start of the day before the oldest shown, followed as each closes and cut at a replay's cursor.

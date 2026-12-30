@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 //! Crypto.com Exchange: spot (`BTC_USDT`) and perpetuals (`BTCUSD-PERP`,
 //! sized in coins), one instrument list and one ticker table for both. Its
 //! REST answers a page; its socket sends every trade with the taker's side.

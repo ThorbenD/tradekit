@@ -1,7 +1,11 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /** Page-wide UI state that is not part of the saved workspace. */
 import { createSignal } from 'solid-js';
 import type { DrawingPoint, MagnetMode } from '../engine/protocol';
 import type { ChartKind, Drawing } from '../lib/api';
+import type { SnapAct } from '../lib/capture';
 import type { Style } from '../lib/drawing-style';
 import { readJson, readPref, writePref } from '../lib/prefs';
 
@@ -37,11 +41,11 @@ export interface ChartController {
   tool(kind: string): void;
   resetView(): void;
   showRange(days: number | null): void;
-  /** Undo or redo the last drawing change; false when there was none. */
+  /** Undo or redo the last change to the drawings, or indicators taken off; false when there was none. */
   undo(): boolean;
   redo(): boolean;
-  /** Copy a picture of the chart, or save the file instead. */
-  capture(save: boolean): void;
+  /** A picture of the chart, copied, saved or passed on (lib/capture). */
+  capture(act: SnapAct): void;
   /** For the drawing rail: why drawing is off — the server out of reach — or null. */
   offline(): string | null;
   canUndo(): boolean;
@@ -54,6 +58,9 @@ export interface ChartController {
   /** Drawings Clear took off this market in the last day, kept in this browser, and putting them back. */
   clearedCount(): number;
   restoreCleared(): void;
+  /** The indicators and built-in layers in the chart's legend, and taking them all off it. */
+  indicatorCount(): number;
+  clearIndicators(withDrawings?: boolean): void;
   /** The chart's id, and its drawings for the layers panel: each one shown,
    *  restyled (hidden, grouped), copied or deleted from there. */
   id: string;
@@ -75,8 +82,9 @@ export interface ChartController {
  */
 export const [pricePick, setPricePick] = createSignal<{ set(price: number): void; sticky?: boolean; ladder?: boolean; hover?(price: number | null): void; clear?(): boolean } | null>(null);
 
-/** The press on a chart lays out a ladder (the Scale tab's drag), not a line held: the order system's
- *  lines keep going to the chart under it, so the ladder follows the pointer. Reset at each press. */
+/** The press on a chart lays out a ladder (the Scale tab's drag), or drags a preview's line, which the page moves
+ *  and not the engine: the order system's lines keep going to the chart under it, so what is drawn follows the
+ *  pointer. Reset at each press. */
 export const ladderPress = { on: false };
 
 /** Props for an <input> whose price a chart click can fill: `{...pickPrice(setX)}`. */
@@ -131,24 +139,6 @@ export type { MagnetMode };
 /** Up and Down in a panel with a list of its own to walk, by the panel's id: true when it took the key. */
 export const panelSteps = new Map<string, (step: number) => boolean>();
 
-/** Alt + the key arms a drawing tool on the chart in use. Alt+R resets the
- *  chart's view and Alt+I turns its price scale upside down (App.tsx).
- *  By `KeyboardEvent.code`: on a Mac, Alt changes the letter `key` reports. */
-export const TOOL_KEYS: Record<string, string> = {
-  KeyT: 'trendline',
-  KeyH: 'horizontal',
-  KeyV: 'vertical',
-  KeyX: 'cross',
-  KeyJ: 'ray',
-  KeyC: 'channel',
-  KeyF: 'fib',
-  KeyN: 'text',
-  KeyM: 'measure',
-  KeyL: 'long',
-  KeyS: 'short',
-  KeyB: 'brush',
-  KeyP: 'path',
-};
 /** A phone, where the workspace is one chart and a menu (Layout's MobileShell).
  *  Set by the layout, read by the chart, whose toolbar carries the button. */
 export const [mobile, setMobile] = createSignal(false);
@@ -161,11 +151,6 @@ export const [trainingOpen, setTrainingOpen] = createSignal(false);
 export const TRAINING_CHART = 'training-chart';
 /** The workspace is under one of them: unseen, its charts stop drawing and its panels are not laid out. */
 export const covered = (): boolean => journalOpen() || trainingOpen();
-
-/** Alt + this key turns the magnet through off, weak and strong. */
-export const MAGNET_KEY = 'KeyG';
-/** Alt + this key copies a picture of the chart; with shift, saves the file. */
-export const CAPTURE_KEY = 'KeyK';
 
 /** The drawing magnet, one setting for every chart, remembered by this browser. */
 const MAGNETS: readonly MagnetMode[] = ['off', 'weak', 'strong'];
@@ -298,5 +283,6 @@ export const [fillFocus, setFillFocus] = createSignal<{ account: string; tids: s
 /** How many Positions panels are open: a fill's mark clicked with none says where its trades would show. */
 export const [positionsPanels, setPositionsPanels] = createSignal(0);
 /** A fill picked in the Trades tab: the chart it goes to brings its bar into view and blinks its arrow a moment.
- *  `tids`, a trade's: all its fills drawn, however old, `tid` (its entry) the one in the middle. */
-export const [fillOnChart, setFillOnChart] = createSignal<{ chart: string; market: string; time: number; tid: string; tids?: string[] } | null>(null);
+ *  `tids`, a trade's: all its fills drawn, however old, `tid` (its entry) the one in the middle. Each account numbers
+ *  its fills from one, so a number alone is another account's fill too. */
+export const [fillOnChart, setFillOnChart] = createSignal<{ chart: string; market: string; time: number; account: string; tid: string; tids?: string[] } | null>(null);

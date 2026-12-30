@@ -1,8 +1,14 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 //! `tradoor-backfill binance-perp:BTCUSDT --from 2021-09-01 --track`
 //!
 //! Downloads every closed minute since `--from`, rolls it up into hours and
 //! days, and writes the partitions and manifest. Safe to re-run: anything already
 //! on disk is skipped.
+//!
+//! `tradoor-backfill bitget-perp --mend` asks again for the minutes missing from
+//! inside the files; with `--count` it only says how many there are.
 
 mod hydromancer;
 
@@ -11,18 +17,20 @@ use std::time::Instant;
 
 use anyhow::Context;
 use clap::Parser;
+use tradoor_core::Interval;
 use tradoor_ingest::{Config, Ingest};
 use tradoor_store::{now_ms, DataDir, Db};
-use tradoor_venues::{binance, MarketRef};
+use tradoor_venues::{binance, MarketRef, Venue};
 
 #[derive(Parser)]
 #[command(about = "Download and store candle history")]
 struct Args {
-    /// Markets as venue:SYMBOL, e.g. binance-perp:BTCUSDT.
+    /// Markets as venue:SYMBOL, e.g. binance-perp:BTCUSDT. With --mend, a venue
+    /// alone (bitget-perp) is every market of it whose minutes are stored.
     #[arg(required = true)]
     markets: Vec<String>,
     /// First UTC day to keep, YYYY-MM-DD.
-    #[arg(long, required_unless_present = "lean")]
+    #[arg(long, required_unless_present_any = ["lean", "mend"])]
     from: Option<String>,
     #[arg(long, env = "TRADOOR_DATA_DIR", default_value = "./data")]
     data_dir: PathBuf,
@@ -49,6 +57,16 @@ struct Args {
     /// nothing else: no exchange is asked.
     #[arg(long)]
     lean: bool,
+    /// Ask again for the minutes missing from inside the markets' stored files,
+    /// since --from if it is given, and nothing else. The newest file goes first
+    /// and each is written before the next is begun: stop it at any time, and
+    /// run it again to go on.
+    #[arg(long, conflicts_with_all = ["lean", "track", "hydromancer"])]
+    mend: bool,
+    /// With --mend: only say what is missing and how long it would take. No
+    /// exchange is asked and nothing written.
+    #[arg(long, requires = "mend")]
+    count: bool,
     /// Hyperliquid perpetuals: first keep the minutes Hydromancer's free copy
     /// has (from 2025-11-18), which Hyperliquid no longer serves, then sync.
     #[arg(long)]
@@ -65,23 +83,40 @@ async fn main() -> anyhow::Result<()> {
         Some(from) => tradoor_core::time::parse_iso(from).context("--from must be YYYY-MM-DD")?,
         None => 0,
     };
-    let markets = args
-        .markets
-        .iter()
-        .map(|m| MarketRef::parse(m).with_context(|| format!("not a market: {m} (expected venue:SYMBOL, e.g. binance-perp:BTCUSDT)")))
-        .collect::<anyhow::Result<Vec<_>>>()?;
+    let data = DataDir::new(&args.data_dir);
+    let mut markets = Vec::new();
+    for m in &args.markets {
+        match (MarketRef::parse(m), Venue::parse(m)) {
+            (Some(market), _) => markets.push(market),
+            (None, Some(venue)) if args.mend => {
+                for stored in data.markets()?.into_iter().filter(|s| s.venue == venue) {
+                    if !data.periods(&stored, Interval::M1)?.is_empty() {
+                        markets.push(stored);
+                    }
+                }
+            }
+            _ => anyhow::bail!("not a market: {m} (expected venue:SYMBOL, e.g. binance-perp:BTCUSDT)"),
+        }
+    }
 
     let mut db = match &args.database_url {
-        Some(url) => {
+        Some(url) if !args.count => {
             let mut db = Db::connect(url).await.context("connecting to Postgres")?;
             db.migrate().await?;
             Some(db)
         }
-        None => None,
+        _ => None,
     };
     let native = args.native.iter().map(|n| n.split_once('=').map(|(m, name)| (m.to_string(), name.to_string())).with_context(|| format!("--native {n}: expected venue:SYMBOL=NAME"))).collect::<anyhow::Result<_>>()?;
     let config = Config { binance_spot_rest: args.binance_spot_rest.clone(), use_archives: !args.no_archives, native, catalog: args.catalog.clone(), ..Config::default() };
-    let ingest = Ingest::new(DataDir::new(&args.data_dir), config)?;
+    let ingest = Ingest::new(data, config)?;
+
+    if args.count {
+        return count(&ingest, &markets, from);
+    }
+    if args.mend {
+        return mend(&ingest, &markets, from, db).await;
+    }
 
     if args.lean {
         for market in &markets {
@@ -99,8 +134,8 @@ async fn main() -> anyhow::Result<()> {
 
     // A market goes to the recorder once its years are written, not before: the
     // recorder would otherwise read the same years alongside. One that fails is
-    // reported and the rest go on; one whose only failures are some periods the
-    // exchange refused goes to the recorder too, which asks for them again.
+    // reported and the rest go on; it goes to the recorder too if anything of it
+    // is stored, which asks again for what was refused (`Ingest::hands_over`).
     let mut failed = Vec::new();
     for market in &markets {
         let run = match db.as_ref() {
@@ -113,17 +148,14 @@ async fn main() -> anyhow::Result<()> {
             let stats = result.as_ref().map(|s| serde_json::to_value(s).unwrap_or_default()).unwrap_or_default();
             db.finish_run(id, result.is_ok(), stats, result.as_ref().err().map(ToString::to_string)).await?;
         }
+        if let (true, Some(db)) = (args.track && ingest.hands_over(market, &result), db.as_ref()) {
+            db.track(market, from).await?;
+        }
         match result {
             Ok(stats) => {
-                if let (true, Some(db)) = (args.track, db.as_ref()) {
-                    db.track(market, from).await?;
-                }
                 tracing::info!(%market, elapsed = ?started.elapsed(), ?stats, "backfill finished");
             }
             Err(e) => {
-                if let (true, Some(db), tradoor_ingest::IngestError::Periods(_)) = (args.track, db.as_ref(), &e) {
-                    db.track(market, from).await?;
-                }
                 tracing::error!(%market, error = %e, "backfill failed, moving on");
                 failed.push(market.to_string());
             }
@@ -131,6 +163,49 @@ async fn main() -> anyhow::Result<()> {
     }
     if !failed.is_empty() {
         anyhow::bail!("{} of {} markets failed: {}", failed.len(), markets.len(), failed.join(" "));
+    }
+    Ok(())
+}
+
+/// `--mend --count`: what is missing from each market's stored minutes, and about how long asking for it takes.
+fn count(ingest: &Ingest, markets: &[MarketRef], from: i64) -> anyhow::Result<()> {
+    println!("{:<28} {:>12} {:>9} {:>8} {:>9} {:>9}", "market", "minutes held", "missing", "holes", "requests", "hours");
+    let (mut requests, mut hours) = (0, 0.0);
+    for market in markets {
+        let m = ingest.count_missing(market, from).with_context(|| format!("reading {market}"))?;
+        let takes = ingest.requests_per_minute(market).map_or(0.0, |a_minute| m.requests as f64 / a_minute / 60.0);
+        println!("{:<28} {:>12} {:>9} {:>8} {:>9} {:>9.1}", market.to_string(), m.held, m.missing, m.holes, m.requests, takes);
+        requests += m.requests;
+        hours += takes;
+    }
+    println!("{} markets, {requests} requests, about {hours:.1} hours one after another", markets.len());
+    Ok(())
+}
+
+/// `--mend`: each market in turn, one that fails left for another run.
+async fn mend(ingest: &Ingest, markets: &[MarketRef], from: i64, mut db: Option<Db>) -> anyhow::Result<()> {
+    let mut failed = Vec::new();
+    for market in markets {
+        let run = match db.as_ref() {
+            Some(db) => Some(db.start_run("mend", Some(market)).await?),
+            None => None,
+        };
+        let started = Instant::now();
+        let result = ingest.mend_market(market, from, db.as_mut()).await;
+        if let (Some(db), Some(id)) = (db.as_ref(), run) {
+            let stats = result.as_ref().map(|m| serde_json::to_value(m).unwrap_or_default()).unwrap_or_default();
+            db.finish_run(id, result.is_ok(), stats, result.as_ref().err().map(ToString::to_string)).await?;
+        }
+        match result {
+            Ok(done) => tracing::info!(%market, elapsed = ?started.elapsed(), ?done, "mended"),
+            Err(e) => {
+                tracing::error!(%market, error = %e, "not all mended, moving on");
+                failed.push(market.to_string());
+            }
+        }
+    }
+    if !failed.is_empty() {
+        anyhow::bail!("{} of {} markets not all mended, run it again for: {}", failed.len(), markets.len(), failed.join(" "));
     }
     Ok(())
 }

@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * The one-minute candles inside single chart bars, for a script's `intrapoc(time)`: loaded for
  * the bars a run asked about, each once (they are closed and do not change), and given back as

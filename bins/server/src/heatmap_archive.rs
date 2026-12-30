@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 //! An append-only day file for each market and resolution. A frame's time range
 //! and length let readers skip unneeded blocks. Each payload is an independent
 //! Zstandard frame containing the same heatmap columns used by the legacy store.

@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 //! Coinbase Exchange's spot markets, named `BTC-USD`. Spot alone: its public
 //! API lists no perpetual a chart could read.
 

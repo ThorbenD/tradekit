@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * Settings' trading accounts: the accounts in this browser, each with its
  * exchange's mark, adding one in two steps (the exchange, then how its key is
@@ -7,12 +10,17 @@ import { createSignal, For, onMount, Show } from 'solid-js';
 import { EXCHANGES, ExchangeLogo } from '../lib/exchanges';
 import { VenueLogo } from './venue-logo';
 import { AccountRow, AddAccount, GuardsBox, Vault, type NetTag } from './AccountsView';
-import { addAccountAsked, askAddAccount, chartPrefs, closePrefs, DEFAULT_PARTS, DEFAULT_PROTECT, protectPrefs, setChartPrefs, setClosePrefs, setJournalSync, setProtectPrefs, start, journalSync, trade, type FillMarks, type ProtectPrefs } from './client';
+import { addAccountAsked, askAddAccount, chartPrefs, closePrefs, DEFAULT_PARTS, DEFAULT_PROTECT, openAccounts, protectPrefs, setChartPrefs, setClosePrefs, setJournalSync, setProtectPrefs, journalSync, trade, type FillMarks, type ProtectPrefs } from './client';
 import { WheelNum } from './WheelNum';
+import { FILL_KINDS, KIND_HINTS, KIND_NAMES, NOTIFY_DEFAULTS, type KindPrefs } from './fill-events';
+import { notifyPrefs, playTone, setNotifyPrefs } from './fill-notify';
+import type { SoundId } from '../lib/sound-logic';
+import { SOUND_NAMES } from '../lib/sounds';
+import { UNANSWERED } from './Opening';
 import { Group, Line } from './rows';
 import { Switch } from '../components/controls';
 import { addable, VENUE_LIST, VENUE_NAME, type Venue } from './protocol';
-import { everyExchange } from './present';
+import { everyExchange, trying } from './present';
 import { session } from '../lib/owner';
 import { setSettingsSection } from '../app/ui';
 import { tl, tlf } from '../lib/i18n';
@@ -27,6 +35,7 @@ const TABS = [
   { id: 'journal', label: 'Journal' },
   { id: 'chart', label: 'Chart' },
   { id: 'protect', label: 'Protection' },
+  { id: 'notify', label: 'Notifications' },
 ] as const;
 
 const ABOUT: Record<Venue, string> = {
@@ -34,11 +43,16 @@ const ABOUT: Record<Venue, string> = {
   lighter: 'An API key on your Lighter account, made here. Orders only, never a withdrawal.',
   bitget: 'An API key made on Bitget, with trading on and withdrawals off. Live only.',
   gate: 'An API key made on Gate, with perpetual futures trading on and withdrawals off. Live only.',
-  paper: 'Training: paper money on Binance prices, kept by tradoor.',
+  binance: 'An API key made on Binance, with futures trading on and withdrawals off. Live only.',
+  bybit: 'An API key made on Bybit, with trading on and withdrawals off. Live only.',
+  okx: 'An API key made on OKX, with trading on and withdrawals off. Live only.',
+  bingx: 'An API key made on BingX, with perpetual futures trading on and withdrawals off. Live only.',
+  bitunix: 'An API key made on Bitunix, with futures trading on and withdrawals off. Perpetuals only, live only.',
+  paper: 'Training: paper money on Binance prices, kept by TradeKit.',
 };
 
 export default function TradingSettings() {
-  onMount(start);
+  onMount(openAccounts);
   const [tab, setTab] = createSignal<(typeof TABS)[number]['id']>('accounts');
   /** Adding one: null shows the list, 'pick' the exchanges, an exchange its details. */
   const [adding, setAdding] = createSignal<null | 'pick' | Venue>(null);
@@ -84,11 +98,17 @@ export default function TradingSettings() {
                 title="Accounts"
                 aside={
                   <button class="dbtn primary om-add-acc" onClick={() => setAdding('pick')}>
-                    + {tl('Add account')}
+                    <span>+ {tl('Add account')}</span>
                   </button>
                 }
               >
-                <Show when={trade.accounts().length} fallback={<Line title="No trading account yet" desc={everyExchange() ? 'Add one to trade from a Trade panel: Hyperliquid and Lighter by your wallet, Bitget and Gate by an API key.' : 'Add one to trade from a Trade panel: Bitget by an API key. Or learn the order system in Training first, on paper money.'} />}>
+                <Show when={!trade.ready()}>
+                  <Line title="Opening the accounts…" desc={trade.unanswered() ? UNANSWERED : undefined} />
+                </Show>
+                <Show
+                  when={trade.accounts().length || !trade.ready()}
+                  fallback={<Line title="No trading account yet" desc={everyExchange() ? 'Add one to trade from a Trade panel: Hyperliquid and Lighter by your wallet, the others by an API key.' : 'Add one to trade from a Trade panel: Bybit, Gate or Bitget by an API key. Or learn the order system in Training first, on paper money.'} />}
+                >
                   <For each={trade.accounts()}>{(a) => <AccountRow a={a} />}</For>
                 </Show>
               </Group>
@@ -102,7 +122,7 @@ export default function TradingSettings() {
                 <div class="om-step">
                   <h3>{tl('Which exchange?')}</h3>
                   <div class="om-venues">
-                    <For each={addable(everyExchange())}>
+                    <For each={addable(everyExchange(), trying())}>
                       {(v) => (
                         <button class="om-venue" onClick={() => (session() || import.meta.env.DEV ? setAdding(v) : setSettingsSection('account'))}>
                           <VenueLogo venue={v} size={30} />
@@ -113,7 +133,12 @@ export default function TradingSettings() {
                     </For>
                   </div>
                   <Show when={!session() && !import.meta.env.DEV}>
-                    <p class="dim">{tl('Sign in to add a trading account.')}</p>
+                    <div class="om-guest">
+                      <span class="dim">{tl('Sign in to add a trading account.')}</span>
+                      <button class="dbtn primary" onClick={() => setSettingsSection('account')}>
+                        <span>{tl('Sign in')}</span>
+                      </button>
+                    </div>
                   </Show>
                   <button class="tb" onClick={() => setAdding(null)}>
                     ← {tl('Back')}
@@ -160,11 +185,66 @@ export default function TradingSettings() {
       <Show when={tab() === 'protect'}>
         <Protection />
       </Show>
+      <Show when={tab() === 'notify'}>
+        <FillNotifications />
+      </Show>
     </div>
   );
 }
 
 /** Liquidation protection: on or off, how near it warns and acts, and what it does. */
+/** What a fill does, by its kind: a sound here, and a message to Telegram and Discord. */
+function FillNotifications() {
+  const p = notifyPrefs;
+  return (
+    <div class="om-set">
+      <Group title="Order fills">
+        <Line title="Tell me about fills" desc="A sound in this page, and a message to the Telegram and Discord linked in Settings → Notifications, while TradeKit is open.">
+          <Switch on={p().on} label={tl('Tell me about fills')} onChange={(on) => setNotifyPrefs({ on })} />
+        </Line>
+        <For each={FILL_KINDS}>
+          {(k) => {
+            const u = () => p().kinds[k];
+            const set = (patch: Partial<KindPrefs>) => setNotifyPrefs({ kinds: { ...p().kinds, [k]: { ...u(), ...patch } } });
+            const Place = (x: { id: 'telegram' | 'discord'; name: string }) => (
+              <label class="om-fill-to">
+                <Switch on={u()[x.id]} label={`${tl(KIND_NAMES[k])}: ${x.name}`} onChange={(on) => set({ [x.id]: on })} />
+                <span>{x.name}</span>
+              </label>
+            );
+            return (
+              <Line title={KIND_NAMES[k]} desc={KIND_HINTS[k]} off={!p().on} stack>
+                <Switch on={u().sound} label={`${tl(KIND_NAMES[k])}: ${tl('Sound')}`} onChange={(sound) => set({ sound })} />
+                <select class="box" aria-label={tl('Sound')} disabled={!u().sound} onChange={(e) => set({ tone: e.currentTarget.value as SoundId })}>
+                  <For each={Object.keys(SOUND_NAMES) as SoundId[]}>
+                    {(id) => (
+                      <option value={id} selected={u().tone === id}>
+                        {tl(SOUND_NAMES[id])}
+                      </option>
+                    )}
+                  </For>
+                </select>
+                <input class="om-fill-vol" type="range" min="0" max="100" step="5" aria-label={tl('Volume')} disabled={!u().sound} value={Math.round(u().volume * 100)} onChange={(e) => set({ volume: Number(e.currentTarget.value) / 100 })} />
+                <span class="num dim om-fill-pct">{Math.round(u().volume * 100)}%</span>
+                <button class="tb om-fill-play" onClick={() => playTone(u().tone, u().volume)}>
+                  <span>{tl('Preview')}</span>
+                </button>
+                <Place id="telegram" name="Telegram" />
+                <Place id="discord" name="Discord" />
+              </Line>
+            );
+          }}
+        </For>
+      </Group>
+      <div class="om-foot">
+        <button class="tb" onClick={() => setNotifyPrefs(NOTIFY_DEFAULTS)}>
+          {tl('Back to the defaults')}
+        </button>
+      </div>
+    </div>
+  );
+}
+
 function Protection() {
   const o = protectPrefs;
   const ACTIONS: { id: ProtectPrefs['action']; label: string; tip: string }[] = [
@@ -176,7 +256,7 @@ function Protection() {
   return (
     <div class="om-set">
       <Group title="Liquidation">
-        <Line title="Protect positions from liquidation" desc="A stop kept just before the liquidation price, on the exchange, so it works with tradoor closed; a warning when the price comes near; and, nearer still, the action below.">
+        <Line title="Protect positions from liquidation" desc="A stop kept just before the liquidation price, on the exchange, so it works with TradeKit closed; a warning when the price comes near; and, nearer still, the action below.">
           <Switch on={o().on} label={tl('Protect positions from liquidation')} onChange={(on) => setProtectPrefs({ on })} />
         </Line>
         <Line title="Distances" desc="How far from the liquidation price, as a share of the price." off={!o().on} stack>

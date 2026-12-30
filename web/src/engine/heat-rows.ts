@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /** Resolve coverage in the shared transparent layer. Magnified strips snap
  * their internal boundaries to device pixels for nearest-neighbour sampling.
  * The outer boundaries keep their area weights so adjacent strips share a

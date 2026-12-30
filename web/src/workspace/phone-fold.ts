@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * A phone's own folded panes, for a chart that has them (a board's main chart).
  * The board's default is part of the layout (`phoneFold` on the chart), so it

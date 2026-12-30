@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * A strategy traded live: when the strategy tester's run of a chart closes a
  * bar with an order, the same order goes to an account — a long or a short at
@@ -11,7 +14,6 @@ import { toast } from '../lib/toasts';
 import type { BacktestResult } from '../engine/protocol';
 import { coinOfMarket, flatten, order, placeOf, start, trade } from './client';
 import { tl, tlf } from '../lib/i18n';
-import { tradingOpen } from './present';
 
 export interface LiveSettings {
   on: boolean;
@@ -46,7 +48,7 @@ async function ready(account: string) {
 
 /** The order a bar closed with, sent to the account. */
 export async function act(v: BacktestResult): Promise<void> {
-  if (!v.ok || !tradingOpen()) return;
+  if (!v.ok) return;
   const s = liveSettings(`${v.market}|${v.timeframe}`);
   if (!s?.on || !(v.next === 1 || v.next === -1 || v.next === 2)) return;
   const bar = `${v.market}|${v.timeframe}|${v.time[v.time.length - 1]}`;
@@ -61,7 +63,7 @@ export async function act(v: BacktestResult): Promise<void> {
   let what: string;
   if (v.next === 2) {
     if (!position) return;
-    no = await flatten(a.id, coin);
+    no = await flatten(a.id, coin, position.size > 0);
     what = tlf('Closed {0}', coin);
   } else {
     const buy = v.next === 1;

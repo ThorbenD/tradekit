@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 //! An hourly second opinion on the funding the panes are built from. For every
 //! coin recorded and each of Velo's eight perpetuals, the venue's running rate
 //! is read again by another road than the recorder's: the period from the

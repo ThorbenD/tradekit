@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * The alert form's Script mode: an alert on a Frost Script's alert(…) calls,
  * one of the scripts on the chart, with the settings it has there. The script's

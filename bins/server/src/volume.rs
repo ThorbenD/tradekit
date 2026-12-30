@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 //! Aggregated volume, as Velo adds it up: one coin's traded volume on Velo's
 //! eight perpetuals and its four spot markets, a minute at a time, in coins of
 //! the chart's base and in dollars.

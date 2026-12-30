@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 //! The order book heatmap, worked out in the heatmap's worker
 //! (web/src/engine/heat-worker.ts): the book's columns held a market, the
 //! intensity range and its colours, each cell coloured into a pixel, where the

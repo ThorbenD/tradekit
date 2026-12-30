@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 //! A volume profile for every day, or for each day's Asian, European and US
 //! stretch, from one-minute candles: what traded at each price, the point of
 //! control and the value area, and where price stands against them since.
