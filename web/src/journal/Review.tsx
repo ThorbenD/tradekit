@@ -11,6 +11,7 @@ import { errorText } from '../lib/api';
 import { tl, tlf } from '../lib/i18n';
 import { Icon } from '../lib/icons';
 import { byTag, inWeek, journalApi, lastWeeks, money, PLAN, QUESTIONS, stats, tagLabel, weekOf, type AnswerKey, type Review as Answers, type Trade } from './model';
+import { dayOf } from './clock';
 import { tone } from './parts';
 import { dateText, say } from './say';
 
@@ -21,7 +22,7 @@ const MORE = QUESTIONS.filter((q) => !FIRST.includes(q.id));
 const PAUSE_MS = 900;
 
 /** `22 Dec` of `2026-12-22`. */
-const short = (day: string): string => dateText('short', new Date(`${day}T12:00`));
+const short = (day: string): string => dateText('short', dayOf(day));
 
 export function Review(props: { trades: Trade[]; left: number; onFill: () => void }) {
   const weeks = lastWeeks(12).reverse();

@@ -11,6 +11,7 @@ import { createMemo, createSignal, For, Show } from 'solid-js';
 import { tl, tlf } from '../lib/i18n';
 import { Icon } from '../lib/icons';
 import { readPref, writePref } from '../lib/prefs';
+import { dateOf, wall } from './clock';
 import { dailyPnl, isClosed, localDay, money, plus, rText, sumText, when, WEEKDAYS, type Trade } from './model';
 import { manyTrades, Pick, pipsText, tone } from './parts';
 import { dailyPips, pipsNumber } from './pips';
@@ -44,15 +45,14 @@ export function Calendar(props: { trades: Trade[]; onDay: (day: string) => void;
   const measure = (d: { pnl: number; r: number | null; pips: number | null } | undefined): number | null => (!d ? null : unit() === 'r' ? d.r : unit() === 'pips' ? d.pips : d.pnl);
   const figure = (v: number | null, short: boolean) => (v === null ? '—' : unit() === 'r' ? (short ? rText(v).slice(0, -1) : rText(v)) : unit() === 'pips' ? (short ? compact(v) : pipsText(v)) : short ? compact(v) : sumText(v));
   // It opens on the last month anything closed in, not on an empty one.
-  const last = new Date(Math.max(0, ...props.trades.filter(isClosed).map(when)) || Date.now());
-  const [month, setMonth] = createSignal({ y: last.getFullYear(), m: last.getMonth() });
+  const last = wall(Math.max(0, ...props.trades.filter(isClosed).map(when)) || Date.now());
+  const [month, setMonth] = createSignal({ y: last.getUTCFullYear(), m: last.getUTCMonth() });
   const days = createMemo(() => new Map([...dailyPnl(props.trades)].map(([day, d]) => [day, { ...d, pips: pips().get(day) ?? null }])));
   const cells = createMemo(() => {
     const { y, m } = month();
-    const first = new Date(y, m, 1);
-    const lead = (first.getDay() + 6) % 7;
-    const count = new Date(y, m + 1, 0).getDate();
-    const days = [...Array<null>(lead).fill(null), ...Array.from({ length: count }, (_, i) => localDay(new Date(y, m, i + 1).getTime()))];
+    const lead = (dateOf(y, m, 1).getUTCDay() + 6) % 7;
+    const count = dateOf(y, m + 1, 0).getUTCDate();
+    const days = [...Array<null>(lead).fill(null), ...Array.from({ length: count }, (_, i) => dateOf(y, m, i + 1).toISOString().slice(0, 10))];
     return [...days, ...Array<null>((7 - (days.length % 7)) % 7).fill(null)];
   });
   const sum = (of: (string | null)[]) =>
@@ -79,7 +79,7 @@ export function Calendar(props: { trades: Trade[]; onDay: (day: string) => void;
   return (
     <section class="jk" classList={{ small: props.small }}>
       <header class="jk-head">
-        <h3 class="jk-month">{dateText('month', new Date(month().y, month().m, 1))}</h3>
+        <h3 class="jk-month">{dateText('month', dateOf(month().y, month().m, 1))}</h3>
         <span class="jk-turn">
           <button class="iconbtn prev" aria-label={tl('Previous month')} onClick={() => step(-1)}>
             <Icon name="chevron" size={12} />

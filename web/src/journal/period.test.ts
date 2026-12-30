@@ -4,7 +4,7 @@
 /// <reference lib="deno.ns" />
 import { assertEquals } from 'jsr:@std/assert';
 import type { Trade } from './model.ts';
-import { ALL, inPeriod, type Period, periodAt, stepped, stretchesOf, turns, turnTo } from './period.ts';
+import { ALL, inPeriod, type Period, periodAt, rezoned, stepped, stretchesOf, turns, turnTo } from './period.ts';
 
 const at = (y: number, m: number, d: number, h = 12) => new Date(y, m - 1, d, h).getTime();
 const closed = (ms: number, t: Partial<Trade> = {}): Trade => ({
@@ -20,6 +20,12 @@ Deno.test('a week runs from its Monday, a month and a year from their first day,
   assertEquals(said(stepped(periodAt('month', at(2026, 12, 30)), 1)), ['2027-1-1', '2027-2-1']);
   assertEquals(said(stepped(periodAt('year', at(2026, 5, 5)), -1)), ['2025-1-1', '2026-1-1']);
   assertEquals(stepped(ALL, -1), ALL);
+  // Its edges by a clock 14 hours either way are still the same week's, month's and year's.
+  for (const reach of ['week', 'month', 'year'] as const) {
+    const p = periodAt(reach, at(2026, 12, 30));
+    for (const h of [-14, 0, 14]) assertEquals(rezoned({ reach, from: p.from + h * 3_600_000, to: p.to + h * 3_600_000 }), p);
+  }
+  assertEquals(rezoned(ALL), ALL);
 });
 
 Deno.test('a trade is of the period it closed in, and one still open is of the one now running', () => {

@@ -25,7 +25,7 @@ import { Diary, type View } from './Diary';
 import { setupsOf } from './FillIn';
 import { measureLift } from './lift';
 import { isLive, journalApi, toFill, type Focus, type Trade } from './model';
-import { ALL, type Period } from './period';
+import { ALL, type Period, rezoned } from './period';
 import { frameFor, marketOf as marketOfTrades, summaryOf, tradePicture } from './picture';
 import { Review } from './Review';
 import { TradeForm } from './TradeForm';
@@ -65,7 +65,9 @@ export function Journal() {
   const [tab, setTab] = createSignal<Tab>('diary');
   const [focus, setFocus] = createSignal<Focus | null>(null);
   let body: HTMLDivElement | undefined;
-  const [period, setPeriod] = createSignal<Period>(ALL);
+  const [picked, setPeriod] = createSignal<Period>(ALL);
+  // It begins and ends by the zone's clock, which may be turned to another while this is open.
+  const period = createMemo(() => rezoned(picked()));
   const [view, setView] = createSignal<View>('all');
   /** The chart in use if it draws candles, else the first on screen that does: a TPO profile draws no positions. */
   const candleChart = (): ChartPanelState | null => {

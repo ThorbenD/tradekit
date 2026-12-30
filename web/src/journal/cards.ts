@@ -8,6 +8,7 @@
  * it is so for every card, and only `amount` ever writes one down.
  */
 import { tl, tlf } from '../lib/i18n';
+import { dateOf, wall } from './clock';
 import { equityCurve, groupBy, heldFor, isClosed, KEYS, NO_STRATEGY, outcome, pnl, rMultiple, rText, stats, sumText, when, WEEKDAYS, type Trade } from './model';
 import { type Period, type Stretch, stretchesOf } from './period';
 import { dateText } from './say';
@@ -62,16 +63,16 @@ const factor = (v: number | null): string => (v === null ? '—' : v.toFixed(2))
 /** `2026`, `December 2026`, `21 Dec – 27 Dec`, or the whole journal. */
 export function periodName(p: Period): string {
   if (p.reach === 'all') return tl('All time');
-  if (p.reach === 'year') return String(new Date(p.from).getFullYear());
-  if (p.reach === 'month') return dateText('month', new Date(p.from));
-  return `${dateText('short', new Date(p.from))} – ${dateText('short', new Date(p.to - 1))}`;
+  if (p.reach === 'year') return String(wall(p.from).getUTCFullYear());
+  if (p.reach === 'month') return dateText('month', wall(p.from));
+  return `${dateText('short', wall(p.from))} – ${dateText('short', wall(p.to - 1))}`;
 }
 /** `Mon`, `7–13`, `Dec`, `2026`: a stretch under its bar. */
 export function stretchName(s: Stretch, p: Period): string {
-  const [a, b] = [new Date(s.from), new Date(s.to - 1)];
-  if (s.reach === 'day') return tl(WEEKDAYS[(a.getDay() + 6) % 7]!);
-  if (s.reach === 'week') return p.reach === 'month' ? (a.getDate() === b.getDate() ? String(a.getDate()) : `${a.getDate()}–${b.getDate()}`) : dateText('short', a);
-  return s.reach === 'month' ? dateText('brief', a) : String(a.getFullYear());
+  const [a, b] = [wall(s.from), wall(s.to - 1)];
+  if (s.reach === 'day') return tl(WEEKDAYS[(a.getUTCDay() + 6) % 7]!);
+  if (s.reach === 'week') return p.reach === 'month' ? (a.getUTCDate() === b.getUTCDate() ? String(a.getUTCDate()) : `${a.getUTCDate()}–${b.getUTCDate()}`) : dateText('short', a);
+  return s.reach === 'month' ? dateText('brief', a) : String(a.getUTCFullYear());
 }
 export const STRETCHES: Record<Stretch['reach'], string> = { day: 'Day by day', week: 'Week by week', month: 'Month by month', year: 'Year by year' };
 const GREEN: Record<Stretch['reach'], string> = { day: 'Green days', week: 'Green weeks', month: 'Green months', year: 'Green years' };
@@ -182,13 +183,14 @@ export function cardsOf(trades: readonly Trade[], p: Period, unit: Unit, setupNa
       };
     },
     sessions: () => {
-      const bars = SESSIONS.map((x) => bar(tl(x), of(KEYS.in, x), unit));
+      // The weekend only where it was traded: many never do.
+      const bars = SESSIONS.map((x) => ({ x, list: of(KEYS.in, x) })).filter(({ x, list }) => x !== 'Weekend' || list.length > 0).map(({ x, list }) => bar(tl(x), list, unit));
       return { title: best(bars, bars.map((b) => b.label), 'Best session: {0}', 'By session'), sum, note: note(tl('by when each was entered')), body: { kind: 'bars', bars } };
     },
     weekdays: () => {
       const bars = WEEKDAYS.map((x) => bar(tl(x), of(KEYS.weekday, x), unit));
       // Any Monday's name will do: 5 January 2026 was one.
-      return { title: best(bars, WEEKDAYS.map((_, i) => dateText('weekday', new Date(2026, 0, 5 + i))), 'Best day: {0}', 'By weekday'), sum, note: note(tl('by the day each was closed')), body: { kind: 'bars', bars } };
+      return { title: best(bars, WEEKDAYS.map((_, i) => dateText('weekday', dateOf(2026, 0, 5 + i))), 'Best day: {0}', 'By weekday'), sum, note: note(tl('by the day each was closed')), body: { kind: 'bars', bars } };
     },
   };
   return { ids, face: (id) => faces[id]() };

@@ -19,6 +19,7 @@ import { readPref, writePref } from '../lib/prefs';
 import { Calendar } from './Calendar';
 import { Card, Line } from './Card';
 import { periodName } from './cards';
+import { dateOf, dayOf, timeZone } from './clock';
 import { shortSum } from './Columns';
 import { Curve, curveShape } from './Curve';
 import { setupLabel, setupsOf } from './FillIn';
@@ -68,7 +69,7 @@ function focusName(f: Focus): string {
   if (f.by === 'tag') return tl(tagLabel(f.value));
   if (f.by === 'in' || f.by === 'out') return `${tl(f.by === 'in' ? 'Entry' : 'Exit')}: ${tl(f.value)}`;
   // Any Monday's name will do: 5 January 2026 was one.
-  if (f.by === 'weekday') return dateText('weekday', new Date(2026, 0, 5 + WEEKDAYS.indexOf(f.value)));
+  if (f.by === 'weekday') return dateText('weekday', dateOf(2026, 0, 5 + WEEKDAYS.indexOf(f.value)));
   return f.by === 'strategy' ? (f.value === NO_STRATEGY ? tl('No setup') : setupLabel(f.value)) : tl(f.value);
 }
 
@@ -148,9 +149,10 @@ export function Diary(props: {
   const live = createMemo(() => shown().filter(isLive).sort((a, b) => (b.openedAt ?? b.startAt) - (a.openedAt ?? a.startAt)));
   const days = createMemo(() => {
     const byDay = new Map<string, Trade[]>();
+    const zone = timeZone();
     for (const t of shown()) {
       if (isLive(t)) continue;
-      const day = localDay(when(t));
+      const day = localDay(when(t), zone);
       const same = byDay.get(day);
       if (same) same.push(t);
       else byDay.set(day, [t]);
@@ -325,7 +327,8 @@ export function Diary(props: {
   /** What the trades entered in each session made; with one pressed the others keep theirs, a press away. */
   const sessions = createMemo(() => {
     const by = new Map(groupBy(props.focus?.by === 'in' ? within(null).filter(kept) : shown(), KEYS.in).map((g) => [g.key, g]));
-    return SESSIONS.map((id) => ({ id, group: by.get(id) }));
+    // The weekend's own row is there for who trades it, and then whatever is picked, so that nothing under it moves.
+    return SESSIONS.filter((id) => id !== 'Weekend' || props.trades.some((t) => KEYS.in(t) === id)).map((id) => ({ id, group: by.get(id) }));
   });
   const toFillIn = () => {
     batch(() => {
@@ -367,6 +370,7 @@ export function Diary(props: {
             <For each={sessions()}>
               {(x) => (
                 <button
+                  classList={{ wide: x.id === 'Weekend' }}
                   disabled={!x.group}
                   aria-pressed={props.focus?.by === 'in' && props.focus.value === x.id}
                   data-tip={x.group ? tlf('Entered in this session: {0}, {1}% won', manyTrades(x.group.trades), x.group.winRate.toFixed(0)) : undefined}
@@ -468,11 +472,8 @@ export function Diary(props: {
 function DayHead(props: { day: string; trades: readonly Trade[]; phone: boolean; thin: boolean }) {
   const made = () => props.trades.reduce((sum, t) => sum + (pnl(t) ?? 0), 0);
   const Made = () => <b class={`num ${tone(made())}`}>{sumText(made())}</b>;
-  const date = () => {
-    const [y, m, d] = props.day.split('-').map(Number) as [number, number, number];
-    return new Date(y, m - 1, d);
-  };
-  const month = (led: boolean) => dateText(date().getFullYear() === new Date().getFullYear() ? 'alone' : 'month', date(), led);
+  const date = () => dayOf(props.day);
+  const month = (led: boolean) => dateText(props.day.slice(0, 4) === localDay(Date.now()).slice(0, 4) ? 'alone' : 'month', date(), led);
   const near = () => props.day >= localDay(Date.now() - 86_400_000);
   return (
     <Show
@@ -485,7 +486,7 @@ function DayHead(props: { day: string; trades: readonly Trade[]; phone: boolean;
       }
     >
       <h2 class="leaf" classList={{ thin: props.thin }}>
-        <b class="n num">{date().getDate()}</b>
+        <b class="n num">{date().getUTCDate()}</b>
         <span class="d">
           <span>{near() ? dayName(props.day) : dateText('weekday', date())}</span>
           <small>{!near() ? month(true) : props.thin ? dateText('weekday', date()) : [dateText('weekday', date()), month(false)].join(tl(', '))}</small>

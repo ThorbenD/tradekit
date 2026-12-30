@@ -453,7 +453,12 @@ opens into its months, a month into its weeks and a week into its days. A sessio
 (`sessions.ts`) is read from a trade's own times by the hours the chart's TPO
 sessions have (`crates/core/src/time.rs`: London from 08:00 there, New York 09:30
 to 16:00 there, Late until midnight UTC, Asia after it), so nothing is asked,
-nothing is stored and old trades have theirs too. The Review is
+nothing is stored and old trades have theirs too. Saturday and Sunday, by UTC as
+those hours are, are a session of their own, the weekend; the chart's profiles
+have the four on those days too. Which session a trade is in is therefore the
+same for everyone, while every hour, day, week and month the journal shows or
+counts by, and every time typed into it, is by the time zone of Settings, the
+device's own until one is chosen (`clock.ts`). The Review is
 the week's nine questions beside the week's figures. Gold, silver and pairs of
 currencies count in pips too (`pips.ts`: ten cents of gold, a cent of silver, the
 fourth decimal of a pair, the second against the yen): on the trade and beside

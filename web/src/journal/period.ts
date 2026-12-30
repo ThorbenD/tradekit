@@ -4,8 +4,9 @@
 /**
  * The stretch of time the figures are of: a week, a month, a year, or all of it,
  * stepped through one at a time; and the smaller stretches each is made of, a
- * week's days, a month's weeks, a year's months. All by this browser's own days.
+ * week's days, a month's weeks, a year's months. All by the days of the journal's clock.
  */
+import { midnight, wall } from './clock';
 import { isClosed, isLive, when, type Trade } from './model';
 
 export type Reach = 'week' | 'month' | 'year' | 'all';
@@ -23,17 +24,18 @@ export const REACHES: readonly (readonly [Reach, string])[] = [
   ['all', 'All time'],
 ];
 
-const day = (y: number, m: number, d: number): number => new Date(y, m, d).getTime();
 /** The week, month or year a moment is in. */
 export function periodAt(reach: Reach, ms: number): Period {
   if (reach === 'all') return ALL;
-  const at = new Date(ms);
-  const [y, m] = [at.getFullYear(), at.getMonth()];
-  if (reach === 'year') return { reach, from: day(y, 0, 1), to: day(y + 1, 0, 1) };
-  if (reach === 'month') return { reach, from: day(y, m, 1), to: day(y, m + 1, 1) };
-  const monday = at.getDate() - ((at.getDay() + 6) % 7);
-  return { reach, from: day(y, m, monday), to: day(y, m, monday + 7) };
+  const at = wall(ms);
+  const [y, m] = [at.getUTCFullYear(), at.getUTCMonth()];
+  if (reach === 'year') return { reach, from: midnight(y, 0, 1), to: midnight(y + 1, 0, 1) };
+  if (reach === 'month') return { reach, from: midnight(y, m, 1), to: midnight(y, m + 1, 1) };
+  const monday = at.getUTCDate() - ((at.getUTCDay() + 6) % 7);
+  return { reach, from: midnight(y, m, monday), to: midnight(y, m, monday + 7) };
 }
+/** The same week, month or year where the clock was turned to another zone since: found by its middle, which no zone moves out of it. */
+export const rezoned = (p: Period): Period => (p.reach === 'all' ? p : periodAt(p.reach, (p.from + p.to) / 2));
 export const stepped = (p: Period, way: 1 | -1): Period => (p.reach === 'all' ? p : periodAt(p.reach, way < 0 ? p.from - 1 : p.to));
 
 const within = (ms: number, p: { from: number; to: number }): boolean => ms >= p.from && ms < p.to;
@@ -64,16 +66,17 @@ export function stretchesOf(p: Period, trades: readonly Trade[]): Stretch[] {
   if (p.reach === 'all') {
     if (closed.length === 0) return [];
     const times = closed.map(when);
-    const [a, b] = [new Date(times.reduce((x, y) => Math.min(x, y))), new Date(times.reduce((x, y) => Math.max(x, y)))];
-    const months = (b.getFullYear() - a.getFullYear()) * 12 + b.getMonth() - a.getMonth() + 1;
+    const [first, last] = [times.reduce((x, y) => Math.min(x, y)), times.reduce((x, y) => Math.max(x, y))];
+    const [a, b] = [wall(first), wall(last)];
+    const months = (b.getUTCFullYear() - a.getUTCFullYear()) * 12 + b.getUTCMonth() - a.getUTCMonth() + 1;
     reach = months <= 2 ? 'week' : months <= 16 ? 'month' : 'year';
-    [from, to] = [periodAt(reach, a.getTime()).from, periodAt(reach, b.getTime()).to];
+    [from, to] = [periodAt(reach, first).from, periodAt(reach, last).to];
   }
   const out: Stretch[] = [];
   for (let at = from; at < to; ) {
-    const d = new Date(at);
+    const d = wall(at);
     // A month's first and last week are as much of them as is in it.
-    const end = Math.min(to, reach === 'day' ? day(d.getFullYear(), d.getMonth(), d.getDate() + 1) : periodAt(reach, at).to);
+    const end = Math.min(to, reach === 'day' ? midnight(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() + 1) : periodAt(reach, at).to);
     out.push({ reach, from: at, to: end, trades: closed.filter((t) => within(when(t), { from: at, to: end })) });
     at = end;
   }

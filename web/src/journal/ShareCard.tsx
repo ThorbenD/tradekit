@@ -12,8 +12,9 @@ import { Icon } from '../lib/icons';
 import { symbolOf, venueLabel } from '../lib/markets';
 import { copyPicture, savePicture } from '../lib/save-picture';
 import type { Tone } from './cards';
+import { wall } from './clock';
 import { setupLabel, SetupSketch } from './FillIn';
-import { entryOf, money, outcome, rText, when, type Trade } from './model';
+import { entryOf, localDay, money, outcome, rText, when, type Trade } from './model';
 import { Chip, held, lev, Pick, type PriceText, tone } from './parts';
 import { say } from './say';
 import { fileOf, owlPicture, PickRow, ShareBox, sketchPicture } from './ShareBox';
@@ -24,8 +25,8 @@ import { watchTrace } from './trace-store';
 
 const FIGURE_LABEL: Record<Figure, string> = { pct: 'Return', r: 'R', money: 'Money' };
 const PART_LABEL: Record<Part, string> = { chart: 'Chart', prices: 'Entry and exit', setup: 'Setup' };
-const WHOLE = { day: 'numeric', month: 'short', year: 'numeric' } as const;
-const dayText = (ms: number) => new Date(ms).toLocaleDateString(document.documentElement.lang === 'en' ? 'en-GB' : document.documentElement.lang || 'en-GB', WHOLE);
+const WHOLE = { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' } as const;
+const dayText = (ms: number) => wall(ms).toLocaleDateString(document.documentElement.lang === 'en' ? 'en-GB' : document.documentElement.lang || 'en-GB', WHOLE);
 
 export function ShareCard(props: { trade: Trade; price: PriceText; onClose: () => void }) {
   let canvas!: HTMLCanvasElement;
@@ -79,7 +80,7 @@ export function ShareCard(props: { trade: Trade; price: PriceText; onClose: () =
   });
   const save = async () => {
     const b = await file;
-    if (b) savePicture(b, `tradoor ${symbolOf(trade.market)} ${trade.side} ${new Date(when(trade)).toISOString().slice(0, 10)}.png`);
+    if (b) savePicture(b, `tradoor ${symbolOf(trade.market)} ${trade.side} ${localDay(when(trade))}.png`);
   };
   return (
     <ShareBox

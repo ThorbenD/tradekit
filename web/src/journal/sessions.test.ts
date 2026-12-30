@@ -26,6 +26,19 @@ Deno.test('the hours are the two cities’ own, every day of twelve years', () =
     const said = [london.format(l.from), york.format(n.from), york.format(n.to)];
     if (said.join() !== '08:00,09:30,16:00') throw new Error(`${new Date(day).toISOString()} ${said}`);
     assertEquals([hoursOf('Asia', day).to, l.to, n.to, late.to], [l.from, n.from, late.from, day + 86_400_000]);
-    for (const s of SESSIONS) assertEquals([sessionOf(hoursOf(s, day).from), sessionOf(hoursOf(s, day).to - 1)], [s, s]);
+    // A Saturday's and a Sunday's own hours are all the weekend's.
+    const off = [0, 6].includes(new Date(day).getUTCDay());
+    for (const s of SESSIONS) {
+      const h = hoursOf(s, day);
+      assertEquals([sessionOf(h.from), sessionOf(h.to - 1)], off || s === 'Weekend' ? ['Weekend', 'Weekend'] : [s, s]);
+    }
   }
+});
+
+Deno.test('the weekend begins as Friday’s late hours end, and ends as Monday’s Asia begins', () => {
+  // 26 December 2026 is a Saturday.
+  const said = ['25T23:59', '26T00:00', '26T14:30', '27T23:59', '28T00:00'].map((t) => sessionOf(at(`2026-12-${t}`)));
+  assertEquals(said, ['Late', 'Weekend', 'Weekend', 'Weekend', 'Asia']);
+  // Asked on any day from the Monday before it to its Sunday, it is the same one.
+  for (let d = 21; d <= 27; d++) assertEquals(hoursOf('Weekend', at(`2026-12-${d}T12:00`)), { from: at('2026-12-26T00:00'), to: at('2026-12-28T00:00') });
 });

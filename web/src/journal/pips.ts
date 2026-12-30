@@ -3,6 +3,7 @@
 
 /** Moves counted in pips, on the markets where people count so: gold, silver and pairs of currencies. */
 import { symbolOf } from '../lib/markets';
+import { timeZone } from './clock';
 import { entryOf, isClosed, localDay, type Trade, when } from './model';
 
 const DOLLARS = '(?:USD[TC1]?|EUR|PERP|U)';
@@ -45,9 +46,12 @@ export function tradePips(t: Trade): number | null {
 /** Each local day's closed trades in pips together; no day without a market counted so. */
 export function dailyPips(trades: readonly Trade[]): Map<string, number> {
   const out = new Map<string, number>();
+  const zone = timeZone();
   for (const t of trades) {
     const v = tradePips(t);
-    if (v !== null) out.set(localDay(when(t)), (out.get(localDay(when(t))) ?? 0) + v);
+    if (v === null) continue;
+    const day = localDay(when(t), zone);
+    out.set(day, (out.get(day) ?? 0) + v);
   }
   return out;
 }

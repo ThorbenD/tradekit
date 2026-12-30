@@ -10,6 +10,7 @@ import { Index, Show } from 'solid-js';
 import { tl, tlf } from '../lib/i18n';
 import { Icon } from '../lib/icons';
 import { MAX_LEGS } from './legs';
+import { typedTime } from './model';
 import { moment, Pick, ShareSlider } from './parts';
 import { say } from './say';
 import { pctOf, Splits, type StepHint, without, withOneMore } from './StepBox';
@@ -18,7 +19,7 @@ import { sharesOf, slid, step, type Step, type Unit } from './steps';
 /** A time in a box of the form: written short, and set with the browser's own picker over it on a phone, where there is no room for both. */
 export const When = (props: { value: string; label: string; disabled?: boolean; onInput: (v: string) => void }) => (
   <span class="tf-when" classList={{ off: props.disabled }}>
-    <span class="num" aria-hidden="true">{props.value && !Number.isNaN(Date.parse(props.value)) ? moment(Date.parse(props.value)) : ''}</span>
+    <span class="num" aria-hidden="true">{Number.isNaN(typedTime(props.value)) ? '' : moment(typedTime(props.value))}</span>
     <input class="jr-in num" type="datetime-local" aria-label={props.label} value={props.value} disabled={props.disabled} onInput={(e) => props.onInput(e.currentTarget.value)} />
   </span>
 );

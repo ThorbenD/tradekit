@@ -7,7 +7,7 @@
  * another is a tap, and what it takes is split evenly until a share is typed.
  */
 import { coinsFor, marginFor } from './legs';
-import { book, hasStop, hasTarget, typed, type Fill, type Leg, type LegKind, type Trade } from './model';
+import { book, hasStop, hasTarget, typed, typedTime, type Fill, type Leg, type LegKind, type Trade } from './model';
 
 /** A field filled from a number it cannot show in full: left as it was, it still is that number. */
 interface Known {
@@ -28,7 +28,7 @@ export const step = (price = '', size = '', at = ''): Step => ({ price, size, at
 export const priceOf = (s: Step): number => read(s.price, s.was?.price);
 export const sizeIn = (s: Step): number => read(s.size, s.was?.size);
 /** When a step came, in ms, or `other` where it does not say. */
-export const timeOf = (s: Step, other: number): number => (s.at === '' ? other : s.was?.at && s.at === s.was.at.text ? s.was.at.value : Date.parse(s.at));
+export const timeOf = (s: Step, other: number): number => (s.at === '' ? other : s.was?.at && s.at === s.was.at.text ? s.was.at.value : typedTime(s.at));
 
 /** Splits worth a tap, by how many steps there are: the last of each takes the rest. */
 export const SPLITS: Record<number, readonly (readonly number[])[]> = {

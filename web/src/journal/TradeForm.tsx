@@ -24,7 +24,7 @@ import { marketOf, targetChart } from '../workspace/store';
 import { Draw } from './Draw';
 import { SetupChips, TagChips, type Setups } from './FillIn';
 import { cents, marginFor } from './legs';
-import { book, isClosed, journalApi, localInput, money, pnl, rText, sumText, tracked, typed, type Leg, type Side as Way, type Trade, type TradePatch } from './model';
+import { book, isClosed, journalApi, localInput, money, pnl, rText, sumText, tracked, typed, typedTime, type Leg, type Side as Way, type Trade, type TradePatch } from './model';
 import { Box, coinOf, fromEntry, Pick, pipsText, type PriceText, sizeText, tone } from './parts';
 import { pipsBetween } from './pips';
 import { say } from './say';
@@ -79,8 +79,9 @@ export function TradeForm(props: { trade?: Trade; setups: Setups; price: PriceTe
   const [tags, setTags] = createSignal<string[]>([]);
   const [note, setNote] = createSignal('');
   const first = { opened: was?.openedAt ?? was?.startAt ?? Date.now(), closed: was?.closedAt ?? Date.now() };
-  const [openedAt, setOpenedAt] = createSignal(localInput(first.opened));
-  const [closedAt, setClosedAt] = createSignal(localInput(first.closed));
+  const shown = { opened: localInput(first.opened), closed: localInput(first.closed) };
+  const [openedAt, setOpenedAt] = createSignal(shown.opened);
+  const [closedAt, setClosedAt] = createSignal(shown.closed);
   const [error, setError] = createSignal<string | null>(null);
   const [busy, setBusy] = createSignal(false);
   /** Typed in: a press beside it does not throw that away. */
@@ -89,8 +90,8 @@ export function TradeForm(props: { trade?: Trade; setups: Setups; price: PriceTe
   const dir = () => (side() === 'long' ? 1 : -1);
   const lever = () => (typed(leverage()) > 0 ? typed(leverage()) : 1);
   /** A time left as it was filled in is still the moment it was, not the minute it reads. */
-  const opened = () => (openedAt() === localInput(first.opened) ? first.opened : Date.parse(openedAt()));
-  const closed = () => (closedAt() === localInput(first.closed) ? first.closed : Date.parse(closedAt()));
+  const opened = () => (openedAt() === shown.opened ? first.opened : typedTime(openedAt()));
+  const closed = () => (closedAt() === shown.closed ? first.closed : typedTime(closedAt()));
 
   const entry = () => priceOf(ins()[0]!);
   const went = createMemo((): In[] => ins().map((s, i) => ({ price: priceOf(s), coins: coinsOf(s, unit(), lever()), at: i === 0 ? opened() : timeOf(s, opened()) })));

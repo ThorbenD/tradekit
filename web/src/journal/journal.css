@@ -12,7 +12,7 @@
 /* Every label sits on its capitals, in the exact middle of its box. */
 .jx-go > span, .jx-btn > span, .jc > span, .js-pick button > span, .jh-badge > span, .jh-tag > span, .jh-test > span, .jf-said > span, .sb-more > span, .sb-splits button > span, .jx-link > span, .jy-box > span, .tf-another > span, .journal:not(.training) h3, .tf h2, .tf h3, .jr-weeks button > .grow, .journal:not(.training) > .jr-head > .tab-strip > button > span, .journal:not(.training) > .jr-head > .jr-title, .jp-fold summary > span, .jt-sum dt, .jt-sum dd,
 .jy-share > header h2 > span, .jy-share > .picks > div > span:not(.also), .jy-picking > .all > span, .jy-picking > .count, .jy-net > *, .jy-figures :is(dt, dd), .jy-day > h2 > *, .leaf > * > *, .jy-where, .jy-nums :is(dt, dd), .jy-which > button > span, .jy-name > :not(.jy-box, .jh-test), .jy-facts > span, .jy-setup > b, .jy-how, .jy-made > :is(b, small), .jy-ask > p > b, .jy-steps > span > span, .jy-line > :is(.at, .prices, .for, .fees), .jy-line > .share:not(:has(.jy-box)), .jy-line > .made:not(:has(.jh-badge)), .jy-line > .who > :not(.jy-box, .jh-test), .jy-fill > *,
-.jk-made, .jk-wd > span, .jk-week > span, .jk-fig, .jk-date, .jx-made > *, .jx-figures > div > *, .jx-sides > div > *, .jx-group > :is(.name, .of, .made), .jx-eq-y span, .jx-eq-x span, .jx-step > b, .jx-col > .of, .jx-col > .stand > b, .jy-sessions > button > *,
+.jk-made, .jk-wd > span, .jk-week > span, .jk-fig, .jk-date, .jx-made > *, .jx-figures > div > *, .jx-sides > div > *, .jx-group > :is(.name, .of, .made), .jx-eq-y span, .jx-eq-x span, .jx-step > b, .jx-col > .of, .jx-col > .stand > b, .jy-sessions > button > *, .jx-zone > span,
 .sb-n, .sb-rest > span, .sb-row .sb-hint, .tf-where > b, .tf-market > b, .tf-step .way > span, .tf-step.names > span, .tf-step .tail > span, .tf-box > .name > span, .tf-box > small, .tf-sum > :is(p, b), .tf-sum :is(dt, dd), .tf-draw .plot > span, .tf-brief > :is(b, small), .tf-average { text-box: trim-both cap alphabetic; }
 /* The one thing to do, in the text's own colour as the terminal's main buttons are: the accent marks what is picked. */
 .jx-go { gap: 8px; min-height: 32px; padding: 0 14px; background: var(--text); color: var(--bg); font-size: .8125rem; }
@@ -119,7 +119,8 @@ textarea.jr-in { resize: vertical; line-height: 1.5; }
 .jy-figures dd.bear { color: var(--bear); }
 /* What the trades entered in each session made, four side by side. */
 .jy-sessions { display: grid; grid-template-columns: repeat(4, 1fr); gap: 3px; }
-.jy-sessions > button { display: grid; justify-items: center; gap: 10px; min-width: 0; padding: 10px 0; background: var(--surface-2); }
+.jy-sessions > button { display: grid; justify-items: center; gap: 10px; padding: 10px 0; background: var(--surface-2); }
+.jy-sessions > .wide { grid-column: 1 / -1; grid-auto-flow: column; justify-content: space-between; align-items: center; padding: 10px 12px; }
 .jy-sessions > button > span { color: var(--muted); font-size: .75rem; white-space: nowrap; }
 .jy-sessions > button > b { font-weight: 400; white-space: nowrap; }
 .jy-sessions > button:disabled { opacity: 1; cursor: default; }
@@ -452,6 +453,8 @@ div.jy-chart { display: flex; align-items: center; justify-content: center; widt
 .jx-parts .jk-grid { flex: 1; max-height: 420px; }
 .jx-part > header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px; min-height: 28px; margin-bottom: 12px; }
 .jx .jx-part h3 { color: var(--text); white-space: nowrap; }
+/* The clock its hours are by, right beside its name. */
+.jx-zone { display: inline-flex; align-items: center; margin: 0 auto 0 -6px; color: var(--dim); font-size: .75rem; }
 .jx-sides { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; padding: 10px 0 22px; }
 .jx-sides > div { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 14px; min-width: 0; }
 .jx-sides :is(span, small) { overflow-x: clip; color: var(--muted); font-size: .8125rem; text-overflow: ellipsis; white-space: nowrap; }
@@ -460,13 +463,16 @@ div.jy-chart { display: flex; align-items: center; justify-content: center; widt
 .jx-sides + .jx-groups { border-top: 1px solid var(--border); }
 .jx-none { margin: 0; padding: 4px 0; line-height: 1.6; }
 /* The rows share what room there is, but a few do not stretch over all of it. Every bar starts at the one zero. */
-.jx-groups { display: grid; flex: 1; grid-template-columns: minmax(0, 1fr) minmax(64px, 1fr) auto; grid-auto-rows: minmax(46px, 1fr); max-height: calc(var(--rows) * 62px); }
-.jx-group { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; grid-template-rows: auto auto; align-content: center; gap: 10px 16px; padding: 0; text-align: left; }
+.jx-groups { display: grid; flex: 1; grid-template-columns: minmax(0, 1fr) minmax(64px, 1fr) auto; grid-auto-rows: minmax(max-content, 1fr); max-height: calc(var(--rows) * 68px); }
+.jx-group { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; grid-template-rows: auto auto; align-content: center; gap: 10px 16px; min-height: 46px; padding: 8px 0; text-align: left; }
 .jx-group:hover { background: var(--surface-2); box-shadow: -10px 0 0 var(--surface-2), 10px 0 0 var(--surface-2); }
 .jx-group:focus-visible { outline: 1px solid var(--primary); outline-offset: -1px; }
 .jx-group > :is(.name, .of) { overflow-x: clip; text-overflow: ellipsis; white-space: nowrap; }
 .jx-group > .of { grid-row: 2; color: var(--muted); font-size: .75rem; }
-.jx-group > .name > small { margin-left: 8px; color: var(--dim); font-size: .75rem; }
+.jx-group > .name > small { color: var(--dim); font-size: .75rem; white-space: nowrap; }
+/* Its hours go under it, whole, where there is no room beside it. */
+.jx-group > .name.timed { overflow-x: visible; line-height: 1.6; white-space: normal; }
+.jx-groups:where(:has(.timed)) { grid-template-columns: minmax(min-content, 1fr) minmax(64px, 1fr) auto; }
 .jx-group > .track { position: relative; grid-row: 1 / 3; grid-column: 2; align-self: center; height: 12px; }
 .jx-group > .track::before { content: ''; position: absolute; inset: -4px auto -4px var(--zero); width: 1px; background: var(--dim); }
 .jx-group > .track > i { position: absolute; inset-block: 0; min-width: 2px; }
@@ -757,7 +763,7 @@ div.jy-chart { display: flex; align-items: center; justify-content: center; widt
   .jk-date { top: 7px; left: 6px; font-size: .6875rem; }
   .jk-week { font-size: .6875rem; }
   /* The name and its sum on one line, the count and its bar under them, so neither is cut. */
-  .jx-groups { grid-template-columns: auto minmax(0, 1fr) auto; grid-auto-rows: 58px; max-height: none; }
+  .jx-groups { grid-template-columns: auto minmax(0, 1fr) auto; grid-auto-rows: minmax(58px, auto); max-height: none; }
   .jx-group { column-gap: 12px; }
   .jx-group > .name { grid-column: 1 / 3; }
   .jx-group > .track { grid-row: 2; grid-column: 2 / 4; height: 10px; }

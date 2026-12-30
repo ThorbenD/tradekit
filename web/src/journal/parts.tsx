@@ -6,6 +6,7 @@ import { For, type JSX, Show } from 'solid-js';
 import { tl, tlf } from '../lib/i18n';
 import { symbolOf } from '../lib/markets';
 import { Slider } from '../trade/Slider';
+import { dayOf, wall } from './clock';
 import { localDay, marginOf, outcome, stamp, STATUS_LABEL, type Trade } from './model';
 import { pipsNumber } from './pips';
 import { dateText, say } from './say';
@@ -22,14 +23,13 @@ export const IN: ReadonlySet<string> = new Set(['entry', 'add']);
 export function dayName(day: string): string {
   if (day === localDay(Date.now())) return tl('Today');
   if (day === localDay(Date.now() - 86_400_000)) return tl('Yesterday');
-  const [y, m, d] = day.split('-').map(Number) as [number, number, number];
-  return dateText(y === new Date().getFullYear() ? 'day' : 'full', new Date(y, m - 1, d));
+  return dateText(day.slice(0, 4) === localDay(Date.now()).slice(0, 4) ? 'day' : 'full', dayOf(day));
 }
 
-/** `14:05` in this browser's time. */
+/** `14:05`. */
 export const clock = (ms: number): string => stamp(ms).slice(6);
 /** `28 Dec 14:05`. */
-export const moment = (ms: number): string => `${dateText('short', new Date(ms))} ${clock(ms)}`;
+export const moment = (ms: number): string => `${dateText('short', wall(ms))} ${clock(ms)}`;
 
 /** `0.25`, `1,234`: a size in coins, as short as it reads; whole coins are never rounded. */
 export const sizeText = (q: number, digits = 5): string => q.toLocaleString('en-US', Math.abs(q) < 10 ** (digits - 1) ? { maximumSignificantDigits: digits } : { maximumFractionDigits: 0 });

@@ -16,7 +16,7 @@ import { api } from '../lib/api';
 import type { Style } from '../lib/drawing-style';
 import { Icon } from '../lib/icons';
 import { cents, coinsFor, figures, figuresOf, fits, fullEntry, lossPerCoin, marginFor, MAX_LEGS, parseLegs, serializeLegs, type DrawnLeg } from '../journal/legs';
-import { book, FILL_LABEL, journalApi, localInput, money, pnl, rMultiple, rText, stamp, STATUS_LABEL, type LegKind, type Trade, type TradePatch } from '../journal/model';
+import { book, FILL_LABEL, journalApi, localInput, money, pnl, rMultiple, rText, stamp, STATUS_LABEL, typedTime, type LegKind, type Trade, type TradePatch } from '../journal/model';
 import { Readout } from '../journal/Readout';
 import { say } from '../journal/say';
 import { SPLITS } from '../journal/steps';
@@ -145,7 +145,7 @@ export function PositionTicket(props: {
     if (strategy() !== was.strategy) patch.strategy = strategy();
     if (notes() !== was.notes) patch.notes = trade() === null && t.notes !== '' ? `${t.notes}\n${notes()}` : notes();
     const x = Number(exitPrice());
-    if (exitPrice().trim() !== '' && x > 0) Object.assign(patch, { status: 'closed', exit: x, closedAt: new Date(exitAt()).getTime() || Date.now() });
+    if (exitPrice().trim() !== '' && x > 0) Object.assign(patch, { status: 'closed', exit: x, closedAt: typedTime(exitAt()) || Date.now() });
     if (Object.keys(patch).length > 0) await journalApi.update(t.id, patch);
   });
   const settled = () => {

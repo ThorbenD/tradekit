@@ -11,6 +11,7 @@ import { ApiError, isSignedOut, json } from '../lib/api';
 import { authHeaders, SIGNED_OUT, startOver } from '../lib/owner';
 import { symbolOf } from '../lib/markets';
 import { read } from '../lib/read';
+import { dateOf, instant, timeZone, wall } from './clock';
 import { sessionOf } from './sessions';
 
 export type Side = 'long' | 'short';
@@ -310,7 +311,7 @@ export const KEYS: Record<Exclude<Focus['by'], 'tag'>, (t: Trade) => string> = {
   in: (t) => (t.openedAt === null || t.status === 'planned' ? '' : sessionOf(t.openedAt)),
   out: (t) => (isClosed(t) && t.closedAt !== null ? sessionOf(t.closedAt) : ''),
   // Of the day it closed, as the calendar counts it.
-  weekday: (t) => (isClosed(t) ? WEEKDAYS[(new Date(when(t)).getDay() + 6) % 7]! : ''),
+  weekday: (t) => (isClosed(t) ? WEEKDAYS[(wall(when(t)).getUTCDay() + 6) % 7]! : ''),
   day: (t) => (isClosed(t) ? localDay(when(t)) : ''),
 };
 export const inFocus = (t: Trade, f: Focus): boolean => (f.by === 'tag' ? t.tags.includes(f.value) : KEYS[f.by](t) === f.value);
@@ -469,11 +470,8 @@ export function byTag(trades: readonly Trade[]): { plan: Group | null; slips: Gr
   };
 }
 
-/** `2026-10-19` in this browser's own day. */
-export function localDay(ms: number): string {
-  const d = new Date(ms);
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-}
+/** `2026-10-19`: the day it is by the journal's clock. Over many trades the zone is asked for once, and given. */
+export const localDay = (ms: number, zone = timeZone()): string => wall(ms, zone).toISOString().slice(0, 10);
 
 /** Two figures together, where either may be missing: null only when both are. */
 export const plus = (a: number | null, b: number | null): number | null => (a === null ? b : a + (b ?? 0));
@@ -481,8 +479,9 @@ export const plus = (a: number | null, b: number | null): number | null => (a ==
 /** Each local day's closed trades: what they made, in money and in R (null where none of them had a risk set), and how many. */
 export function dailyPnl(trades: readonly Trade[]): Map<string, { pnl: number; r: number | null; trades: number }> {
   const out = new Map<string, { pnl: number; r: number | null; trades: number }>();
+  const zone = timeZone();
   for (const t of trades.filter(isClosed)) {
-    const day = localDay(when(t));
+    const day = localDay(when(t), zone);
     const d = out.get(day) ?? { pnl: 0, r: null, trades: 0 };
     d.pnl += pnl(t)!;
     d.r = plus(d.r, rMultiple(t));
@@ -538,19 +537,14 @@ export interface Week {
   end: string;
 }
 
-/** The ISO week a moment falls in, by this browser's days. */
+/** The ISO week a moment falls in, by the journal's days. */
 export function weekOf(ms: number): Week {
-  const d = new Date(ms);
-  d.setHours(0, 0, 0, 0);
-  const monday = new Date(d);
-  monday.setDate(d.getDate() - ((d.getDay() + 6) % 7));
-  const sunday = new Date(monday);
-  sunday.setDate(monday.getDate() + 6);
-  const thursday = new Date(monday);
-  thursday.setDate(monday.getDate() + 3);
-  const year = thursday.getFullYear();
-  const n = Math.ceil(((thursday.getTime() - new Date(year, 0, 1).getTime()) / 86_400_000 + 1) / 7);
-  return { key: `${year}-W${String(n).padStart(2, '0')}`, start: localDay(monday.getTime()), end: localDay(sunday.getTime()) };
+  const d = wall(ms);
+  const day = (n: number) => dateOf(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() - ((d.getUTCDay() + 6) % 7) + n);
+  const thursday = day(3);
+  const year = thursday.getUTCFullYear();
+  const n = Math.ceil(((thursday.getTime() - Date.UTC(year, 0, 1)) / 86_400_000 + 1) / 7);
+  return { key: `${year}-W${String(n).padStart(2, '0')}`, start: day(0).toISOString().slice(0, 10), end: day(6).toISOString().slice(0, 10) };
 }
 
 /** The last `n` weeks, oldest first, this one last. */
@@ -559,10 +553,13 @@ export function lastWeeks(n: number, now = Date.now()): Week[] {
 }
 
 /** The trades of a week, by the day each counts on. */
-export const inWeek = (trades: readonly Trade[], w: Week): Trade[] => trades.filter((t) => {
-  const day = localDay(when(t));
-  return day >= w.start && day <= w.end;
-});
+export function inWeek(trades: readonly Trade[], w: Week): Trade[] {
+  const zone = timeZone();
+  return trades.filter((t) => {
+    const day = localDay(when(t), zone);
+    return day >= w.start && day <= w.end;
+  });
+}
 
 export type AnswerKey = 'q1' | 'q2' | 'q3' | 'q4' | 'q5' | 'q6' | 'q7' | 'q8' | 'q9';
 
@@ -626,15 +623,10 @@ export const FILL_LABEL: Record<Fill['kind'], string> = {
   hand: 'Closed by hand',
 };
 
-/** `2026-10-19T14:05` for a datetime-local input, in this browser's time. */
-export function localInput(ms: number): string {
-  const d = new Date(ms - new Date(ms).getTimezoneOffset() * 60_000);
-  return d.toISOString().slice(0, 16);
-}
+/** `2026-10-19T14:05` for a datetime-local input, by the journal's clock. */
+export const localInput = (ms: number): string => wall(ms).toISOString().slice(0, 16);
+/** The moment such an input says; not a number while it says none. */
+export const typedTime = (text: string): number => instant(Date.parse(`${text}Z`));
 
-/** `10-19 14:05` in this browser's own time. */
-export function stamp(ms: number | null): string {
-  if (ms === null) return '—';
-  const d = new Date(ms);
-  return `${localDay(ms).slice(5)} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
-}
+/** `10-19 14:05` by the journal's clock. */
+export const stamp = (ms: number | null): string => (ms === null ? '—' : localInput(ms).slice(5).replace('T', ' '));

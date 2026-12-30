@@ -12,6 +12,7 @@ import { Icon } from '../lib/icons';
 import { copyPicture, savePicture, savePictures } from '../lib/save-picture';
 import { type CardId, cardsOf, hasR, periodName, spanText, STRETCHES, type Unit } from './cards';
 import { setupLabel, SetupSketch } from './FillIn';
+import { wall } from './clock';
 import { isClosed, localDay, type Trade } from './model';
 import { Pick } from './parts';
 import { type Period, stretchesOf } from './period';
@@ -44,8 +45,8 @@ export function ShareRun(props: { trades: Trade[]; period: Period; onClose: () =
     void owlPicture().then(setOwl);
     void Promise.all([...drawn.children].map((el, i) => sketchPicture(el as HTMLElement).then((img) => [setups[i]!, img] as const))).then((all) => setSketches(new Map(all.flatMap(([s, img]) => (img ? [[s, img]] : [])))));
   });
-  const year = (ms: number) => `${dateText('short', new Date(ms))} ${new Date(ms).getFullYear()}`;
-  const when = () => (props.period.reach === 'all' ? spanText(props.trades, year) : props.period.reach === 'week' ? `${periodName(props.period)} ${new Date(props.period.to - 1).getFullYear()}` : periodName(props.period));
+  const year = (ms: number) => `${dateText('short', wall(ms))} ${wall(ms).getUTCFullYear()}`;
+  const when = () => (props.period.reach === 'all' ? spanText(props.trades, year) : props.period.reach === 'week' ? `${periodName(props.period)} ${wall(props.period.to - 1).getUTCFullYear()}` : periodName(props.period));
   const face = createMemo(() => cards().face(at()));
   const draw = (on: HTMLCanvasElement, f = face()) => drawCard(on, f, when(), sketches(), owl());
   // Its file is made as it is drawn, so it is in hand at the press: a phone's share sheet and the clipboard are only given then.

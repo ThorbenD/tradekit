@@ -13,10 +13,12 @@ import { createMemo, createSignal, For, type JSX, Show, untrack } from 'solid-js
 import { tl, tlf } from '../lib/i18n';
 import { Icon } from '../lib/icons';
 import { symbolOf } from '../lib/markets';
+import { zoneLabel } from '../lib/timezone';
 import { Calendar } from './Calendar';
 import { Columns } from './Columns';
 import { Curve, curveShape } from './Curve';
 import { setupLabel } from './FillIn';
+import { wall } from './clock';
 import { byTag, deepestFall, equityCurve, groupBy, holdRank, KEYS, money, niceTicks, NO_STRATEGY, pnl, stamp, stats, sumText, tagLabel, WEEKDAYS, type Focus, type Group, type Trade } from './model';
 import { clock, held, manyTrades, Pick, tone } from './parts';
 import { inPeriod, type Period } from './period';
@@ -24,15 +26,20 @@ import { PeriodPick } from './PeriodPick';
 import { dateText } from './say';
 import { hoursOf, type Session, SESSIONS } from './sessions';
 
-const dayMonth = (ms: number): string => dateText('short', new Date(ms));
+const dayMonth = (ms: number): string => dateText('short', wall(ms));
 /** `41 closed, 3 open, 6 planned`: figures one after another in a sentence, said in the catalog with dots between. */
 const listed = (line: string): string => line.split(' · ').join(tl(', '));
 
 /** A part of the page: its name, what goes with it at the end of that line, and what it holds. */
-const Part = (props: { title: string; side?: JSX.Element; children: JSX.Element }) => (
+const Part = (props: { title: string; zone?: boolean; side?: JSX.Element; children: JSX.Element }) => (
   <section class="jx-part">
     <header>
       <h3>{tl(props.title)}</h3>
+      <Show when={props.zone}>
+        <small class="jx-zone num" data-tip="Times in the zone set in Settings">
+          <span>{zoneLabel()}</span>
+        </small>
+      </Show>
       {props.side}
     </header>
     {props.children}
@@ -143,9 +150,16 @@ function Bars(props: { groups: Group[]; label: (key: string) => string; more?: (
         <For each={shown()}>
           {(g) => (
             <button class="jx-group" data-tip="See these trades" onClick={() => props.onOpen(g.key)}>
-              <span class="name">
+              <span class="name" classList={{ timed: !!props.more?.(g.key) }}>
                 {props.label(g.key)}
-                <Show when={props.more?.(g.key)}>{(more) => <small>{more()}</small>}</Show>
+                <Show when={props.more?.(g.key)}>
+                  {(more) => (
+                    <>
+                      {' '}
+                      <small>{more()}</small>
+                    </>
+                  )}
+                </Show>
               </span>
               <span class="of num">{listed(tlf('{0} · {1}% won', manyTrades(g.trades), g.winRate.toFixed(0)))}</span>
               <span class="track">
@@ -234,14 +248,16 @@ function Breakdown(props: { trades: Trade[]; title: string; ways: Ways; onFocus:
     // Those with no place in the order are the ones nothing says it of.
     return rank ? all.filter((g) => rank(g.key) >= 0).sort((a, b) => rank(a.key) - rank(b.key)) : all;
   });
-  /** A session's hours today, by this browser's clock. */
+  const session = () => by() === 'in' || by() === 'out';
+  /** A session's hours today, or the days and hours the weekend is from and to, by the journal's clock. */
   const hours = (k: string) => {
-    if (by() !== 'in' && by() !== 'out') return '';
+    if (!session()) return '';
     const h = hoursOf(k as Session, Date.now());
-    return tlf('{0} to {1}', clock(h.from), clock(h.to));
+    const at = (ms: number) => (k === 'Weekend' ? `${tl(WEEKDAYS[(wall(ms).getUTCDay() + 6) % 7]!)} ${clock(ms)}` : clock(ms));
+    return tlf('{0} to {1}', at(h.from), at(h.to));
   };
   return (
-    <Part title={props.title} side={<Pick items={props.ways} value={by()} label="By" onChange={setBy} class="by" />}>
+    <Part title={props.title} zone={session()} side={<Pick items={props.ways} value={by()} label="By" onChange={setBy} class="by" />}>
       <Show when={groups().length > 0} fallback={<p class="jx-none muted">{tl('none yet')}</p>}>
         <Bars groups={groups()} label={label} more={hours} onOpen={(value) => props.onFocus({ by: by(), value })} />
       </Show>

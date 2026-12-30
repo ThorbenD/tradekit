@@ -57,6 +57,9 @@
   <a href="https://t.me/tradoorterminal">Telegram</a>
 </p>
 
+> [!NOTE]
+> **Tradoor moves fast.** It is under active development and changes most days, often several times a day. Some features may be unfinished, and things can work differently from one release to the next. What changed is written up in the [release notes](https://github.com/tradoor-terminal/tradoor/releases) as best we can. If something looks off, [open an issue](https://github.com/tradoor-terminal/tradoor/issues) or tell us on [Discord](https://discord.gg/zCaWsFpXq4).
+
 https://github.com/user-attachments/assets/b2c01779-4422-43ef-a779-b952d131a8eb
 
 **⚡ Light and fast.** The chart engine is Rust in a Web Worker, drawing with WebGL2 on an OffscreenCanvas, so the page thread never touches a candle. A minute chart with months behind it costs what one opened today does.
@@ -334,7 +337,7 @@ The order book by price on every exchange: bids, asks, what traded at each price
 - It asks for what is missing on a closed trade: the setup, picked by its sketch, how you traded it, and a note
 - Add a trade by hand: entries and exits in parts, stop, target and fees, drawn as you type with what it made
 - Select trades, or all of them, and delete them for good
-- The session of every trade, Asia, London or New York, read from its own times: nothing to type, old trades too
+- The session of every trade, Asia, London, New York or the weekend, read from its own times and shown in your time zone: nothing to type, old trades too
 
 <p align="center">
   <img src="docs/screenshots/journal-year.webp" alt="The journal's dashboard for a year of sample trades: net P&L over its curve, win rate, average win and loss, profit factor and deepest fall, then what each month made and what the trades entered in Asia, London and New York made" width="100%">

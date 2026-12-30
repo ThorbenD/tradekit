@@ -3,6 +3,7 @@
 
 /** The journal's words and dates in the page's language, where the plain catalog would say something else. */
 import { tl, tlx } from '../lib/i18n';
+import type { Wall } from './clock';
 
 /** What means another thing elsewhere in the terminal: `Open` is a price there, `Market` and `When` an order, `Stop` a button; `Take profit` and `Break-even` are said the short way, for a small box. Kept in the catalog as `trade|Open`. */
 const OWN: ReadonlySet<string> = new Set(['Open', 'Closed', 'Held', 'Market', 'Change', 'Saved', 'Take profit', 'Break-even', 'When', 'Stop', 'Target']);
@@ -27,14 +28,14 @@ const FORMS = {
 const made = new Map<string, Intl.DateTimeFormat>();
 
 /** A date as the page's language writes it: its order, its months. After other words (`led` false) it has no capital the language does not give it. */
-export function dateText(form: keyof typeof FORMS, day: Date, led = true): string {
+export function dateText(form: keyof typeof FORMS, day: Wall, led = true): string {
   // Read, so that what shows a date changes with the language; the page's `lang` is set before its words are.
   tl('Today');
   const lang = document.documentElement.lang || 'en';
   const key = `${lang} ${form}`;
   let f = made.get(key);
   // Thai counts years from another start unless told, and a trade's time says 2026 beside it.
-  if (!f) made.set(key, (f = new Intl.DateTimeFormat(lang === 'en' ? (form === 'brief' ? 'en-US' : 'en-GB') : `${lang}-u-ca-gregory-nu-latn`, FORMS[form])));
+  if (!f) made.set(key, (f = new Intl.DateTimeFormat(lang === 'en' ? (form === 'brief' ? 'en-US' : 'en-GB') : `${lang}-u-ca-gregory-nu-latn`, { ...FORMS[form], timeZone: 'UTC' })));
   let text = f.format(day);
   // `28 dez` for `28 de dez.`: short is for narrow places. Thai's own dots stay.
   if ((form === 'short' || form === 'brief') && !lang.startsWith('th')) text = text.replace(' de ', ' ').replace(/\.$/, '');
