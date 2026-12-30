@@ -326,16 +326,31 @@ The order book by price on every exchange: bids, asks, what traded at each price
 ### Journal
 
 <p align="center">
-  <img src="docs/screenshots/journal.webp" alt="The journal's diary, with sample trades: a card a trade with the price's own way from entry to exit, its setup, how it was traded and a note, two of them asking for what is still missing; beside them net P&L and its curve, win rate, average win and loss, fees and a P&L calendar" width="100%">
+  <img src="docs/screenshots/journal.webp" alt="The journal's diary, with sample trades: a card a trade with the price's own way from entry to exit, its setup, how it was traded and a note, the first asking what its setup was; beside them net P&L and its curve, win rate, average win and loss, profit factor, fees, what each session made and a P&L calendar" width="100%">
 </p>
 
 - Every long or short position you draw is a journal trade, settled by price
 - A diary: a card a trade with the price drawn from entry to exit, its result and its fees; or a thin line a trade, without charts
 - It asks for what is missing on a closed trade: the setup, picked by its sketch, how you traded it, and a note
 - Add a trade by hand: entries and exits in parts, stop, target and fees, drawn as you type with what it made
-- Share a closed trade or a whole period as a picture: pick the return, R or money, the chart, prices and setup; saved or copied in your browser
 - Select trades, or all of them, and delete them for good
-- A dashboard: P&amp;L and its curve, win rate, average win and loss, deepest fall, calendar in money, R or pips, by setup, pair, side or hold time, and what slips cost
+- The session of every trade, Asia, London or New York, read from its own times: nothing to type, old trades too
+
+<p align="center">
+  <img src="docs/screenshots/journal-year.webp" alt="The journal's dashboard for a year of sample trades: net P&L over its curve, win rate, average win and loss, profit factor and deepest fall, then what each month made and what the trades entered in Asia, London and New York made" width="100%">
+</p>
+
+- A dashboard for a week, a month, a year or all time: P&amp;L and its curve, win rate, average win and loss, profit factor and deepest fall
+- Press a month for its weeks, a week for its days, a day for its trades
+- By entry or exit session, weekday, hold time, setup, pair or side, what slips cost, and a calendar in money, R or pips
+
+<p align="center">
+  <img src="docs/screenshots/journal-cards.webp" alt="Four cards to share, made from sample trades with results in R only: the year in numbers, its green months, what was traded by setup, and the best session" width="100%">
+</p>
+
+- Share a period as cards: its numbers, curve, months, setups, sessions and weekdays, saved one at a time or together
+- Results in R only, in money, or with the amounts hidden; R only until you pick another
+- Share a closed trade too, with only what you pick on it. Pictures are made in your browser and never sent to the server
 
 ### Order system
 
