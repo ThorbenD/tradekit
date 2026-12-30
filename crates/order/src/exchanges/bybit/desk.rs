@@ -783,7 +783,7 @@ impl Desk for BybitDesk {
         Box::pin(async move {
             let (o, m) = (r.order.as_ref()?, &r.m);
             if o.kind == "Trailing Stop" {
-                return Some("A trailing stop follows the price by itself: tradoor does not move it".into());
+                return Some("A trailing stop follows the price automatically".into());
             }
             if o.of_position {
                 return self.stops(a, m, self.on(a, m, o.buy, false).with(leg(m, o.takes_profit(), trigger))).await;

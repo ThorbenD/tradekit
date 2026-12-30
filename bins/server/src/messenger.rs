@@ -224,13 +224,13 @@ pub fn cleaned(raw: &str) -> Result<String, &'static str> {
         return Err("a message is 300 characters at most");
     }
     if has_link(&text) {
-        return Err("links can't be sent in tradoor messenger");
+        return Err("links can't be sent in the messenger");
     }
     if wallet(&text) {
-        return Err("wallet addresses and keys can't be sent in tradoor messenger");
+        return Err("wallet addresses and keys can't be sent in the messenger");
     }
     if bait(&text) {
-        return Err("that reads like a scam, so it can't be sent: tradoor never asks anyone for keys, seed phrases or logins");
+        return Err("that reads like a scam, so it can't be sent: we never ask anyone for keys, seed phrases or logins");
     }
     Ok(text)
 }

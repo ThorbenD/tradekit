@@ -9,7 +9,7 @@ use crate::json::{at, Json};
 use crate::run::Reply;
 use crate::words::{find, has, own_fault, says, PAST};
 
-pub const NO_MARGIN: &str = "Adding margin is not available on this exchange in tradoor yet";
+pub const NO_MARGIN: &str = "Adding margin is not supported on this exchange";
 /// Its TP / SL and stops are orders on the position: no entry carries one.
 pub const ON_POSITION: &str = "Gate keeps a TP / SL on the position: place it from the position once the entry fills";
 /// It keeps one TP and one SL of the whole position a side.
@@ -146,7 +146,7 @@ mod tests {
     #[test]
     fn a_price_refused_is_told_from_an_order_kept_by_its_price() {
         assert!(of_price("invalid argument: Trigger.Price must < last_price (AUTO_TRIGGER_PRICE_LESS_LAST)"));
-        assert!(!of_price("not a trading path tradoor carries: price_orders"));
+        assert!(!of_price("this trading path is not supported by the relay: price_orders"));
     }
 
     #[test]

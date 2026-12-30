@@ -59,7 +59,7 @@ const NO_STOP_EXITS: &str = "Lighter takes a TP / SL with a market or limit entr
 /// Said of an entry cancelled with some of it filled: Lighter takes its TP / SL off with the rest. One it ends by itself
 /// leaves them on.
 const BARE: &str = "it had filled in part, and its TP / SL went with the rest of it: set them on the position";
-const MARGIN: &str = "tradoor does not add margin on Lighter yet: add it there";
+const MARGIN: &str = "Add margin directly on Lighter";
 const MOVED: &str = "The order is not there any more: it was cancelled as it was moved";
 const NOTHING: &str = "there was no position for it to close";
 

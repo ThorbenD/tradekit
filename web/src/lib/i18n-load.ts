@@ -12,6 +12,12 @@ import { LANG_CODES, LANG_KEY, setWords } from './i18n';
 import { writePref } from './prefs';
 import { relabel } from './tooltip';
 
+// These instructions name the application registered with Bybit.
+const bybitAppCopy = new Set([
+  'Click Create New Key and choose System-generated API Keys. Under API Key Usage choose Connect to Third-Party Applications, then Tradoor Terminal.',
+  'A key made for Tradoor Terminal does not expire.',
+]);
+
 const catalogs = import.meta.glob<{ default: Record<string, string> }>('../i18n/*.json');
 
 /** The languages by their own names, for the picker. */
@@ -38,7 +44,7 @@ export async function useLang(code: string, keep = false): Promise<void> {
   document.documentElement.lang = code === 'zh' ? 'zh-Hans' : code === 'pt' ? 'pt-BR' : code;
   const load = code === 'en' ? null : catalogs[`../i18n/${code}.json`];
   setWords(load ? Object.fromEntries(
-    Object.entries((await load()).default).map(([key, text]) => [brandCopy(key), brandCopy(text)]),
+    Object.entries((await load()).default).map(([key, text]) => bybitAppCopy.has(key) ? [key, text] : [brandCopy(key), brandCopy(text)]),
   ) : {});
   relabel();
 }

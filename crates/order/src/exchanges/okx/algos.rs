@@ -200,7 +200,7 @@ impl OkxDesk {
     pub async fn move_algo(&self, a: &Account, r: Ref, trigger: f64) -> No {
         let (o, m) = (r.order.as_ref()?, &r.m);
         if o.kind == "Trailing Stop" {
-            return Some("A trailing stop follows the price by itself: tradoor does not move it".into());
+            return Some("A trailing stop follows the price automatically".into());
         }
         let (id, part) = algo_of(r.id.as_deref()?)?;
         let limit = if o.price > 0.0 { o.price + (trigger - o.trigger.unwrap_or(trigger)) } else { 0.0 };

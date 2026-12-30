@@ -446,7 +446,7 @@ fn matches(pattern: &str, path: &str) -> bool {
 /// Why a signed request is not carried, or None.
 fn refuse(x: &Exchange, s: &Signed) -> Option<&'static str> {
     if !x.routes.iter().any(|(m, p)| *m == s.method && matches(p, &s.path)) {
-        return Some("not a trading path tradoor carries");
+        return Some("this trading path is not supported by the relay");
     }
     if (s.method == "GET" || s.method == "DELETE") && !s.body.is_empty() {
         return Some("this method has no body");

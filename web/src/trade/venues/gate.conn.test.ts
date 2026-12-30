@@ -364,7 +364,7 @@ test('a stop replaced goes by the one there: moved; not movable, taken off first
   assertEquals([await moved.c.exits('BTC', null, 44_200), moved.did], [null, ['PUT']]);
   const same = await stopped(() => null);
   assertEquals([await same.c.exits('BTC', null, 44_000), same.did], [null, []], 'already there: nothing to ask');
-  const placed = await stopped((m) => (m === 'PUT' ? 'not a trading path tradoor carries' : null));
+  const placed = await stopped((m) => (m === 'PUT' ? 'this trading path is not supported by the relay' : null));
   assertEquals([await placed.c.exits('BTC', null, 44_200), placed.did], [null, ['PUT', 'DELETE', 'POST 44200.0']]);
   const stays = await stopped((m) => (m === 'POST' ? null : 'Server busy (SERVER_ERROR)'));
   assertEquals([await stays.c.exits('BTC', null, 44_200), stays.did], ['SL: Server busy (SERVER_ERROR) (the one at 44000 stays)', ['PUT', 'DELETE']]);

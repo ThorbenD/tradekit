@@ -90,7 +90,7 @@ function draw(c: HTMLCanvasElement, p: Shot, showMoney: boolean, showPrices: boo
   if (logo) ctx.drawImage(logo, 64, 56, 56, 56);
   ctx.fillStyle = bull;
   ctx.font = `700 34px ${font}`;
-  ctx.fillText('TradeKit', logo ? 134 : 64, 96);
+  ctx.fillText(brand.name, logo ? 134 : 64, 96);
   ctx.fillStyle = muted;
   ctx.font = `400 20px ${font}`;
   ctx.textAlign = 'right';
@@ -160,7 +160,6 @@ function draw(c: HTMLCanvasElement, p: Shot, showMoney: boolean, showPrices: boo
   ctx.font = `400 20px ${font}`;
   ctx.fillStyle = muted;
   ctx.fillText(new Date(p.at ?? Date.now()).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }), W - 64, 566);
-  ctx.fillText('tradoorterminal.com', W - 64, 536);
   ctx.textAlign = 'left';
 }
 
@@ -198,7 +197,7 @@ export function PnlCard(props: { shot: Shot; onClose: () => void }) {
   };
   const save = async () => {
     const b = await file;
-    if (b) savePicture(b, `TradeKit ${props.shot.coin} ${props.shot.long ? 'long' : 'short'}.png`);
+    if (b) savePicture(b, `${brand.name} ${props.shot.coin} ${props.shot.long ? 'long' : 'short'}.png`);
   };
   return (
     <div class="backdrop" onPointerDown={() => props.onClose()}>

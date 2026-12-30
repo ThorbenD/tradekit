@@ -37,7 +37,7 @@ const scaleX = (t0: number, t1: number, from: number, to: number): F[] => [[0, {
 const pop = (t: number): F[] => [[0, { transform: 'scale(0)' }], [t, { transform: 'scale(0)' }], [clamp(t + 0.03), { transform: 'scale(1.4)' }], [clamp(t + 0.06), { transform: 'scale(1)' }], [1, { transform: 'scale(1)' }]];
 
 /**
- * tradoor's owl, centred on (x, y): one frame of public/brand/mark-motion.svg (four side by side), its wings beating
+ * The TK monogram, centred on (x, y): one of the four adjacent frames in public/brand/mark-motion.svg, cycled
  * by a CSS step animation, so nothing runs in script while it flies.
  */
 const Owl = (p: { x?: number; y?: number; s?: number }) => {
@@ -96,7 +96,7 @@ const Fill = (p: { at: At; x: number; y: number; t: number; cls?: string }) => (
 );
 
 /*
- * The guide's world: every price is a branch, the coin is eggs, the owl is you. Sellers' eggs sit red on the
+ * The guide's world: every price is a branch, the coin is eggs, the TK mark represents you. Sellers' eggs sit red on the
  * branches above, buyers' green below; an order that waits is a nest on its price, and a fill an egg in it.
  */
 /** An egg standing on height y (its foot), at x; s scales it. */

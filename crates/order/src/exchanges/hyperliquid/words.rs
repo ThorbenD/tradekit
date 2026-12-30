@@ -80,7 +80,7 @@ pub fn refused(e: &str) -> String {
     }
     // The trading key is gone: it ran out, or the wallet approved a newer one elsewhere, which replaces it.
     if says(e, &["user or api wallet"]) && says(e, &["does not exist"]) {
-        return "Hyperliquid no longer knows this account's trading key: it expired, or this wallet approved tradoor again in another browser, which replaces it. Remove the account and connect the wallet again.".into();
+        return "Hyperliquid no longer knows this account's trading key: it expired, or this wallet approved another trading key in a different browser, which replaces it. Remove the account and connect the wallet again.".into();
     }
     if says(e, &["never placed, already cancel", "cannot modify cancel"]) {
         return format!("{NOT_THERE} ({e})");

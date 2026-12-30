@@ -123,8 +123,8 @@ test('Bitget: a spot order is cancelled and moved on spot; the kill switch takes
 
 test('Bitget: spot takes no stop, TP / SL or reduce-only, and says so without asking the exchange', async () => {
   const { c, sent } = bitget();
-  assertStringIncludes(await c.place(buy({ kind: 'stop', trigger: 46_000 })), 'no stops');
-  assertStringIncludes(await c.place(buy({ tp: 50_000 })), 'no TP / SL');
+  assertStringIncludes(await c.place(buy({ kind: 'stop', trigger: 46_000 })), 'support market and limit orders');
+  assertStringIncludes(await c.place(buy({ tp: 50_000 })), 'do not support TP / SL');
   assertStringIncludes(await c.place(buy({ reduceOnly: true, buy: false })), 'only ever sells what you own');
   assertStringIncludes(await c.place(buy({ size: 0.0000001 })), 'smallest size');
   assertEquals(sent.length, 0);

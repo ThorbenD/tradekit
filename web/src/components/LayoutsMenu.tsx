@@ -10,6 +10,7 @@
  * not the watchlists, which stay the reader's; a saved layout is a copy,
  * changed only by saving over it.
  */
+import { brand } from '../brand';
 import { createResource, For, Show } from 'solid-js';
 import { setOverlay } from '../app/ui';
 import { api, errorText } from '../lib/api';
@@ -104,7 +105,7 @@ export function LayoutsMenu(props: { onClose?(): void; inSettings?: boolean }) {
     const blob = new Blob([JSON.stringify(doc, null, 2)], { type: 'application/json' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
-    a.download = `tradoor-${slug(doc.name)}.json`;
+    a.download = `${brand.shortName.toLowerCase()}-${slug(doc.name)}.json`;
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 1_000);
   };

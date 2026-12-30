@@ -45,8 +45,8 @@ function restOf(m: Market, o: OpenOrder, filled: number, price: number): number 
   return rest >= m.minQty && rest * price >= m.minUsd ? rest : 0;
 }
 function spotRefusal(req: OrderRequest): string | null {
-  if (req.kind !== 'market' && req.kind !== 'limit') return 'A spot market takes market and limit orders in tradoor for now, no stops';
-  if (req.tp || req.sl) return 'A spot order takes no TP / SL in tradoor yet';
+  if (req.kind !== 'market' && req.kind !== 'limit') return 'Spot markets support market and limit orders';
+  if (req.tp || req.sl) return 'Spot orders do not support TP / SL';
   return req.reduceOnly ? 'Reduce only is for perpetuals: a spot sell only ever sells what you own' : null;
 }
 /** A market order's worst price: the slippage asked for, between 0.1% and 5%. */

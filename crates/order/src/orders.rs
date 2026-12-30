@@ -358,7 +358,7 @@ impl Account {
             return self.noted(Some(what), Box::pin(self.shift(r, amend))).await;
         }
         if is_spot(coin) {
-            return Some(format!("tradoor does not move a spot stop: move it on {}", self.hub.name()));
+            return Some(format!("Move a spot stop directly on {}", self.hub.name()));
         }
         let to = move |r: Ref| -> Soon<'_, No> {
             if r.id.is_some() && r.order.is_some() { self.desk.move_trigger(self, r, price) } else { Box::pin(async { Some("It was moved a moment ago: move it from where it is now".into()) }) }

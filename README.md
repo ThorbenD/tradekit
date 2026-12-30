@@ -161,7 +161,7 @@ Binance, Bybit, OKX, Bitget, Kraken, Hyperliquid, Lighter, Gate, Aster, HTX, Bit
   </tr>
 </table>
 
-<sub>The links to exchanges here are referral links: tradoor may earn a share of the fees. The offer is for accounts opened through the link. Listing an exchange is not a recommendation. <a href="https://tradoorterminal.com/doc.html#connect">How to connect, step by step</a>.</sub>
+<sub>The links to exchanges here are referral links: the upstream project may earn a share of the fees. The offer is for accounts opened through the link. Listing an exchange is not a recommendation. <a href="https://tradoorterminal.com/doc.html#connect">How to connect, step by step</a>.</sub>
 
 **Charts from twenty-three more**
 
@@ -340,7 +340,7 @@ The order book by price on every exchange: bids, asks, what traded at each price
 - Market, limit and stop orders, and Chase, TWAP, Scale, Swarm and Basket, each explained in the ticket before you use it
 - Sent from the ticket, the chart, the DOM or hotkeys; positions, orders, TP and SL are lines you drag
 - Limits you set for yourself: the most one order may be worth, how far from the price, how much slippage; a kill switch and a circuit breaker that cancel your orders and close your positions at the market
-- Accounts are yours, on the exchange. On tradoorterminal.com, signed-in readers can connect Bybit, Gate and Bitget; Hyperliquid and Lighter are open on a server you [run yourself](#local-mode)
+- Accounts are yours, on the exchange. On a shared TradeKit instance, signed-in readers can connect Bybit, Gate and Bitget; Hyperliquid and Lighter are open on a server you [run yourself](#local-mode)
 - Every order starts with you: a click, a key, an algo you started or a protection you turned on. Algos run in your open tab and stop when it closes
 
 TradeKit passes your order to the exchange and shows what the exchange answers. It does not choose or recommend trades. Orders are real money: try them in Training first, and read [Keeping your keys safe](#keeping-your-keys-safe) before you connect an account.
@@ -411,8 +411,8 @@ tradoor's own language for indicators.
 - **Built-ins as source:** most built-ins are written in Frost Script, EMA Cross and SMA Cross with their alerts among them. Open one's settings and the Source tab shows it, giving the same numbers. The five that need more than candles and their buyers say why.
 - **Strategies:** `long`, `short`, `exit`, `stop` and `target` make a script a strategy for the strategy tester.
 - **From Pine Script v6:** the editor copies instructions for an AI chat (Claude, ChatGPT, Gemini…) that converts a Pine v6 indicator or strategy. A conversion pasted with its line breaks lost, or with Pine left in it, is mended on the spot.
-- **Community:** share a script under your username, with a description. Every public one has its chart on the [showcase](https://tradoorterminal.com/community.html).
-- **Docs:** the [reference](https://tradoorterminal.com/doc.html) has the whole language.
+- **Community:** share a script under your username, with a description. Each public script appears on the Community showcase of your instance.
+- **Docs:** the [reference](web/doc.html#frost-script) has the whole language.
 
 A script can only draw on its chart. It runs in a WebAssembly module that imports nothing, has no way to reach the network, the page or an account, and is held to limits on depth, memory and work. The worst a script can do is draw a wrong line. How it is built: [crates/frost-script](crates/frost-script/README.md).
 
@@ -651,7 +651,7 @@ Every push runs the Rust tests, the WASM build, the web app's type check, build 
 
 <br>
 
-Each browser makes a random id (Settings → Advanced) that its drawings, layout, watchlists, indicators and alerts are kept under. Sign in to your Tradoor account to carry them to other devices.
+Each browser makes a random id (Settings → Advanced) that its drawings, layout, watchlists, indicators and alerts are kept under. Sign in to your TradeKit account to carry them to other devices.
 
 ```sh
 docker compose exec server tradoor-server adopt <your-browser-id>   # claim drawings saved before ids existed

@@ -61,7 +61,7 @@ const fullOf = (x: Exchange, side: Side) => {
 };
 
 /** A refusal that is the right answer to what was asked. */
-const FAIR = /smallest size|already cover|No BTC(-USDC)? position|already past this trigger|wrong side|would have crossed|Not enough free|take profit and the stop on either side|nothing for it to reduce|no position for it to reduce|no position (left )?for this|no such order|smallest order|place it from the position once the entry fills|on that side for it to guard|There is no position$|takes no stop that opens a position|Stop orders on Bitget are not in tradoor|best (bid|ask) is refused here|can only decrease the position|is too small for \w+ to place again/i;
+const FAIR = /smallest size|already cover|No BTC(-USDC)? position|already past this trigger|wrong side|would have crossed|Not enough free|take profit and the stop on either side|nothing for it to reduce|no position for it to reduce|no position (left )?for this|no such order|smallest order|place it from the position once the entry fills|on that side for it to guard|There is no position$|takes no stop that opens a position|To set a stop on Bitget|best (bid|ask) is refused here|can only decrease the position|is too small for \w+ to place again/i;
 
 async function run(name: Any, seed: number, nature: Nature, steps: number, each: (t: Trip, said: (string | null)[]) => void = () => {}): Promise<string[]> {
   const t = await open(name, seed, nature);

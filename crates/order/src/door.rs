@@ -26,7 +26,7 @@ pub struct Door {
     lines: RefCell<Vec<(u32, Name)>>,
 }
 
-const UNREAD: &str = "tradoor could not read what was asked: nothing was sent";
+const UNREAD: &str = "The order request could not be read. Nothing was sent.";
 const NOT_THERE: &str = "This account is not connected: nothing was sent";
 
 fn text<'j>(j: &'j Json, key: &str) -> &'j str {

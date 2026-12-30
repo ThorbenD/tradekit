@@ -714,7 +714,7 @@ impl Desk for BinanceDesk {
         Box::pin(async move {
             let (m, id, o) = (r.m.clone(), r.id.clone()?, r.order.clone()?);
             if o.kind == TRAILING {
-                return Some("A trailing stop follows the price by itself: tradoor does not move it".into());
+                return Some("A trailing stop follows the price automatically".into());
             }
             if o.of_position {
                 return self.whole(a, &m, o.buy, o.takes_profit(), trigger, Some(Leg { id, order: o })).await;

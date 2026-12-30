@@ -73,10 +73,10 @@ pub const SPOT_REDUCE: &str = "Reduce only is for perpetuals: a spot sell only e
 /// Why a spot market takes no such order, or none: it trades at the market and at a limit, with nothing to reduce.
 pub fn spot_refusal(kind: Kind, tp: f64, sl: f64, reduce_only: bool) -> Option<&'static str> {
     if !matches!(kind, Kind::Market | Kind::Limit) {
-        return Some("A spot market takes market and limit orders in tradoor for now, no stops");
+        return Some("Spot markets support market and limit orders");
     }
     if some(tp) || some(sl) {
-        return Some("A spot order takes no TP / SL in tradoor yet");
+        return Some("Spot orders do not support TP / SL");
     }
     reduce_only.then_some(SPOT_REDUCE)
 }

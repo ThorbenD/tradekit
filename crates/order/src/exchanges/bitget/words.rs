@@ -6,8 +6,8 @@
 use crate::json::{at, Json};
 use crate::words::{has, own_fault, says};
 
-pub const NO_STOPS: &str = "Stop orders on Bitget are not in tradoor yet: place the entry with its TP / SL, or set the stop from the position";
-pub const NO_MARGIN: &str = "Adding margin is not available on this exchange in tradoor yet";
+pub const NO_STOPS: &str = "To set a stop on Bitget, use TP / SL on the entry or set the stop from an open position";
+pub const NO_MARGIN: &str = "Adding margin is not supported on this exchange";
 /// The account is in the other position mode.
 pub const MODE: &str = "The account is in hedge mode and the order is not, or the other way round: switch it on Bitget";
 /// Bitget takes a run of orders in parts: after one is refused, or not answered, those after it are not sent.

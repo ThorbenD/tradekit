@@ -2,7 +2,7 @@
 // Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
 
 /**
- * The owner's popup: a small card at the bottom centre, with tradoor's owl and
+ * The owner's popup: a small card at the bottom centre, with the TK monogram and
  * Bitget's mark linked by signals (lime out, cyan back). It waits a minute from
  * the page's load, and is counted when closed, by the ✕ or Not now
  * (lib/announcement; Escape is left to the dialogs a reader may be in). Its button

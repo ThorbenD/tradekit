@@ -36,7 +36,7 @@ pub fn checked(raw: &str) -> Result<String, String> {
     }
     let bare = name.replace('_', "").to_ascii_lowercase();
     if NOT_YOURS.iter().any(|w| bare.contains(w)) {
-        return Err("that name is tradoor's own: choose another".into());
+        return Err("that username is reserved: choose another".into());
     }
     Ok(name.to_string())
 }

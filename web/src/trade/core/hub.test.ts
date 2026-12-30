@@ -358,8 +358,8 @@ test('a core that stops on a fault answers what was under way, says so, and is o
     const spec = { account: 'acct', coin: 'BTC', buy: true, size: 0.01, reduceOnly: false, kind: 'when', conditions: [{ kind: 'time', at }], join: 'and', then: { kind: 'order', req: { coin: 'BTC', buy: true, size: 0.01, kind: 'market' } } };
     const guards = { maxUsd: 0, slippage: 0.01, band: 0.2 };
     const { join, ...half } = spec;
-    assertEquals(await until(clock, c.algoStart(half as never, guards)), 'tradoor could not read what was asked: nothing was sent');
-    assertEquals(await until(clock, c.algoStart(spec as never, undefined as never)), 'tradoor could not read what was asked: nothing was sent');
+    assertEquals(await until(clock, c.algoStart(half as never, guards)), 'The order request could not be read. Nothing was sent.');
+    assertEquals(await until(clock, c.algoStart(spec as never, undefined as never)), 'The order request could not be read. Nothing was sent.');
     assertEquals(await until(clock, c.algoStart(spec as never, guards)), null);
     await clock.advance(400);
     assertEquals(algos.at(-1)!.map((a) => [a.status, a.detail, a.spec.kind]), [['running', `Waiting: at ${timeText(at)}`, 'when']]);

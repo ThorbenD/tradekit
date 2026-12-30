@@ -184,7 +184,7 @@ test('in hedge mode an order says the side it opens or closes, and carries no re
 
 test("what is refused before it is sent: a stop, a size under Bitget's least, past the price guard", async () => {
   const { c, sent } = conn();
-  assert(/Stop orders on Bitget/.test(await c.place(order({ kind: 'stop', trigger: 46_000 }))));
+  assert(/To set a stop on Bitget/.test(await c.place(order({ kind: 'stop', trigger: 46_000 }))));
   assert(/smallest size/.test(await c.place(order({ size: 0.00001 }))));
   assert(/price guard/.test(await c.place(order({ price: 50_000 }))));
   assertEquals(sent, []);

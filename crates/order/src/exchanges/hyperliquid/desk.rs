@@ -63,7 +63,7 @@ const MORE: &str = "Before that it did move, for more than was left of it: cance
 const OFF: &str = "What was left of it was too small for Hyperliquid to place again: it is off";
 const WENT: &str = "The order was cancelled to move it, and is not at its old price any more";
 const UNTOLD: &str = "Hyperliquid did not say how much of it had filled: it was cancelled to move it, and is not at its old price any more";
-const TRAILS: &str = "tradoor does not move a trailing stop: move it on Hyperliquid";
+const TRAILS: &str = "Move a trailing stop directly on Hyperliquid";
 
 /// The account's money as the perpetuals' side has it.
 #[derive(Clone, Copy, Default)]
