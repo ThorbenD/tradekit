@@ -848,6 +848,7 @@ mod tests {
         let pool = deadpool_postgres::Config { url: Some(url), ..Default::default() }.create_pool(Some(deadpool_postgres::Runtime::Tokio1), tokio_postgres::NoTls).unwrap();
         const T: &str = "ZZTESTUSDT";
         let client = pool.get().await.unwrap();
+        client.batch_execute(VENUE_TABLE).await.unwrap();
         client.execute("DELETE FROM liquidation WHERE ticker = $1", &[&T]).await.unwrap();
 
         let now = now_ms();

@@ -731,20 +731,6 @@ pub async fn recorded() -> Json<Value> {
     Json(json!({ "markets": markets().map(|m| json!({ "market": m.market, "step": m.step })).collect::<Vec<_>>(), "sampleMs": SAMPLE_MS, "keptDays": MINUTE.kept_ms / DAY }))
 }
 
-/// Columns folded `by` of them across as `heat::fold` does, the last in each wider one,
-/// but from any order and holding no more than the reply does: of two at one
-/// time, the first given stands.
-fn folded(columns: impl Iterator<Item = Column>, by: i64) -> Vec<Column> {
-    let mut held: BTreeMap<i64, Column> = BTreeMap::new();
-    for c in columns {
-        let k = c.k.div_euclid(by.max(1));
-        if held.get(&k).is_none_or(|h| h.k < c.k) {
-            held.insert(k, c);
-        }
-    }
-    held.into_iter().map(|(k, c)| Column { k, ..c }).collect()
-}
-
 #[derive(Deserialize)]
 pub struct Ask {
     market: String,
@@ -1159,7 +1145,11 @@ mod tests {
         }
         let whole: Vec<Column> = whole.into_values().collect();
         for by in [1, 5, 20] {
-            assert_eq!(folded(recorded.iter().chain(&archived).cloned(), by), heat::fold(&whole, by), "{by} across");
+            let mut history = History::new(-20, 50, by);
+            let m = PERPETUAL_MARKETS[0];
+            for c in &recorded { history.add(c.clone(), Source::HdDatabase, m.step); }
+            for c in &archived { history.add(c.clone(), Source::HdBands, m.step); }
+            assert_eq!(history.finish(m), heat::fold(&whole, by), "{by} across");
         }
     }
 

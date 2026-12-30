@@ -61,8 +61,10 @@ macro_rules! sources {
 }
 /// tradoor's own indicators, by kind.
 const OWN: &[(&str, &str)] = sources!(
-    "aggregatedfunding" "aggregatedliquidations" "aggregatedvolume" "atr" "avwap" "bb" "coinbasepremium" "cvd" "cvdaggregated" "ema" "ema200" "emacross" "flowmarks" "fvg" "ichimoku" "keltner"
-    "keylevels" "longshortratio" "macd" "moon" "obdepth" "obv" "ribbon" "rsi" "sessions" "sma" "smacross" "spaghetti" "stochrsi" "supertrend" "swingmap" "volume" "volumedelta" "vwap"
+    "aggregatedfunding" "aggregatedliquidations" "aggregatedvolume" "anchorlevels" "atr" "avwap" "bb" "coinbasepremium" "cvd" "cvdaggregated" "cvdsplit" "ema"
+    "ema200" "emacross" "fedspread" "flowmarks" "fvg" "htflevels" "ichimoku" "keltner" "keylevels" "longshortratio" "macd" "marketstate"
+    "moon" "obdepth" "obv" "orderblocks" "pvsra" "ribbon" "rsi" "sessions" "sma" "smacross" "spaghetti" "stochrsi"
+    "supertrend" "swingmap" "velofunding" "veloliquidations" "velopremium" "velovolume" "volbasis" "volume" "volumedelta" "vwap" "wavetrendmtf"
 );
 /// Which of them the page leaves out, and the timeframe each is best seen on: the page reads the same file.
 const OWN_SHOWN: &str = include_str!("../../../crates/frost-script/sources/showcase.json");
