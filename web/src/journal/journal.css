@@ -12,7 +12,7 @@
 /* Every label sits on its capitals, in the exact middle of its box. */
 .jx-go > span, .jx-btn > span, .jc > span, .js-pick button > span, .jh-badge > span, .jh-tag > span, .jh-test > span, .jf-said > span, .sb-more > span, .sb-splits button > span, .jx-link > span, .jy-box > span, .tf-another > span, .journal:not(.training) h3, .tf h2, .tf h3, .jr-weeks button > .grow, .journal:not(.training) > .jr-head > .tab-strip > button > span, .journal:not(.training) > .jr-head > .jr-title, .jp-fold summary > span, .jt-sum dt, .jt-sum dd,
 .jy-share > header h2 > span, .jy-share > .picks > div > span:not(.also), .jy-picking > .all > span, .jy-picking > .count, .jy-net > *, .jy-figures :is(dt, dd), .jy-day > h2 > *, .leaf > * > *, .jy-where, .jy-nums :is(dt, dd), .jy-which > button > span, .jy-name > :not(.jy-box, .jh-test), .jy-facts > span, .jy-setup > b, .jy-how, .jy-made > :is(b, small), .jy-ask > p > b, .jy-steps > span > span, .jy-line > :is(.at, .prices, .for, .fees), .jy-line > .share:not(:has(.jy-box)), .jy-line > .made:not(:has(.jh-badge)), .jy-line > .who > :not(.jy-box, .jh-test), .jy-fill > *,
-.jk-made, .jk-wd > span, .jk-week > span, .jk-fig, .jk-date, .jx-made > *, .jx-figures > div > *, .jx-sides > div > *, .jx-group > :is(.name, .of, .made), .jx-eq-y span, .jx-eq-x span,
+.jk-made, .jk-wd > span, .jk-week > span, .jk-fig, .jk-date, .jx-made > *, .jx-figures > div > *, .jx-sides > div > *, .jx-group > :is(.name, .of, .made), .jx-eq-y span, .jx-eq-x span, .jx-step > b, .jx-col > .of, .jx-col > .stand > b, .jy-sessions > button > *,
 .sb-n, .sb-rest > span, .sb-row .sb-hint, .tf-where > b, .tf-market > b, .tf-step .way > span, .tf-step.names > span, .tf-step .tail > span, .tf-box > .name > span, .tf-box > small, .tf-sum > :is(p, b), .tf-sum :is(dt, dd), .tf-draw .plot > span, .tf-brief > :is(b, small), .tf-average { text-box: trim-both cap alphabetic; }
 /* The one thing to do, in the text's own colour as the terminal's main buttons are: the accent marks what is picked. */
 .jx-go { gap: 8px; min-height: 32px; padding: 0 14px; background: var(--text); color: var(--bg); font-size: .8125rem; }
@@ -95,13 +95,13 @@ textarea.jr-in { resize: vertical; line-height: 1.5; }
 
 /* ---------------------------------------------------------------- the diary */
 .jy { display: grid; grid-template-columns: 328px minmax(0, 1fr); align-items: start; min-height: 100%; font-size: .8125rem; }
-.jy-rail { position: sticky; top: 0; display: flex; flex-direction: column; gap: 24px; height: 100cqh; padding: 28px 24px 24px; border-right: 1px solid var(--border); background: var(--surface); overflow-y: auto; scrollbar-width: none; }
+.jy-rail { position: sticky; top: 0; display: flex; flex-direction: column; gap: 21px; height: 100cqh; padding: 24px 24px 20px; border-right: 1px solid var(--border); background: var(--surface); overflow-y: auto; scrollbar-width: none; }
 .jy-rail > * { flex: none; }
-.jy-net { display: grid; gap: 20px; container-type: inline-size; }
+.jy-net { display: grid; gap: 18px; container-type: inline-size; }
 .jy-net > span { color: var(--muted); }
 /* As large as fits, a sum of any length on one line. */
 .jy-net > b, .jx-made > b { font-size: min(2.75rem, calc(100cqi / (var(--n) * 0.61))); font-weight: 400; line-height: 1; letter-spacing: -0.02em; white-space: nowrap; }
-.jy-curve { position: relative; height: 78px; margin: 4px 5px 0 0; }
+.jy-curve { position: relative; height: 64px; margin: 4px 5px 0 0; }
 .jv-svg { display: block; width: 100%; height: 100%; overflow: visible; }
 .jv-svg .up { stop-color: var(--bull); }
 .jv-svg .down { stop-color: var(--bear); }
@@ -111,12 +111,21 @@ textarea.jr-in { resize: vertical; line-height: 1.5; }
 .jv-grid.zero { stroke: var(--border); }
 .jv-dot { position: absolute; width: 8px; height: 8px; border-radius: 50%; background: var(--bull); box-shadow: 0 0 0 4px color-mix(in oklab, transparent, var(--bull) 24%); transform: translate(-50%, -50%); pointer-events: none; }
 .jv-dot.down { background: var(--bear); box-shadow: 0 0 0 4px color-mix(in oklab, transparent, var(--bear) 28%); }
-.jy-figures { display: grid; gap: 19px; margin: 0; }
+.jy-figures { display: grid; gap: 17px; margin: 0; }
 .jy-figures > div { display: flex; justify-content: space-between; gap: 12px; }
 .jy-figures dt { color: var(--muted); }
 .jy-figures dd { margin: 0; white-space: nowrap; }
 .jy-figures dd.bull { color: var(--bull); }
 .jy-figures dd.bear { color: var(--bear); }
+/* What the trades entered in each session made, four side by side. */
+.jy-sessions { display: grid; grid-template-columns: repeat(4, 1fr); gap: 3px; }
+.jy-sessions > button { display: grid; justify-items: center; gap: 10px; min-width: 0; padding: 10px 0; background: var(--surface-2); }
+.jy-sessions > button > span { color: var(--muted); font-size: .75rem; white-space: nowrap; }
+.jy-sessions > button > b { font-weight: 400; white-space: nowrap; }
+.jy-sessions > button:disabled { opacity: 1; cursor: default; }
+.jy-sessions > button:disabled > * { color: var(--dim); }
+.jy-sessions > button[aria-pressed='true'] { box-shadow: 0 0 0 2px var(--text); }
+.jy-sessions > button:not(:disabled, [aria-pressed='true']):hover { box-shadow: inset 0 0 0 1px var(--primary); }
 /* At the foot of the rail whatever its height: on a low window the rest passes under it. */
 .jx-go.jy-todo { position: sticky; bottom: 0; justify-content: space-between; min-height: 42px; margin-top: auto; box-shadow: 0 24px 0 var(--surface), 0 -12px 12px var(--surface); }
 .jy-todo svg { transform: rotate(-90deg); }
@@ -179,7 +188,17 @@ textarea.jr-in { resize: vertical; line-height: 1.5; }
 .jy-share > footer { justify-content: flex-end; gap: 10px; padding: 0 20px 20px; border: 0; background: none; }
 .jy-share > footer .jx-btn { min-height: 32px; padding: 0 14px; font-size: .8125rem; }
 .jy-share > .sketch { color: var(--muted); }
-.jx-when { display: flex; align-items: center; gap: 14px; }
+.jx-when { display: flex; align-items: flex-start; gap: 14px; }
+/* Which week, month or year, under what is picked, so its name coming and going moves nothing beside it. */
+.jx-period { display: grid; justify-items: end; gap: 10px; }
+.jx-step { display: flex; align-items: center; }
+.jx-step > b { min-width: 148px; color: var(--text); font-weight: 400; text-align: center; white-space: nowrap; }
+.jx-step > .iconbtn { min-width: 28px; height: 28px; }
+.jx-step > .iconbtn:disabled { opacity: 0.25; }
+.jx-step > .prev svg { transform: rotate(90deg); }
+.jx-step > .next svg { transform: rotate(-90deg); }
+.jy-menu .jx-period { justify-items: stretch; }
+.jy-menu .jx-step { justify-content: space-between; }
 
 /* A trade's place, the trade itself in it while it is in sight. */
 .jy-slot { position: relative; background: var(--surface); scroll-margin: 12px 0; }
@@ -212,6 +231,10 @@ div.jy-chart { display: flex; align-items: center; justify-content: center; widt
 .jy-name > small { overflow-x: clip; font-size: .75rem; text-overflow: ellipsis; white-space: nowrap; }
 .jy-facts { display: flex; flex-wrap: wrap; gap: 11px 22px; margin: 0; color: var(--muted); }
 .jy-facts > span { white-space: nowrap; }
+/* The session, last and only where it fits whole: with no room left it falls under the first line of its own box, out of sight. */
+.jy-facts > .when { display: flex; flex: 1 1 0; flex-wrap: wrap; row-gap: 20px; min-width: 0; height: calc(1cap + 10px); margin: -5px 0 -5px -22px; padding: 5px 0; overflow: clip; }
+.jy-facts > .when::before { content: ''; flex: none; width: 22px; height: 1cap; }
+.jy-facts > .when > span { text-box: trim-both cap alphabetic; }
 .jy-said { display: flex; align-items: center; gap: 16px; min-width: 0; min-height: 24px; margin: 0; }
 .jy-setup { display: inline-flex; flex: none; align-items: center; gap: 9px; }
 .jy-setup svg { width: 38px; height: 23px; color: var(--muted); }
@@ -397,7 +420,7 @@ div.jy-chart { display: flex; align-items: center; justify-content: center; widt
 .jx-tip.flip { margin-left: 0; transform: translateX(calc(-100% - 12px)); }
 .jx-tip b { font-size: .9375rem; font-weight: 400; }
 .jx-figures { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); margin: 0; }
-.jx-figures > div { display: grid; align-content: start; gap: 15px; min-width: 0; padding: 22px 24px 21px; border-left: 1px solid var(--border); container-type: inline-size; }
+.jx-figures > div { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 15px; min-width: 0; padding: 22px 24px 21px; border-left: 1px solid var(--border); container-type: inline-size; }
 .jx-figures > :first-child { border-left: 0; }
 .jx-figures dt { overflow-x: clip; color: var(--muted); text-overflow: ellipsis; white-space: nowrap; }
 .jx-figures dd { margin: 0; font-size: min(1.375rem, calc(100cqi / (var(--n) * 0.62))); line-height: 1; white-space: nowrap; }
@@ -407,11 +430,30 @@ div.jy-chart { display: flex; align-items: center; justify-content: center; widt
 .jx-parts { display: grid; flex: 1; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr) minmax(0, 1fr); }
 .jx-parts > * { display: flex; flex-direction: column; min-width: 0; padding: 20px 24px 24px; border-left: 1px solid var(--border); }
 .jx-parts > :first-child { border-left: 0; }
+.jx-parts.two { flex: none; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); }
+/* A period's parts: each from the line where nothing was made, up for a gain and down for a loss, its sum past its end. */
+.jx-cols { --said: 26px; display: flex; flex: 1; gap: 4px; min-height: 250px; }
+.jx-col { display: flex; flex: 1 1 0; flex-direction: column; gap: 14px; min-width: 0; padding: 0 0 6px; }
+.jx-col > .stand { position: relative; flex: 1; margin-top: var(--said); }
+.jx-cols.under .stand { margin-bottom: var(--said); }
+.jx-col > .stand::before { content: ''; position: absolute; inset: var(--zero) -2px auto; height: 1px; background: var(--border); }
+.jx-col i { position: absolute; inset-inline: 0; max-width: 76px; min-height: 2px; margin-inline: auto; opacity: 0.55; }
+.jx-col.up i { bottom: calc(100% - var(--zero)); background: var(--bull); }
+.jx-col.down i { top: var(--zero); background: var(--bear); }
+.jx-col.peak i, .jx-col:hover i, .jx-col:focus-visible i { opacity: 1; }
+.jx-col b { position: absolute; left: 50%; font-weight: 400; font-size: .75rem; white-space: nowrap; transform: translateX(-50%); }
+.jx-col.up b { bottom: calc(100% - var(--zero) + var(--h) + 9px); }
+.jx-col.down b { top: calc(var(--zero) + var(--h) + 9px); }
+.jx-col > .of { overflow-x: clip; color: var(--muted); font-size: .75rem; text-align: center; text-overflow: ellipsis; white-space: nowrap; }
+.jx-col:disabled { opacity: 1; cursor: default; }
+.jx-col:disabled > .of { color: var(--dim); }
+.jx-col:not(:disabled):hover > .of { color: var(--text); }
+.jx-col:focus-visible { outline: 1px solid var(--primary); outline-offset: 2px; }
 .jx-parts .jk-grid { flex: 1; max-height: 420px; }
 .jx-part > header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px; min-height: 28px; margin-bottom: 12px; }
 .jx .jx-part h3 { color: var(--text); white-space: nowrap; }
 .jx-sides { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; padding: 10px 0 22px; }
-.jx-sides > div { display: grid; gap: 14px; min-width: 0; }
+.jx-sides > div { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 14px; min-width: 0; }
 .jx-sides :is(span, small) { overflow-x: clip; color: var(--muted); font-size: .8125rem; text-overflow: ellipsis; white-space: nowrap; }
 .jx-sides small { font-size: .75rem; }
 .jx-sides b { font-size: 1.375rem; font-weight: 400; line-height: 1; white-space: nowrap; }
@@ -424,6 +466,7 @@ div.jy-chart { display: flex; align-items: center; justify-content: center; widt
 .jx-group:focus-visible { outline: 1px solid var(--primary); outline-offset: -1px; }
 .jx-group > :is(.name, .of) { overflow-x: clip; text-overflow: ellipsis; white-space: nowrap; }
 .jx-group > .of { grid-row: 2; color: var(--muted); font-size: .75rem; }
+.jx-group > .name > small { margin-left: 8px; color: var(--dim); font-size: .75rem; }
 .jx-group > .track { position: relative; grid-row: 1 / 3; grid-column: 2; align-self: center; height: 12px; }
 .jx-group > .track::before { content: ''; position: absolute; inset: -4px auto -4px var(--zero); width: 1px; background: var(--dim); }
 .jx-group > .track > i { position: absolute; inset-block: 0; min-width: 2px; }
@@ -432,7 +475,7 @@ div.jy-chart { display: flex; align-items: center; justify-content: center; widt
 .jx-group > .made { grid-row: 1 / 3; grid-column: 3; align-self: center; text-align: right; white-space: nowrap; }
 .jx-more { align-self: flex-start; margin-top: 12px; }
 @container jx (max-width: 1080px) {
-  .jx-parts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .jx-parts, .jx-parts.two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .jx-parts > .jk { grid-column: 1 / -1; border-bottom: 1px solid var(--border); }
   .jx-parts > :nth-child(2) { border-left: 0; }
   .jx-figures > div { padding-inline: 16px; }
@@ -599,6 +642,8 @@ div.jy-chart { display: flex; align-items: center; justify-content: center; widt
 /* ---------------------------------------------------------------- phones */
 /* What is read at arm's length is twelve pixels or more, and every part is as wide as the glass. */
 @media (max-width: 700px) {
+  .jy-share > .picks > div { grid-template-columns: minmax(0, 1fr); justify-items: stretch; }
+  .jy-share .also .jc { flex: 1 1 auto; }
   /* The pages, a new trade and the way out on one line. */
   .journal:not(.training) > .jr-head { flex-wrap: nowrap; gap: 8px; min-height: 52px; padding: 0 4px 0 16px; }
   .journal:not(.training) > .jr-head .jr-title, .journal:not(.training) > .jr-head > .grow, .jr-add .long { display: none; }
@@ -681,16 +726,29 @@ div.jy-chart { display: flex; align-items: center; justify-content: center; widt
   .jx-hero { padding: 22px 16px 6px; }
   .jx-hero > header { flex-direction: column; align-items: stretch; gap: 24px; }
   .jx-hero > header .js-pick button, .jx-part > header .by button { flex: 1 1 auto; padding: 0 6px; }
+  .jx-when { flex-direction: column; align-items: stretch; }
+  .jx-period { justify-items: stretch; gap: 6px; }
+  .jx-step { justify-content: space-between; }
+  .jx-step > .iconbtn { min-width: 44px; height: 40px; }
+  .jx-step > b { font-size: .875rem; }
   .jx-hero > header .js-pick, .jx-part > header .by { display: flex; }
   .jx-part > header .by { flex: 1 1 100%; }
   .jx-eq { grid-template-columns: minmax(0, 1fr) 48px; grid-template-rows: 190px 30px; margin-top: 20px; }
   .jx-figures { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .jx-figures > div { padding: 20px 16px; }
+  .jx-figures dd.sub, .jx-sides small { line-height: 1.5; text-wrap: balance; white-space: normal; }
   .jx-figures > :nth-child(odd) { border-left: 0; }
   .jx-figures > :nth-child(n + 3) { border-top: 1px solid var(--border); }
   .jx-figures > :last-child { grid-column: 1 / -1; }
   .jx-parts { display: block; }
   .jx-parts > * { padding: 22px 16px; border-left: 0; }
+  /* So many side by side leave no room for each one's sum: the best and the worst say theirs. */
+  .jx-cols { gap: 2px; }
+  .jx-cols.many .jx-col:not(.peak) b { display: none; }
+  .jx-cols.many .jx-col > .of { font-size: .6875rem; }
+  /* Month names longer than three letters: one a quarter, whole. */
+  .jx-cols.many.long .jx-col > .of { align-self: center; overflow: visible; }
+  .jx-cols.many.long .jx-col:not(:nth-child(3n + 1)) > .of { visibility: hidden; }
   .jx-parts > .jk { border-bottom: 0; }
   .jx-parts > * + * { border-top: 1px solid var(--border); }
   .jx-parts .jk-grid { grid-template-columns: repeat(7, minmax(0, 1fr)) minmax(40px, auto); grid-auto-rows: 50px; max-height: none; }
@@ -698,8 +756,12 @@ div.jy-chart { display: flex; align-items: center; justify-content: center; widt
   .jk-fig { right: 5px; bottom: 7px; font-size: .6875rem; }
   .jk-date { top: 7px; left: 6px; font-size: .6875rem; }
   .jk-week { font-size: .6875rem; }
-  .jx-groups { grid-template-columns: minmax(0, 1.2fr) minmax(64px, 1fr) auto; grid-auto-rows: 58px; max-height: none; }
+  /* The name and its sum on one line, the count and its bar under them, so neither is cut. */
+  .jx-groups { grid-template-columns: auto minmax(0, 1fr) auto; grid-auto-rows: 58px; max-height: none; }
   .jx-group { column-gap: 12px; }
+  .jx-group > .name { grid-column: 1 / 3; }
+  .jx-group > .track { grid-row: 2; grid-column: 2 / 4; height: 10px; }
+  .jx-group > .made { grid-row: 1; }
   .jx-more { margin-top: 6px; }
 
   /* A trade typed in: the whole glass, what it comes to beside the button at its foot. */

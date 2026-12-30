@@ -9,11 +9,12 @@ import { Slider } from '../trade/Slider';
 import { localDay, marginOf, outcome, stamp, STATUS_LABEL, type Trade } from './model';
 import { pipsNumber } from './pips';
 import { dateText, say } from './say';
+import { sessionOf } from './sessions';
+export { held, manyTrades, tone } from './texts';
 
 /** A price as its market quotes it. */
 export type PriceText = (market: string, v: number | null) => string;
 
-export const tone = (v: number | null): string => (v === null || v === 0 ? '' : v > 0 ? 'bull' : 'bear');
 /** Fills that put coins in; the rest take them out. */
 export const IN: ReadonlySet<string> = new Set(['entry', 'add']);
 
@@ -30,15 +31,6 @@ export const clock = (ms: number): string => stamp(ms).slice(6);
 /** `28 Dec 14:05`. */
 export const moment = (ms: number): string => `${dateText('short', new Date(ms))} ${clock(ms)}`;
 
-/** `6h 07m`, `3d 4h`, `25m`, `40s`. */
-export function held(ms: number): string {
-  if (ms < 60_000) return `${Math.max(0, Math.floor(ms / 1000))}s`;
-  const m = Math.max(0, Math.round(ms / 60_000));
-  if (m < 60) return `${m}m`;
-  if (m < 1440) return `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, '0')}m`;
-  return `${Math.floor(m / 1440)}d ${Math.floor((m % 1440) / 60)}h`;
-}
-
 /** `0.25`, `1,234`: a size in coins, as short as it reads; whole coins are never rounded. */
 export const sizeText = (q: number, digits = 5): string => q.toLocaleString('en-US', Math.abs(q) < 10 ** (digits - 1) ? { maximumSignificantDigits: digits } : { maximumFractionDigits: 0 });
 /** `10×`. */
@@ -47,13 +39,19 @@ export const lev = (x: number): string => `${x > 0 ? +x.toFixed(1) : 1}×`;
 export const pipsText = (v: number, sign = true): string => tlf('{0} pips', pipsNumber(v, sign));
 /** `BTC` of BTCUSDT: what a trade's size is counted in. */
 export const coinOf = (market: string): string => symbolOf(market).replace(/(USDT|USDC|USD)$/, '') || 'units';
-export const manyTrades = (n: number): string => (n === 1 ? tl('1 trade') : tlf('{0} trades', n));
 
 /** `Bitget` of `bitget:live`. */
 export const venueName = (from: string): string => {
   const v = from.split(':')[0] ?? '';
   return v ? v[0]!.toUpperCase() + v.slice(1) : 'trading';
 };
+
+/** `London`, or `London to New York`: the session it was entered in, and the one it was closed in where that is another. */
+export function sessionText(t: { openedAt: number | null; closedAt: number | null; status: Trade['status'] }): string {
+  if (t.openedAt === null || t.status === 'planned') return '';
+  const [a, b] = [sessionOf(t.openedAt), t.closedAt === null || t.status === 'open' ? null : sessionOf(t.closedAt)];
+  return b === null || a === b ? tl(a) : tlf('{0} to {1}', tl(a), tl(b));
+}
 
 /** Which way it went, or that it came to nothing, in a box of its colour. */
 export const Box = (props: { kind: 'long' | 'short' | 'even' }) => (

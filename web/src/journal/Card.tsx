@@ -12,7 +12,7 @@ import { Icon } from '../lib/icons';
 import { symbolOf, venueLabel } from '../lib/markets';
 import { SetupChip, setupLabel, SetupSketch, TagChips, type Setups } from './FillIn';
 import { book, entryOf, heldFor, isClosed, isLive, missing, outcome, pnl, PLAN, sizeOf, sumText, tagLabel, toFill, when, type Missing, type Trade } from './model';
-import { Badge, Box, clock, coinOf, held, lev, moment, onMargin, type PriceText, sizeText } from './parts';
+import { Badge, Box, clock, coinOf, held, lev, moment, onMargin, type PriceText, sessionText, sizeText } from './parts';
 import { say } from './say';
 import { shapeOf, spanOf, type Trace } from './trace';
 import { watchTrace } from './trace-store';
@@ -183,6 +183,13 @@ export function Card(props: Shown & { setups: Setups; width: number; phone: bool
             </Show>
             <Show when={t().fees !== 0}>
               <span>{tlf('Fees {0}', feesText(t()))}</span>
+            </Show>
+            <Show when={sessionText(t())}>
+              {(s) => (
+                <span class="when">
+                  <span>{s()}</span>
+                </span>
+              )}
             </Show>
           </p>
         </Show>

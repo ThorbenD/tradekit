@@ -18,13 +18,18 @@ import { symbolOf } from '../lib/markets';
 import { readPref, writePref } from '../lib/prefs';
 import { Calendar } from './Calendar';
 import { Card, Line } from './Card';
+import { periodName } from './cards';
+import { shortSum } from './Columns';
 import { Curve, curveShape } from './Curve';
 import { setupLabel, setupsOf } from './FillIn';
-import { equityCurve, inFocus, inPeriod, isLive, localDay, money, NO_STRATEGY, outcome, PERIODS, pnl, stats, sumText, tagLabel, toFill, when, type Focus, type Period, type Side as Way, type Trade } from './model';
+import { equityCurve, groupBy, inFocus, isLive, KEYS, localDay, money, NO_STRATEGY, outcome, pnl, stats, sumText, tagLabel, toFill, when, WEEKDAYS, type Focus, type Side as Way, type Trade } from './model';
 import { DeleteTrades, PickBar, Tick } from './PickTrades';
-import { dayName, Pick, type PriceText, tone } from './parts';
+import { dayName, manyTrades, Pick, type PriceText, tone } from './parts';
+import { ALL, inPeriod, type Period } from './period';
+import { PeriodPick } from './PeriodPick';
 import { tradePicture } from './picture';
 import { dateText, say } from './say';
+import { SESSIONS } from './sessions';
 import { spanOf } from './trace';
 import { TradeMore } from './TradeMore';
 import type { Said, Words } from './words';
@@ -61,6 +66,9 @@ const seen = (v: View, t: Trade): boolean => {
 function focusName(f: Focus): string {
   if (f.by === 'day') return dayName(f.value);
   if (f.by === 'tag') return tl(tagLabel(f.value));
+  if (f.by === 'in' || f.by === 'out') return `${tl(f.by === 'in' ? 'Entry' : 'Exit')}: ${tl(f.value)}`;
+  // Any Monday's name will do: 5 January 2026 was one.
+  if (f.by === 'weekday') return dateText('weekday', new Date(2026, 0, 5 + WEEKDAYS.indexOf(f.value)));
   return f.by === 'strategy' ? (f.value === NO_STRATEGY ? tl('No setup') : setupLabel(f.value)) : tl(f.value);
 }
 
@@ -115,14 +123,14 @@ export function Diary(props: {
   /** As they stood when the journal opened, and any named since after them. */
   const setups = createMemo(() => ({ known: asOpened.known, own: [...asOpened.own, ...setupsOf(props.trades).own.filter((s) => !asOpened.own.includes(s))] }));
   // The period, the focus, the side and the search narrow everything, the counts too; the view picks among what is left.
-  const pool = createMemo(() => {
+  const within = (f: Focus | null) => {
     const q = query().trim().toUpperCase();
-    const f = props.focus;
     // A day pressed on the calendar is that day, whatever the period.
     return (f?.by === 'day' ? props.trades : inPeriod(props.trades, props.period)).filter(
       (t) => (!f || inFocus(t, f)) && (side() === 'all' || t.side === side()) && (!q || [t.market, t.strategy, t.notes, ...t.tags.map(tagLabel)].some((s) => s.toUpperCase().includes(q))),
     );
-  });
+  };
+  const pool = createMemo(() => within(props.focus));
   const counts = createMemo(() => {
     const c: Record<View, number> = { all: 0, fill: 0, open: 0, win: 0, loss: 0, even: 0 };
     for (const t of pool()) for (const [v] of VIEWS) if (seen(v, t)) c[v]++;
@@ -135,7 +143,8 @@ export function Diary(props: {
     if (props.view === 'fill' && !done().has(id)) setDone((s) => new Set(s).add(id));
     props.onSay(id, words);
   };
-  const shown = createMemo(() => pool().filter((t) => seen(props.view, t) || (props.view === 'fill' && (t.id === props.selected || done().has(t.id)))));
+  const kept = (t: Trade) => seen(props.view, t) || (props.view === 'fill' && (t.id === props.selected || done().has(t.id)));
+  const shown = createMemo(() => pool().filter(kept));
   const live = createMemo(() => shown().filter(isLive).sort((a, b) => (b.openedAt ?? b.startAt) - (a.openedAt ?? a.startAt)));
   const days = createMemo(() => {
     const byDay = new Map<string, Trade[]>();
@@ -309,14 +318,19 @@ export function Diary(props: {
     ['Win rate', s().closed > 0 ? `${s().winRate.toFixed(0)}%` : '—'],
     ['Average win', s().wins > 0 ? sumText(s().avgWin) : '—', s().wins > 0 ? 'bull' : ''],
     ['Average loss', s().losses > 0 ? sumText(-s().avgLoss) : '—', s().losses > 0 ? 'bear' : ''],
-    ['Made per $1 lost', s().profitFactor === null ? '—' : `$${s().profitFactor!.toFixed(2)}`],
+    ['Profit factor', s().profitFactor === null ? '—' : s().profitFactor!.toFixed(2)],
     ['Deepest fall', s().maxDrawdown > 0 ? sumText(-s().maxDrawdown) : '—', s().maxDrawdown > 0 ? 'bear' : ''],
     ['Fees paid', s().fees === 0 ? '—' : money(s().fees).replace('+', '')],
   ];
+  /** What the trades entered in each session made; with one pressed the others keep theirs, a press away. */
+  const sessions = createMemo(() => {
+    const by = new Map(groupBy(props.focus?.by === 'in' ? within(null).filter(kept) : shown(), KEYS.in).map((g) => [g.key, g]));
+    return SESSIONS.map((id) => ({ id, group: by.get(id) }));
+  });
   const toFillIn = () => {
     batch(() => {
       props.onFocus(null);
-      props.onPeriod('all');
+      props.onPeriod(ALL);
       setSide('all');
       setQuery('');
       props.onView('fill');
@@ -348,6 +362,23 @@ export function Diary(props: {
             )}
           </For>
         </dl>
+        <Show when={sessions().some((x) => x.group)}>
+          <div class="jy-sessions num" role="group" aria-label={tl('By the session each was entered in')}>
+            <For each={sessions()}>
+              {(x) => (
+                <button
+                  disabled={!x.group}
+                  aria-pressed={props.focus?.by === 'in' && props.focus.value === x.id}
+                  data-tip={x.group ? tlf('Entered in this session: {0}, {1}% won', manyTrades(x.group.trades), x.group.winRate.toFixed(0)) : undefined}
+                  onClick={() => props.onFocus(props.focus?.by === 'in' && props.focus.value === x.id ? null : { by: 'in', value: x.id })}
+                >
+                  <span>{tl(x.id)}</span>
+                  <b class={x.group ? tone(x.group.pnl) : ''}>{x.group ? shortSum(x.group.pnl) : '—'}</b>
+                </button>
+              )}
+            </For>
+          </div>
+        </Show>
         <Calendar small trades={props.trades} day={props.focus?.by === 'day' ? props.focus.value : ''} onDay={(value) => props.onFocus(props.focus?.by === 'day' && props.focus.value === value ? null : { by: 'day', value })} />
         <Show when={props.left > 0}>
           <button class="jx-go jy-todo" onClick={toFillIn}>
@@ -358,7 +389,7 @@ export function Diary(props: {
       </aside>
       <div class="jy-feed" classList={{ picking: ticked() !== null }} ref={feed}>
         <div class="jy-bar">
-          <Which view={props.view} counts={counts()} side={side()} period={props.period} onView={props.onView} onSide={setSide} onPeriod={props.onPeriod} />
+          <Which view={props.view} counts={counts()} side={side()} trades={props.trades} period={props.period} onView={props.onView} onSide={setSide} onPeriod={props.onPeriod} />
           <Show when={props.focus}>
             {(f) => (
               <button class="jx-btn jy-focus" aria-label={tlf('Show every trade, not only {0}', focusName(f()))} data-tip="Show every trade again" onClick={() => props.onFocus(null)}>
@@ -474,14 +505,14 @@ function DayHead(props: { day: string; trades: readonly Trade[]; phone: boolean;
 }
 
 /** Which trades are listed, said on one button; the ways to narrow them under it. */
-function Which(props: { view: View; counts: Record<View, number>; side: 'all' | Way; period: Period; onView: (v: View) => void; onSide: (s: 'all' | Way) => void; onPeriod: (p: Period) => void }) {
+function Which(props: { view: View; counts: Record<View, number>; side: 'all' | Way; trades: Trade[]; period: Period; onView: (v: View) => void; onSide: (s: 'all' | Way) => void; onPeriod: (p: Period) => void }) {
   const [open, setOpen] = createSignal(false);
   useDismiss(open, () => setOpen(false));
   const words = (): string =>
     [
       props.view === 'all' ? null : say(VIEWS.find(([v]) => v === props.view)![1]),
       props.side === 'all' ? null : tl(props.side === 'long' ? 'Long' : 'Short'),
-      props.period === 'all' ? null : tl(PERIODS.find(([p]) => p === props.period)![1]),
+      props.period.reach === 'all' ? null : periodName(props.period),
     ]
       .filter((w) => w !== null)
       .join(tl(', ')) || tl('All trades');
@@ -501,7 +532,7 @@ function Which(props: { view: View; counts: Record<View, number>; side: 'all' | 
         <div class="jy-menu" role="dialog" aria-label={tl('Which trades')}>
           {part('Trades', <Pick items={VIEWS.filter(([v]) => (v !== 'even' && v !== 'fill') || props.counts[v] > 0 || props.view === v).map(([v, l]) => [v, say(l), props.counts[v]] as const)} value={props.view} label="Trades" onChange={props.onView} class="wrap" />)}
           {part('Side', <Pick items={SIDES} value={props.side} label="Side" onChange={props.onSide} class="wrap" />)}
-          {part('Period', <Pick items={PERIODS} value={props.period} label="Period" onChange={props.onPeriod} class="wrap" />)}
+          {part('Period', <PeriodPick period={props.period} trades={props.trades} onPeriod={props.onPeriod} class="wrap" />)}
         </div>
       </Show>
     </div>

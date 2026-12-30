@@ -442,10 +442,18 @@ then rows whose shares are split evenly until typed (`StepBox.tsx`, the sums in
 drawn as it is typed (`Draw.tsx`) and what it made. An exchange's own trade keeps
 the exchange's fills. A trade that made or lost no more than its own fees is
 break-even, neither won nor lost. The Dashboard is what they add up to: net P&L
-over the equity curve, a point a trade; win rate, average win and loss, what is
-made for each dollar lost and the deepest fall; then the P&L calendar in dollars,
-R or pips with each week's total, where it was made by setup, pair, side or hold
-time, and what slips cost. A row or a day pressed lists its trades. The Review is
+over the equity curve, a point a trade; win rate, average win and loss, the
+profit factor and the deepest fall; the period's parts side by side
+(`Columns.tsx`) and when the trades were made: by the session of their entry or
+exit, weekday or hold time; then the P&L calendar in dollars, R or pips with each
+week's total, where it was made by setup, pair or side, and what slips cost. A
+row or a day pressed lists its trades. A period is a week, a month, a year or all
+of it, the arrows going to the one before (`period.ts`, `PeriodPick.tsx`); a year
+opens into its months, a month into its weeks and a week into its days. A session
+(`sessions.ts`) is read from a trade's own times by the hours the chart's TPO
+sessions have (`crates/core/src/time.rs`: London from 08:00 there, New York 09:30
+to 16:00 there, Late until midnight UTC, Asia after it), so nothing is asked,
+nothing is stored and old trades have theirs too. The Review is
 the week's nine questions beside the week's figures. Gold, silver and pairs of
 currencies count in pips too (`pips.ts`: ten cents of gold, a cent of silver, the
 fourth decimal of a pair, the second against the yen): on the trade and beside
@@ -453,11 +461,15 @@ each price as it is typed.
 
 Select, over the list, puts a box on every trade (`PickTrades.tsx`): Select all
 takes what the list shows and nothing a filter hides, and Delete asks once and
-is for good. A closed trade, or a period on the dashboard, is shared as a
-picture (`ShareCard.tsx`, drawn by `share-draw.ts`): one figure large, any other
-under it, the chart, the prices and the setup as picked, kept as last left
-(`share-face.ts`). Money is on it only where it was picked, never in the place of
-a figure the trade has none of. It is drawn, saved and copied in the browser.
+is for good. A closed trade is shared as a picture (`ShareCard.tsx`, drawn by
+`share-draw.ts`): one figure large, any other under it, the chart, the prices and
+the setup as picked, kept as last left (`share-face.ts`). A period is shared as
+cards (`ShareRun.tsx`, what each says worked out in `cards.ts`): its numbers, its
+curve, its parts, its setups, sessions and weekdays, one at a time or all saved
+together. They open in R every time, or with the amounts hidden where no trade had
+a stop; money is on a picture only where it was picked, and never in the place of
+a figure there is none of. Where R comes from some of the trades alone, the card
+says how many. All is drawn, saved and copied in the browser.
 
 Trades synced from an exchange are told by every device signed in, each from
 the fills it has. One position is one entry however many devices tell it: its

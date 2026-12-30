@@ -21,6 +21,8 @@ const FORMS = {
   weekday: { weekday: 'long' },
   /** `December` */
   alone: { month: 'long' },
+  /** `Dec`; `Sep`, where British English has four letters for it. */
+  brief: { month: 'short' },
 } as const;
 const made = new Map<string, Intl.DateTimeFormat>();
 
@@ -32,10 +34,10 @@ export function dateText(form: keyof typeof FORMS, day: Date, led = true): strin
   const key = `${lang} ${form}`;
   let f = made.get(key);
   // Thai counts years from another start unless told, and a trade's time says 2026 beside it.
-  if (!f) made.set(key, (f = new Intl.DateTimeFormat(lang === 'en' ? 'en-GB' : `${lang}-u-ca-gregory-nu-latn`, FORMS[form])));
+  if (!f) made.set(key, (f = new Intl.DateTimeFormat(lang === 'en' ? (form === 'brief' ? 'en-US' : 'en-GB') : `${lang}-u-ca-gregory-nu-latn`, FORMS[form])));
   let text = f.format(day);
   // `28 dez` for `28 de dez.`: short is for narrow places. Thai's own dots stay.
-  if (form === 'short' && !lang.startsWith('th')) text = text.replace(' de ', ' ').replace(/\.$/, '');
+  if ((form === 'short' || form === 'brief') && !lang.startsWith('th')) text = text.replace(' de ', ' ').replace(/\.$/, '');
   // `28/12` for `28 thg 12`, as a short date is written there.
   if (form === 'short' && lang.startsWith('vi')) text = text.replace(' thg ', '/');
   // `Segunda, 28 de dezembro`, as it is said: the day's full name takes a phone's whole line.

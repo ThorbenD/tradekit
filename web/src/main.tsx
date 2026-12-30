@@ -7,7 +7,7 @@ import { warmEngine } from './engine/client';
 import { loadOtherStreams } from './engine/streams';
 import './styles.css';
 import { installTooltips } from './lib/tooltip';
-import { startLang } from './lib/i18n';
+import { startLang } from './lib/i18n-start';
 import { collectDiscord, keepSessionInCookie, LOCAL_SIGN_IN } from './lib/owner';
 
 // On the old address public/moved.js, loading beside this, sends the visitor on: nothing to start.

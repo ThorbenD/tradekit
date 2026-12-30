@@ -24,7 +24,8 @@ import { Dashboard } from './Dashboard';
 import { Diary, type View } from './Diary';
 import { setupsOf } from './FillIn';
 import { measureLift } from './lift';
-import { isLive, journalApi, toFill, type Focus, type Period, type Trade } from './model';
+import { isLive, journalApi, toFill, type Focus, type Trade } from './model';
+import { ALL, type Period } from './period';
 import { frameFor, marketOf as marketOfTrades, summaryOf, tradePicture } from './picture';
 import { Review } from './Review';
 import { TradeForm } from './TradeForm';
@@ -32,6 +33,7 @@ import { createWords, type Said } from './words';
 import './journal.css';
 
 const ShareCard = lazy(() => import('./ShareCard').then((m) => ({ default: m.ShareCard })));
+const ShareRun = lazy(() => import('./ShareRun').then((m) => ({ default: m.ShareRun })));
 
 type Tab = 'diary' | 'dashboard' | 'review';
 const TABS: [Tab, string][] = [
@@ -63,7 +65,7 @@ export function Journal() {
   const [tab, setTab] = createSignal<Tab>('diary');
   const [focus, setFocus] = createSignal<Focus | null>(null);
   let body: HTMLDivElement | undefined;
-  const [period, setPeriod] = createSignal<Period>('all');
+  const [period, setPeriod] = createSignal<Period>(ALL);
   const [view, setView] = createSignal<View>('all');
   /** The chart in use if it draws candles, else the first on screen that does: a TPO profile draws no positions. */
   const candleChart = (): ChartPanelState | null => {
@@ -107,7 +109,7 @@ export function Journal() {
   const openFill = () => {
     batch(() => {
       setFocus(null);
-      setPeriod('all');
+      setPeriod(ALL);
       setView('fill');
       setSelected(null);
       setTab('diary');
@@ -118,8 +120,8 @@ export function Journal() {
   const [selected, setSelected] = createSignal<number | null>(null);
   /** The form open over it: for a new trade, or for one to change. */
   const [form, setForm] = createSignal<Trade | 'new' | null>(null);
-  /** What is being made a picture of: one trade, or a stretch of them by its name. */
-  const [share, setShare] = createSignal<{ trades: Trade[]; title?: string } | null>(null);
+  /** What is being made a picture of: one trade, or those of a period. */
+  const [share, setShare] = createSignal<{ trade: Trade } | { trades: Trade[]; period: Period } | null>(null);
   const [decimals, setDecimals] = createSignal(new Map<string, number>());
   const [account, setAccount] = createSignal<AccountStatus | null>(null);
   const signedIn = () => !!account()?.account;
@@ -280,12 +282,12 @@ export function Journal() {
                     });
                   }}
                   onChart={showOnChart}
-                  onShare={(t) => setShare({ trades: [t] })}
+                  onShare={(trade) => setShare({ trade })}
                   scroller={body}
                 />
               </Match>
               <Match when={tab() === 'dashboard' && trades().length > 0}>
-                <Dashboard trades={trades()} left={left()} period={period()} onPeriod={setPeriod} onFocus={openFocus} onFill={openFill} onShare={(trades, title) => setShare({ trades, title })} />
+                <Dashboard trades={trades()} left={left()} period={period()} onPeriod={setPeriod} onFocus={openFocus} onFill={openFill} onShare={(trades) => setShare({ trades, period: period() })} />
               </Match>
               <Match when={tab() === 'review'}>
                 <Review trades={trades()} left={left()} onFill={openFill} />
@@ -294,7 +296,7 @@ export function Journal() {
           </Show>
         </Show>
       </div>
-      <Show when={share()} keyed>{(s) => <ShareCard {...s} price={price} onClose={() => setShare(null)} />}</Show>
+      <Show when={share()} keyed>{(s) => ('trade' in s ? <ShareCard trade={s.trade} price={price} onClose={() => setShare(null)} /> : <ShareRun {...s} onClose={() => setShare(null)} />)}</Show>
       <Show when={form()} keyed>
         {(f) => (
           <TradeForm
@@ -311,7 +313,7 @@ export function Journal() {
                 setForm(null);
                 setFocus(null);
                 setView('all');
-                setPeriod('all');
+                setPeriod(ALL);
                 setTab('diary');
                 // Open where it stands among the others, with what there is left to say of it.
                 setSelected(t.id);

@@ -20,10 +20,10 @@ Deno.test('a trade has its return on the margin, its R where it had a stop, and 
 
 Deno.test('money is on a picture only where the reader picked it', () => {
   const has = { pct: 100, r: 2, money: 10 };
-  assertEquals(standing('trade', FIRST.trade, has), { big: 'pct', small: ['r'] });
-  assertEquals(standing('trade', { big: 'money', show: ['pct'] }, has), { big: 'money', small: ['pct'] });
+  assertEquals(standing(FIRST, has), { big: 'pct', small: ['r'] });
+  assertEquals(standing({ big: 'money', show: ['pct'] }, has), { big: 'money', small: ['pct'] });
   // R was picked large and this one has none: the return takes its place, never the money.
-  assertEquals(standing('trade', { big: 'r', show: [] }, { pct: 100, money: 10 }), { big: 'pct', small: [] });
-  assertEquals(standing('trade', { big: 'r', show: [] }, { money: 10 }), { big: null, small: [] });
-  assertEquals(standing('trade', { big: 'pct', show: ['money', 'pct'] }, has), { big: 'pct', small: ['money'] }, 'the large one is not said twice');
+  assertEquals(standing({ big: 'r', show: [] }, { pct: 100, money: 10 }), { big: 'pct', small: [] });
+  assertEquals(standing({ big: 'r', show: [] }, { money: 10 }), { big: null, small: [] });
+  assertEquals(standing({ big: 'pct', show: ['money', 'pct'] }, has), { big: 'pct', small: ['money'] }, 'the large one is not said twice');
 });

@@ -4,19 +4,25 @@
 /**
  * What the trades add up to, on one page read from the top: what was made and the
  * curve that led there, as wide as the page, five figures in one strip, then the
- * month day by day, what makes the money and how it was traded. Green and red are
- * money's alone. Every row and every day opens in the diary.
+ * months, weeks or days it is made of and the hours it was traded in, the month day
+ * by day, what makes the money and how it was traded. All of it is of the week, month
+ * or year picked. Green and red are money's alone. Every row and every day opens in
+ * the diary.
  */
-import { createMemo, createSignal, For, type JSX, Show } from 'solid-js';
+import { createMemo, createSignal, For, type JSX, Show, untrack } from 'solid-js';
 import { tl, tlf } from '../lib/i18n';
 import { Icon } from '../lib/icons';
 import { symbolOf } from '../lib/markets';
 import { Calendar } from './Calendar';
+import { Columns } from './Columns';
 import { Curve, curveShape } from './Curve';
 import { setupLabel } from './FillIn';
-import { byTag, deepestFall, equityCurve, groupBy, holdRank, inPeriod, KEYS, money, niceTicks, NO_STRATEGY, PERIODS, pnl, stamp, stats, sumText, tagLabel, type Focus, type Group, type Period, type Trade } from './model';
-import { held, manyTrades, Pick, tone } from './parts';
+import { byTag, deepestFall, equityCurve, groupBy, holdRank, KEYS, money, niceTicks, NO_STRATEGY, pnl, stamp, stats, sumText, tagLabel, WEEKDAYS, type Focus, type Group, type Trade } from './model';
+import { clock, held, manyTrades, Pick, tone } from './parts';
+import { inPeriod, type Period } from './period';
+import { PeriodPick } from './PeriodPick';
 import { dateText } from './say';
+import { hoursOf, type Session, SESSIONS } from './sessions';
 
 const dayMonth = (ms: number): string => dateText('short', new Date(ms));
 /** `41 closed, 3 open, 6 planned`: figures one after another in a sentence, said in the catalog with dots between. */
@@ -33,7 +39,7 @@ const Part = (props: { title: string; side?: JSX.Element; children: JSX.Element 
   </section>
 );
 
-export function Dashboard(props: { trades: Trade[]; left: number; period: Period; onPeriod: (p: Period) => void; onFocus: (f: Focus) => void; onFill: () => void; onShare: (trades: Trade[], title: string) => void }) {
+export function Dashboard(props: { trades: Trade[]; left: number; period: Period; onPeriod: (p: Period) => void; onFocus: (f: Focus) => void; onFill: () => void; onShare: (trades: Trade[]) => void }) {
   const list = createMemo(() => inPeriod(props.trades, props.period));
   const s = createMemo(() => stats(list()));
   const curve = createMemo(() => equityCurve(list()));
@@ -58,7 +64,7 @@ export function Dashboard(props: { trades: Trade[]; left: number; period: Period
     ['Win rate', 'Trades that made money, of those closed', `${s().winRate.toFixed(0)}%`, s().breakEven > 0 ? listed(tlf('{0} won · {1} lost · {2} even', s().wins, s().losses, s().breakEven)) : tlf('{0} of {1} trades', s().wins, s().closed)],
     ['Average win', 'What a winner makes on average, and how long it is held', s().wins > 0 ? sumText(s().avgWin) : '—', hold(s().avgHoldWin), s().wins > 0 ? 'bull' : ''],
     ['Average loss', 'What a loser costs on average, and how long it is held', s().losses > 0 ? sumText(-s().avgLoss) : '—', hold(s().avgHoldLoss), s().losses > 0 ? 'bear' : ''],
-    ['Made per $1 lost', 'What the winners made for each dollar the losers lost; above 1 is making money', s().profitFactor === null ? '—' : `$${s().profitFactor!.toFixed(2)}`, tlf('{0} a trade', sumText(s().expectancy))],
+    ['Profit factor', 'What the winners made for each dollar the losers lost; above 1 is making money', s().profitFactor === null ? '—' : s().profitFactor!.toFixed(2), tlf('{0} a trade', sumText(s().expectancy))],
     ['Deepest fall', 'The deepest the running total has fallen from a high', s().maxDrawdown > 0 ? sumText(-s().maxDrawdown) : '—', fell(), s().maxDrawdown > 0 ? 'bear' : ''],
   ];
   return (
@@ -73,9 +79,9 @@ export function Dashboard(props: { trades: Trade[]; left: number; period: Period
             <small class="num">{counts()}</small>
           </div>
           <span class="jx-when">
-            <Pick items={PERIODS} value={props.period} label="Period" onChange={props.onPeriod} />
+            <PeriodPick period={props.period} trades={props.trades} onPeriod={props.onPeriod} />
             <Show when={s().closed > 0}>
-              <button class="jx-btn" onClick={() => props.onShare(list(), props.period === 'all' ? tl('All time') : tlf('Last {0} days', props.period))}>
+              <button class="jx-btn" onClick={() => props.onShare(list())}>
                 <Icon name="camera" size={12} />
                 <span>{tl('Share')}</span>
               </button>
@@ -100,9 +106,16 @@ export function Dashboard(props: { trades: Trade[]; left: number; period: Period
             )}
           </For>
         </dl>
+        <div class="jx-parts two">
+          <Columns trades={list()} period={props.period} onPeriod={props.onPeriod} onDay={(day) => props.onFocus({ by: 'day', value: day })} />
+          <Breakdown trades={list()} onFocus={props.onFocus} title="When you trade" ways={WHENS} />
+        </div>
         <div class="jx-parts">
-          <Calendar trades={list()} onDay={(day) => props.onFocus({ by: 'day', value: day })} />
-          <Breakdown trades={list()} onFocus={props.onFocus} />
+          {/* Another period opens its own last month. */}
+          <Show when={props.period} keyed>
+            <Calendar trades={list()} onDay={(day) => props.onFocus({ by: 'day', value: day })} />
+          </Show>
+          <Breakdown trades={list()} onFocus={props.onFocus} title="What makes money" ways={WHATS} />
           <Slips trades={list()} left={props.left} onFocus={props.onFocus} onFill={props.onFill} />
         </div>
       </Show>
@@ -114,7 +127,7 @@ export function Dashboard(props: { trades: Trade[]; left: number; period: Period
 const GROUPS = 7;
 
 /** Each group on a line: its name, its trades and its share won, then its net either side of one zero, and in figures. */
-function Bars(props: { groups: Group[]; label: (key: string) => string; onOpen: (key: string) => void }) {
+function Bars(props: { groups: Group[]; label: (key: string) => string; more?: (key: string) => string; onOpen: (key: string) => void }) {
   const [all, setAll] = createSignal(false);
   // One alone is not worth a press to see.
   const more = () => props.groups.length > GROUPS + 1;
@@ -130,7 +143,10 @@ function Bars(props: { groups: Group[]; label: (key: string) => string; onOpen: 
         <For each={shown()}>
           {(g) => (
             <button class="jx-group" data-tip="See these trades" onClick={() => props.onOpen(g.key)}>
-              <span class="name">{props.label(g.key)}</span>
+              <span class="name">
+                {props.label(g.key)}
+                <Show when={props.more?.(g.key)}>{(more) => <small>{more()}</small>}</Show>
+              </span>
               <span class="of num">{listed(tlf('{0} · {1}% won', manyTrades(g.trades), g.winRate.toFixed(0)))}</span>
               <span class="track">
                 <i class={g.pnl >= 0 ? 'up' : 'down'} style={{ width: `${(Math.abs(g.pnl) / span().all) * 100}%` }} />
@@ -186,25 +202,49 @@ function Slips(props: { trades: Trade[]; left: number; onFocus: (f: Focus) => vo
   );
 }
 
-const BREAKDOWNS = [
+type Way = Exclude<Focus['by'], 'tag' | 'day'>;
+type Ways = readonly (readonly [Way, string])[];
+/** By what was traded. */
+const WHATS: Ways = [
   ['strategy', 'Setup'],
   ['pair', 'Pair'],
   ['side', 'Side'],
+];
+/** By when: the session it was entered in or closed in, the day of the week, and how long it was held. */
+const WHENS: Ways = [
+  ['in', 'Entry'],
+  ['out', 'Exit'],
+  ['weekday', 'Weekday'],
   ['hold', 'Hold time'],
-] as const;
+];
+/** What has an order of its own keeps it; the rest go the most made first. */
+const ORDER: Partial<Record<Way, (key: string) => number>> = {
+  hold: holdRank,
+  in: (key) => SESSIONS.indexOf(key as Session),
+  out: (key) => SESSIONS.indexOf(key as Session),
+  weekday: (key) => WEEKDAYS.indexOf(key),
+};
 
-/** Where it was made: closed trades by setup, pair, side, or how long each was held. */
-function Breakdown(props: { trades: Trade[]; onFocus: (f: Focus) => void }) {
-  const [by, setBy] = createSignal<(typeof BREAKDOWNS)[number][0]>('strategy');
+/** Where it was made, or when: the closed trades by one thing or another of theirs. */
+function Breakdown(props: { trades: Trade[]; title: string; ways: Ways; onFocus: (f: Focus) => void }) {
+  const [by, setBy] = createSignal<Way>(untrack(() => props.ways[0]![0]));
   const label = (k: string) => (by() === 'strategy' ? (k === NO_STRATEGY ? tl('No setup') : setupLabel(k)) : tl(k));
   const groups = createMemo(() => {
-    const all = groupBy(props.trades, KEYS[by()]);
-    // Holds read from the shortest up; the rest, the most made first.
-    return by() === 'hold' ? all.filter((g) => holdRank(g.key) >= 0).sort((a, b) => holdRank(a.key) - holdRank(b.key)) : all;
+    const [all, rank] = [groupBy(props.trades, KEYS[by()]), ORDER[by()]];
+    // Those with no place in the order are the ones nothing says it of.
+    return rank ? all.filter((g) => rank(g.key) >= 0).sort((a, b) => rank(a.key) - rank(b.key)) : all;
   });
+  /** A session's hours today, by this browser's clock. */
+  const hours = (k: string) => {
+    if (by() !== 'in' && by() !== 'out') return '';
+    const h = hoursOf(k as Session, Date.now());
+    return tlf('{0} to {1}', clock(h.from), clock(h.to));
+  };
   return (
-    <Part title="What makes money" side={<Pick items={BREAKDOWNS} value={by()} label="By" onChange={setBy} class="by" />}>
-      <Bars groups={groups()} label={label} onOpen={(value) => props.onFocus({ by: by(), value })} />
+    <Part title={props.title} side={<Pick items={props.ways} value={by()} label="By" onChange={setBy} class="by" />}>
+      <Show when={groups().length > 0} fallback={<p class="jx-none muted">{tl('none yet')}</p>}>
+        <Bars groups={groups()} label={label} more={hours} onOpen={(value) => props.onFocus({ by: by(), value })} />
+      </Show>
     </Part>
   );
 }

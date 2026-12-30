@@ -11,12 +11,11 @@ import { createMemo, createSignal, For, Show } from 'solid-js';
 import { tl, tlf } from '../lib/i18n';
 import { Icon } from '../lib/icons';
 import { readPref, writePref } from '../lib/prefs';
-import { dailyPnl, isClosed, localDay, money, plus, rText, sumText, when, type Trade } from './model';
+import { dailyPnl, isClosed, localDay, money, plus, rText, sumText, when, WEEKDAYS, type Trade } from './model';
 import { manyTrades, Pick, pipsText, tone } from './parts';
 import { dailyPips, pipsNumber } from './pips';
 import { dateText } from './say';
 
-const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 const CAL_UNIT_KEY = 'journal-calendar-unit';
 type Unit = 'usd' | 'r' | 'pips';
 const UNITS: readonly (readonly [Unit, string])[] = [

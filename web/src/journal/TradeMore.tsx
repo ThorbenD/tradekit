@@ -16,7 +16,7 @@ import { Icon } from '../lib/icons';
 import { focusPanel, marketOf, setPanelMarket, setPanelTimeframe, targetChart } from '../workspace/store';
 import { FillIn, type Setups } from './FillIn';
 import { book, entryOf, FILL_LABEL, hasStop, hasTarget, isClosed, isLive, journalApi, marginOf, money, plannedRR, rMultiple, rText, sizeOf, typed, type Fill, type Trade } from './model';
-import { coinOf, Field, IN, moment, Pick, type PriceText, ShareSlider, sizeText, tone, venueName } from './parts';
+import { coinOf, Field, IN, moment, Pick, type PriceText, sessionText, ShareSlider, sizeText, tone, venueName } from './parts';
 import { pipsBetween, pipsNumber, tradePips } from './pips';
 import { say } from './say';
 import { entered } from './picture';
@@ -96,6 +96,7 @@ export function TradeMore(props: Props) {
       if (hasStop(x) && away(x.stop) !== null) out.push(['Pips to stop', pipsNumber(Math.abs(away(x.stop)!), false)]);
       if (hasTarget(x) && away(x.target) !== null) out.push(['Pips to target', pipsNumber(Math.abs(away(x.target)!), false)]);
     }
+    if (sessionText(x)) out.push(['Session', sessionText(x)]);
     if (x.openedAt !== null) out.push(['Opened', moment(x.openedAt)]);
     if (x.closedAt !== null && !isLive(x)) out.push(['Closed', moment(x.closedAt)]);
     return out;

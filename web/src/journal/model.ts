@@ -11,6 +11,7 @@ import { ApiError, isSignedOut, json } from '../lib/api';
 import { authHeaders, SIGNED_OUT, startOver } from '../lib/owner';
 import { symbolOf } from '../lib/markets';
 import { read } from '../lib/read';
+import { sessionOf } from './sessions';
 
 export type Side = 'long' | 'short';
 export type Status = 'planned' | 'open' | 'win' | 'loss' | 'closed' | 'breakeven' | 'cancelled';
@@ -293,27 +294,23 @@ export function missing(t: Trade): Missing[] {
 /** Over, and not yet said why it was taken or how. A note alone may be left out, or the count of these would never end. */
 export const toFill = (t: Trade): boolean => missing(t).some((m) => m !== 'note');
 
-export type Period = 'all' | '7' | '30' | '90';
-export const PERIODS: [Period, string][] = [
-  ['7', '7D'],
-  ['30', '30D'],
-  ['90', '90D'],
-  ['all', 'All time'],
-];
-/** The trades of the last so many days; those still open are of now. */
-export const inPeriod = (trades: Trade[], p: Period): Trade[] => (p === 'all' ? trades : trades.filter((t) => isLive(t) || when(t) >= Date.now() - Number(p) * 86_400_000));
-
 /** The trades of one row, or one day, of the figures: what a press there lists. */
 export interface Focus {
-  by: 'pair' | 'side' | 'strategy' | 'hold' | 'tag' | 'day';
+  by: 'pair' | 'side' | 'strategy' | 'hold' | 'in' | 'out' | 'weekday' | 'tag' | 'day';
   value: string;
 }
 export const NO_STRATEGY = 'No strategy';
+export const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 export const KEYS: Record<Exclude<Focus['by'], 'tag'>, (t: Trade) => string> = {
   pair: (t) => symbolOf(t.market),
   side: (t) => (t.side === 'long' ? 'Long' : 'Short'),
   strategy: (t) => t.strategy || NO_STRATEGY,
   hold: holdOf,
+  // The session it was entered in, and the one it was closed in; none where nothing says when.
+  in: (t) => (t.openedAt === null || t.status === 'planned' ? '' : sessionOf(t.openedAt)),
+  out: (t) => (isClosed(t) && t.closedAt !== null ? sessionOf(t.closedAt) : ''),
+  // Of the day it closed, as the calendar counts it.
+  weekday: (t) => (isClosed(t) ? WEEKDAYS[(new Date(when(t)).getDay() + 6) % 7]! : ''),
   day: (t) => (isClosed(t) ? localDay(when(t)) : ''),
 };
 export const inFocus = (t: Trade, f: Focus): boolean => (f.by === 'tag' ? t.tags.includes(f.value) : KEYS[f.by](t) === f.value);
