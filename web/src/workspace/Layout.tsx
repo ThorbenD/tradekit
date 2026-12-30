@@ -15,7 +15,7 @@ import { useDismiss } from '../lib/dismiss';
 import { unread } from '../lib/alerts';
 import { Icon } from '../lib/icons';
 import { symbolOf } from '../lib/markets';
-import { tfLabel } from '../lib/timeframes';
+import { ofMinutes, tfLabel } from '../lib/timeframes';
 import { ChartPanel, Minimap } from '../panels/ChartPanel';
 import { activate, addPanel, bareChart, inDock, LINK_COLORS, movePanel, newPanel, PANEL_TITLE, PANEL_TYPES, removePanel, setSizes, shares, tabsOf, type DropZone, type LayoutNode, type Panel, type PanelType, type SplitNode, type TabsNode } from './model';
 import { doc, focusedPanelId, focusPanel, FOOT, marketOf, maximized, minimapAt, setMaximized, setPanelLink, targetChart, timeframeOf, update } from './store';
@@ -52,7 +52,7 @@ export function panelTitle(p: Panel): string {
   // Every trade and the book now: no timeframe to them.
   if (p.type === 'book' || p.type === 'dom' || p.type === 'tape' || p.type === 'trade' || p.type === 'liqmap') return `${tl(PANEL_TITLE[p.type])} · ${symbolOf(marketOf(p))}`;
   const label = `${symbolOf(marketOf(p))} ${tfLabel(timeframeOf(p))}`;
-  if (p.type === 'chart') return p.tpo ? `TPO · ${label}` : p.footprint ? `${tl('Footprint')} · ${label}` : label;
+  if (p.type === 'chart') return p.tpo ? `TPO · ${label}` : p.footprint && ofMinutes(timeframeOf(p)) ? `${tl('Footprint')} · ${label}` : label;
   return `${tl(PANEL_TITLE[p.type])} · ${label}`;
 }
 

@@ -12,6 +12,7 @@ import { Brand } from '../components/Brand';
 import { follows, halvesOf, keptShare, pickHalf, shareAt, type Halves } from './halves';
 import { createSheet, SIDE_QUERY } from './sheet';
 import { readPref, writePref } from '../lib/prefs';
+import { ofMinutes } from '../lib/timeframes';
 import { ChartPanel } from '../panels/ChartPanel';
 import { PanelView, panelTitle } from './Layout';
 import { addPanel, bareChart, newPanel, PANEL_TITLE, PANEL_TYPES, tabsOf, type ChartPanelState, type Panel, type PanelType } from './model';
@@ -27,7 +28,7 @@ const HALF_PANELS = PANEL_TYPES.filter((t) => t !== 'chart' && t !== 'tpo');
 const ROWED: PanelType[] = ['alerts', 'econ'];
 
 /** What kind of panel it is: a footprint is a chart, and nobody calls it one. */
-const kindOf = (p: Panel): string => tl(p.type !== 'chart' ? PANEL_TITLE[p.type] : p.tpo ? 'TPO' : p.footprint ? 'Footprint' : 'Chart');
+const kindOf = (p: Panel): string => tl(p.type !== 'chart' ? PANEL_TITLE[p.type] : p.tpo ? 'TPO' : p.footprint && ofMinutes(timeframeOf(p)) ? 'Footprint' : 'Chart');
 
 /**
  * A phone shows one chart and nothing else. The panels a wide screen keeps

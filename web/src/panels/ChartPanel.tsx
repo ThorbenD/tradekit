@@ -67,7 +67,7 @@ import { publishStudies } from '../lib/chart-studies';
 import { alertState, createAlert, deleteAlert, digitsFor, editAlert, styleAlert, titleOf } from '../lib/alerts';
 import { keyLabel, wheelWays } from '../lib/keys';
 import { toast } from '../lib/toasts';
-import { tfLabel, tfMs } from '../lib/timeframes';
+import { ofMinutes, tfLabel, tfMs } from '../lib/timeframes';
 import { tfSay } from '../lib/timeframe-say';
 import { blinkedOff, collapseFills } from '../lib/fill-marks';
 import { tabsOf, TPO_SPLITS, tpoFits, type ChartPanelState } from '../workspace/model';
@@ -516,8 +516,7 @@ function ChartPanelMount(props: ChartPanelProps & { lost: () => void }) {
   /** The footprint comes from this browser's own recordings, not the server's. */
   const browserFootprint = () => !recorded().has(market()) && recorderSettings().on && recordable(market());
   /** Whether this market's footprint can be asked for at all. */
-  // Footprints are kept by the minute: a seconds bar has none of its own.
-  const footprintable = () => tfMs(timeframe()) >= 60_000 && (recorded().has(market()) || browserFootprint());
+  const footprintable = () => ofMinutes(timeframe()) && (recorded().has(market()) || browserFootprint());
   // Every chart's market recorded here while it is open, so its footprint is there when asked for.
   createEffect(() => {
     const k = kit();
