@@ -264,8 +264,8 @@ export function Help(props: { onClose(): void }) {
         <Show when={!query().trim()}>
           <section class="hk-note">
             <h3>{tl('Disclaimer')}</h3>
-            <p>{tl('tradoor terminal is software: a tool that charts market data and works out technical studies from it. It is not a financial adviser, a broker or an exchange, and it never holds your money. Nothing it shows — charts, indicators, signals, alerts, backtests or shared scripts — is advice to buy or sell.')}</p>
-            <p>{tl('Market data comes from the exchanges and can be late, incomplete or wrong. Trading, above all with leverage, can lose all you put in. Every trade is your own decision and your own risk: tradoor terminal and its authors are not liable for any loss.')}</p>
+            <p>{tl('TradeKit is software: a tool that charts market data and works out technical studies from it. It is not a financial adviser, a broker or an exchange, and it never holds your money. Nothing it shows — charts, indicators, signals, alerts, backtests or shared scripts — is advice to buy or sell.')}</p>
+            <p>{tl('Market data comes from the exchanges and can be late, incomplete or wrong. Trading, above all with leverage, can lose all you put in. Every trade is your own decision and your own risk: TradeKit and its authors are not liable for any loss.')}</p>
             <h3>{tl('Data')}</h3>
             <p>
               {tl('Hyperliquid minute bars from before December 2026:')}{' '}
@@ -279,15 +279,19 @@ export function Help(props: { onClose(): void }) {
             <p lang="en">
               Tradoor Terminal © 2026 rsalianto,{' '}
               <a href="https://github.com/tradoor-terminal/tradoor" target="_blank" rel="noopener">
-                github.com/tradoor-terminal/tradoor
+                https://github.com/tradoor-terminal/tradoor
               </a>
-              . Free software under the{' '}
-              <a href="https://github.com/tradoor-terminal/tradoor/blob/main/LICENSE" target="_blank" rel="noopener">
+              . TradeKit is a modified fork under the{' '}
+              <a href="https://github.com/ThorbenD/tradoor/blob/HEAD/LICENSE" target="_blank" rel="noopener">
                 AGPL-3.0
               </a>
               , with no warranty: you may share and change it{' '}
-              <a href="https://github.com/tradoor-terminal/tradoor/blob/main/LICENSING.md" target="_blank" rel="noopener">
+              <a href="https://github.com/ThorbenD/tradoor/blob/HEAD/LICENSING.md" target="_blank" rel="noopener">
                 under its terms
+              </a>
+              .{' '}
+              <a href="https://github.com/ThorbenD/tradoor" target="_blank" rel="noopener">
+                TradeKit source code
               </a>
               .
             </p>

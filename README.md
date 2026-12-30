@@ -1,11 +1,17 @@
+# TradeKit
+
 <p align="center">
-  <a href="https://tradoorterminal.com/">
-    <picture>
-      <source media="(prefers-color-scheme: dark)" srcset="web/public/logo-full-dark.svg">
-      <img src="web/public/logo-full.svg" width="220" alt="Tradoor Terminal">
-    </picture>
-  </a>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="web/public/brand/wordmark-dark.svg">
+    <img src="web/public/brand/wordmark-light.svg" width="220" alt="TradeKit">
+  </picture>
 </p>
+
+TradeKit is a modified fork of Tradoor Terminal under the AGPL-3.0. See the [dated fork changes](CHANGES-FORK.md).
+
+> Tradoor Terminal © 2026 rsalianto, <https://github.com/tradoor-terminal/tradoor>
+
+Releases through **v0.15.0.6** were published under the upstream branding. Those historical releases are retained for the updater rollback path.
 
 <p align="center">
   <b>A high-performance, open-source trading terminal in the browser.</b><br>
@@ -18,26 +24,18 @@
   <img alt="SolidJS" src="https://img.shields.io/badge/UI-SolidJS-2c4f7c?style=flat-square&logo=solid&logoColor=white">
   <img alt="PostgreSQL 18" src="https://img.shields.io/badge/PostgreSQL-18-336791?style=flat-square&logo=postgresql&logoColor=white">
   <img alt="License: AGPL-3.0" src="https://img.shields.io/badge/license-AGPL--3.0-3a3a3a?style=flat-square">
-  <a href="https://github.com/tradoor-terminal/tradoor/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/tradoor-terminal/tradoor?style=flat-square&color=aafd35&labelColor=3a3a3a"></a>
+  <a href="https://github.com/ThorbenD/tradoor/releases/latest"><img alt="Latest TradeKit release" src="https://img.shields.io/github/v/release/ThorbenD/tradoor?style=flat-square&color=aafd35&labelColor=3a3a3a"></a>
 </p>
 
 <p align="center">
-  <a href="https://tradoorterminal.com/"><img alt="Open Tradoor Terminal" src="https://img.shields.io/badge/Open%20tradoor-tradoorterminal.com-aafd35?style=for-the-badge&labelColor=070907" height="36"></a>
+  <a href="https://discord.gg/zCaWsFpXq4"><img alt="Join the upstream Discord" src="https://img.shields.io/badge/Discord-Join-5865F2?style=for-the-badge&logo=discord&logoColor=white&labelColor=070907" height="36"></a>
+  <a href="https://t.me/tradoorterminal"><img alt="Upstream announcements on Telegram" src="https://img.shields.io/badge/Telegram-News-26A5E4?style=for-the-badge&logo=telegram&logoColor=white&labelColor=070907" height="36"></a>
+  <a href="https://t.me/+atMVUetB5DE5Y2E1"><img alt="Upstream chat on Telegram" src="https://img.shields.io/badge/Telegram-Chat-26A5E4?style=for-the-badge&logo=telegram&logoColor=white&labelColor=070907" height="36"></a>
 </p>
 
 <p align="center">
-  <a href="https://discord.gg/zCaWsFpXq4"><img alt="Join the tradoor Discord" src="https://img.shields.io/badge/Discord-Join-5865F2?style=for-the-badge&logo=discord&logoColor=white&labelColor=070907" height="36"></a>
-  <a href="https://t.me/tradoorterminal"><img alt="tradoor announcements on Telegram" src="https://img.shields.io/badge/Telegram-News-26A5E4?style=for-the-badge&logo=telegram&logoColor=white&labelColor=070907" height="36"></a>
-  <a href="https://t.me/+atMVUetB5DE5Y2E1"><img alt="tradoor chat on Telegram" src="https://img.shields.io/badge/Telegram-Chat-26A5E4?style=for-the-badge&logo=telegram&logoColor=white&labelColor=070907" height="36"></a>
-</p>
-
-<p align="center">
-  <a href="https://ko-fi.com/rsalianto"><img alt="Support tradoor on Ko-fi" src="https://img.shields.io/badge/Ko--fi-Support%20tradoor-72A4F2?style=for-the-badge&logo=kofi&logoColor=white&labelColor=070907" height="36"></a>
-  <a href="https://github.com/sponsors/rsalianto"><img alt="Support tradoor on GitHub" src="https://img.shields.io/badge/GitHub-Support%20tradoor-DB61A2?style=for-the-badge&logo=githubsponsors&logoColor=white&labelColor=070907" height="36"></a>
-</p>
-
-<p align="center">
-  <a href="https://trendshift.io/repositories/324109?utm_source=trendshift-badge&amp;utm_medium=badge&amp;utm_campaign=badge-trendshift-324109" target="_blank" rel="noopener noreferrer"><img src="https://trendshift.io/api/badge/trendshift/repositories/324109/daily?language=Rust" alt="tradoor-terminal%2Ftradoor | Trendshift" width="250" height="55"/></a>
+  <a href="https://ko-fi.com/rsalianto"><img alt="Support upstream on Ko-fi" src="https://img.shields.io/badge/Ko--fi-Support%20upstream-72A4F2?style=for-the-badge&logo=kofi&logoColor=white&labelColor=070907" height="36"></a>
+  <a href="https://github.com/sponsors/rsalianto"><img alt="Support upstream on GitHub" src="https://img.shields.io/badge/GitHub-Support%20upstream-DB61A2?style=for-the-badge&logo=githubsponsors&logoColor=white&labelColor=070907" height="36"></a>
 </p>
 
 <p align="center">
@@ -50,12 +48,12 @@
   <a href="#disclaimer">Disclaimer</a> ·
   <a href="#license">License</a> ·
   <a href="docs/architecture.md">Architecture</a> ·
-  <a href="https://github.com/tradoor-terminal/tradoor/discussions">Discussions</a> ·
-  <a href="https://discord.gg/zCaWsFpXq4">Discord</a> ·
-  <a href="https://t.me/tradoorterminal">Telegram</a>
+  <a href="https://github.com/tradoor-terminal/tradoor/discussions">Upstream discussions</a> ·
+  <a href="https://discord.gg/zCaWsFpXq4">Upstream Discord</a> ·
+  <a href="https://t.me/tradoorterminal">Upstream Telegram</a>
 </p>
 
-https://github.com/user-attachments/assets/b2c01779-4422-43ef-a779-b952d131a8eb
+[Upstream demonstration video](https://github.com/user-attachments/assets/b2c01779-4422-43ef-a779-b952d131a8eb)
 
 **⚡ Light and fast.** The chart engine is Rust in a Web Worker, drawing with WebGL2 on an OffscreenCanvas, so the page thread never touches a candle. A minute chart with months behind it costs what one opened today does.
 
@@ -65,7 +63,7 @@ https://github.com/user-attachments/assets/b2c01779-4422-43ef-a779-b952d131a8eb
 
 **❄️ Your own indicators.** Frost Script, a small language that can only draw on its chart, with a Community to share scripts in.
 
-**🔔 Alerts that keep watching.** RSI, Stoch RSI, crosses, MACD, Bollinger, VWAP, volume or your own Frost Script, on one market or a whole watchlist, weighed on the server and sent to Telegram, Discord or your phone with tradoor closed.
+**🔔 Alerts that keep watching.** RSI, Stoch RSI, crosses, MACD, Bollinger, VWAP, volume or your own Frost Script, on one market or a whole watchlist, weighed on the server and sent to Telegram, Discord or your phone with TradeKit closed.
 
 **🧪 Backtests in your browser.** Rules picked from lists or a Frost Script strategy, filled with each exchange's fees, slippage and funding, beside the chart or under it.
 
@@ -77,7 +75,7 @@ https://github.com/user-attachments/assets/b2c01779-4422-43ef-a779-b952d131a8eb
 
 **🔓 Free and open.** AGPL-3.0, and one Docker image to host it yourself.
 
-> **Tradoor Terminal is software.** It is not a financial service. It gives no advice, holds no money, manages no account and makes no decision for you: what to trade, when, and whether to trade at all is yours alone. Read the [disclaimer](#disclaimer).
+> **TradeKit is software.** It is not a financial service. It gives no advice, holds no money, manages no account and makes no decision for you: what to trade, when, and whether to trade at all is yours alone. Read the [disclaimer](#disclaimer).
 
 ## Features
 
@@ -95,7 +93,7 @@ https://github.com/user-attachments/assets/b2c01779-4422-43ef-a779-b952d131a8eb
 - Ctrl+Z brings back a drawing, or an indicator taken off a chart with its settings
 - Watchlists with columns of your choice, 25 themes, a US economic calendar, and shortcuts you can change
 - The same workspace on every device after signing in with Telegram, Discord or [Pocket ID on a configured server](deploy/pi/auth/README.md)
-- tradoor messenger: one public room for everyone on the site, with how many are online
+- TradeKit messenger: one public room for everyone on the site, with how many are online
 - Thirteen languages, chosen in Settings: English, Spanish, French, Portuguese, Russian, Turkish, Chinese, Japanese, Korean, Thai, Vietnamese, Indonesian and Malay
 
 ### Dock
@@ -345,7 +343,7 @@ The order book by price on every exchange: bids, asks, what traded at each price
 - Accounts are yours, on the exchange. On tradoorterminal.com, signed-in readers can connect Bybit, Gate and Bitget; Hyperliquid and Lighter are open on a server you [run yourself](#local-mode)
 - Every order starts with you: a click, a key, an algo you started or a protection you turned on. Algos run in your open tab and stop when it closes
 
-tradoor passes your order to the exchange and shows what the exchange answers. It does not choose or recommend trades. Orders are real money: try them in Training first, and read [Keeping your keys safe](#keeping-your-keys-safe) before you connect an account.
+TradeKit passes your order to the exchange and shows what the exchange answers. It does not choose or recommend trades. Orders are real money: try them in Training first, and read [Keeping your keys safe](#keeping-your-keys-safe) before you connect an account.
 
 ### Training
 
@@ -478,7 +476,7 @@ Keys: `a–z` symbol · `← →` timeframe · `/` or `Ctrl K` commands · `?` h
 
 ## Local mode
 
-Your own tradoor, on a desktop, a home server or a VPS, with no Telegram or Discord bot. The server keeps one account, yours, and every browser you open it in signs in to that account. The journal, training, saved layouts, favourites, Frost Scripts, alerts and flow then work as they do on tradoorterminal.com, and every device shows the same data.
+Your own TradeKit instance, on a desktop, a home server or a VPS, with no Telegram or Discord bot. The server keeps one account, yours, and every browser you open it in signs in to that account. The journal, training, saved layouts, favourites, Frost Scripts, alerts and flow then work as they do on tradoorterminal.com, and every device shows the same data.
 
 **With Docker:** nothing else to install.
 
@@ -671,26 +669,26 @@ ssh user@server 'bash -s' < scripts/export-signals.sh > signals.tar.gz   # the s
   <img src="docs/screenshots/keys.webp" alt="Settings, Trading accounts: choosing an exchange to connect, Hyperliquid, Lighter, Bitget or Gate, each saying what its key can and cannot do" width="70%">
 </p>
 
-You only need a key to trade from tradoor. Charts, alerts, the journal and Training work without one.
+You only need a key to trade from TradeKit. Charts, alerts, the journal and Training work without one.
 
-**What tradoor does with a key**
+**What TradeKit does with a key**
 
 - It is kept in your browser, encrypted, and only the part of the page that signs orders can open it. It is opened for one signature and wiped again.
-- Unlocking it takes this browser and your signed-in tradoor account together. A lock password of your own can be added on top; nobody can recover that password, us included.
-- **A secret you paste never leaves your browser.** tradoor's server never receives it and cannot place an order without you. With Connect with Bybit, Bybit gives the new key to the server, which hands it to your browser once and keeps nothing.
-- Bitget and Gate do not accept orders straight from a web page, and a Bybit key made for tradoor works from tradoor's server alone, so the signed request passes through tradoor's server. It carries the API key's id, Bitget's passphrase and a signature good for that one request, never the secret. The server passes it on and keeps none of it.
+- Unlocking it takes this browser and your signed-in TradeKit account together. A lock password of your own can be added on top; nobody can recover that password, us included.
+- **A secret you paste never leaves your browser.** TradeKit's server never receives it and cannot place an order without you. With Connect with Bybit, Bybit gives the new key to the server, which hands it to your browser once and keeps nothing.
+- Bitget and Gate do not accept orders straight from a web page, and a Bybit key made for tradoor works from TradeKit's server alone, so the signed request passes through TradeKit's server. It carries the API key's id, Bitget's passphrase and a signature good for that one request, never the secret. The server passes it on and keeps none of it.
 - Hyperliquid's agent key cannot withdraw, and tradoor's Lighter signer cannot sign a withdrawal or a transfer.
 
 **What you should do**
 
-1. **Make a new key for tradoor only**, never one another app uses.
+1. **Make a new key for TradeKit only**, never one another app uses.
 2. **Turn withdrawals and transfers off.** Allow only what you trade: futures, and spot if you use it.
 3. **Use a sub-account** with only the money you are ready to trade.
 4. **Set a lock password** in Settings → Trading accounts → Keys, and a short auto-lock.
 5. **Use your own device and browser**, up to date, with few extensions: an extension that can read pages can read what you type into one.
-6. **Check the address** is `tradoorterminal.com` before you paste a key, or run tradoor [yourself](#local-mode).
-7. **Never send a secret, a passphrase or a seed phrase to anyone.** Nobody from tradoor will ask for one, and tradoor never needs a seed phrase.
-8. **Delete the key on the exchange** when you stop using it, or at once if you think someone saw it. Removing it from tradoor alone does not cancel it.
+6. **Check the address** of your TradeKit instance before you paste a key, or run TradeKit [yourself](#local-mode).
+7. **Never send a secret, a passphrase or a seed phrase to anyone.** Nobody from TradeKit will ask for one, and TradeKit never needs a seed phrase.
+8. **Delete the key on the exchange** when you stop using it, or at once if you think someone saw it. Removing it from TradeKit alone does not cancel it.
 
 No storage is perfectly safe: malware on your device can get past all of this. Keeping a key safe, and what is done with it, is your responsibility.
 
@@ -706,11 +704,11 @@ No storage is perfectly safe: malware on your device can get past all of this. K
 
 The server reads the visitor's address from nginx's `X-Real-IP`, so it must only be reachable through nginx; `deploy/compose.yml` publishes it on loopback. `http.conf` keys nginx's limits on Cloudflare's `CF-Connecting-IP`, which is trustworthy only where nginx admits nothing but Cloudflare (`allow` its ranges, `deny all`). After certbot adds its HTTPS block, merge `tradoor.conf`'s locations into the site by hand.
 
-## Supporting tradoor
+## Supporting the upstream project
 
 tradoor is free and open source, with nothing behind a paywall, and it stays
 that way. Keeping it running and growing still costs something: servers,
-history storage and bandwidth, the AI tools it's built with, and a lot of
+history storage, bandwidth and
 development time.
 
 Four ways to help, if you want to:
@@ -738,32 +736,32 @@ charted and traded the same way.
 
 ## Disclaimer
 
-**Tradoor Terminal is software.** It charts market data, works out figures from it, and passes on the orders you send to your own exchange account.
+**TradeKit is software.** It charts market data, works out figures from it, and passes on the orders you send to your own exchange account.
 
-**It is not a financial service.** Tradoor Terminal and its authors are not a broker, dealer, exchange, custodian, bank, payment service, fund, portfolio manager or financial, investment, tax or legal adviser. They are not licensed, registered or supervised as any of them, and do not act as one.
+**It is not a financial service.** TradeKit and its authors are not a broker, dealer, exchange, custodian, bank, payment service, fund, portfolio manager or financial, investment, tax or legal adviser. They are not licensed, registered or supervised as any of them, and do not act as one.
 
 **It is neutral.** It has no view on any market, coin, exchange or trade, and does not know your situation, your goals or what you can afford to lose. **Every financial decision is yours**, from what to look at to whether to trade at all.
 
 - **Not advice.** Nothing it shows is advice, an offer, or a recommendation to buy, sell or hold anything: not its charts, indicators, colours, arrows, signals, alerts, screener, liquidation map or backtests, not Training, not the scripts, layouts and messages people share, and not any screenshot or example here.
-- **It manages nothing.** It never holds, moves or manages your funds. Your money and your positions are at your exchange, under your agreement with that exchange. Tradoor Terminal is not a party to your trades.
-- **Orders are yours.** Each one is sent on your instruction, including those an algo, a hotkey, a stop or a protection setting sends after you turned it on. Any of them can fail, arrive late, fill in part or fill at another price. Stops and liquidation protection do not guarantee a price or prevent a loss. Check your orders and positions at the exchange itself: if tradoor shows something different, the exchange is right.
+- **It manages nothing.** It never holds, moves or manages your funds. Your money and your positions are at your exchange, under your agreement with that exchange. TradeKit is not a party to your trades.
+- **Orders are yours.** Each one is sent on your instruction, including those an algo, a hotkey, a stop or a protection setting sends after you turned it on. Any of them can fail, arrive late, fill in part or fill at another price. Stops and liquidation protection do not guarantee a price or prevent a loss. Check your orders and positions at the exchange itself: if TradeKit shows something different, the exchange is right.
 - **Some tools need the page open.** Chase, TWAP and liquidation protection run in your browser. They stop when the tab closes or reloads, the device sleeps or the connection drops, and can leave you part filled or with an order still resting at the exchange.
-- **Connected accounts are live.** Unless you use Training or an exchange's test network, every order uses real money. Some requests pass through tradoor's server on their way to the exchange, so an outage there can delay or stop them.
-- **Your keys are yours.** You decide which keys to make, what they may do and where to keep them, and you answer for their use. Never give tradoor a key that can withdraw, and delete a key at the exchange when you stop using it. See [Keeping your keys safe](#keeping-your-keys-safe).
+- **Connected accounts are live.** Unless you use Training or an exchange's test network, every order uses real money. Some requests pass through TradeKit's server on their way to the exchange, so an outage there can delay or stop them.
+- **Your keys are yours.** You decide which keys to make, what they may do and where to keep them, and you answer for their use. Never give TradeKit a key that can withdraw, and delete a key at the exchange when you stop using it. See [Keeping your keys safe](#keeping-your-keys-safe).
 - **The past promises nothing.** Signals, backtests and paper trades describe what a set of rules did with past or pretend orders. They are not a forecast.
 - **Data as it comes.** Prices, order books, trades and liquidations come from the exchanges and others, and can be late, incomplete or wrong. Some figures are estimates. The software can have bugs, and the site can be slow or unavailable, also while you have a position open.
 - **Your risk.** Trading crypto and derivatives can lose everything you put in, and with leverage it can happen in seconds. Do not trade what you cannot afford to lose. If you need advice, ask a licensed professional.
 - **Links are not endorsements.** An exchange being listed, connected or linked, by a referral link too, does not mean it is recommended, checked or safe. Exchange names and logos belong to their owners. Referral links, and orders sent through tradoor on some exchanges, may earn tradoor a share of the fees.
-- **Adults only, and where you live.** tradoor is not meant for anyone under 18. Not every exchange or product is allowed in every country. Knowing and following the laws, exchange terms and taxes that apply to you is up to you.
+- **Adults only, and where you live.** TradeKit is not meant for anyone under 18. Not every exchange or product is allowed in every country. Knowing and following the laws, exchange terms and taxes that apply to you is up to you.
 - **No warranty, no liability.** The software comes as is, with no warranty of any kind. To the extent the law allows, its authors are not liable for any loss or damage from using it or being unable to use it, as sections 15 and 16 of the [license](LICENSE) set out.
 
-The [Terms of Service](https://tradoorterminal.com/terms.html) and the [Privacy Policy](https://tradoorterminal.com/privacy.html) apply to tradoorterminal.com as well.
+See the [Terms of Service](web/public/terms.html) and [Privacy Policy](web/public/privacy.html).
 
-If you do not agree with this, do not use Tradoor Terminal to trade.
+If you do not agree with this, do not use TradeKit to trade.
 
 ## License
 
-Tradoor Terminal is under the [GNU Affero General Public License, version 3](LICENSE) (AGPL-3.0), with two added terms: keep the credit, and use your own name and logo. Open source does not mean free of conditions: the code is copyrighted, and whoever breaks these terms loses the right to use it.
+TradeKit is a modified fork under the [GNU Affero General Public License, version 3](LICENSE) (AGPL-3.0), with two added terms: keep the credit, and use your own name and logo. Open source does not mean free of conditions: the code is copyrighted, and whoever breaks these terms loses the right to use it.
 
 - **You may make your own version**, as long as everyone who gets it, buys it or uses it over a network can have its complete source under the AGPL-3.0.
 - **Credit Tradoor Terminal.** Every version you share or host keeps this line, in its README and in its interface: "Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor".
@@ -772,7 +770,7 @@ Tradoor Terminal is under the [GNU Affero General Public License, version 3](LIC
 
 Two things the license does not require, and the owner asks of you:
 
-- **Leave the exchange referral links and partner codes as they are.** They cost your users nothing extra, and they are part of what pays for tradoor's servers and development. Swapping them for your own takes that income from the project you are building on.
+- **Leave the exchange referral links and partner codes as they are.** They cost your users nothing extra, and they are part of what pays for TradeKit's servers and development. Swapping them for your own takes that income from the project you are building on.
 - **Talk to the owner before you sell a version**, also when its source is open.
 
 What is allowed and what is not, case by case: [LICENSING.md](LICENSING.md). Sending a change: [CONTRIBUTING.md](CONTRIBUTING.md). For AI agents and coding assistants: [AGENTS.md](AGENTS.md).
