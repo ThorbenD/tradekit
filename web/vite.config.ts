@@ -52,6 +52,7 @@ export default defineConfig({
   },
   build: {
     target: 'es2022',
+    manifest: true,
     modulePreload: { polyfill: false },
     assetsInlineLimit: 0,
     // The app, the Community's showcase (a page of its own that draws scripts with the same engine),

@@ -9,14 +9,16 @@ import { createStore, reconcile, unwrap } from 'solid-js/store';
 import { api, ApiError } from '../lib/api';
 import { identity } from '../lib/owner';
 import { readJson, readPref, writePref } from '../lib/prefs';
-import { panelTimeframe, tabsOf, validate, type ChartPanelState, type LinkColor, type Panel, type SyncState, type WorkspaceDoc } from './model';
+import { panelTimeframe, readPanel, tabsOf, validate, type ChartPanelState, type LinkColor, type Panel, type SyncState, type WorkspaceDoc } from './model';
 import { firstWorkspace } from './first';
-import { aheadOf, keepMarkets, merge, merge3, moveTo, pack, sameDoc, unpack } from './desktops';
+import { moveTo, pack, unpack } from './desktops';
+import type { keepMarkets } from './desktop-merge';
 import { allTimeframes } from '../lib/timeframes';
 
 const LOCAL_KEY = 'workspace';
 /** Whose the local copy is, written beside it. */
 const LOCAL_OWNER_KEY = 'workspace-owner';
+const BASE_KEY = 'workspace-base';
 const SERVER_ID = 'default';
 
 /**
@@ -39,10 +41,12 @@ function readSession(): string | null {
   }
 }
 
-const opened = unpack(
-  (localIsOurs(readPref(LOCAL_OWNER_KEY), identity()) ? validate(readJson(LOCAL_KEY)) : null) ?? firstWorkspace(),
-  readSession() ?? readPref('desktop'),
-);
+const owner = identity();
+const held = readJson(BASE_KEY) as { owner?: string; version: number; doc?: unknown } | null;
+let base = held?.owner === owner && Number.isSafeInteger(held.version) && held.version > 0 ? validate(held.doc) : null;
+let serverVersion = base ? held!.version : 0;
+const local = localIsOurs(readPref(LOCAL_OWNER_KEY), owner) ? validate(readJson(LOCAL_KEY)) : null;
+const opened = unpack(local ?? (base ? structuredClone(base) : firstWorkspace()), readSession() ?? readPref('desktop'));
 const [doc, setDoc] = createStore<WorkspaceDoc>(opened.doc);
 const [activeDesktop, setActiveDesktop] = createSignal(opened.active);
 export { activeDesktop, doc };
@@ -123,23 +127,20 @@ export const timeframeOf = (p: Panel): string => panelTimeframe(doc.links, p);
 
 // ---------------------------------------------------------------- changes
 
-let serverVersion = 0;
-/** The last copy this page and the server agreed on: what each side changed since is told against it. */
-let base: WorkspaceDoc | null = null;
 let localTimer: ReturnType<typeof setTimeout> | undefined;
 let serverTimer: ReturnType<typeof setTimeout> | undefined;
 
 function saveLocal(): void {
   clearTimeout(localTimer);
   writePref(LOCAL_KEY, JSON.stringify(packed()));
-  writePref(LOCAL_OWNER_KEY, identity());
+  writePref(LOCAL_OWNER_KEY, owner);
 }
 
-function touched(): void {
+function touched(desktop = activeDesktop()): void {
   const now = Date.now();
   batch(() => {
     setDoc('savedAt', now);
-    const i = doc.desktops.findIndex((d) => d.id === activeDesktop());
+    const i = doc.desktops.findIndex((d) => d.id === desktop);
     if (i >= 0) setDoc('desktops', i, 'savedAt', now);
   });
   clearTimeout(localTimer);
@@ -159,7 +160,7 @@ export function saveNow(): void {
 }
 
 /** Structural changes: clone, mutate, reconcile. */
-export function update(mutate: (draft: WorkspaceDoc) => void): void {
+export function update(mutate: (draft: WorkspaceDoc) => void, desktop?: string): void {
   const draft = structuredClone(unwrap(doc));
   mutate(draft);
   // A reset brings a list of its own, stored-form: open its first.
@@ -171,7 +172,7 @@ export function update(mutate: (draft: WorkspaceDoc) => void): void {
     setDoc(reconcile(draft));
   }
   rewarm(unwrap(doc));
-  touched();
+  touched(desktop);
 }
 
 // ---------------------------------------------------------------- desktops
@@ -349,25 +350,36 @@ let saving = false;
 let saveAgain = false;
 
 /** A stored copy into the page, on this tab's desktop if it still has it; another open tab's keeps this tab's markets. */
-function open(next: WorkspaceDoc, keep = false): void {
+function open(next: WorkspaceDoc, keep?: typeof keepMarkets): void {
   const opened = unpack(next, activeDesktop());
   batch(() => {
     if (opened.active !== activeDesktop()) {
       setMaximized(null);
       rememberDesktop(opened.active);
     }
-    setDoc(reconcile(keep ? keepMarkets(opened.doc, unwrap(doc)) : opened.doc));
+    setDoc(reconcile(keep ? keep(opened.doc, unwrap(doc)) : opened.doc));
   });
   rewarm(unwrap(doc));
 }
 
-/** The server's copy merged with ours; true when ours added to it, and so is still to save. */
-function adopt(server: WorkspaceDoc, keep = false): boolean {
-  const merged = merge3(packed(), server, base);
-  base = server;
-  open(merged, keep);
+/** True when the merged copy needs writing, null when the response was superseded. */
+async function adopt(server: WorkspaceDoc, version: number, keep = false, superseded?: () => boolean): Promise<boolean | null> {
+  const { merge3, keepMarkets, sameDoc } = await import('./desktop-merge');
+  if (superseded?.()) return null;
+  const merged = merge3(packed(), server, base, readPanel);
+  const changed = !sameDoc(merged, server);
+  const snapshot = structuredClone(server);
+  open(merged, keep ? keepMarkets : undefined);
   saveLocal();
-  return !sameDoc(merged, server);
+  accept(snapshot, version);
+  return changed;
+}
+
+/** Remember the server's document and version together, including across reloads. */
+function accept(doc: WorkspaceDoc | null, version: number): void {
+  base = doc;
+  serverVersion = version;
+  writePref(BASE_KEY, doc ? JSON.stringify({ owner, version, doc }) : null);
 }
 
 async function saveServer(): Promise<void> {
@@ -379,24 +391,31 @@ async function saveServer(): Promise<void> {
   setSaveState('saving');
   try {
     for (let attempt = 0; attempt < 2; attempt += 1) {
-      const sent = packed();
+      const sent = structuredClone(packed());
       const res = await api.saveWorkspace(SERVER_ID, { name: doc.name, doc: sent, version: serverVersion });
-      serverVersion = res.version;
       if (!res.conflict) {
-        base = sent;
+        accept(sent, res.version);
         setSaveState('saved');
         break;
       }
       // Another tab saved first. The two merge, desktop by desktop, and what ours adds is retried on top of its version.
       const server = validate(res.doc);
-      if (server && !adopt(server, true)) {
+      if (server && !(await adopt(server, res.version, true))) {
         setSaveState('saved');
         break;
       }
-      if (attempt === 1) setSaveState('conflict');
+      if (attempt === 1 || !server) {
+        setSaveState('conflict');
+        break;
+      }
     }
-  } catch {
-    setSaveState('local');
+  } catch (e) {
+    if (serverVersion && e instanceof ApiError && e.status === 404) {
+      accept(null, 0);
+      saveAgain = true;
+    } else {
+      setSaveState('local');
+    }
   } finally {
     saving = false;
     if (saveAgain) {
@@ -406,17 +425,24 @@ async function saveServer(): Promise<void> {
   }
 }
 
-export async function syncWithServer(): Promise<void> {
+export async function syncWithServer(refresh = false): Promise<void> {
+  const have = serverVersion;
+  const busy = () => saving || have !== serverVersion || (refresh && saveState() !== 'saved');
   try {
-    const res = await api.workspace(SERVER_ID);
-    serverVersion = res.version;
+    const res = await api.workspace(SERVER_ID, refresh ? have : undefined);
+    if (busy() || (refresh && !res.doc)) return;
     const server = validate(res.doc);
-    if (!server || adopt(server)) void saveServer();
-    else setSaveState('saved');
+    if (!server) {
+      if (!refresh) setSaveState('local');
+      return;
+    }
+    const changed = await adopt(server, res.version, refresh, busy);
+    if (changed) void saveServer();
+    else if (changed === false) setSaveState('saved');
   } catch (e) {
+    if (refresh || busy()) return;
     if (e instanceof ApiError && e.status === 404) {
-      serverVersion = 0;
-      base = null;
+      accept(null, 0);
       void saveServer();
     } else {
       setSaveState('local');
@@ -429,24 +455,14 @@ export async function syncWithServer(): Promise<void> {
  * into view and every half minute while it is in view. Not while a change of
  * ours waits to be saved: that save meets theirs and the two merge then.
  */
-async function refresh(): Promise<void> {
-  if (saving || saveState() !== 'saved' || document.visibilityState !== 'visible') return;
-  try {
-    const res = await api.workspace(SERVER_ID, serverVersion);
-    if (res.version === serverVersion || !res.doc || saving || saveState() !== 'saved') return;
-    serverVersion = res.version;
-    const server = validate(res.doc);
-    // This PC keeps the markets on its charts, as another tab does.
-    if (server && adopt(server, true)) void saveServer();
-  } catch {
-    // Offline for a moment: the next look tries again.
-  }
+function refresh(): void {
+  if (!saving && saveState() === 'saved' && document.visibilityState === 'visible') void syncWithServer(true);
 }
 
 if (typeof document !== 'undefined') {
-  document.addEventListener('visibilitychange', () => void refresh());
-  addEventListener('focus', () => void refresh());
-  setInterval(() => void refresh(), 30_000);
+  document.addEventListener('visibilitychange', refresh);
+  addEventListener('focus', refresh);
+  setInterval(refresh, 30_000);
 }
 
 addEventListener('pagehide', saveLocal);
@@ -454,15 +470,17 @@ addEventListener('pagehide', saveLocal);
 // Another tab of this browser saved: its desktops merge into ours as it goes,
 // so the strip stays the same in both and one never saves over the other.
 // Each tab keeps its own markets, so two tabs can watch two.
-addEventListener('storage', (ev: Event) => {
+addEventListener('storage', async (ev: Event) => {
   // Typed loosely: the tests run where there is no StorageEvent.
   const e = ev as Event & { key?: string | null; newValue?: string | null };
   if (e.key !== `tradoor:${LOCAL_KEY}` || !e.newValue) return;
-  let theirs: WorkspaceDoc | null = null;
   try {
-    theirs = validate(JSON.parse(e.newValue));
+    const theirs = validate(JSON.parse(e.newValue));
+    if (!theirs) return;
+    const { aheadOf, keepMarkets, merge3 } = await import('./desktop-merge');
+    const ours = packed();
+    if (aheadOf(theirs, ours)) open(merge3(ours, theirs, base, readPanel), keepMarkets);
   } catch {
-    return;
+    // Another tab's copy could not be opened.
   }
-  if (theirs && aheadOf(theirs, packed())) open(merge(packed(), theirs), true);
 });

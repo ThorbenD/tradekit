@@ -7,7 +7,6 @@
  * settings. A study's identity is its parameters, so another of the same takes
  * other ones.
  */
-import { MOST_STUDIES, veloLeftOut, veloView } from '../workspace/boards';
 import { createEffect, createMemo, createResource, createSignal, For, onMount, Show } from 'solid-js';
 import { setOverlay, setStudyEditing } from '../app/ui';
 import { studyCatalog } from '../engine/client';
@@ -26,8 +25,10 @@ import { doc, patchPanel } from '../workspace/store';
 import { tl, tlf } from '../lib/i18n';
 import { Tabs } from './controls';
 import { Dialog } from './Dialog';
+import ChartViews from './ChartViews';
 
 /** What the engine keeps of a chart's list (`parse_studies`). */
+const MOST_STUDIES = 12;
 
 type Tab = 'built-in' | 'community' | 'mine';
 const TABS: readonly { id: Tab; label: string }[] = [
@@ -38,7 +39,14 @@ const TABS: readonly { id: Tab; label: string }[] = [
 /** A row: an entry, with its author's username for one from the Community, or whether one's own is public. */
 type Listed = Entry & { by?: string; tag?: 'public' | 'private' };
 
-export function IndicatorPicker(props: { panel: ChartPanelState; onClose(): void }) {
+type PickerProps = { panel: ChartPanelState; onClose(): void };
+
+/** Both pickers ride in the same deferred bundle. The Views dialog has its own entry and content. */
+export default function IndicatorPicker(props: PickerProps & { views?: true }) {
+  return props.views ? <ChartViews panelId={props.panel.id} onClose={props.onClose} /> : <Indicators {...props} />;
+}
+
+function Indicators(props: PickerProps) {
   const [query, setQuery] = createSignal('');
   const [cur, setCur] = createSignal(0);
   const [defs] = createResource(() => studyCatalog());
@@ -186,13 +194,6 @@ export function IndicatorPicker(props: { panel: ChartPanelState; onClose(): void
     input.select();
   };
   const full = () => toast({ tone: 'warn', title: tlf('A chart holds {0} indicators', MOST_STUDIES), body: 'Remove one from the chart’s legend first.' });
-  /** Velo's panes at once; one left out for room, the toast one indicator past the limit has. */
-  const addVeloView = () => {
-    const now = active().join(',');
-    patchPanel(props.panel.id, { studies: veloView(now) });
-    if (veloLeftOut(now)) full();
-    props.onClose();
-  };
   const another = (e: Entry) => void addFresh(e, true).then((id) => id && settings(id));
   const move = (by: number) => {
     setCur(Math.max(0, Math.min(flat().length - 1, cur() + by)));
@@ -415,12 +416,6 @@ export function IndicatorPicker(props: { panel: ChartPanelState; onClose(): void
       <div class="list" ref={list} role="listbox">
         <Show when={tab() !== 'built-in' || defs.state !== 'errored'} fallback={<div class="empty warn">▲ {errorText(defs.error)}</div>}>
           <Show when={flat().length > 0 || (!q() && tab() === 'built-in')} fallback={<Empty />}>
-            <Show when={tab() === 'built-in' && !q()}>
-              <button class="ind velo-view" data-tip="Velo's five aggregated panes under the candles and the visible-range profile, each once" onClick={() => addVeloView()}>
-                <span class="iname">{tl('Velo view')}</span>
-                <span class="ind-hint">{tl('Volume, open interest, funding, premium and liquidations at once')}</span>
-              </button>
-            </Show>
             <For each={sections()}>
               {(section, s) => (
                 <>

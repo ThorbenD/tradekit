@@ -1,9 +1,11 @@
 /// <reference lib="deno.ns" />
 import { assert, assertEquals } from 'jsr:@std/assert@1';
 import { addDesktop, freshLayout, removeDesktop } from './desktop-edits.ts';
-import { aheadOf, keepMarkets, merge, merge3, moveTo, pack, sameDoc, unpack } from './desktops.ts';
-import { defaultWorkspace, MAX_DESKTOPS, validate, type WorkspaceDoc } from './model.ts';
+import { moveTo, pack, unpack } from './desktops.ts';
+import { aheadOf, keepMarkets, merge, merge3 as mergeCopies, sameDoc } from './desktop-merge.ts';
+import { defaultWorkspace, MAX_DESKTOPS, readPanel, validate, type WorkspaceDoc } from './model.ts';
 
+const merge3 = (ours: WorkspaceDoc, theirs: WorkspaceDoc, base: WorkspaceDoc | null) => mergeCopies(ours, theirs, base, readPanel);
 const stored = (doc: WorkspaceDoc): WorkspaceDoc => validate(JSON.parse(JSON.stringify(doc)))!;
 const chartsOf = (doc: WorkspaceDoc) => Object.values(doc.panels).filter((p) => p.type === 'chart').length;
 
@@ -77,6 +79,79 @@ Deno.test('two PCs on one desktop: a watchlist symbol from one survives a market
   assertEquals(ofType(merge3(b, a2, base), 'chart').studies, 'rsi:14');
   // Nothing changed here: the server's copy as it is, with no save owed.
   assert(sameDoc(merge3(base, a, base), a));
+});
+
+Deno.test('a later timeframe change from a stale client keeps the saved Velo studies', () => {
+  const base = stored(defaultWorkspace());
+  const desktop = addDesktop(base, freshLayout(), 10)!;
+  const id = Object.keys(base.desktops.at(-1)!.panels!)[0]!;
+  const velo = 'fx-tradoor.velovolume,oi:33023,fx-tradoor.velofunding,fx-tradoor.velopremium,fx-tradoor.veloliquidations,vpvr';
+  const saved = structuredClone(base);
+  const local = structuredClone(base);
+  const savedDesk = saved.desktops.at(-1)!;
+  const localDesk = local.desktops.at(-1)!;
+  const savedChart = savedDesk.panels![id]!;
+  const localChart = localDesk.panels![id]!;
+  assert(savedChart.type === 'chart' && localChart.type === 'chart');
+  savedChart.studies = velo;
+  savedChart.paneWeights = 'price:3,fx0:1,oi:1,fx1:1,fx2:1,fx3:1';
+  saved.savedAt = savedDesk.savedAt = 20;
+  localChart.timeframe = '15m';
+  local.savedAt = localDesk.savedAt = 30;
+
+  const merged = unpack(merge3(local, saved, base), desktop).doc.panels[id]!;
+  assert(merged.type === 'chart');
+  assertEquals(merged.studies, velo);
+  assertEquals(merged.timeframe, '15m');
+  assertEquals(merged.paneWeights, savedChart.paneWeights);
+});
+
+Deno.test('a newer timeframe edit keeps studies added to a fresh chart before validation', () => {
+  const base = defaultWorkspace();
+  const desktop = addDesktop(base, freshLayout(), 10)!;
+  const id = Object.keys(base.desktops[1]!.panels!)[0]!;
+  const ours = structuredClone(base);
+  const theirs = stored(base);
+  const localChart = ours.desktops[1]!.panels![id]!;
+  const remoteChart = theirs.desktops[1]!.panels![id]!;
+  assert(localChart.type === 'chart' && remoteChart.type === 'chart');
+  localChart.studies = 'oi:33023,vpvr,rsi:14';
+  ours.savedAt = ours.desktops[1]!.savedAt = 20;
+  remoteChart.timeframe = '1h';
+  theirs.savedAt = theirs.desktops[1]!.savedAt = 30;
+
+  const merged = unpack(merge3(ours, theirs, base), desktop).doc.panels[id]!;
+  assert(merged.type === 'chart');
+  assertEquals(merged.studies, 'oi:33023,vpvr,rsi:14');
+  assertEquals(merged.timeframe, '1h');
+});
+
+Deno.test('concurrent study edits keep the winning chart layout together', () => {
+  const base = stored(defaultWorkspace());
+  const chartOf = (doc: WorkspaceDoc) => Object.values(doc.panels).find((p) => p.type === 'chart')!;
+  const preset = structuredClone(base);
+  const stale = structuredClone(base);
+  Object.assign(chartOf(preset), {
+    studies: 'oi:33023,vpvr',
+    studyPanes: 'oi:33023=price',
+    paneWeights: 'price:3,oi:1',
+    studyStyles: { 'oi:33023:0:0/up': '#ffffff,,' },
+    hidden: 'volume,liquidations',
+    removed: 'volume,liquidations',
+    paneShut: 'oi',
+    paneMax: 'price',
+    phoneFold: 'oi',
+    legendShut: true,
+    pctApart: true,
+    footprint: true,
+    heat: true,
+    line: true,
+    tpo: '1d',
+  });
+  preset.savedAt = preset.desktops[0]!.savedAt = 20;
+  chartOf(stale).studies += ',ema:50';
+  stale.savedAt = stale.desktops[0]!.savedAt = 30;
+  assertEquals(chartOf(merge3(stale, preset, base)), chartOf(stale));
 });
 
 Deno.test('ten at most; the last one and the one on screen stay', () => {

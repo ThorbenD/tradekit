@@ -124,26 +124,3 @@ export function openBoard(doc: WorkspaceDoc, board: Board, now = Date.now()): { 
   if (free) doc.links[BOARD_LINK] = { market: DEFAULT_MARKET, timeframe: layout.panels[main]!.timeframe };
   return { desktop: id, main };
 }
-
-/** Velo's panes under the candles, and the visible-range profile beside them: the order velo.xyz shows them in. */
-const VELO_VIEW = ['fx-tradoor.velovolume:1:1:1:1:1:1:1:1:1:1:1:1:0:1', OI, FUNDING, PREMIUM, LIQUIDATIONS, 'vpvr'];
-/** The most studies a chart holds: the indicator picker's limit too. */
-export const MOST_STUDIES = 12;
-
-/** A chart's studies with Velo's view added: each pane once, those there already kept as they are, within twelve. */
-export function veloView(studies: string): string {
-  const out = studies.split(',').filter(Boolean);
-  const kinds = new Set(out.map((t) => t.split(':')[0]));
-  for (const t of VELO_VIEW) {
-    if (out.length >= MOST_STUDIES) break;
-    if (!kinds.has(t.split(':')[0])) out.push(t);
-  }
-  return out.join(',');
-}
-
-/** Whether Velo's view had no room for one of its panes on a chart of `studies`. */
-export const veloLeftOut = (studies: string): boolean => {
-  const kinds = new Set(veloView(studies).split(',').map((t) => t.split(':')[0]));
-  return VELO_VIEW.some((t) => !kinds.has(t.split(':')[0]));
-};
-

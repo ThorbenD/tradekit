@@ -12,9 +12,10 @@ export function readPref(key: string): string | null {
   }
 }
 
-export function writePref(key: string, value: string): void {
+export function writePref(key: string, value: string | null): void {
   try {
-    localStorage.setItem(PREFIX + key, value);
+    if (value === null) localStorage.removeItem(PREFIX + key);
+    else localStorage.setItem(PREFIX + key, value);
   } catch {
     // Full or blocked: the value still applies to this session.
   }

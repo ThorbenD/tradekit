@@ -54,7 +54,7 @@ import {
   toggleMaximized,
   update,
 } from '../workspace/store';
-import { CAPTURE_KEY, chartControllers, closeOverlay, covered, cycleMagnet, isTypingTarget, journalOpen, MAGNET_KEY, mobile, mobileMenu, overlay, panelSteps, ready, setJournalOpen, setOverlay, setTrainingOpen, TOOL_KEYS, TRAINING_CHART, trainingOpen } from './ui';
+import { CAPTURE_KEY, chartControllers, closeOverlay, covered, cycleMagnet, isTypingTarget, journalOpen, MAGNET_KEY, mobile, mobileMenu, openChartPicker, overlay, panelSteps, ready, setJournalOpen, setOverlay, setTrainingOpen, TOOL_KEYS, TRAINING_CHART, trainingOpen } from './ui';
 import { tl, tlf, tlx } from '../lib/i18n';
 import { mayAdd, tradingOpen } from '../trade/present';
 
@@ -63,7 +63,7 @@ const TradeTop = lazy(() => import('../trade/TradeTop'));
 const SymbolSearch = lazy(() => import('../components/SymbolSearch').then((m) => ({ default: m.SymbolSearch })));
 const Help = lazy(() => import('../components/Help').then((m) => ({ default: m.Help })));
 const CommandPalette = lazy(() => import('../components/CommandPalette').then((m) => ({ default: m.CommandPalette })));
-const IndicatorPicker = lazy(() => import('../components/IndicatorPicker').then((m) => ({ default: m.IndicatorPicker })));
+const IndicatorPicker = lazy(() => import('../components/IndicatorPicker'));
 const FormulaEditor = lazy(() => import('../components/FormulaEditor').then((m) => ({ default: m.FormulaEditor })));
 const Messenger = lazy(() => import('../components/Messenger').then((m) => ({ default: m.Messenger })));
 const Settings = lazy(() => import('../components/Settings').then((m) => ({ default: m.Settings })));
@@ -109,7 +109,7 @@ function commands(): Command[] {
   if (focus?.type === 'chart') {
     const chart = focus;
     list.push(
-      { group: 'Chart', label: 'Add indicator…', run: () => setOverlay({ kind: 'indicators', panelId: chart.id }) },
+      { group: 'Chart', label: 'Add indicator…', run: () => openChartPicker(chart.id) },
       { group: 'Chart', label: chart.log ? 'Linear price scale' : 'Logarithmic price scale', run: () => patchPanel(chart.id, { log: !chart.log }) },
       { group: 'Chart', label: chart.invert ? 'Price scale the right way up' : 'Invert price scale', hint: 'Alt+I', run: () => patchPanel(chart.id, { invert: !chart.invert }) },
       { group: 'Chart', label: 'Reset chart view', run: () => chartControllers.get(chart.id)?.resetView() },
@@ -539,10 +539,10 @@ function Overlays() {
               />
             );
           }
-          case 'indicators': {
+          case 'chartPicker': {
             const panel = doc.panels[o.panelId] ?? detached[o.panelId];
             if (panel?.type !== 'chart') return null;
-            return <IndicatorPicker panel={panel} onClose={closeOverlay} />;
+            return <IndicatorPicker panel={panel} views={o.views} onClose={closeOverlay} />;
           }
           case 'tpoSettings': {
             const panel = doc.panels[o.panelId];

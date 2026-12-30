@@ -3,7 +3,7 @@ import { assert, assertEquals } from 'jsr:@std/assert@1';
 import { addDesktop, freshLayout } from './desktop-edits.ts';
 import { unpack } from './desktops.ts';
 import { defaultWorkspace, MAX_DESKTOPS, validate, type ChartPanelState, type LayoutNode, type WorkspaceDoc } from './model.ts';
-import { BOARD_LINK, BOARDS, MOST_STUDIES, openBoard, VELO8_OI, veloLeftOut, veloView } from './boards.ts';
+import { BOARD_LINK, BOARDS, openBoard, VELO8_OI } from './boards.ts';
 
 const board = (id: string) => BOARDS.find((b) => b.id === id)!;
 const placed = (node: LayoutNode): string[] => (node.kind === 'tabs' ? node.panels : node.children.flatMap(placed));
@@ -87,15 +87,6 @@ Deno.test('every board reads back whole, every panel placed', () => {
   }
 });
 
-Deno.test('velo view adds the five panes once, in order, and the visible-range profile', () => {
-  const kinds = (s: string) => s.split(',').filter(Boolean).map((t) => t.split(':')[0]);
-  assertEquals(veloView('rsi:14'), `rsi:14,fx-tradoor.velovolume:1:1:1:1:1:1:1:1:1:1:1:1:0:1,oi:${VELO8_OI},fx-tradoor.velofunding,fx-tradoor.velopremium,fx-tradoor.veloliquidations,vpvr`);
-  assertEquals(veloView('fx-tradoor.velovolume').split(',')[0], 'fx-tradoor.velovolume', 'keeps the existing volume mode');
-  assertEquals(kinds(veloView('oi:255,vpvr:800:70:24,fx-tradoor.velofunding:1:1')), ['oi', 'vpvr', 'fx-tradoor.velofunding', 'fx-tradoor.velovolume', 'fx-tradoor.velopremium', 'fx-tradoor.veloliquidations'], 'none twice: those there stay as they are');
-  assertEquals(veloView(Array.from({ length: 10 }, (_, i) => `ema:${i + 2}`).join(',')).split(',').length, 12, 'never past a chart’s twelve');
-  assertEquals(MOST_STUDIES, 12);
-});
-
 Deno.test('scripts on price come after the pane scripts, so the panes keep the names the weights and phone folds use', () => {
   const onPrice = ['fx-tradoor.htflevels', 'fx-tradoor.marketstate'];
   for (const b of BOARDS) {
@@ -121,13 +112,6 @@ Deno.test('a board already open is switched to, not opened again; a second copy 
   const swing = openBoard(doc, BOARDS.find((b) => b.id === 'swing-btc')!);
   assert(swing !== 'full' && swing.desktop !== first.desktop);
   assertEquals(doc.desktops.length, count + 1);
-});
-
-Deno.test('Velo view says a chart is full only when one of its panes was left out', () => {
-  const six = Array.from({ length: 6 }, (_, i) => `ema:${i + 2}`).join(',');
-  assertEquals(veloView(six).split(',').length, MOST_STUDIES, 'six and Velo’s six: exactly twelve');
-  assertEquals(veloLeftOut(six), false, 'all of them in: nothing to say');
-  assertEquals(veloLeftOut(Array.from({ length: 10 }, (_, i) => `ema:${i + 2}`).join(',')), true);
 });
 
 Deno.test('on a phone a board’s main chart leaves CVD and open interest open and folds every other pane', () => {

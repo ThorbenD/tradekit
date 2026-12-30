@@ -18,8 +18,8 @@ export function phoneFold(desktop: string, panelId: string): string | null {
   return readPref(key(desktop, panelId));
 }
 
-/** The panes this chart folds on a phone from now on; '' folds none, and still leaves the layout alone. */
-export function setPhoneFold(desktop: string, panelId: string, groups: string): void {
+/** '' opens all panes; null lets the phone follow the saved layout again. */
+export function setPhoneFold(desktop: string, panelId: string, groups: string | null): void {
   writePref(key(desktop, panelId), groups);
   setChanged((n) => n + 1);
 }

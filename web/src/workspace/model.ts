@@ -495,7 +495,7 @@ const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object
 const str = (v: unknown, fallback: string): string => (typeof v === 'string' ? v : fallback);
 const isLink = (v: unknown): v is LinkColor => LINK_COLORS.includes(v as LinkColor);
 
-function readPanel(id: string, raw: unknown): Panel | null {
+export function readPanel(id: string, raw: unknown): Panel | null {
   if (!isObj(raw) || !PANEL_TYPES.includes(raw.type as PanelType)) return null;
   const p = newPanel(raw.type as PanelType, {
     link: isLink(raw.link) ? raw.link : null,

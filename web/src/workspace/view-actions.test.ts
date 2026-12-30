@@ -1,0 +1,41 @@
+import { assert, assertEquals } from 'jsr:@std/assert';
+import { FakeTime } from 'jsr:@std/testing@1/time';
+import { toasts } from '../lib/toasts.ts';
+import { addDesktop, freshLayout } from './desktop-edits.ts';
+import { activeDesktop, doc, patchPanel, switchDesktop, update } from './store.ts';
+import { phoneFold, setPhoneFold } from './phone-fold.ts';
+import { applyChartView } from './view-actions.ts';
+import { CHART_VIEWS } from './views.ts';
+
+Deno.test('the Apply notice restores the original chart layout even after switching desktops', () => {
+  using _time = new FakeTime();
+  const id = Object.values(doc.panels).find((p) => p.type === 'chart')!.id;
+  const desk = activeDesktop();
+  patchPanel(id, { studies: 'rsi:14', paneShut: 'pct', studyStyles: { 'rsi:14/line': '#ff0000,,' } });
+  setPhoneFold(desk, id, null);
+  let second = '';
+  update((draft) => { second = addDesktop(draft, freshLayout(), Date.now())!; });
+
+  applyChartView(id, CHART_VIEWS[0]!, 'Velo view applied');
+  const chart = doc.panels[id]!;
+  assert(chart.type === 'chart');
+  assert(chart.studies.includes('vpvr'));
+  patchPanel(id, { timeframe: '15m' });
+  switchDesktop(second);
+  const active = Object.values(doc.panels)[0]!;
+  assert(active.type === 'chart');
+  const untouched = active.studies;
+
+  const undo = toasts().at(-1)?.action;
+  assert(undo);
+  undo();
+  assertEquals(active.studies, untouched);
+  switchDesktop(desk);
+  const restored = doc.panels[id]!;
+  assert(restored.type === 'chart');
+  assertEquals(restored.studies, 'rsi:14');
+  assertEquals(restored.studyStyles, { 'rsi:14/line': '#ff0000,,' });
+  assertEquals(restored.paneShut, 'pct');
+  assertEquals(restored.timeframe, '15m');
+  assertEquals(phoneFold(desk, id), null);
+});
