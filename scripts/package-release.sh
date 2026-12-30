@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: AGPL-3.0-only
+# Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
 # Packs a built release for the Pi: bash scripts/package-release.sh <tag> <sha> <out-dir>
 #
 # Reads the binaries from $BIN_DIR (default target/release) and the web app from $WEB_DIR

@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 //! WaveTrend MTF (sources/wavetrendmtf.frost), checked against what the paid
 //! original showed on BINANCE BTCUSDT.P, 1h, in November 2026: the candles in
 //! testdata/ are Binance's own, the expected dots read off a screenshot.

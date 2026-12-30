@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 // Velo comparison: tradoor's value of a pane at given bar times, from a
 // tradoor server's API, beside Velo's reading when a reference file is given.
 //

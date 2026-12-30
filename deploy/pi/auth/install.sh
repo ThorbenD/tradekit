@@ -1,4 +1,6 @@
 #!/bin/bash
+# SPDX-License-Identifier: AGPL-3.0-only
+# Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
 # Installiert Sicherung, Update-Skript und Versions-Wächter des Tors:  sudo deploy/pi/auth/install.sh
 # Pocket ID und oauth2-proxy selbst richtet die README ein; dieses Skript ändert an ihnen nichts.
 set -Eeuo pipefail

@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 //! Markets a venue says it does not list, left unasked for a while. One such answer is
 //! only a doubt: exchanges answer a passing fault the same way now and then (Hyperliquid's
 //! 500 with `null`), and dropping a venue on it would move every average it is part of.

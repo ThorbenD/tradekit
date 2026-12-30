@@ -1,4 +1,6 @@
 #!/bin/bash
+# SPDX-License-Identifier: AGPL-3.0-only
+# Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
 # Prüft von außen, dass das Tor vor der Seite steht:  deploy/pi/auth/smoke.sh https://trading.example.com
 # Ohne Anmelde-Cookie muss jede Seite auf die Anmeldung umleiten (302) und jeder
 # Skript-Pfad 401 liefern. Kein Pfad darf 200 liefern, außer dem eigenen

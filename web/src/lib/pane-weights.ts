@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * What the engine is sent of the panes' heights: every pane in order, always the whole list, since it keeps a
  * pane's last weight. A weight nobody set is marked `~`: the engine's own default, which it may still stretch

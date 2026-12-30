@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: AGPL-3.0-only
+# Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
 # Use a disposable PostgreSQL cluster. The tests create and rename their own databases.
 set -euo pipefail
 if [ "${TRADOOR_UPDATE_TEST_POSTGRES:-0}" != 1 ]; then

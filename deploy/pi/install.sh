@@ -1,4 +1,6 @@
 #!/bin/bash
+# SPDX-License-Identifier: AGPL-3.0-only
+# Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
 # Einmalige Einrichtung von tradoor-update auf dem Pi:  sudo ./install.sh
 set -Eeuo pipefail
 cd "$(dirname "$0")"

@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * The release the status bar names. Its one source is scripts/release-tag.sh, the
  * script the release workflow names the release with (v + Cargo.toml's version +

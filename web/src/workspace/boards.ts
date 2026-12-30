@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * Boards: a fixed set of charts and indicators for reading the state of a
  * market, each opened as a desktop of its own from the Layouts menu, so the

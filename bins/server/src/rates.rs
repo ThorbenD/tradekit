@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 //! The Fed's target range and the two-year Treasury yield, as two daily series
 //! of the `index` venue: `DFEDTARU` and `US02Y`, the names TradingView shows as
 //! `FRED:DFEDTARU` and `TVC:US02Y`. A script reads both and takes the one from

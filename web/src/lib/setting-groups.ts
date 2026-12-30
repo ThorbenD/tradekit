@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /** A script's settings as the dialog shows them: by sub-tab, then section (`tab(…)`, `section(…)`). */
 export interface SettingGroup {
   tab: string;

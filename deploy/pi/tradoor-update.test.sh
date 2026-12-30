@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: AGPL-3.0-only
+# Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
 # Tests the release choice and the download checks of tradoor-update with a stub curl and ldd:
 #   bash deploy/pi/tradoor-update.test.sh
 set -euo pipefail

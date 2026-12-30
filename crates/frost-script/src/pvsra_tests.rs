@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 //! PVSRA against what its reference chart drew on Binance spot (testdata/pvsra_*), 2026-12-11.
 
 use crate::*;

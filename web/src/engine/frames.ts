@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /**
  * The other timeframes a chart's Frost Scripts read — `timeframe("1d", f())` —
  * of the chart's own market, loaded the first time a script asks for one: the

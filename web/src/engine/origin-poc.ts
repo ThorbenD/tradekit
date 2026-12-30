@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
 /** Data for the POC of a finished origin candle. Loaded only for scripts that draw one. */
 import type { Cols } from './cols.ts';
 
