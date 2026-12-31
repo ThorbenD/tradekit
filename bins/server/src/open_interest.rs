@@ -105,7 +105,7 @@ impl OiVenue {
     /// How many times a position is in the figure stored. Hyperliquid's counts both its
     /// sides, and was stored so from the first day on: halved as it is read out, its past
     /// is right too.
-    fn sides(self) -> f64 {
+    pub fn sides(self) -> f64 {
         if self == Self::Hyperliquid { 2.0 } else { 1.0 }
     }
 
@@ -992,6 +992,11 @@ pub fn aggregate(rows: &[(String, i64, Ohlc)], seed: &HashMap<String, (i64, f64)
         .collect()
 }
 
+/// A stored figure of the venue `id` with each position counted once: how every row is to be read.
+pub fn once(id: &str, oi: f64) -> f64 {
+    oi / OiVenue::parse(id).map_or(1.0, OiVenue::sides)
+}
+
 #[derive(Deserialize)]
 pub struct Params {
     coin: String,
@@ -1019,7 +1024,6 @@ pub async fn candles(State(state): State<AppState>, Query(p): Query<Params>) -> 
         None => OiVenue::TOTAL.to_vec(),
     };
     let ids: Vec<&str> = venues.iter().map(|v| v.id()).collect();
-    let once = |id: &str, oi: f64| oi / OiVenue::parse(id).map_or(1.0, OiVenue::sides);
     // Recording starts only for a coin some exchange lists a perpetual on: the
     // list is capped, and made-up names would fill it for good.
     let tracked = if recorder.coins().contains(&coin.name) {
@@ -1286,6 +1290,7 @@ mod tests {
         }
         // trade.xyz's gold is halved as it is recorded, Hyperliquid's own as it is read.
         assert!(OiVenue::ALL.iter().all(|v| (v.sides() == 2.0) == (*v == OiVenue::Hyperliquid)));
+        assert_eq!([once("hyperliquid-usd", 6.0), once("hyperliquid-xyz", 6.0), once("binance-usdt", 6.0)], [3.0, 6.0, 6.0]);
         assert_eq!(OiVenue::parse("gate-usdt"), Some(OiVenue::GateUsdt));
     }
 

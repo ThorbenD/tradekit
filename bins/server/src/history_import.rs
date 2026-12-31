@@ -241,7 +241,7 @@ pub async fn fetch(coins: &[String], out: &Path) -> anyhow::Result<()> {
             let mut sums: HashMap<i64, (f64, f64)> = HashMap::new();
             for (col, market, scale) in &fv {
                 for (t, rate) in points(fr.get(&market.symbol).map_or(&[][..], |h| h), "c") {
-                    if let Some(w) = oi_usd.get(&(*col, t)).filter(|w| **w > 0.0) {
+                    if let Some(w) = oi_usd.get(&(*col, t)).map(|w| w / OiVenue::ALL[*col].sides()).filter(|w| *w > 0.0) {
                         let s = sums.entry(t).or_default();
                         s.0 += rate * scale * w;
                         s.1 += w;
