@@ -82,16 +82,20 @@ pub enum OiVenue {
     HtxUsdt,
     HtxUsd,
     GateUsdt,
+    BitgetUsdt,
+    BitgetUsdc,
+    HyperliquidGold,
 }
 
 impl OiVenue {
     /// Every venue recorded, in the order of the columns of the metric files: a new one
     /// goes at the end.
-    pub const ALL: [OiVenue; 16] = [Self::BinanceUsdt, Self::BinanceUsdc, Self::BybitUsdt, Self::BybitUsdc, Self::OkxUsdt, Self::Deribit, Self::Hyperliquid, Self::BlofinUsdt, Self::BitfinexUsdt, Self::KrakenUsd, Self::HtxUsdt, Self::BinanceUsd, Self::BybitUsd, Self::OkxUsd, Self::HtxUsd, Self::GateUsdt];
+    pub const ALL: [OiVenue; 19] = [Self::BinanceUsdt, Self::BinanceUsdc, Self::BybitUsdt, Self::BybitUsdc, Self::OkxUsdt, Self::Deribit, Self::Hyperliquid, Self::BlofinUsdt, Self::BitfinexUsdt, Self::KrakenUsd, Self::HtxUsdt, Self::BinanceUsd, Self::BybitUsd, Self::OkxUsd, Self::HtxUsd, Self::GateUsdt, Self::BitgetUsdt, Self::BitgetUsdc, Self::HyperliquidGold];
 
-    /// Those a total is made of when none are named. Gate is recorded and can be asked for
-    /// by name; it joins the totals everywhere at once, or a chart would say one figure and
-    /// what reads the total (Frost Script's `oi`, the Values panel) another.
+    /// Those a total is made of when none are named. Gate, Bitget and Hyperliquid's gold are
+    /// recorded and can be asked for by name; they join the totals everywhere at once, or a
+    /// chart would say one figure and what reads the total (Frost Script's `oi`, the Values
+    /// panel) another.
     pub const TOTAL: &[OiVenue] = Self::ALL.split_at(15).0;
 
     pub fn id(self) -> &'static str {
@@ -112,6 +116,9 @@ impl OiVenue {
             Self::HtxUsdt => "htx-usdt",
             Self::HtxUsd => "htx-usd",
             Self::GateUsdt => "gate-usdt",
+            Self::BitgetUsdt => "bitget-usdt",
+            Self::BitgetUsdc => "bitget-usdc",
+            Self::HyperliquidGold => "hyperliquid-xyz",
         }
     }
 
@@ -133,6 +140,9 @@ impl OiVenue {
             Self::HtxUsdt => "HTX USDT Perp",
             Self::HtxUsd => "HTX USD Perp",
             Self::GateUsdt => "Gate USDT Perp",
+            Self::BitgetUsdt => "Bitget USDT Perp",
+            Self::BitgetUsdc => "Bitget USDC Perp",
+            Self::HyperliquidGold => "Hyperliquid trade.xyz Perp",
         }
     }
 
@@ -206,6 +216,10 @@ const GATE: &str = "https://api.gateio.ws/api/v4/futures/usdt";
 /// Gate's contracts on something else of the same name: its CAT is Caterpillar's share,
 /// its JD trades at twice Binance's price. Seen 2026-12-31, against every name both list.
 const NOT_GATES: [&str; 2] = ["CAT", "JD"];
+const BITGET: &str = "https://api.bitget.com/api/v2/mix/market";
+/// Bitget's shares of a coin's name, by the same comparison on the same day: Caterpillar,
+/// JD.com and ON Semiconductor. The coin CAT is its `1000CATUSDT`.
+const NOT_BITGETS: [&str; 3] = ["CATUSDT", "JDUSDT", "ONUSDT"];
 pub(crate) const DERIBIT: &str = "https://www.deribit.com";
 pub(crate) const HYPERLIQUID: &str = "https://api.hyperliquid.xyz/info";
 
@@ -284,6 +298,31 @@ pub fn parse_deribit(v: &Value) -> Option<f64> {
     let r = &v["result"][0];
     let (usd, mark) = (num(&r["open_interest"])?, num(&r["mark_price"])?);
     (mark > 0.0).then(|| usd / mark)
+}
+
+/// Bitget's `holdingAmount` counts both sides, in coins: watched on 2026-12-31, 50 of 106
+/// changes were twice one trade's size to the digit, and a single side can never be. Its
+/// thousands (`1000BONKUSDT`, `1MBABYDOGEUSDT`) stand under the bare coin's name too.
+pub fn parse_bitget(v: &Value) -> Markets {
+    let mut all = Markets::new();
+    for r in v["data"].as_array().into_iter().flatten() {
+        let (Some(symbol), Some(both)) = (r["symbol"].as_str(), num(&r["holdingAmount"])) else { continue };
+        if NOT_BITGETS.contains(&symbol) {
+            continue;
+        }
+        let bare = [("1000000", 1e6), ("1M", 1e6), ("1000", 1e3)].into_iter().find_map(|(p, m)| Some((symbol.strip_prefix(p).filter(|s| s.starts_with(|c: char| c.is_ascii_uppercase()))?, m)));
+        if let Some((bare, mult)) = bare {
+            all.insert(bare.to_string(), both / 2.0 * mult);
+        }
+        all.insert(symbol.to_string(), both / 2.0);
+    }
+    all
+}
+
+/// trade.xyz's markets on Hyperliquid, both sides counted: 9 of 10 changes there were twice
+/// what had traded, to the digit (2026-12-31).
+pub fn parse_xyz(v: &Value) -> Markets {
+    parse_hyperliquid(v).into_iter().map(|(name, both)| (name, both / 2.0)).collect()
 }
 
 /// Hyperliquid's `metaAndAssetCtxs`: the names, then the figures in the same order.
@@ -383,6 +422,8 @@ fn reading(result: Result<Option<f64>, String>) -> Reading {
 /// minute, so some thirty coins took over a minute and that minute had no row.
 struct Whole {
     bitfinex: Result<Markets, String>,
+    bitget_usdt: Result<Markets, String>,
+    bitget_usdc: Result<Markets, String>,
     // Not in its documentation, but public: it answers without a key.
     blofin: Result<Markets, String>,
     gate: Result<Markets, String>,
@@ -391,6 +432,7 @@ struct Whole {
     hyperliquid: Result<Markets, String>,
     kraken: Result<Markets, String>,
     okx: Result<Markets, String>,
+    xyz: Result<Markets, String>,
 }
 
 /// An exchange's whole list. One that names no market is a fault of the answer,
@@ -403,9 +445,11 @@ fn whole(answer: Result<Value, String>, parse: fn(&Value) -> Markets) -> Result<
 impl Whole {
     async fn read(http: &Http) -> Self {
         let get = |url: String, parse: fn(&Value) -> Markets| async move { whole(in_time(http.get(&url)).await, parse) };
-        let hyperliquid = json!({ "type": "metaAndAssetCtxs" });
-        let (bitfinex, blofin, gate, htx_usdt, htx_usd, hyperliquid, kraken, okx) = tokio::join!(
+        let (hyperliquid, xyz) = (json!({ "type": "metaAndAssetCtxs" }), json!({ "type": "metaAndAssetCtxs", "dex": "xyz" }));
+        let (bitfinex, bitget_usdt, bitget_usdc, blofin, gate, htx_usdt, htx_usd, hyperliquid, kraken, okx, xyz) = tokio::join!(
             get(format!("{BITFINEX}/v2/status/deriv?keys=ALL"), parse_bitfinex),
+            get(format!("{BITGET}/tickers?productType=USDT-FUTURES"), parse_bitget),
+            get(format!("{BITGET}/tickers?productType=USDC-FUTURES"), parse_bitget),
             get(format!("{BLOFIN}/api/v1/market/open-interest"), parse_blofin),
             get(format!("{GATE}/tickers"), parse_gate),
             get(format!("{HTX}/linear-swap-api/v1/swap_open_interest"), parse_htx),
@@ -413,8 +457,9 @@ impl Whole {
             async { whole(in_time(http.post(HYPERLIQUID, &hyperliquid)).await, parse_hyperliquid) },
             get(format!("{KRAKEN}/derivatives/api/v3/tickers"), parse_kraken),
             get(format!("{OKX}/api/v5/public/open-interest?instType=SWAP"), parse_okx),
+            async { whole(in_time(http.post(HYPERLIQUID, &xyz)).await, parse_xyz) },
         );
-        Self { bitfinex, blofin, gate, htx_usdt, htx_usd, hyperliquid, kraken, okx }
+        Self { bitfinex, bitget_usdt, bitget_usdc, blofin, gate, htx_usdt, htx_usd, hyperliquid, kraken, okx, xyz }
     }
 
     /// A coin on one of these exchanges, in the chart's coins: Ok(None) where it is
@@ -425,12 +470,15 @@ impl Whole {
         let single = coin.mult == 1.0;
         let (all, market, mult) = match venue {
             OiVenue::BitfinexUsdt => (&self.bitfinex, Some(format!("t{bare}F0:USTF0")), coin.mult),
+            OiVenue::BitgetUsdt => (&self.bitget_usdt, Some(format!("{bare}USDT")), coin.mult),
+            OiVenue::BitgetUsdc => (&self.bitget_usdc, Some(format!("{bare}PERP")), coin.mult),
             OiVenue::BlofinUsdt => (&self.blofin, Some(format!("{bare}-USDT")), coin.mult),
             OiVenue::GateUsdt => (&self.gate, (!NOT_GATES.contains(&bare.as_str())).then(|| format!("{bare}_USDT")), coin.mult),
             OiVenue::HtxUsdt => (&self.htx_usdt, Some(format!("{bare}-USDT")), coin.mult),
             OiVenue::HtxUsd => (&self.htx_usd, single.then(|| format!("{bare}-USD")), 1.0),
             // Its thousands are counted in thousands already.
             OiVenue::Hyperliquid => (&self.hyperliquid, coin.hyperliquid(), 1.0),
+            OiVenue::HyperliquidGold => (&self.xyz, (bare == "XAU").then(|| "xyz:GOLD".to_string()), 1.0),
             OiVenue::KrakenUsd => (&self.kraken, Some(format!("PF_{}USD", if bare == "BTC" { "XBT" } else { bare })), coin.mult),
             OiVenue::OkxUsdt => (&self.okx, Some(format!("{bare}-USDT-SWAP")), coin.mult),
             OiVenue::OkxUsd => (&self.okx, single.then(|| format!("{bare}-USD-SWAP")), 1.0),
@@ -1153,19 +1201,27 @@ mod tests {
         let all = Whole {
             bitfinex: one(&[("tBTCF0:USTF0", 1.0), ("tPEPEF0:USTF0", 7_000.0)]),
             blofin: one(&[("BTC-USDT", 2.0), ("PEPE-USDT", 8_000.0)]),
+            bitget_usdt: Ok(parse_bitget(&json!({ "data": [
+                { "symbol": "BTCUSDT", "holdingAmount": "30" }, { "symbol": "PEPEUSDT", "holdingAmount": "32000" }, { "symbol": "XAUUSDT", "holdingAmount": "34" },
+                { "symbol": "CATUSDT", "holdingAmount": "99" }, { "symbol": "1000CATUSDT", "holdingAmount": "36" }, { "symbol": "1MBABYDOGEUSDT", "holdingAmount": "38" }] }))),
+            bitget_usdc: Ok(parse_bitget(&json!({ "data": [{ "symbol": "BTCPERP", "holdingAmount": "40" }] }))),
             gate: one(&[("BTC_USDT", 12.0), ("PEPE_USDT", 13_000.0), ("CAT_USDT", 14.0)]),
             htx_usdt: one(&[("BTC-USDT", 3.0)]),
             htx_usd: one(&[("BTC-USD", 4.0)]),
             hyperliquid: one(&[("BTC", 5.0), ("kPEPE", 9.0)]),
             kraken: one(&[("PF_XBTUSD", 6.0)]),
             okx: one(&[("BTC-USDT-SWAP", 10.0), ("BTC-USD-SWAP", 11.0), ("PEPE-USDT-SWAP", 12_000.0)]),
+            xyz: Ok(parse_xyz(&json!([{ "universe": [{ "name": "xyz:GOLD" }, { "name": "xyz:BTC" }] }, [{ "openInterest": "42" }, { "openInterest": "44" }]]))),
         };
         let read = |coin: &str| OiVenue::ALL.into_iter().filter_map(|v| Some((v.id(), all.coins(v, &Coin::parse(coin).unwrap())?.unwrap()?))).collect::<Vec<_>>();
-        assert_eq!(read("BTC"), [("okx-usdt", 10.0), ("hyperliquid-usd", 5.0), ("blofin-usdt", 2.0), ("bitfinex-usdt", 1.0), ("kraken-usd", 6.0), ("htx-usdt", 3.0), ("okx-usd", 11.0), ("htx-usd", 4.0), ("gate-usdt", 12.0)]);
+        assert_eq!(read("BTC"), [("okx-usdt", 10.0), ("hyperliquid-usd", 5.0), ("blofin-usdt", 2.0), ("bitfinex-usdt", 1.0), ("kraken-usd", 6.0), ("htx-usdt", 3.0), ("okx-usd", 11.0), ("htx-usd", 4.0), ("gate-usdt", 12.0), ("bitget-usdt", 15.0), ("bitget-usdc", 20.0)]);
         // Thousands of PEPE on every venue, Hyperliquid's as it counts them.
-        assert_eq!(read("1000PEPE"), [("okx-usdt", 12.0), ("hyperliquid-usd", 9.0), ("blofin-usdt", 8.0), ("bitfinex-usdt", 7.0), ("gate-usdt", 13.0)]);
-        // Gate's CAT is a share, not the coin.
-        assert_eq!(read("1000CAT"), []);
+        assert_eq!(read("1000PEPE"), [("okx-usdt", 12.0), ("hyperliquid-usd", 9.0), ("blofin-usdt", 8.0), ("bitfinex-usdt", 7.0), ("gate-usdt", 13.0), ("bitget-usdt", 16.0)]);
+        // Gate's CAT is a share, not the coin; so is Bitget's, whose coin is in thousands.
+        assert_eq!((read("1000CAT"), read("CAT")), (vec![("bitget-usdt", 18.0)], vec![("bitget-usdt", 18_000.0)]));
+        assert_eq!((read("1MBABYDOGE"), read("1000000BABYDOGE")), (vec![("bitget-usdt", 19.0)], vec![("bitget-usdt", 19.0)]));
+        // Hyperliquid's gold is trade.xyz's, under a name of its own.
+        assert_eq!(read("XAU"), [("bitget-usdt", 17.0), ("hyperliquid-xyz", 21.0)]);
         // The rest are asked coin by coin.
         let asked: Vec<&str> = OiVenue::ALL.into_iter().filter(|v| all.coins(*v, &Coin::parse("BTC").unwrap()).is_none()).map(OiVenue::id).collect();
         assert_eq!(asked, ["binance-usdt", "binance-usdc", "bybit-usdt", "bybit-usdc", "deribit-usd", "binance-usd", "bybit-usd"]);
@@ -1210,7 +1266,7 @@ mod tests {
         let first: Vec<&str> = OiVenue::TOTAL.iter().map(|v| v.id()).collect();
         assert_eq!(first, ["binance-usdt", "binance-usdc", "bybit-usdt", "bybit-usdc", "okx-usdt", "deribit-usd", "hyperliquid-usd", "blofin-usdt", "bitfinex-usdt", "kraken-usd", "htx-usdt", "binance-usd", "bybit-usd", "okx-usd", "htx-usd"]);
         assert_eq!(OiVenue::ALL[..15], *OiVenue::TOTAL);
-        assert_eq!(OiVenue::ALL[15..], [OiVenue::GateUsdt]);
+        assert_eq!(OiVenue::ALL[15..], [OiVenue::GateUsdt, OiVenue::BitgetUsdt, OiVenue::BitgetUsdc, OiVenue::HyperliquidGold]);
         assert_eq!(OiVenue::parse("gate-usdt"), Some(OiVenue::GateUsdt));
     }
 
