@@ -162,7 +162,9 @@ export async function getJson(url: string): Promise<unknown> {
     if (quiet) throw throttledError(quiet);
     const res = await fetchExchange(url);
     if (res.ok) return res.json();
-    if ((res.status === 429 || res.status === 418) && isBinance(host)) throw throttledError(throttled(host, res.status));
+    // From the server, a 429 is its own share of Binance spent for the moment, with room again in a
+    // second or two: asked again soon, not left for the minute, which kept a phone's newest candles away.
+    if ((res.status === 429 || res.status === 418) && isBinance(host) && !res.url.includes('/api/relay/')) throw throttledError(throttled(host, res.status));
     const retryable = res.status === 429 || res.status === 418 || res.status >= 500;
     if (!retryable || attempt >= 3) throw new Error(`${new URL(url).host} answered ${res.status}`);
     await sleep(1000 * 2 ** attempt);
