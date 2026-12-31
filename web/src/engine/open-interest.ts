@@ -8,8 +8,9 @@
  */
 
 /** The server's venues, in the order the study's `venues` bits count them. */
-export const OI_VENUES = ['binance-usdt', 'bybit-usdt', 'okx-usdt', 'deribit-usd', 'hyperliquid-usd', 'binance-usd', 'bybit-usd', 'okx-usd', 'blofin-usdt', 'binance-usdc', 'bybit-usdc', 'bitfinex-usdt', 'kraken-usd', 'htx-usdt', 'htx-usd'] as const;
-export const OI_ALL = (1 << OI_VENUES.length) - 1;
+export const OI_VENUES = ['binance-usdt', 'bybit-usdt', 'okx-usdt', 'deribit-usd', 'hyperliquid-usd', 'binance-usd', 'bybit-usd', 'okx-usd', 'blofin-usdt', 'binance-usdc', 'bybit-usdc', 'bitfinex-usdt', 'kraken-usd', 'htx-usdt', 'htx-usd', 'gate-usdt', 'bitget-usdt', 'bitget-usdc'] as const;
+/** Those every total is made of, the server's first 15. The rest can be ticked, and join all totals on the same day. */
+export const OI_ALL = (1 << 15) - 1;
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
@@ -18,21 +19,12 @@ const REFRESH_MS = 30_000;
 const KEPT_MS = 20 * 365 * 24 * HOUR;
 const MAX_STEPS = 19_000;
 
-export interface OiSteps {
-  time: Float64Array;
-  open: Float64Array;
-  high: Float64Array;
-  low: Float64Array;
-  close: Float64Array;
-}
+const FIELDS = ['time', 'open', 'high', 'low', 'close'] as const;
+type Fields<T> = Record<(typeof FIELDS)[number], T>;
+export type OiSteps = Fields<Float64Array>;
+type Response = Fields<number[]>;
 
-interface Response {
-  time: number[];
-  open: number[];
-  high: number[];
-  low: number[];
-  close: number[];
-}
+const each = <T>(of: (field: (typeof FIELDS)[number]) => T) => Object.fromEntries(FIELDS.map((f) => [f, of(f)])) as Fields<T>;
 
 /** The `oi` study's venue bits, or null when the chart does not show it. */
 export function oiVenues(studies: string): number | null {
@@ -58,7 +50,7 @@ export function stepFor(barMs: number): number {
 
 export class OpenInterestFeed {
   private key = '';
-  private steps: Response = { time: [], open: [], high: [], low: [], close: [] };
+  private steps: Response = each(() => []);
   private timer: ReturnType<typeof setInterval> | undefined;
   private request = 0;
 
@@ -87,13 +79,7 @@ export class OpenInterestFeed {
         if (!res.ok || req !== this.request || key !== this.key) return;
         const got = (await res.json()) as Response;
         this.steps = tail ? merge(this.steps, got) : got;
-        this.apply({
-          time: Float64Array.from(this.steps.time),
-          open: Float64Array.from(this.steps.open),
-          high: Float64Array.from(this.steps.high),
-          low: Float64Array.from(this.steps.low),
-          close: Float64Array.from(this.steps.close),
-        });
+        this.apply(each((f) => Float64Array.from(this.steps[f])));
       } catch {
         // The server away: the study keeps what it had and tries again next time.
       }
@@ -111,7 +97,7 @@ export class OpenInterestFeed {
     this.timer = undefined;
     this.key = '';
     this.request += 1;
-    this.steps = { time: [], open: [], high: [], low: [], close: [] };
+    this.steps = each(() => []);
   }
 }
 
@@ -120,6 +106,5 @@ export function merge(older: Response, newer: Response): Response {
   if (newer.time.length === 0) return older;
   const cut = older.time.findIndex((t) => t >= newer.time[0]!);
   const keep = cut === -1 ? older.time.length : cut;
-  const join = (a: number[], b: number[]) => [...a.slice(0, keep), ...b];
-  return { time: join(older.time, newer.time), open: join(older.open, newer.open), high: join(older.high, newer.high), low: join(older.low, newer.low), close: join(older.close, newer.close) };
+  return each((f) => [...older[f].slice(0, keep), ...newer[f]]);
 }

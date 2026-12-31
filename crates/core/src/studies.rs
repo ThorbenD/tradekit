@@ -208,15 +208,17 @@ pub static STUDIES: [StudyDefinition; 23] = [
     StudyDefinition { kind: StudyKind::LiqLevels, short: "Liq Levels", group: Group::Price, params: &[p("window", 1, 0, 5), p("width", 25, 5, 90), p("side", 0, 0, 1), p("lev", 0, 0, 3)] },
     StudyDefinition { kind: StudyKind::Atr, short: "ATR", group: Group::Atr, params: &[p("length", 14, 2, 1000)] },
     // `venues` is a bit per venue in the server's order; `measure` 0 coins, 1 dollars; `view` 0 candles, 1 line.
-    StudyDefinition { kind: StudyKind::OpenInterest, short: "Aggregated OI", group: Group::Oi, params: &[p("venues", OI_ALL_VENUES, 1, OI_ALL_VENUES), p("measure", 0, 0, 1), p("view", 0, 0, 1)] },
+    StudyDefinition { kind: StudyKind::OpenInterest, short: "Aggregated OI", group: Group::Oi, params: &[p("venues", OI_ALL_VENUES, 1, (1 << OI_VENUES.len()) - 1), p("measure", 0, 0, 1), p("view", 0, 0, 1)] },
 ];
 
 /// The liquidation map's windows, as the server names them.
 pub const LIQ_WINDOWS: [&str; 6] = ["12h", "1d", "3d", "7d", "14d", "30d"];
 
 /// One bit per open interest venue, as web/src/engine/open-interest lists them: new ones only ever added at the end.
-pub const OI_VENUES: [&str; 15] = ["binance-usdt", "bybit-usdt", "okx-usdt", "deribit-usd", "hyperliquid-usd", "binance-usd", "bybit-usd", "okx-usd", "blofin-usdt", "binance-usdc", "bybit-usdc", "bitfinex-usdt", "kraken-usd", "htx-usdt", "htx-usd"];
-pub const OI_ALL_VENUES: u32 = (1 << OI_VENUES.len()) - 1;
+pub const OI_VENUES: [&str; 18] = ["binance-usdt", "bybit-usdt", "okx-usdt", "deribit-usd", "hyperliquid-usd", "binance-usd", "bybit-usd", "okx-usd", "blofin-usdt", "binance-usdc", "bybit-usdc", "bitfinex-usdt", "kraken-usd", "htx-usdt", "htx-usd", "gate-usdt", "bitget-usdt", "bitget-usdc"];
+/// All that a total is made of, the server's `OiVenue::TOTAL`: what comes after can be
+/// ticked, and joins every total on the same day.
+pub const OI_ALL_VENUES: u32 = (1 << 15) - 1;
 
 /// Every venue there was when a study was saved with them all (the first 8, then 9, then 12) is every venue now.
 pub fn oi_venues(bits: u32) -> u32 {
@@ -1560,6 +1562,8 @@ mod tests {
         assert_eq!(line(&study, "close"), &vec![Some(10.0), Some(10.0), Some(20.0), Some(30.0)]);
         assert!(study.label.starts_with("Aggregated OI Coins Candles"));
         let label = |raw: &str| parse_studies(raw, 12)[0].label();
+        // One recorded but in no total yet is ticked by hand, and is no part of "all".
+        assert_eq!([label("oi"), label("oi:32767"), label("oi:65535"), label("oi:262143")], ["Aggregated OI Coins Candles", "Aggregated OI Coins Candles", "Aggregated OI Coins Candles · 16 venues", "Aggregated OI Coins Candles · 18 venues"]);
         assert_eq!([label("oi:255:1"), label("oi:511"), label("oi:4095"), label("oi:3")], ["Aggregated OI USD Candles", "Aggregated OI Coins Candles", "Aggregated OI Coins Candles", "Aggregated OI Coins Candles · 2 venues"], "all of them when saved is all of them now");
 
         // In dollars each bar is multiplied by its close; as a line there are no candles.
