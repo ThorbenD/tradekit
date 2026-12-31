@@ -17,7 +17,9 @@
 //! the same way from its files of every trade, a day at a time (days of UTC+8,
 //! cut into parts of 100,000 trades; kept since 2024-04-20). An archived hour stands
 //! over one added up from recorded minutes: the archive misses no trade, and a
-//! recorder that restarted did.
+//! recorder that restarted did. The minutes of the last month on Binance are put
+//! right by it the same way, a day later, from the file the trade sizes read
+//! (`mend`; sizes.rs).
 
 use tradoor_limits::Limited;
 use std::collections::{BTreeMap, HashMap};
@@ -119,6 +121,92 @@ impl Hour {
         self.close_minute();
         (self.bar, self.swing)
     }
+}
+
+/// An archive's trades, in order, added up into hours.
+struct Hours {
+    tick: f64,
+    out: BTreeMap<i64, (Bar, Swing)>,
+    current: Option<(i64, Hour)>,
+}
+
+impl Hours {
+    fn new(tick: f64) -> Self {
+        Self { tick, out: BTreeMap::new(), current: None }
+    }
+
+    fn add(&mut self, t: &Trade) {
+        let hour = t.at - t.at.rem_euclid(HOUR);
+        if self.current.as_ref().map(|(h, _)| *h) != Some(hour) {
+            self.close();
+        }
+        let (_, sum) = self.current.get_or_insert_with(|| (hour, Hour::default()));
+        let (buy, sell) = if t.buy { (t.qty, 0.0) } else { (0.0, t.qty) };
+        sum.add(t.at - t.at.rem_euclid(MINUTE), (t.price / self.tick).floor() as i64, t.price, buy, sell);
+        sum.bar.trades += t.prints;
+    }
+
+    fn close(&mut self) {
+        if let Some((h, sum)) = self.current.take() {
+            self.out.insert(h, sum.finish());
+        }
+    }
+
+    fn finish(mut self) -> BTreeMap<i64, (Bar, Swing)> {
+        self.close();
+        self.out
+    }
+}
+
+/// A day of an archive as a footprint keeps it: its minutes and its hours, every trade in them.
+pub(crate) struct WholeDay {
+    minutes: BTreeMap<i64, Bar>,
+    hours: Hours,
+}
+
+impl WholeDay {
+    /// None for a market whose footprint is not recorded.
+    pub(crate) fn of(market: &str) -> Option<Self> {
+        tick_of(market).map(|tick| Self { minutes: BTreeMap::new(), hours: Hours::new(tick) })
+    }
+
+    pub(crate) fn add(&mut self, t: &Trade) {
+        self.minutes.entry(t.at - t.at.rem_euclid(MINUTE)).or_default().add((t.price / self.hours.tick).floor() as i64, t.qty, t.buy);
+        self.hours.add(t);
+    }
+}
+
+/// How `footprint_archive` names a day whose minutes were read, beside the hours of the same day.
+fn minutes_of(day: i64) -> String {
+    format!("{} minutes", day_name(day))
+}
+
+/// Whether a day's minutes stand as the archive has them.
+pub(crate) async fn is_mended(pool: &deadpool_postgres::Pool, market: &str, day: i64) -> anyhow::Result<bool> {
+    Ok(pool.get().await?.query_opt("SELECT 1 FROM footprint_archive WHERE market = $1 AND period = $2", &[&market, &minutes_of(day)]).await?.is_some())
+}
+
+/// A day out of the archive in the place of what was recorded of it: a restart or a socket that
+/// dropped misses trades, the archive none. Its hours likewise.
+pub(crate) async fn mend(pool: &deadpool_postgres::Pool, market: &str, day: i64, read: WholeDay) -> anyhow::Result<()> {
+    let tick = read.hours.tick;
+    let minutes: Vec<_> = read.minutes.into_iter().collect();
+    if minutes.is_empty() {
+        bail!("{market} {}: no trade in the archive's day", day_name(day));
+    }
+    let count = minutes.len() as i32;
+    crate::settled::replace_day(pool, market, day, tick, minutes).await?;
+    let client = pool.get().await?;
+    for (hour, (bar, swing)) in &read.hours.finish() {
+        write_hour(&client, market, *hour, tick, bar, swing, true).await?;
+    }
+    client
+        .execute(
+            "INSERT INTO footprint_archive (market, period, hours, read_at) VALUES ($1, $2, $3, $4) ON CONFLICT (market, period) DO UPDATE SET hours = EXCLUDED.hours, read_at = EXCLUDED.read_at",
+            &[&market, &minutes_of(day), &count, &now_ms()],
+        )
+        .await?;
+    Ok(())
 }
 
 pub fn start(pool: deadpool_postgres::Pool, doh: &Arc<Doh>, data_dir: PathBuf, history: Vec<String>) -> anyhow::Result<()> {
@@ -454,8 +542,7 @@ pub(crate) async fn download(http: &reqwest::Client, url: &str, dir: &Path, chec
 /// with a header; spot files from 2025 on stamp times in microseconds.
 /// Bitget's is each trade: id, time, price, the taker's side, quote, coins.
 fn read_archive(files: &[PathBuf], tick: f64) -> anyhow::Result<BTreeMap<i64, (Bar, Swing)>> {
-    let mut out = BTreeMap::new();
-    let mut current: Option<(i64, Hour)> = None;
+    let mut hours = Hours::new(tick);
     for file in files {
     let mut zip = zip::ZipArchive::new(std::fs::File::open(file)?)?;
     let entry = zip.by_index(0)?;
@@ -467,23 +554,10 @@ fn read_archive(files: &[PathBuf], tick: f64) -> anyhow::Result<BTreeMap<i64, (B
             }
             bail!("{}: line {} is not a trade: {line:?}", file.display(), n + 1);
         };
-        let hour = trade.at - trade.at.rem_euclid(HOUR);
-        if current.as_ref().map(|(h, _)| *h) != Some(hour) {
-            if let Some((h, sum)) = current.take() {
-                out.insert(h, sum.finish());
-            }
-            current = Some((hour, Hour::default()));
-        }
-        let (_, sum) = current.as_mut().expect("set above");
-        let (buy, sell) = if trade.buy { (trade.qty, 0.0) } else { (0.0, trade.qty) };
-        sum.add(trade.at - trade.at.rem_euclid(MINUTE), (trade.price / tick).floor() as i64, trade.price, buy, sell);
-        sum.bar.trades += trade.prints;
+        hours.add(&trade);
     }
     }
-    if let Some((h, sum)) = current.take() {
-        out.insert(h, sum.finish());
-    }
-    Ok(out)
+    Ok(hours.finish())
 }
 
 #[derive(Debug, PartialEq)]

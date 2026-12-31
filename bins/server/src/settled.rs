@@ -96,13 +96,29 @@ impl Kind {
                 }
             }
             let merged: Vec<Row> = merged.into_iter().collect();
-            std::fs::create_dir_all(&dir)?;
-            let tmp = path.with_extension("gz.tmp");
-            std::fs::write(&tmp, self.encode(&merged))?;
-            std::fs::rename(&tmp, &path)?;
+            self.write(&path, &merged)?;
             i = j;
         }
         Ok(())
+    }
+
+    fn write(&self, path: &Path, rows: &[Row]) -> anyhow::Result<()> {
+        if let Some(dir) = path.parent() {
+            std::fs::create_dir_all(dir)?;
+        }
+        let tmp = path.with_extension("gz.tmp");
+        std::fs::write(&tmp, self.encode(rows))?;
+        std::fs::rename(&tmp, path)?;
+        Ok(())
+    }
+
+    /// The whole of one file, `rows` alone and nothing it held before.
+    fn replace(&self, market: &str, rows: &[Row]) -> anyhow::Result<()> {
+        let dir = self.dir(market).ok_or_else(|| anyhow::anyhow!("not a market: {market}"))?;
+        let Some((first, last)) = rows.first().zip(rows.last()) else { return Ok(()) };
+        let (name, _, end) = period(self.step, first.0);
+        anyhow::ensure!(last.0 < end, "{market}: rows of more than {name}");
+        self.write(&dir.join(format!("{name}.tdb.gz")), rows)
     }
 
     /// The rows kept from `from` to `to`, both included, oldest first.
@@ -173,6 +189,41 @@ pub fn get() -> Option<&'static Settled> {
 const DB_DAYS: i64 = 2;
 /// Hours are written later than minutes (the exchange's archive a day behind).
 const DB_HOUR_DAYS: i64 = 3;
+
+/// Held while minutes move from the table to the files, or a day of them is replaced: either would
+/// otherwise carry off what the other has just written.
+static MOVING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+/// The first day still in the database.
+fn kept_from(now: i64) -> i64 {
+    let t = now - DB_DAYS * DAY;
+    t - t.rem_euclid(DAY)
+}
+
+/// A whole day of a market's footprint minutes in the place of all that is kept of it, in the
+/// database or the files, wherever that day is.
+pub async fn replace_day(pool: &deadpool_postgres::Pool, market: &str, day: i64, tick: f64, minutes: Vec<(i64, crate::footprint::Bar)>) -> anyhow::Result<()> {
+    let _turn = MOVING.lock().await;
+    let mut client = pool.get().await?;
+    let filed = day < kept_from(crate::liquidations::now_ms());
+    let rows: Vec<(i64, i64, Vec<u8>, i64)> = minutes.iter().map(|(at, bar)| { let (base, levels) = bar.pack(); (*at, base, levels, bar.trades) }).collect();
+    if filed {
+        let s = get().ok_or_else(|| anyhow::anyhow!("the settled files are not open"))?;
+        let packed: Vec<Row> = rows.iter().map(|(at, base, levels, trades)| (*at, pack_minute(tick, *base, *trades, levels))).collect();
+        let market = market.to_string();
+        tokio::task::spawn_blocking(move || s.footprint_minutes.replace(&market, &packed)).await??;
+    }
+    let tx = client.transaction().await?;
+    tx.execute("DELETE FROM footprint_minute WHERE market = $1 AND minute >= $2 AND minute < $3", &[&market, &day, &(day + DAY)]).await?;
+    if !filed {
+        let into = tx.prepare("INSERT INTO footprint_minute (market, minute, tick, base, levels, trades) VALUES ($1, $2, $3, $4, $5, $6)").await?;
+        for (at, base, levels, trades) in &rows {
+            tx.execute(&into, &[&market, at, &tick, base, levels, trades]).await?;
+        }
+    }
+    tx.commit().await?;
+    Ok(())
+}
 
 pub fn start(pool: deadpool_postgres::Pool, data_dir: &Path) {
     let _ = SETTLED.set(Settled {
@@ -254,6 +305,7 @@ fn hour_wins(old: &[u8], new: &[u8]) -> bool {
 /// the files past the minutes' keeping removed.
 async fn file_settled(pool: &deadpool_postgres::Pool) -> anyhow::Result<()> {
     let Some(s) = get() else { return Ok(()) };
+    let _turn = MOVING.lock().await;
     let client = pool.get().await?;
     let now = crate::liquidations::now_ms();
     let day = |days: i64| {
@@ -261,7 +313,7 @@ async fn file_settled(pool: &deadpool_postgres::Pool) -> anyhow::Result<()> {
         t - t.rem_euclid(DAY)
     };
 
-    let before = day(DB_DAYS);
+    let before = kept_from(now);
     let markets: Vec<String> = client.query("SELECT DISTINCT market FROM footprint_minute WHERE minute < $1", &[&before]).await?.iter().map(|r| r.get(0)).collect();
     for market in &markets {
         let rows = client.query("SELECT minute, tick, base, levels, trades FROM footprint_minute WHERE market = $1 AND minute < $2 ORDER BY minute", &[market, &before]).await?;
@@ -326,6 +378,13 @@ mod tests {
         // A later write merges: the old row stays unless the new one wins.
         k.put("binance-perp:BTCUSDT", &[(day, vec![9]), (day + MINUTE, vec![7])], |_, _| false).unwrap();
         assert_eq!(k.read("binance-perp:BTCUSDT", day, day + MINUTE), vec![(day, vec![2, 2]), (day + MINUTE, vec![7])]);
+
+        // A day read again whole: nothing it had before stays, and the day beside it is not touched.
+        k.replace("binance-perp:ETHUSDT", &[(day, vec![1])]).unwrap();
+        k.put("binance-perp:ETHUSDT", &[(day - MINUTE, vec![5]), (day + MINUTE, vec![6])], |_, _| true).unwrap();
+        k.replace("binance-perp:ETHUSDT", &[(day + 2 * MINUTE, vec![8])]).unwrap();
+        assert_eq!(k.read("binance-perp:ETHUSDT", day - DAY, day + DAY), vec![(day - MINUTE, vec![5]), (day + 2 * MINUTE, vec![8])]);
+        assert!(k.replace("binance-perp:ETHUSDT", &[(day, vec![1]), (day + DAY, vec![2])]).is_err(), "two days are not one");
 
         k.trim(day);
         assert_eq!(k.read("binance-perp:BTCUSDT", day - DAY, day + DAY).len(), 3, "the day before went, the day itself stayed");
@@ -402,6 +461,15 @@ mod tests {
         let filed_minutes = s.footprint_minutes.read(M, 0, now);
         let filed_seconds = s.seconds.read(M, 0, now);
         let filed_hours = s.footprint_hours.read(M, 0, now);
+
+        // The archive's day in the place of each: the filed one in its file, the recent one in the table.
+        let bar = |level: i64| { let mut b = crate::footprint::Bar::default(); b.add(level, 2.5, false); b };
+        let (old_day, new_day) = (old - old.rem_euclid(DAY), new - new.rem_euclid(DAY));
+        for (day, level) in [(old_day, 7), (new_day, 8)] {
+            replace_day(&pool, M, day, 0.1, vec![(day + MINUTE, bar(level)), (day + 3 * MINUTE, bar(level))]).await.unwrap();
+        }
+        let read_again = s.footprint_minutes.read(M, 0, now + DAY);
+        let recent_again = left("footprint_minute", "minute").await;
         clear().await;
         std::fs::remove_dir_all(&dir).ok();
 
@@ -411,6 +479,10 @@ mod tests {
         assert_eq!(filed_seconds, vec![(old, vec![9, 7])]);
         let h = unpack_hour(&filed_hours[0].1).unwrap();
         assert_eq!((filed_hours[0].0, h.base, h.trades, h.swing, h.archived, h.levels), (old, 5, 9, [1.0, -1.0, 10.0, -10.0], true, &[4u8][..]));
+        let (base, levels) = bar(7).pack();
+        let row = pack_minute(0.1, base, 1, &levels);
+        assert_eq!(read_again, [(old_day + MINUTE, row.clone()), (old_day + 3 * MINUTE, row)], "nothing recorded of that day stays");
+        assert_eq!(recent_again, [new_day + MINUTE, new_day + 3 * MINUTE]);
     }
 
     #[test]

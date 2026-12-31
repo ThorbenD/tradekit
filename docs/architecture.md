@@ -671,6 +671,16 @@ level, then each level as the gap from the one before it and the two volumes,
 as varints of thousandths of a coin. A busy minute of BTC packs into some 130
 bytes where a row per level would be forty rows and ten times the bytes.
 
+A restart of the server, or a socket that drops, must not leave a hole in them.
+Stopping, the server writes the minute under way as far as it got, and the next
+run adds its own part to it. On Binance and Bitget the minutes cut are then asked
+for whole and put in the place of what was heard (`footprint_gaps.rs`); Lighter's
+are read back in `footprint_lighter.rs`; Bybit and Hyperliquid give no more than
+their last trades, so what passed while the server was away is missing there. A day
+later the file Binance publishes of every trade replaces the whole day, minutes and
+hours, whether or not a hole was seen (`mend` in `footprint_history.rs`; each day
+read is marked in `footprint_archive`), for the month that minutes are kept.
+
 A chart of minutes asks for its days one at a time, the minutes already added
 up into the longest bars its own are made of — 1, 2, 3, 5, 10, 15 or 30
 minutes — and packed (`crates/codec/src/footprint.rs`, read in the page by
@@ -720,7 +730,8 @@ for good (CVD by Trade Size, `delta("trades-100k-max")` in any script), and for 
 days by price from $10K up (the footprint, `min=` on its three requests) and one by
 one from $25K up (the Flow indicator's single orders). A day of BTC is about 0.6 MB.
 Binance's days are read whole from its archive of every trade
-(`TRADOOR_TRADE_SIZE_DAYS`), which also mends a day the server missed a part of; the
+(`TRADOOR_TRADE_SIZE_DAYS`), which also mends a day the server missed a part of, the
+footprint's minutes with it; the
 others begin when the server does. The bar under way is counted in the browser from
 the exchange's own trades, put together the same way (`LargeOrders` in
 `web/src/lib/fp-minutes.ts`).

@@ -19,7 +19,7 @@ use serde_json::Value;
 use tokio::time::sleep;
 use tradoor_store::now_ms;
 
-use crate::footprint::{tick_of, unpack, Bar, Footprint};
+use crate::footprint::{join, tick_of, Bar, Footprint};
 
 const REST: &str = "https://mainnet.zklighter.elliot.ai/api/v1/trades";
 /// How far back the first fill reads.
@@ -157,7 +157,8 @@ pub async fn fill(it: Arc<Footprint>, market: String, market_id: String, first: 
         while now_ms() < start + 60_000 + 30_000 {
             sleep(Duration::from_secs(5)).await;
         }
-        if let Err(e) = join(&it, &market, tick, start, begun).await {
+        let joined = async { join(&*it.pool().get().await?, &market, tick, start, begun).await }.await;
+        if let Err(e) = joined {
             tracing::warn!(error = %e, "lighter footprint fill: the first minute");
         }
     }
@@ -179,27 +180,6 @@ async fn write(it: &Footprint, market: &str, tick: f64, bars: &[(i64, Bar)]) -> 
             )
             .await?;
     }
-    Ok(())
-}
-
-/// The fill's part of a minute added to what the stream wrote of it.
-async fn join(it: &Footprint, market: &str, tick: f64, minute: i64, mut bar: Bar) -> anyhow::Result<()> {
-    let client = it.pool().get().await?;
-    if let Some(row) = client.query_opt("SELECT base, levels, trades FROM footprint_minute WHERE market = $1 AND minute = $2", &[&market, &minute]).await? {
-        for (level, buy, sell) in unpack(row.get(0), row.get(1)) {
-            let at = bar.levels.entry(level).or_insert((0.0, 0.0));
-            (at.0, at.1) = (at.0 + buy, at.1 + sell);
-        }
-        bar.trades += row.get::<_, i64>(2);
-    }
-    let (base, bytes) = bar.pack();
-    client
-        .execute(
-            "INSERT INTO footprint_minute (market, minute, tick, base, levels, trades) VALUES ($1, $2, $3, $4, $5, $6)
-             ON CONFLICT (market, minute) DO UPDATE SET tick = EXCLUDED.tick, base = EXCLUDED.base, levels = EXCLUDED.levels, trades = EXCLUDED.trades",
-            &[&market, &minute, &tick, &base, &bytes, &bar.trades],
-        )
-        .await?;
     Ok(())
 }
 

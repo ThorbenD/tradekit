@@ -25,7 +25,8 @@
 //!
 //! The day under way is held in memory, packed but for its last minute, and
 //! written down every minute. The days before this server kept any, and those
-//! it missed trades of, are read from Binance's archive of every trade.
+//! it missed trades of, are read from Binance's archive of every trade; the same
+//! reading puts the footprint's minutes of those days right (`footprint_history::mend`).
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::io::{BufRead, BufReader, Read, Write};
@@ -447,7 +448,7 @@ pub fn get() -> Option<&'static Sizes> {
 }
 
 /// Kept from now on. `days` before today are read from Binance's archive, where they are not whole already.
-pub fn start(data_dir: &Path, doh: &Arc<Doh>, days: i64) -> anyhow::Result<()> {
+pub fn start(pool: deadpool_postgres::Pool, data_dir: &Path, doh: &Arc<Doh>, days: i64) -> anyhow::Result<()> {
     let sizes = Sizes::new(data_dir.join("sizes"));
     let now = now_ms();
     let today = now - now.rem_euclid(DAY);
@@ -487,7 +488,7 @@ pub fn start(data_dir: &Path, doh: &Arc<Doh>, days: i64) -> anyhow::Result<()> {
         tokio::spawn(async move {
             loop {
                 if let Some(sizes) = SIZES.get() {
-                    if let Err(e) = sizes.archive(&http, days.min(KEPT_DAYS - 1)).await {
+                    if let Err(e) = sizes.archive(&pool, &http, days.min(KEPT_DAYS - 1)).await {
                         tracing::warn!(error = %e, "reading trade sizes from the archive");
                     }
                 }
@@ -516,8 +517,9 @@ fn from_tape(market: &str, start: i64) -> Day {
     day
 }
 
-/// A day put together from the exchange's archive of it: Binance's CSV, zipped.
-fn from_archive(file: &Path, start: i64, level: f64) -> anyhow::Result<Day> {
+/// A day put together from the exchange's archive of it: Binance's CSV, zipped. Its footprint
+/// too, where one is asked for.
+fn from_archive(file: &Path, start: i64, level: f64, footprint: &mut Option<past::WholeDay>) -> anyhow::Result<Day> {
     let mut day = Day { whole: true, ..Day::new(start) };
     let mut joiner = Joiner::default();
     let mut zip = zip::ZipArchive::new(std::fs::File::open(file)?)?;
@@ -533,6 +535,9 @@ fn from_archive(file: &Path, start: i64, level: f64) -> anyhow::Result<Day> {
         // The archive's day is UTC's; one trade of another would land in no minute of this.
         if t.at.div_euclid(DAY) * DAY != start {
             continue;
+        }
+        if let Some(f) = footprint {
+            f.add(&t);
         }
         for order in joiner.add(t.at, level_at(t.price, level), t.price, t.qty, t.buy).into_iter().flatten() {
             day.add(&order);
@@ -744,14 +749,17 @@ impl Sizes {
         days.first().copied()
     }
 
-    /// The days before today not yet whole, read from Binance's archive one at a time, the newest first.
-    async fn archive(&self, http: &reqwest::Client, days: i64) -> anyhow::Result<()> {
+    /// The days before today not yet whole, here or in the footprint, read from Binance's archive one
+    /// at a time, the newest first.
+    async fn archive(&self, pool: &deadpool_postgres::Pool, http: &reqwest::Client, days: i64) -> anyhow::Result<()> {
         let now = now_ms();
         let today = now - now.rem_euclid(DAY);
         for back in 1..=days {
             let start = today - back * DAY;
             for (market, level) in MARKETS.iter().filter(|(m, _)| m.starts_with("binance-")) {
-                if read_file(&self.path(market, start, Part::Sums)).is_some_and(|(whole, _)| whole) {
+                let whole = read_file(&self.path(market, start, Part::Sums)).is_some_and(|(whole, _)| whole);
+                let mut footprint = if past::is_mended(pool, market, start).await? { None } else { past::WholeDay::of(market) };
+                if whole && footprint.is_none() {
                     continue;
                 }
                 let Some(url) = past::archive_day(market, start) else { continue };
@@ -760,14 +768,20 @@ impl Sizes {
                 let Some(file) = past::download(http, &url, &self.root.join("archive"), true).await? else { continue };
                 let read = tokio::task::spawn_blocking({
                     let (file, level) = (file.clone(), *level);
-                    move || from_archive(&file, start, level)
+                    move || from_archive(&file, start, level, &mut footprint).map(|day| (day, footprint))
                 })
                 .await;
                 let _ = std::fs::remove_file(&file);
-                let day = read??;
+                let (day, footprint) = read??;
                 let orders = day.orders.len();
-                tokio::task::block_in_place(|| self.put(market, &day, false))?;
-                tracing::info!(market, day = %past::day_name(start), orders, secs = started.elapsed().as_secs(), "trade sizes read from the archive");
+                if !whole {
+                    tokio::task::block_in_place(|| self.put(market, &day, false))?;
+                }
+                let mended = footprint.is_some();
+                if let Some(read) = footprint {
+                    past::mend(pool, market, start, read).await?;
+                }
+                tracing::info!(market, day = %past::day_name(start), orders, mended, secs = started.elapsed().as_secs(), "trade sizes read from the archive");
                 sleep(ARCHIVE_REST).await;
             }
         }

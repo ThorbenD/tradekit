@@ -29,6 +29,7 @@ mod flow;
 mod footprint;
 mod heatmap;
 mod heatmap_history;
+mod footprint_gaps;
 mod footprint_history;
 mod footprint_lighter;
 mod sealed;
@@ -141,7 +142,8 @@ struct Cli {
 
     /// Days of trades told apart by size to read from Binance's archive of every
     /// trade, for those this server did not record whole: at most a month, some two
-    /// gigabytes of downloads the first time. 0 for none.
+    /// gigabytes of downloads the first time. The footprint's minutes of those days
+    /// are put right from the same files. 0 for none.
     #[arg(long, env = "TRADOOR_TRADE_SIZE_DAYS", default_value_t = 0)]
     trade_size_days: i64,
     /// A key of 32 characters or more opens the owner's status page
@@ -347,9 +349,9 @@ async fn main() -> anyhow::Result<()> {
             rule_watch::start(work.clone(), &doh, catalog.clone(), notify.clone());
             let flow = Some(flow::Flow::start(work.clone(), doh.clone(), catalog.clone(), notify.clone()));
             tape::start(&cli.data_dir);
-            sizes::start(&cli.data_dir, &doh, cli.trade_size_days)?;
-            footprint::Footprint::start(work.clone(), doh.clone(), catalog.clone());
             settled::start(work.clone(), &cli.data_dir);
+            sizes::start(work.clone(), &cli.data_dir, &doh, cli.trade_size_days)?;
+            let footprint = footprint::Footprint::start(work.clone(), doh.clone(), catalog.clone());
             snapshots::start(work.clone(), &cli.data_dir);
             let heatmap = heatmap::Heatmap::start(work.clone(), doh.clone());
             depth::Recorder::start(work.clone(), heatmap, &doh)?;
@@ -422,6 +424,8 @@ async fn main() -> anyhow::Result<()> {
                     tokio::time::sleep(std::time::Duration::from_secs(3)).await;
                 } => {}
             }
+            // As late as can be, so that the least is missed; the database may be going down as well.
+            let _ = tokio::time::timeout(std::time::Duration::from_secs(4), footprint.stop()).await;
             screener_history.write().await;
             Ok(())
         }
