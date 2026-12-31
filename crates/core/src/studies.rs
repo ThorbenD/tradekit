@@ -399,6 +399,10 @@ pub enum Pattern {
     Solid,
     Dashed,
     Dotted,
+    /// Each value level across the whole of its own bar.
+    Step,
+    /// Solid, with the ground from it to zero shaded, or to the plot's edge where zero is past it.
+    Area,
 }
 
 #[derive(Clone, Debug)]

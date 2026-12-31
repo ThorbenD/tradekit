@@ -92,8 +92,10 @@ export interface StylePlot {
   indent?: boolean;
   /** Has a width but no choice of pattern: drawn one way only. */
   noPattern?: boolean;
-  /** Its pattern unless changed: `0` solid, `1` dashed, `2` dotted. */
+  /** Its pattern unless changed: `0` solid, `1` dashed, `2` dotted, `3` steps, `5` shaded under. */
   pattern?: string;
+  /** Level all the way: neither steps nor an area. */
+  level?: boolean;
 }
 
 export interface LayerDef extends Described {
@@ -453,7 +455,7 @@ export function studyPlots(id: string, lines: readonly StudyLine[], group?: stri
   if (kind === 'cvd') {
     // As candles, the candles are drawn: the CVD line only carries their closes, unstroked.
     if (id.split(':')[2] === '1') out.push({ key: 'up', label: 'Rising', theme: 'bull', noToggle: true, noWidth: true }, { key: 'down', label: 'Falling', theme: 'bear', noToggle: true, noWidth: true });
-    out.push({ key: 'zero', label: 'Zero line', theme: 'text', alpha: '66', width: 1, pattern: '1' });
+    out.push({ key: 'zero', label: 'Zero line', theme: 'text', alpha: '66', width: 1, pattern: '1', level: true });
   }
   if (kind === 'oi' && id.split(':')[3] !== '1') out.push({ key: 'up', label: 'Rising', theme: 'bull', noToggle: true, noWidth: true }, { key: 'down', label: 'Falling', theme: 'bear', noToggle: true, noWidth: true });
   return [...out, ...guideRows(kind, group)];

@@ -25,13 +25,15 @@ import { formulaDefinition, formulaLabels, formulaOf, isFormulaKind, isOurs, set
 import { SOURCES, UNWRITTEN } from '../lib/formula-sources';
 import { ColorField } from './ColorField';
 import { NumField, SettingRow, Tabs } from './controls';
-import { tl, tlf } from '../lib/i18n';
+import { tl, tlf, tlx } from '../lib/i18n';
 
 const WIDTHS = [1, 1.5, 2, 3, 4];
 const PATTERNS = [
   ['0', 'Solid'],
   ['1', 'Dashed'],
   ['2', 'Dotted'],
+  ['3', 'Step line'],
+  ['5', 'Area'],
 ] as const;
 const DIALOG_WIDTH = 390;
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
@@ -413,10 +415,10 @@ export function StudySettings(props: { panel: ChartPanelState; target: string; m
               <Show when={!r().noWidth}>
                 <Show when={!r().noPattern}>
                   <select class="dinput dpattern" aria-label={tlf('{0} line style', tl(r().label))} onChange={(e) => set({ pattern: e.currentTarget.value })}>
-                    <For each={PATTERNS}>
+                    <For each={r().level ? PATTERNS.slice(0, 3) : PATTERNS}>
                       {([value, name]) => (
                         <option value={value} selected={(own().pattern || r().pattern || '0') === value}>
-                          {name}
+                          {value === '0' ? tlx('line', name) : tl(name)}
                         </option>
                       )}
                     </For>

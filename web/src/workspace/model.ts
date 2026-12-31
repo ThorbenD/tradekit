@@ -206,6 +206,8 @@ export interface ChartPanelState extends PanelBase {
   paneMax?: string;
   /** A line through the closes in place of the candles. */
   line?: boolean;
+  /** The line as steps or with the ground under it shaded, or candles as wide as they traded. */
+  look?: 'step' | 'area' | 'volume';
   /** The order book heatmap under the candles, and its settings, `key=value;…` (lib/heatmap). */
   heat?: boolean;
   heatSettings?: string;
@@ -626,6 +628,7 @@ function readPanel(id: string, raw: unknown): Panel | null {
     p.paneShut = typeof raw.paneShut === 'string' && raw.paneShut.length < 200 ? raw.paneShut : undefined;
     p.paneMax = typeof raw.paneMax === 'string' && raw.paneMax.length < 40 ? raw.paneMax : undefined;
     p.line = raw.line === true;
+    p.look = raw.look === 'volume' ? (p.line ? undefined : raw.look) : p.line && (raw.look === 'step' || raw.look === 'area') ? raw.look : undefined;
     p.heat = raw.heat === true;
     // Every setting and every exchange of Aggregate: some 300 characters, with room.
     if (typeof raw.heatSettings === 'string' && raw.heatSettings.length <= 2_000) p.heatSettings = raw.heatSettings;

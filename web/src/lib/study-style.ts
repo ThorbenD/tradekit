@@ -16,7 +16,7 @@ export interface PlotStyle {
   /** Empty is the study's own. */
   width: string;
   off: boolean;
-  /** `0` solid, `1` dashed, `2` dotted; empty is the study's own. */
+  /** `0` solid, `1` dashed, `2` dotted, `3` steps, `5` with the ground under it shaded; empty is the study's own. */
   pattern: string;
 }
 

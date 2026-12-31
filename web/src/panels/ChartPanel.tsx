@@ -529,14 +529,19 @@ function ChartPanelMount(props: ChartPanelProps & { lost: () => void }) {
   /** The order book heatmap: under candles or a line, where the venue has a book. */
   /** The heatmap's settings, open under its button. */
   const [heatMenu, setHeatMenu] = createSignal(false);
-  const heatOn = () => props.panel.heat === true && !props.training && !tpoShown() && !footprintOn() && !isRatio(market()) && !forceFlatRenderer();
+  const heatOn = () => props.panel.heat === true && !props.training && !tpoShown() && !footprintOn() && !widthsOn() && !isRatio(market()) && !forceFlatRenderer();
   const lineOn = () => props.panel.line === true && !tpoShown() && !footprintOn();
+  /** Candles as wide as they traded. The heatmap and the Spaghetti Chart's lines go by bars all as wide: neither is drawn with them. */
+  const widthsOn = () => props.panel.look === 'volume' && !tpoShown() && !footprintOn() && !comparing();
   /** What the chart draws its bars as. TPO is one type: its period is picked in its quick settings. */
-  const chartType = () => (tpoShown() ? 'tpo' : footprintOn() ? 'footprint' : lineOn() ? 'line' : 'candles');
+  const chartType = () => (tpoShown() ? 'tpo' : footprintOn() ? 'footprint' : lineOn() ? (props.panel.look ?? 'line') : widthsOn() ? 'volume' : 'candles');
   const fittingSplits = () => TPO_SPLITS.filter((s) => tpoFits(s.value, timeframe()));
   const chartTypes = (): { value: string; label: string; icon: IconName }[] => [
     { value: 'candles', label: 'Candles', icon: 'candles' },
+    ...(comparing() ? [] : [{ value: 'volume', label: 'Volume candles', icon: 'volumecandles' as const }]),
     { value: 'line', label: 'Line', icon: 'linechart' },
+    { value: 'step', label: 'Step line', icon: 'stepline' },
+    { value: 'area', label: 'Area', icon: 'areachart' },
     ...(footprintable() ? [{ value: 'footprint', label: 'Footprint', icon: 'footprint' as const }] : []),
     ...(fittingSplits().length > 0 ? [{ value: 'tpo', label: 'TPO', icon: 'tpo' as const }] : []),
   ];
@@ -545,7 +550,8 @@ function ChartPanelMount(props: ChartPanelProps & { lost: () => void }) {
   const setChartType = (type: string) => {
     const fits = fittingSplits();
     const tpo = type === 'tpo' ? (fits.find((s) => s.value === readPref('tpoSplit')) ?? fits.find((s) => s.value === '1d') ?? fits[0])?.value ?? '' : '';
-    patchPanel(id, { tpo, footprint: type === 'footprint', line: type === 'line' });
+    const look = type === 'step' || type === 'area' || type === 'volume' ? type : undefined;
+    patchPanel(id, { tpo, footprint: type === 'footprint', line: type === 'line' || (!!look && look !== 'volume'), look });
     setTypeMenu(null);
   };
   const setTpoSplit = (value: string) => {
@@ -1346,9 +1352,10 @@ function ChartPanelMount(props: ChartPanelProps & { lost: () => void }) {
   // The long EMA is no longer a layer: an EMA study of 200 draws it where it is wanted, so the engine's own stays off.
   // The rail's eye can hide every indicator at once: only what is sent, the workspace keeps its own.
   createEffect(() => send({ t: 'hidden', id: sid, value: [props.panel.hidden, 'ema200', ...(chartView().hideIndicators ? [props.panel.studies, ...LAYERS.map((l) => l.id), 'bt', 'bt-trades'] : [])].filter(Boolean).join(',') }));
-  // The line chart rides with the styles: the engine draws the closes as a line where `price/line` has a width, in the theme's colour.
+  // The line chart rides with the styles: the engine draws the closes as a line where `price/line` has a width, in the theme's colour
+  // and as steps (3) or shaded (5) by its pattern. So do the volume candles.
   // The crosshair keeps its level line with an order preview on the chart: it shows the price under the pointer.
-  createEffect(() => send({ t: 'studyStyles', id: sid, value: [serializeStyles(props.panel.studyStyles), lineOn() ? `price/line=${doc.theme.line ?? '#2962ff'},2` : '', candleStyles(doc.theme)].filter(Boolean).join(';') }));
+  createEffect(() => send({ t: 'studyStyles', id: sid, value: [serializeStyles(props.panel.studyStyles), lineOn() ? `price/line=${doc.theme.line ?? '#2962ff'},2${props.panel.look ? `,,${props.panel.look === 'step' ? 3 : 5}` : ''}` : widthsOn() ? 'price/volume=1' : '', candleStyles(doc.theme)].filter(Boolean).join(';') }));
   createEffect(() => send({ t: 'log', id: sid, value: scaleFlags(props.panel) }));
   /** Auto scale and the lock both say how tall the prices stand: Auto takes the lock off, and the engine then fits the bars. */
   const setAuto = (on: boolean) => (props.panel.ratioLock ? patchPanel(id, { ratioLock: undefined }) : send({ t: 'autoScale', id: sid, on }));
@@ -2274,7 +2281,7 @@ function ChartPanelMount(props: ChartPanelProps & { lost: () => void }) {
         <button
           ref={typeButton}
           class="tb chart-type"
-          data-tip="How the bars are drawn: candles, a line through the closes, the footprint's volume by price, or TPO profiles"
+          data-tip="How the bars are drawn: candles, candles as wide as their volume, a line, step line or area through the closes, the footprint's volume by price, or TPO profiles"
           aria-haspopup="menu"
           onPointerDown={(e) => e.stopPropagation()}
           onClick={() => setTypeMenu((v) => (v === null ? typeButton.offsetLeft - bar.scrollLeft : null))}
@@ -2283,8 +2290,8 @@ function ChartPanelMount(props: ChartPanelProps & { lost: () => void }) {
           <span class="tb-word">{tl(typeShown().label)}</span>
           <Icon name="chevron" size={10} />
         </button>
-{/* Gone on a footprint or TPO chart, whose cells and profiles the heatmap would only crowd. */}
-        <Show when={!tpoShown() && !footprintOn()}>
+{/* Gone on a footprint or TPO chart, whose cells and profiles the heatmap would only crowd, and on volume candles. */}
+        <Show when={!tpoShown() && !footprintOn() && !widthsOn()}>
                 <button class="tb heat-btn" classList={{ on: heatOn() }} onPointerDown={(e) => e.stopPropagation()} onClick={() => (heatOn() ? setHeatMenu((v) => !v) : patchPanel(id, { ...(!props.panel.heatSettings && lastSet('heat')), heat: true }))}>
           <Icon name="flame" size={13} />
           <span class="tb-word">{tl('Heatmap')}</span>

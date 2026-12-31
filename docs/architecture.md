@@ -832,6 +832,16 @@ ends. A profile can be expanded to a column a bracket at its time, merged with a
 neighbour, or split — back into its sessions, or at a bracket — from its own
 menu; the chart keeps those edits by profile start, as `e=…;m=…;s=…`.
 
+A chart's bars are candles, volume candles, a line, a step line or an area; the
+panel keeps `line` and `look`, and the engine is told with the styles. A line's
+pattern is `0` solid, `1` dashed, `2` dotted, `3` steps or `5` an area, and an
+indicator's lines take the same five: a step line holds each value across its own
+bar, an area shades the ground down to zero, or to the foot of the pane where zero
+is not in it. Volume candles (`price/volume=1`) use the warp TPO does, a knot a
+bar: each is one to two columns wide, by its volume against the mean of the fifty
+bars before it, and a tick works out the last one alone. The heatmap and the
+Spaghetti Chart place their bars by even widths, so neither goes with them.
+
 Times are written in the reader's zone — their device's by default, or UTC or any
 named zone from Settings, kept with the workspace. The page resolves the zone to
 an offset (again every minute, for daylight saving) and the engine shifts

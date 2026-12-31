@@ -144,9 +144,12 @@ const PATHS = {
   droplet: 'M12 3l5.5 5.5a7.8 7.8 0 1 1-11 0z',
   /** The order book heatmap: a flame, an inner one in it. */
   flame: 'M12 22a7 7 0 0 0 7-7c0-4-3-6-4-10-2 2-2 4-2 6-2-1-3-3-3-5-2 3-3 6-3 9a7 7 0 0 0 7 7zm0 0a3 3 0 0 1-3-3c0-2 2-3 3-5 1 2 3 3 3 5a3 3 0 0 1-3 3z',
-  /** The chart's types: candles, a line through the closes, a footprint's rows, TPO's letters stacked by price. */
+  /** The chart's types: candles, a line through the closes, as steps and shaded, candles by their volume, a footprint's rows, TPO's letters stacked by price. */
   candles: 'M7 3v3M7 18v3M5 6h4v12H5zM17 4v4M17 14v4M15 8h4v6h-4z',
   linechart: 'M3 17l5-6 4 3 9-9',
+  stepline: 'M3 17h5v-6h5v3h4V5h4',
+  areachart: 'M3 13l5-6 4 3 9-7v17H3z',
+  volumecandles: 'M6 3v3M6 18v3M4.5 6h3v12h-3zM16 4v4M16 16v4M11 8h10v8H11z',
   /** A strip with a window on it. */
   minimap: 'M3 8h18v8H3zM9 5v14M15 5v14',
   footprint: 'M3 4h18v16H3zM12 4v16M3 9h18M3 14h18',

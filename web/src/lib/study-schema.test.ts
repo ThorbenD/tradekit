@@ -157,6 +157,7 @@ Deno.test('cvd is filed with the flow studies, lists its plots by display, and s
   assertEquals(keys(candles, ['open', 'high', 'low', 'cvd'].map((k) => line(candles, k, 0))), [['up', 'Rising'], ['down', 'Falling'], ['zero', 'Zero line']], 'candles: their colours, the line unstroked');
   const zero = studyPlots('cvd:0:0:0', [])[0]!;
   assertEquals([zero.theme, zero.pattern, zero.noToggle], ['text', '1', undefined], 'dashed, and can be hidden');
+  assertEquals([zero.level, studyPlots('cvd:0:0:0', [line('cvd:0:0:0', 'cvd', 1.5)])[0]!.level], [true, undefined], 'neither steps nor an area, as the line can be');
 
   const styles = { 'cvd:1:1:9/up': '#00ff00,,', 'cvd:1:1:9/zero': ',2,0', 'cvd:0:0:0/cvd': '#ff0000,,' };
   const saved = currentDefault('cvd', 'cvd:1:1:9', [1, 1, 9], styles, []);
