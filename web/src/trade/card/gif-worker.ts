@@ -7,7 +7,7 @@
  * drawn and written, several workers a run of them each, and a GIF of yours read into its pictures.
  */
 import { DESIGNS, drawOwn } from './designs';
-import { type Ctx, type Face, H, W } from './face';
+import { type Ctx, type Face, sizeOf } from './face';
 import { coloursOf, type Colours, gifMaker } from './gif';
 import { momentsOf, readGif } from './gif-read';
 
@@ -79,6 +79,7 @@ function shoot(i: number, small = 1): Uint8ClampedArray<ArrayBuffer> {
   const { of, face, w, h, frames } = card!;
   canvas ??= new OffscreenCanvas(w, h).getContext('2d', { alpha: false, willReadFrequently: true }) as unknown as Ctx;
   const [sw, sh] = [Math.round(w * small), Math.round(h * small)];
+  const [W, H] = sizeOf(face.tall);
   canvas.setTransform(sw / W, 0, 0, sh / H, 0, 0);
   if ('design' in of) DESIGNS.find((d) => d.id === of.design)!.draw(canvas, face, i / frames);
   else drawOwn(canvas, face, { of: of.pictures.get(i)!, w: of.w, h: of.h }, of);
@@ -99,7 +100,8 @@ async function answer(data: Ask): Promise<void> {
   if (data.kind === 'small') {
     const sheet = new OffscreenCanvas(data.w, data.h);
     const c = sheet.getContext('2d') as unknown as Ctx;
-    c.setTransform(data.w / W, 0, 0, data.w / W, 0, 0);
+    const k = data.w / sizeOf(data.face.tall)[0];
+    c.setTransform(k, 0, 0, k, 0, 0);
     const d = DESIGNS.find((o) => o.id === data.design)!;
     d.draw(c, data.face, d.pose);
     const is = sheet.transferToImageBitmap();

@@ -26,9 +26,10 @@ export interface Shot {
   opened?: number | null;
 }
 
-export function faceOf(p: Shot, show: { money: boolean; prices: boolean }, art: Pick<Face, 'logo' | 'mark' | 'font' | 'way' | 'ink'>): Face {
+export function faceOf(p: Shot, show: { money: boolean; prices: boolean; tall: boolean }, art: Pick<Face, 'logo' | 'mark' | 'font' | 'way' | 'ink'>): Face {
   const gain = p.pnl >= 0;
   return {
+    tall: show.tall,
     name: isUsdc(p.coin) ? p.coin : `${p.coin}-PERP`,
     long: p.long,
     leverage: p.leverage ? `${p.leverage}×` : null,

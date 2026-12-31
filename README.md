@@ -361,7 +361,7 @@ The order book by price on every exchange: bids, asks, what traded at each price
 - Sent from the ticket, the chart, the DOM or hotkeys; positions, orders, TP and SL are lines you drag
 - Limits you set for yourself: the most one order may be worth, how far from the price, how much slippage; a kill switch and a circuit breaker that cancel your orders and close your positions at the market
 - Accounts are yours, on the exchange. On tradoorterminal.com, signed-in readers can connect Bybit, Gate and Bitget; Hyperliquid and Lighter are open on a server you [run yourself](#local-mode)
-- Share a position or a closed trade as a card: thirteen designs, six of them animated, or a picture or GIF of your own behind the figures; saved as a PNG or a GIF, made in your browser and never sent to the server
+- Share a position or a closed trade as a card: thirteen designs, six of them animated, or a picture or GIF of your own behind the figures; wide, or tall for a phone; saved as a PNG or a GIF, made in your browser and never sent to the server
 - Every order starts with you: a click, a key, an algo you started or a protection you turned on. Algos run in your open tab and stop when it closes
 
 tradoor passes your order to the exchange and shows what the exchange answers. It does not choose or recommend trades. Orders are real money: try them in Training first, and read [Keeping your keys safe](#keeping-your-keys-safe) before you connect an account.

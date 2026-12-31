@@ -5,7 +5,6 @@
  * Pictures of your own for the share card, kept in this browser's database (IndexedDB) and sent nowhere.
  * Where the browser keeps none, as a private window may not, they last as long as the page.
  */
-import { H, W } from './face';
 import { readGif } from './gif-read';
 import { readMoving, type Picture } from './moving';
 
@@ -22,6 +21,8 @@ export interface Own {
 
 export const MOST_OWN = 8;
 export const MOST_MB = 25;
+/** What a still picture must cover: the wide card's width and the tall one's height. */
+const MOST_DRAWN = [1200, 1350] as const;
 
 let opened: Promise<IDBDatabase | null> | null = null;
 const open = (): Promise<IDBDatabase | null> =>
@@ -113,7 +114,7 @@ export async function takeIn(file: File): Promise<Own | null> {
   let type = 'image/gif';
   if ((readGif(new Uint8Array(bytes))?.times.length ?? 0) < 2) {
     type = 'image/jpeg';
-    const still = await new Promise<Blob | null>((done) => cover(img, W, H, true).toBlob(done, type, 0.92));
+    const still = await new Promise<Blob | null>((done) => cover(img, ...MOST_DRAWN, true).toBlob(done, type, 0.92));
     if (!still) return null;
     bytes = await still.arrayBuffer();
   }

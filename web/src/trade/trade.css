@@ -358,6 +358,15 @@ label.om-field.slid > span:first-child { flex: none; font-size: .59375rem; lette
 .dialog.om-card > canvas.own { cursor: grab; touch-action: none; }
 .dialog.om-card > canvas.own:active { cursor: grabbing; }
 .dialog.om-card > footer { flex-wrap: wrap; padding: 6px 8px; }
+/* A tall one: beside its designs, as high as leaves the bars over and under it on the screen, and under them the place of a message, which would lie on the buttons. */
+.dialog.om-card.tall { --high: clamp(240px, min(92vh - 168px, (100vw - 340px) * 1.25), 760px); display: grid; grid-template: auto var(--high) auto / calc(var(--high) * .8) minmax(0, 1fr); width: min(100%, var(--high) * .8 + 400px); }
+.dialog.om-card.tall > :is(header, footer) { grid-column: 1 / -1; }
+.dialog.om-card.tall > canvas { aspect-ratio: 4 / 5; }
+.dialog.om-card.tall > .om-card-designs { grid-template-columns: repeat(4, minmax(0, 1fr)); align-content: start; overflow-y: auto; border-top: 0; border-left: 1px solid var(--border); }
+.dialog.om-card.tall .om-card-design > :is(canvas, img, .om-card-add) { aspect-ratio: 4 / 5; }
+.om-card-opts .om-seg button { display: flex; align-items: center; justify-content: center; gap: 6px; padding: 6px 9px; }
+.om-card-opts .om-seg i { width: 12px; height: 7px; border: 1px solid currentColor; border-radius: 1px; }
+.om-card-opts .om-seg i.tall { width: 7px; height: 10px; }
 .om-card-opts, .om-card-acts { display: flex; align-items: center; gap: 12px; }
 .om-card-acts { gap: 6px; margin-left: auto; }
 .om-card-acts .dbtn { white-space: nowrap; }
@@ -376,9 +385,14 @@ label.om-field.slid > span:first-child { flex: none; font-size: .59375rem; lette
 .om-card-drop:hover { background: var(--bear); }
 @media (hover: hover) { .om-card-own:not(:hover, :focus-within) .om-card-drop { opacity: 0; } }
 @media (max-width: 760px), (max-height: 500px) and (pointer: coarse) {
-  .om-card-designs { display: flex; overflow-x: auto; scrollbar-width: none; }
+  .om-card-designs, .dialog.om-card.tall > .om-card-designs { display: flex; overflow-x: auto; scrollbar-width: none; }
   .om-card-designs::-webkit-scrollbar { display: none; }
   .om-card-design { flex: none; width: 98px; }
+  /* Under one another again: the card as large as leaves the designs and the buttons on the screen. */
+  .dialog.om-card.tall { display: flex; width: 100%; }
+  .dialog.om-card.tall > canvas { align-self: center; width: min(100%, max(180px, (88vh - 272px) * .8)); }
+  .dialog.om-card.tall > .om-card-designs { border-top: 1px solid var(--border); border-left: 0; }
+  .dialog.om-card.tall .om-card-design { width: 58px; }
   .om-card-drop { width: 26px; height: 26px; }
   .om-card-opts { flex-wrap: wrap; row-gap: 8px; }
   .om-card-acts { flex: 1 1 100%; }

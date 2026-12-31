@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
 
-/** The card as an old arcade machine's screen: 300 × 158 fat pixels, its letters and figures of 5 × 7 dots. */
+/** The card as an old arcade machine's screen: 300 × 158 fat pixels, or 270 × 338 on a tall one, its letters and figures of 5 × 7 dots. */
 import { VENUE_NAME } from '../protocol';
-import { blank, brand, type Ctx, type Face, H, W } from './face';
+import { blank, brand, type Ctx, type Face, sizeOf } from './face';
 import { chance, round } from './owl';
 
 /** Each letter's five columns, the top dot the lowest bit. */
@@ -72,10 +72,10 @@ function sprite(c: Ctx, rows: readonly string[], x: number, y: number, size: num
 let screen: Ctx | undefined;
 
 export function arcade(card: Ctx, f: Face, t: number): void {
-  const [w, h] = [W / 4, Math.ceil(H / 4)];
-  screen ??= blank(w, h);
-  const c = screen;
-  const { font } = f;
+  const { font, tall } = f;
+  const [w, h] = sizeOf(tall).map((v) => Math.ceil(v / 4)) as [number, number];
+  if (screen?.canvas.width !== w) screen = blank(w, h);
+  const c = screen!;
   const [LIME, RED, WHITE, DIM, GOLD] = ['#aafd35', '#ff4d5f', '#f4f8f6', '#8b93b5', '#ffd84a'];
   const tone = f.gain ? LIME : RED;
   c.fillStyle = f.gain ? '#0a0b1e' : '#17080f';
@@ -85,55 +85,65 @@ export function arcade(card: Ctx, f: Face, t: number): void {
     c.fillRect(Math.floor(chance(i) * w), Math.floor(round(t, 1 + (i % 2), chance(i + 80)) * h), 1, 1);
   }
   // Along the top: where the trade was. Who made it stands left of that, drawn on the card itself, as its mark has no fat pixels.
-  dots(c, font, f.venue === 'paper' ? 'TRAINING' : VENUE_NAME[f.venue], w - 14, 14, 1, DIM, 'right');
+  const top = tall ? 5 : 0;
+  dots(c, font, f.venue === 'paper' ? 'TRAINING' : VENUE_NAME[f.venue], w - 14, 14 + top, 1, DIM, 'right');
   c.fillStyle = '#2c3160';
-  c.fillRect(14, 25, w - 28, 1);
-  // The coin and its side, then the score.
+  c.fillRect(14, 25 + top * 2, w - 28, 1);
+  // The coin and its side, then the score: `y` down from there, as large as the screen has room.
+  const [y, room] = tall ? [50, 242] : [41, 172];
   const side = f.long ? 'LONG' : 'SHORT';
-  const size = widthOf(f.name, 2) > 108 ? 1 : 2;
-  const nw = dots(c, font, f.name, 14, 41 + (2 - size) * 3, size, WHITE);
+  const size = [3, 2, 1].find((n) => n === 1 || ((n === 2 || tall) && widthOf(f.name, n) <= (n === 3 ? 130 : room - 64)))!;
+  const nw = dots(c, font, f.name, 14, y + (2 - size) * 3, size, WHITE);
   const x = 14 + nw + 7;
   c.fillStyle = f.long ? LIME : RED;
-  c.fillRect(x, 42, widthOf(side, 1) + 6, 11);
-  dots(c, font, side, x + 3, 44, 1, '#0b0d10');
-  if (f.leverage) dots(c, font, f.leverage, x + widthOf(side, 1) + 12, 44, 1, DIM);
-  dots(c, font, f.gain ? 'NEW HIGH SCORE' : 'FINAL SCORE', 14, 62, 1, f.gain && Math.floor(t * 16) % 2 ? WHITE : GOLD);
-  const big = widthOf(f.pct, 4) <= 172 ? 4 : widthOf(f.pct, 3) <= 172 ? 3 : 2;
-  dots(c, font, f.pct, 15, 75 + (4 - big) * 3 + 1, big, f.gain ? '#3d6b00' : '#6b1521');
-  dots(c, font, f.pct, 14, 74 + (4 - big) * 3, big, tone);
-  if (f.money) dots(c, font, f.money, 14, 108, widthOf(f.money, 2) > 172 ? 1 : 2, tone);
+  c.fillRect(x, y + 1, widthOf(side, 1) + 6, 11);
+  dots(c, font, side, x + 3, y + 3, 1, '#0b0d10');
+  if (f.leverage) dots(c, font, f.leverage, x + widthOf(side, 1) + 12, y + 3, 1, DIM);
+  const score = y + (tall ? 25 : 21);
+  dots(c, font, f.gain ? 'NEW HIGH SCORE' : 'FINAL SCORE', 14, score, 1, f.gain && Math.floor(t * 16) % 2 ? WHITE : GOLD);
+  const most = tall ? 5 : 4;
+  const big = [most, most - 1, most - 2, 2].find((n) => n === 2 || widthOf(f.pct, n) <= room)!;
+  const at0 = score + 12 + (most - big) * 3;
+  dots(c, font, f.pct, 15, at0 + 2, big, f.gain ? '#3d6b00' : '#6b1521');
+  dots(c, font, f.pct, 14, at0, big, tone);
+  if (f.money) dots(c, font, f.money, 14, score + 18 + most * 7, widthOf(f.money, 2) > room ? 1 : 2, tone);
+  const low = h - 29;
   f.prices?.forEach(([name, value], i) => {
-    dots(c, font, name, 14 + i * 72, 129, 1, DIM);
-    dots(c, font, value, 14 + i * 72, 139, 1, WHITE);
+    dots(c, font, name, 14 + i * 72, low, 1, DIM);
+    dots(c, font, value, 14 + i * 72, low + 10, 1, WHITE);
   });
-  dots(c, font, 'TRADOORTERMINAL.COM', w - 14, 129, 1, DIM, 'right');
-  dots(c, font, f.day, w - 14, 139, 1, DIM, 'right');
-  const [mid, step, foe] = [245, Math.floor(t * 20), f.long ? BEAR : BULL];
+  dots(c, font, 'TRADOORTERMINAL.COM', w - 14, low, 1, DIM, 'right');
+  dots(c, font, f.day, w - 14, low + 10, 1, DIM, 'right');
+  const [step, foe] = [Math.floor(t * 20), f.long ? BEAR : BULL];
+  // The game: right of the score, or under it with everything in it twice as large. `sky` is where its foes are, `land` where the owl is.
+  const [mid, z, sky, land] = tall ? [135, 2, 156, 238] : [245, 1, 34, 92];
   if (f.gain) {
     // The owl shoots coins up at those who bet the other way; each that is hit bursts.
-    const at = [-24, 20, -2, 24, -20][Math.floor(t * 5) % 5]!;
+    const at = [-24, 20, -2, 24, -20][Math.floor(t * 5) % 5]! * z;
     const p = (t * 5) % 1;
     for (let i = 0; i < 3; i++) {
-      const bx = mid - 34 + i * 27 + (step % 2 ? 2 : 0);
-      const hit = Math.abs(bx + 6 - (mid + at)) < 13 && p > 0.62;
-      if (!hit) sprite(c, foe, bx - 1, 34 + (i % 2) * 4, 1);
+      const bx = mid - 34 * z + i * 27 * z + (step % 2 ? 2 : 0) * z;
+      const hit = Math.abs(bx + 6 * z - (mid + at)) < 13 * z && p > 0.62;
+      if (!hit) sprite(c, foe, bx - z, sky + (i % 2) * 4 * z, z);
       else
         for (let k = 0; k < 8; k++) {
           c.fillStyle = k % 2 ? GOLD : WHITE;
-          const far = 4 + (p - 0.62) * 26;
-          c.fillRect(Math.round(bx + 5 + Math.cos((k * Math.PI) / 4) * far), Math.round(40 + Math.sin((k * Math.PI) / 4) * far), 2, 2);
+          const far = (4 + (p - 0.62) * 26) * z;
+          c.fillRect(Math.round(bx + 5 * z + Math.cos((k * Math.PI) / 4) * far), Math.round(sky + 6 * z + Math.sin((k * Math.PI) / 4) * far), 2 * z, 2 * z);
         }
     }
-    if (p < 0.62) sprite(c, COIN, mid + at - 3, 86 - (p / 0.62) * 44, 1);
-    sprite(c, OWL, mid + at * Math.min(1, 0.6 + p) - 14, 92 + (step % 2), 2);
+    if (p < 0.62) sprite(c, COIN, mid + at - 3 * z, land - 6 * z - (p / 0.62) * (land - sky - 14 * z), z);
+    sprite(c, OWL, mid + at * Math.min(1, 0.6 + p) - 14 * z, land + (step % 2) * z, 2 * z);
   } else {
     // Lost: one of them jumps for joy over an owl that is a ghost of itself, and a count to put another coin in.
-    sprite(c, foe, mid - 24, 34 + (step % 4 < 2 ? 0 : 3), 4);
     const left = 9 - Math.floor(t * 10);
-    dots(c, font, 'GAME OVER', mid, 86, 1, RED, 'center');
-    dots(c, font, `CONTINUE? ${left}`, mid, 98, 1, WHITE, 'center');
-    if (step % 4 < 3) dots(c, font, 'INSERT COIN', mid, 110, 1, GOLD, 'center');
-    for (let i = 0; i < 3; i++) sprite(c, HEART, mid - 12 + i * 9, 24 + 4, 1, i === 0 && step % 2 ? undefined : '#4a2030');
+    const own = tall ? 6 : 4;
+    const [foeAt, says, each] = tall ? [172, 246, 18] : [34, 86, 12];
+    sprite(c, foe, mid - 6 * own, foeAt + (step % 4 < 2 ? 0 : 3) * z, own);
+    dots(c, font, 'GAME OVER', mid, says, z, RED, 'center');
+    dots(c, font, `CONTINUE? ${left}`, mid, says + each + (tall ? 5 : 0), 1, WHITE, 'center');
+    if (step % 4 < 3) dots(c, font, 'INSERT COIN', mid, says + 2 * each + (tall ? 2 : 0), 1, GOLD, 'center');
+    for (let i = 0; i < 3; i++) sprite(c, HEART, mid + (i * 9 - 12) * z, foeAt - 6 - (tall ? 12 : 0), z, i === 0 && step % 2 ? undefined : '#4a2030');
   }
   c.strokeStyle = tone;
   c.lineWidth = 1;
@@ -142,5 +152,6 @@ export function arcade(card: Ctx, f: Face, t: number): void {
   card.imageSmoothingEnabled = false;
   card.drawImage(c.canvas, 0, 0, w * 4, h * 4);
   card.restore();
-  brand(card, f, WHITE, 56, 70, 2.1);
+  if (tall) brand(card, f, WHITE, 56, 90, 2.6);
+  else brand(card, f, WHITE, 56, 70, 2.1);
 }

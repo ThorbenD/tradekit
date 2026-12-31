@@ -4,7 +4,8 @@
 /**
  * A position, or a trade closed, as a picture to share: the coin, which way and how levered, its
  * return in large figures, the money (or not), its entry and mark (or exit), the exchange with its
- * mark, and the day. In a design picked under it (trade/card/designs), or over a picture of your own.
+ * mark, and the day. In a design picked under it (trade/card/designs), or over a picture of your own;
+ * wide, or tall for a phone.
  * Copied to the clipboard, or saved as a PNG or, where it moves, a GIF: made in this browser.
  *
  * It opens at once: its code and its artwork are read before it is asked for, a price that moves
@@ -18,16 +19,18 @@ import type { ExchangeMark } from '../lib/exchange-marks';
 import { tl, tlf } from '../lib/i18n';
 import { toast } from '../lib/toasts';
 import { DESIGNS, drawOwn, type Design } from './card/designs';
-import { type Ctx, type Face, H, W, type Way } from './card/face';
+import { type Ctx, type Face, sizeOf, type Way } from './card/face';
 import { endGifs, type Loop, makeGif, type Picture, pngOf, readyGif, smallOf } from './card/moving';
 import { forget, themed } from './card/plain';
 import { dropOwn, keepOwn, MOST_MB, MOST_OWN, type Own, ownPictures, pictureOf, takeIn } from './card/own';
 import { faceOf, type Shot } from './card/shot';
 import { wayOf } from './card/way-store';
 
-/** The ticks and the design as last left, in this browser. */
+/** The ticks, the design and the shape as last left, in this browser. */
 const KEPT = 'pnlCard';
-const kept = () => readJson(KEPT) as { money?: unknown; prices?: unknown; design?: unknown } | null;
+const kept = () => readJson(KEPT) as { money?: unknown; prices?: unknown; design?: unknown; tall?: unknown } | null;
+/** Wide until it is asked to be tall. */
+const tallAtFirst = (): boolean => kept()?.tall === true;
 
 // ---- its artwork, read once for the page, as this code comes in
 const [logo, setLogo] = createSignal<HTMLImageElement | null>(null);
@@ -40,8 +43,9 @@ owl.onload = () => {
   // Drawn once out of sight: the first card of all has the letters, the date's words and the owl worked out, which is most of its time.
   idle(() => {
     const c = document.createElement('canvas');
-    [c.width, c.height] = [W, H];
-    const f = faceOf({ coin: 'BTC', long: true, leverage: 1, pct: 0, pnl: 0, entry: 1, last: 1, closed: false, venue: 'paper' }, { money: true, prices: true }, { logo: owl, mark: null, way: null, ink: themed(), font: pageFont() });
+    const tall = tallAtFirst();
+    [c.width, c.height] = sizeOf(tall);
+    const f = faceOf({ coin: 'BTC', long: true, leverage: 1, pct: 0, pnl: 0, entry: 1, last: 1, closed: false, venue: 'paper' }, { money: true, prices: true, tall }, { logo: owl, mark: null, way: null, ink: themed(), font: pageFont() });
     (DESIGNS.find((d) => d.id === kept()?.design) ?? DESIGNS[0]!).draw(c.getContext('2d')!, f, 0);
   });
 };
@@ -55,7 +59,8 @@ void ownPictures().then((all) => {
 
 /** How far apart the frames are drawn: on the screen, and in a GIF. */
 const [SCREEN_MS, GIF_MS] = [50, 60];
-const THUMB = { w: 224, h: 118 };
+/** A design's small picture, wide and tall. */
+const THUMB = { wide: { w: 224, h: 118 }, tall: { w: 176, h: 220 } };
 
 /** The card as it is drawn now: standing still, or a loop `ms` long. */
 interface Look {
@@ -76,7 +81,8 @@ export function PnlCard(props: { shot: Shot; market?: () => Promise<string | nul
   const [money, setMoney] = createSignal(kept()?.money === true);
   const [prices, setPrices] = createSignal(kept()?.prices !== false);
   const [design, setDesign] = createSignal(String(kept()?.design ?? 'classic'));
-  const keep = () => writePref(KEPT, JSON.stringify({ money: money(), prices: prices(), design: design() }));
+  const [tall, setTall] = createSignal(tallAtFirst());
+  const keep = () => writePref(KEPT, JSON.stringify({ money: money(), prices: prices(), design: design(), tall: tall() }));
   const pick = (id: string) => (setDesign(id), keep());
 
   // A position's price moves many times a second: the card follows it once in one.
@@ -86,7 +92,7 @@ export function PnlCard(props: { shot: Shot; market?: () => Promise<string | nul
 
   const font = pageFont();
   const [way, setWay] = createSignal<Way | null>(null);
-  const face = createMemo(() => faceOf(shot(), { money: money(), prices: prices() }, { logo: logo(), mark: marks()[shot().venue] ?? null, way: way(), font, ink: themed() }));
+  const face = createMemo(() => faceOf(shot(), { money: money(), prices: prices(), tall: tall() }, { logo: logo(), mark: marks()[shot().venue] ?? null, way: way(), font, ink: themed() }));
   // Asked of the exchange once the card is up: it does not wait for it.
   let open = true;
   onCleanup(() => (open = false));
@@ -111,7 +117,7 @@ export function PnlCard(props: { shot: Shot; market?: () => Promise<string | nul
         if (!id || !o || picture()?.of === id) return;
         // Its small picture stands in while the whole of it is read.
         const small = new Image();
-        small.onload = () => picture()?.of !== id && mine()?.id === id && setPicture({ of: id, is: { ...THUMB, ms: 0, frames: [small] } });
+        small.onload = () => picture()?.of !== id && mine()?.id === id && setPicture({ of: id, is: { ...THUMB.wide, ms: 0, frames: [small] } });
         small.src = o.thumb;
         void pictureOf(o).then((is) => is && mine()?.id === id && setPicture({ of: id, is }));
       },
@@ -135,6 +141,8 @@ export function PnlCard(props: { shot: Shot; market?: () => Promise<string | nul
   const began = performance.now();
   createEffect(() => {
     const [c, l, f] = [canvas.getContext('2d')!, look(), face()];
+    const [w, h] = sizeOf(f.tall);
+    if (canvas.width !== w) [canvas.width, canvas.height] = [w, h];
     let frame = 0;
     let due = 0;
     const paint = (now: number) => {
@@ -155,7 +163,7 @@ export function PnlCard(props: { shot: Shot; market?: () => Promise<string | nul
     const [l, f] = [look(), face()];
     if (made?.l !== l || made.f !== f) {
       const c = document.createElement('canvas');
-      [c.width, c.height] = [W, H];
+      [c.width, c.height] = sizeOf(f.tall);
       l.draw(c.getContext('2d')!, f, l.pose);
       made = { l, f, file: pngOf(c) };
     }
@@ -185,6 +193,7 @@ export function PnlCard(props: { shot: Shot; market?: () => Promise<string | nul
   // What it needs before its first frame is made ready once a moving design has stood a moment: at the buttons it would hold up a copy.
   createEffect(() => {
     const { loop, frames } = look();
+    tall();
     if (!loop) return;
     const wait = setTimeout(() => readyGif(loop, untrack(face), frames), 500);
     onCleanup(() => clearTimeout(wait));
@@ -193,7 +202,7 @@ export function PnlCard(props: { shot: Shot; market?: () => Promise<string | nul
   const RECENT = 2500;
   const begin = (): Promise<Blob | null> => {
     const [l, f] = [look(), face()];
-    if (gif && gif.l === l && (gif.f === f || (f.day === gif.f.day && f.gain === gif.f.gain && !f.money === !gif.f.money && !f.prices === !gif.f.prices && performance.now() - gif.at < RECENT))) return gif.file;
+    if (gif && gif.l === l && (gif.f === f || (f.day === gif.f.day && f.tall === gif.f.tall && f.gain === gif.f.gain && !f.money === !gif.f.money && !f.prices === !gif.f.prices && performance.now() - gif.at < RECENT))) return gif.file;
     gif?.off.abort();
     setPart(0);
     const off = new AbortController();
@@ -230,6 +239,7 @@ export function PnlCard(props: { shot: Shot; market?: () => Promise<string | nul
   const pull = (e: PointerEvent) => {
     const [o, p] = [mine(), picture()];
     if (!o || p?.of !== o.id || e.button) return;
+    const [W, H] = sizeOf(tall());
     const k = Math.max(W / p.is.w, H / p.is.h);
     const px = W / canvas.clientWidth;
     const [spareX, spareY] = [p.is.w * k - W, p.is.h * k - H];
@@ -256,17 +266,27 @@ export function PnlCard(props: { shot: Shot; market?: () => Promise<string | nul
     going = true;
     for (let d = left.shift(); d && open; d = left.shift()) {
       const f = untrack(face);
-      const is = await smallOf(d.id, f, THUMB.w, THUMB.h);
+      const { w, h } = f.tall ? THUMB.tall : THUMB.wide;
+      const is = await smallOf(d.id, f, w, h);
       if (!open) return;
-      const c = small.get(d.id)!.getContext('2d')!;
-      c.setTransform(THUMB.w / W, 0, 0, THUMB.w / W, 0, 0);
-      if (is) c.drawImage(is, 0, 0, W, (W * THUMB.h) / THUMB.w);
+      // Turned to the other shape while it was drawn: drawn again.
+      if (f.tall !== untrack(tall)) {
+        if (!left.includes(d)) left.push(d);
+        is?.close();
+        continue;
+      }
+      const on = small.get(d.id)!;
+      if (on.width !== w) [on.width, on.height] = [w, h];
+      const c = on.getContext('2d')!;
+      const k = w / sizeOf(f.tall)[0];
+      c.setTransform(is ? 1 : k, 0, 0, is ? 1 : k, 0, 0);
+      if (is) c.drawImage(is, 0, 0);
       else d.draw(c, f, d.pose);
       is?.close();
     }
     going = false;
   };
-  createEffect(on(() => [face().gain, face().logo, face().mark], () => void again(DESIGNS)));
+  createEffect(on(() => [face().gain, face().logo, face().mark, face().tall], () => void again(DESIGNS)));
   // The price's own way comes later, and one design draws it.
   createEffect(on(() => face().way, (way) => way && void again(DESIGNS.filter((d) => d.id === 'chart')), { defer: true }));
   onMount(() => dialog.focus({ preventScroll: true }));
@@ -276,7 +296,7 @@ export function PnlCard(props: { shot: Shot; market?: () => Promise<string | nul
   return (
     // The card is drawn from a row of a table, and a click on it would reach that row, which shows its coin on the chart.
     <div class="backdrop" onPointerDown={() => props.onClose()} onClick={(e) => e.stopPropagation()}>
-      <div ref={dialog} class="dialog om-card" onPointerDown={(e) => e.stopPropagation()} onKeyDown={(e) => e.key === 'Escape' && props.onClose()} tabIndex={-1}>
+      <div ref={dialog} class="dialog om-card" classList={{ tall: tall() }} onPointerDown={(e) => e.stopPropagation()} onKeyDown={(e) => e.key === 'Escape' && props.onClose()} tabIndex={-1}>
         <header>
           <span class="title caps">{props.shot.closed ? tl('Share the trade') : tl('Share the position')}</span>
           <span class="spacer" />
@@ -285,12 +305,12 @@ export function PnlCard(props: { shot: Shot; market?: () => Promise<string | nul
             esc ✕
           </button>
         </header>
-        <canvas ref={canvas} width={W} height={H} classList={{ own: !!mine() }} onPointerDown={pull} />
+        <canvas ref={canvas} classList={{ own: !!mine() }} onPointerDown={pull} />
         <div class="om-card-designs" role="group" aria-label={tl('Design')}>
           <For each={DESIGNS}>
             {(d) => (
               <button class="om-card-design" aria-pressed={shown() === d.id} onClick={() => pick(d.id)}>
-                <canvas ref={(el) => small.set(d.id, el)} width={THUMB.w} height={THUMB.h} />
+                <canvas ref={(el) => small.set(d.id, el)} width={THUMB.wide.w} height={THUMB.wide.h} />
                 <span>{tl(d.name)}</span>
               </button>
             )}
@@ -318,6 +338,16 @@ export function PnlCard(props: { shot: Shot; market?: () => Promise<string | nul
         </div>
         <footer>
           <span class="om-card-opts">
+            <span class="om-seg" role="group" aria-label={tl('Shape')}>
+              <For each={[false, true]}>
+                {(is) => (
+                  <button classList={{ on: tall() === is }} aria-pressed={tall() === is} data-tip={is ? 'Tall, to fill a phone' : 'Wide, as a post shows it whole'} onClick={() => (setTall(is), keep())}>
+                    <i classList={{ tall: is }} />
+                    {tl(is ? 'Mobile' : 'Wide')}
+                  </button>
+                )}
+              </For>
+            </span>
             <label class="om-check">
               <input type="checkbox" checked={money()} onChange={(e) => (setMoney(e.currentTarget.checked), keep())} /> {tl('The money')}
             </label>

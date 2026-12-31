@@ -2,7 +2,7 @@
 // Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
 
 /** The page's side of card/gif-worker: a card packed as a PNG, drawn into a GIF, and a GIF of yours read. */
-import { type Face, H, W } from './face';
+import type { Face } from './face';
 import { type Colours, gifOf } from './gif';
 import type { Ask, Of, Told } from './gif-worker';
 
@@ -44,7 +44,7 @@ type Hand = ReturnType<typeof open>;
 /** Null for a file that is no GIF, or one its worker could not read. */
 export async function readMoving(file: ArrayBuffer): Promise<Picture | null> {
   const worker = open();
-  const told = await worker.ask('read', { kind: 'read', file, w: 800, h: 420 }).catch(() => null);
+  const told = await worker.ask('read', { kind: 'read', file, w: 800, h: 560 }).catch(() => null);
   worker.end();
   return told;
 }
@@ -73,8 +73,8 @@ export async function smallOf(design: string, face: Face, w: number, h: number):
   }
 }
 
-/** How wide a GIF is: a photograph's is smaller, as each of its frames is new all over. */
-export const WIDE = { drawn: 960, photo: 640 };
+/** How large a GIF is, wide and tall: a photograph's is smaller, as each of its frames is new all over. */
+const SIZES = { drawn: [[960, 504], [720, 900]], photo: [[640, 336], [480, 600]] } as const;
 /** Workers at one GIF: one alone would keep it waiting, and more would keep the market waiting. */
 const HANDS = Math.min(4, Math.max(1, (navigator.hardwareConcurrency || 2) - 1));
 
@@ -83,7 +83,7 @@ export type Loop = { design: string } | { pictures: ImageBitmap[]; w: number; h:
 
 /** Kept while a card is open: starting them takes as long as a third of a GIF does. */
 let crew: Hand[] = [];
-let picked: { loop: Loop; gain: boolean; colours: Promise<Colours> } | undefined;
+let picked: { loop: Loop; gain: boolean; tall: boolean; colours: Promise<Colours> } | undefined;
 function ready(): Hand[] {
   if (!crew.length || crew.some((x) => x.dead())) {
     endGifs();
@@ -96,22 +96,22 @@ export function endGifs(): void {
   picked = undefined;
 }
 
-const size = (loop: Loop) => ('design' in loop ? WIDE.drawn : WIDE.photo);
+const size = (loop: Loop, tall: boolean) => SIZES['design' in loop ? 'drawn' : 'photo'][tall ? 1 : 0];
 const samplesOf = (n: number) => [0, 0.17, 0.34, 0.5, 0.67, 0.84].map((t) => Math.floor(t * n));
 /** Gives a worker what it draws. `wanted`: which of your own loop's pictures it needs. */
 async function give(hand: Hand, loop: Loop, face: Face, frames: number, wanted: Iterable<number>): Promise<unknown> {
   // A worker has no picture of an SVG: the owl goes as pixels, more of them than it is drawn with.
   const logo = face.logo && (await owlOf(face.logo));
   const of: Of = 'design' in loop ? loop : { ...loop, pictures: new Map([...wanted].map((i) => [i, loop.pictures[i]!])) };
-  const w = size(loop);
-  return hand.ask('ready', { kind: 'card', card: { of, face: { ...face, logo, way: null }, w, h: (w * H) / W, frames } });
+  const [w, h] = size(loop, face.tall);
+  return hand.ask('ready', { kind: 'card', card: { of, face: { ...face, logo, way: null }, w, h, frames } });
 }
 /** Its colours, from a few of its frames. They are the same whatever the price is, so they are picked once. */
 function colours(loop: Loop, face: Face, frames: number): Promise<Colours> {
-  if (picked?.loop !== loop || picked.gain !== face.gain) {
+  if (picked?.loop !== loop || picked.gain !== face.gain || picked.tall !== face.tall) {
     const hand = ready()[0]!;
     const at = samplesOf(frames);
-    const mine = { loop, gain: face.gain, colours: give(hand, loop, face, frames, new Set(at)).then(async () => (await hand.ask('colours', { kind: 'colours', at })).colours) };
+    const mine = { loop, gain: face.gain, tall: face.tall, colours: give(hand, loop, face, frames, new Set(at)).then(async () => (await hand.ask('colours', { kind: 'colours', at })).colours) };
     picked = mine;
     mine.colours.catch(() => picked === mine && (picked = undefined));
   }
@@ -143,8 +143,8 @@ export async function makeGif(loop: Loop, face: Face, o: { ms: number; frames: n
         return (await hand.ask('part', { kind: 'frames', colours: table, from, to, ms: o.ms / n })).part;
       }),
     );
-    const w = size(loop);
-    return new Blob(gifOf(w, (w * H) / W, table, parts), { type: 'image/gif' });
+    const [w, h] = size(loop, face.tall);
+    return new Blob(gifOf(w, h, table, parts), { type: 'image/gif' });
   } catch {
     return null;
   } finally {
