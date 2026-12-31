@@ -143,7 +143,8 @@ struct Cli {
     /// Days of trades told apart by size to read from Binance's archive of every
     /// trade, for those this server did not record whole: at most a month, some two
     /// gigabytes of downloads the first time. The footprint's minutes of those days
-    /// are put right from the same files. 0 for none.
+    /// are put right from the same files, and on Bybit and Bitget from theirs: some
+    /// five gigabytes more the first time, 180 MB a day after. 0 for none.
     #[arg(long, env = "TRADOOR_TRADE_SIZE_DAYS", default_value_t = 0)]
     trade_size_days: i64,
     /// A key of 32 characters or more opens the owner's status page
@@ -357,7 +358,7 @@ async fn main() -> anyhow::Result<()> {
             depth::Recorder::start(work.clone(), heatmap, &doh)?;
             heatmap_history::start(work.clone(), doh.clone());
             let history: Vec<String> = cli.footprint_history.iter().map(|h| h.trim().to_string()).filter(|h| !h.is_empty()).collect();
-            footprint_history::start(work.clone(), &doh, cli.data_dir.join("footprint-archive"), history)?;
+            footprint_history::start(work.clone(), &doh, cli.data_dir.join("footprint-archive"), history, cli.trade_size_days)?;
             journal::start(work.clone(), &doh, catalog.clone());
             let site = Some(cli.site_url.trim().to_string()).filter(|s| !s.is_empty());
             signals::start(work.clone(), &doh, catalog.clone(), notify.clone(), site);

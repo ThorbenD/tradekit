@@ -758,7 +758,7 @@ impl Sizes {
             let start = today - back * DAY;
             for (market, level) in MARKETS.iter().filter(|(m, _)| m.starts_with("binance-")) {
                 let whole = read_file(&self.path(market, start, Part::Sums)).is_some_and(|(whole, _)| whole);
-                let mut footprint = if past::is_mended(pool, market, start).await? { None } else { past::WholeDay::of(market) };
+                let mut footprint = if past::is_mended(pool, market, start).await? { None } else { past::WholeDay::of(market, start) };
                 if whole && footprint.is_none() {
                     continue;
                 }

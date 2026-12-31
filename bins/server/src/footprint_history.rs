@@ -19,7 +19,8 @@
 //! over one added up from recorded minutes: the archive misses no trade, and a
 //! recorder that restarted did. The minutes of the last month on Binance are put
 //! right by it the same way, a day later, from the file the trade sizes read
-//! (`mend`; sizes.rs).
+//! (`mend`; sizes.rs), and those on Bybit and Bitget from the files they publish
+//! (`mend_published`).
 
 use tradoor_limits::Limited;
 use std::collections::{BTreeMap, HashMap};
@@ -159,24 +160,30 @@ impl Hours {
 }
 
 /// A day of an archive as a footprint keeps it: its minutes and its hours, every trade in them.
+/// Bitget's begin at 16:00 UTC, the hour of its midnight.
 pub(crate) struct WholeDay {
+    from: i64,
     minutes: BTreeMap<i64, Bar>,
     hours: Hours,
 }
 
 impl WholeDay {
     /// None for a market whose footprint is not recorded.
-    pub(crate) fn of(market: &str) -> Option<Self> {
-        tick_of(market).map(|tick| Self { minutes: BTreeMap::new(), hours: Hours::new(tick) })
+    pub(crate) fn of(market: &str, from: i64) -> Option<Self> {
+        tick_of(market).map(|tick| Self { from, minutes: BTreeMap::new(), hours: Hours::new(tick) })
     }
 
     pub(crate) fn add(&mut self, t: &Trade) {
+        if !(self.from..self.from + DAY).contains(&t.at) {
+            return;
+        }
         self.minutes.entry(t.at - t.at.rem_euclid(MINUTE)).or_default().add((t.price / self.hours.tick).floor() as i64, t.qty, t.buy);
         self.hours.add(t);
     }
 }
 
-/// How `footprint_archive` names a day whose minutes were read, beside the hours of the same day.
+/// How `footprint_archive` names a day whose minutes were read, beside the hours of the same day: by
+/// the date its file bears.
 fn minutes_of(day: i64) -> String {
     format!("{} minutes", day_name(day))
 }
@@ -195,7 +202,7 @@ pub(crate) async fn mend(pool: &deadpool_postgres::Pool, market: &str, day: i64,
         bail!("{market} {}: no trade in the archive's day", day_name(day));
     }
     let count = minutes.len() as i32;
-    crate::settled::replace_day(pool, market, day, tick, minutes).await?;
+    crate::settled::replace_minutes(pool, market, read.from, read.from + DAY, tick, &minutes).await?;
     let client = pool.get().await?;
     for (hour, (bar, swing)) in &read.hours.finish() {
         write_hour(&client, market, *hour, tick, bar, swing, true).await?;
@@ -209,10 +216,133 @@ pub(crate) async fn mend(pool: &deadpool_postgres::Pool, market: &str, day: i64,
     Ok(())
 }
 
-pub fn start(pool: deadpool_postgres::Pool, doh: &Arc<Doh>, data_dir: PathBuf, history: Vec<String>) -> anyhow::Result<()> {
+/// The files Bybit and Bitget publish of every trade of a day, which put its minutes right as
+/// Binance's do (sizes.rs reads that one). Bybit's day is out an hour or two after it ends, Bitget's
+/// a day and a half after.
+struct Published {
+    /// When the day named by a date begins, after its midnight UTC.
+    begins: i64,
+    /// How long after its end it is surely out, all the parts of it.
+    out: i64,
+    parse: fn(&str) -> Option<Trade>,
+}
+
+fn published(venue: Venue) -> Option<Published> {
+    let bybit = |parse| Published { begins: 0, out: 3 * HOUR, parse };
+    Some(match venue {
+        Venue::BybitPerp => bybit(parse_bybit_perp),
+        Venue::BybitSpot => bybit(parse_bybit_spot),
+        Venue::BitgetPerp | Venue::BitgetSpot => Published { begins: -8 * HOUR, out: 36 * HOUR, parse: parse_bitget },
+        _ => return None,
+    })
+}
+
+/// Between two days read: they are large, and the server has other work.
+const DAY_REST: Duration = Duration::from_secs(5);
+/// Days of a market that may fail in one round before the rest of it waits for the next.
+const FAILURES: u32 = 3;
+
+/// The last `days` days of the markets recorded on Bybit and Bitget, each once, the newest first; and
+/// each new one as its file is out.
+async fn mend_published(pool: deadpool_postgres::Pool, http: reqwest::Client, dir: PathBuf, days: i64) {
+    loop {
+        for market in crate::footprint::markets() {
+            let Some(of) = MarketRef::parse(&market).and_then(|m| published(m.venue)) else { continue };
+            let (mut failed, mut missing) = (0, 0);
+            let today = now_ms().div_euclid(DAY) * DAY;
+            for back in 0..=days {
+                let day = today - back * DAY;
+                if now_ms() < day + of.begins + DAY + of.out {
+                    continue;
+                }
+                match mend_one(&pool, &http, &dir, &market, day, &of).await {
+                    Ok(Some(true)) => sleep(DAY_REST).await,
+                    Ok(Some(false)) => {}
+                    Ok(None) => missing += 1,
+                    Err(e) => {
+                        tracing::warn!(market, day = %day_name(day), error = %e, "putting a day of the footprint right");
+                        failed += 1;
+                        if failed == FAILURES {
+                            break;
+                        }
+                    }
+                }
+            }
+            if missing > 0 {
+                tracing::warn!(market, missing, "days the exchange has not published");
+            }
+        }
+        sleep(ARCHIVE_EVERY).await;
+    }
+}
+
+/// One day put right: true if it was now, false if it had been, None if it is not published.
+async fn mend_one(pool: &deadpool_postgres::Pool, http: &reqwest::Client, dir: &Path, market: &str, day: i64, of: &Published) -> anyhow::Result<Option<bool>> {
+    if is_mended(pool, market, day).await? {
+        return Ok(Some(false));
+    }
+    let started = std::time::Instant::now();
+    let from = day + of.begins;
+    let whole = WholeDay::of(market, from).ok_or_else(|| anyhow!("{market} is not recorded"))?;
+    let files = parts(http, dir, market, day).await?;
+    if files.is_empty() {
+        return Ok(None);
+    }
+    let read = tokio::task::spawn_blocking({
+        let (files, parse) = (files.clone(), of.parse);
+        move || read_day(&files, parse, whole)
+    })
+    .await;
+    files.iter().for_each(|f| { let _ = std::fs::remove_file(f); });
+    let read = read??;
+    // Every hour of these markets has trades: a file that ends before the day does is not all of it.
+    if read.minutes.last_key_value().is_none_or(|(last, _)| *last < from + 23 * HOUR) {
+        bail!("the file ends before the day does");
+    }
+    let trades: i64 = read.minutes.values().map(|b| b.trades).sum();
+    mend(pool, market, day, read).await?;
+    tracing::info!(market, day = %day_name(day), parts = files.len(), trades, secs = started.elapsed().as_secs(), "footprint day put right");
+    Ok(Some(true))
+}
+
+/// Trades of a day out of its files, in order.
+fn read_day(files: &[PathBuf], parse: fn(&str) -> Option<Trade>, mut whole: WholeDay) -> anyhow::Result<WholeDay> {
+    for file in files {
+        let packed = std::fs::File::open(file)?;
+        if file.extension().is_some_and(|e| e == "gz") {
+            read_lines(flate2::read::MultiGzDecoder::new(packed), file, parse, &mut whole)?;
+        } else {
+            read_lines(zip::ZipArchive::new(packed)?.by_index(0)?, file, parse, &mut whole)?;
+        }
+    }
+    Ok(whole)
+}
+
+/// Bybit's day of BTC is five million lines: one buffer for them all.
+fn read_lines(from: impl std::io::Read, file: &Path, parse: fn(&str) -> Option<Trade>, whole: &mut WholeDay) -> anyhow::Result<()> {
+    let mut lines = BufReader::with_capacity(1 << 20, from);
+    let mut line = String::new();
+    for n in 1.. {
+        line.clear();
+        if lines.read_line(&mut line)? == 0 {
+            break;
+        }
+        match parse(line.trim_end()) {
+            Some(trade) => whole.add(&trade),
+            // What the columns are.
+            None if n == 1 => {}
+            None => bail!("{}: line {n} is not a trade: {line:?}", file.display()),
+        }
+    }
+    Ok(())
+}
+
+/// `minutes` is how many days of the footprint's minutes are put right from the files Bybit and
+/// Bitget publish, 0 for none.
+pub fn start(pool: deadpool_postgres::Pool, doh: &Arc<Doh>, data_dir: PathBuf, history: Vec<String>, minutes: i64) -> anyhow::Result<()> {
     tokio::spawn(roll(pool.clone()));
     let asked: Vec<(String, i64)> = history.iter().map(|h| parse_history(h)).collect::<anyhow::Result<_>>()?;
-    if asked.is_empty() {
+    if asked.is_empty() && minutes <= 0 {
         return Ok(());
     }
     let http = reqwest::Client::builder()
@@ -220,6 +350,13 @@ pub fn start(pool: deadpool_postgres::Pool, doh: &Arc<Doh>, data_dir: PathBuf, h
         .user_agent(concat!("tradoor/", env!("CARGO_PKG_VERSION")))
         .timeout(Duration::from_secs(1_800))
         .build()?;
+    if minutes > 0 {
+        // Its own folder: the history of a market may be reading the same file.
+        tokio::spawn(mend_published(pool.clone(), http.clone(), data_dir.join("days"), minutes.min(crate::footprint::KEPT_MS / DAY)));
+    }
+    if asked.is_empty() {
+        return Ok(());
+    }
     tracing::info!(?asked, "reading footprint history from the archive");
     tokio::spawn(async move {
         loop {
@@ -237,6 +374,10 @@ pub fn start(pool: deadpool_postgres::Pool, doh: &Arc<Doh>, data_dir: PathBuf, h
 /// Bitget's files of every trade: `{SPBL|UMCBL}/{SYMBOL}/{YYYYMMDD}_{NNN}.zip`,
 /// from 2026-08-18 `.../{SYMBOL}_{YYYYMMDD}_{NNN}.zip`; a day is out some days after.
 const BITGET_TRADES: &str = "https://img.bitgetimg.com/online/trades";
+
+/// Bybit's, a day each: `trading/{SYMBOL}/{SYMBOL}{YYYY-MM-DD}.csv.gz` for perpetuals,
+/// `spot/{SYMBOL}/{SYMBOL}_{YYYY-MM-DD}.csv.gz` for spot.
+const BYBIT_TRADES: &str = "https://public.bybit.com";
 
 /// `binance-perp:BTCUSDT@2026-01-01`: a recorded market on Binance or Bitget, and its first day.
 fn parse_history(raw: &str) -> anyhow::Result<(String, i64)> {
@@ -404,6 +545,36 @@ fn bitget_url(market: &str, period: Period, part: u32) -> Option<String> {
     Some(format!("{BITGET_TRADES}/{kind}/{}/{named}{y}{mo:02}{d:02}_{part:03}.zip", m.symbol))
 }
 
+/// One of a day's files of every trade, by the date it bears: Bybit's one, or a part of Bitget's.
+fn day_url(market: &str, day: i64, part: u32) -> Option<String> {
+    let m = MarketRef::parse(market)?;
+    let (name, s) = (day_name(day), &m.symbol);
+    match m.venue {
+        Venue::BybitPerp if part == 1 => Some(format!("{BYBIT_TRADES}/trading/{s}/{s}{name}.csv.gz")),
+        Venue::BybitSpot if part == 1 => Some(format!("{BYBIT_TRADES}/spot/{s}/{s}_{name}.csv.gz")),
+        _ => {
+            let ((y, m, d), _) = ymd(day);
+            bitget_url(market, Period::Day(y, m, d), part)
+        }
+    }
+}
+
+/// A day's files in order, until the one after the last; none where the day is not out.
+async fn parts(http: &reqwest::Client, dir: &Path, market: &str, day: i64) -> anyhow::Result<Vec<PathBuf>> {
+    let mut files = Vec::new();
+    while let Some(url) = day_url(market, day, files.len() as u32 + 1) {
+        match download(http, &url, dir, false).await {
+            Ok(Some(file)) => files.push(file),
+            Ok(None) => break,
+            Err(e) => {
+                files.iter().for_each(|f| { let _ = std::fs::remove_file(f); });
+                return Err(e);
+            }
+        }
+    }
+    Ok(files)
+}
+
 /// Every period of a market not read yet, one at a time, the oldest first.
 async fn archive_market(pool: &deadpool_postgres::Pool, http: &reqwest::Client, dir: &Path, market: &str, from: i64) -> anyhow::Result<()> {
     let tick = tick_of(market).ok_or_else(|| anyhow!("{market} is not recorded"))?;
@@ -439,19 +610,10 @@ async fn archive_market(pool: &deadpool_postgres::Pool, http: &reqwest::Client, 
         }
         let started = std::time::Instant::now();
         if bitget {
-            // Its parts in order, until the one after the last: a day with none is not out yet.
-            let mut files = Vec::new();
-            for part in 1.. {
-                let url = bitget_url(market, period, part).ok_or_else(|| anyhow!("{market} has no archive"))?;
-                match download(http, &url, dir, false).await {
-                    Ok(Some(file)) => files.push(file),
-                    Ok(None) => break,
-                    Err(e) => {
-                        files.iter().for_each(|f| { let _ = std::fs::remove_file(f); });
-                        return Err(e);
-                    }
-                }
-            }
+            let Period::Day(y, m, d) = period else { continue };
+            let day = day_ms(&format!("{y}-{m:02}-{d:02}")).ok_or_else(|| anyhow!("{period:?} is not a day"))?;
+            // A day with none is not out yet.
+            let files = parts(http, dir, market, day).await?;
             if files.is_empty() {
                 continue;
             }
@@ -596,6 +758,32 @@ fn parse_bitget(line: &str) -> Option<Trade> {
         _ => return None,
     };
     (price > 0.0 && qty > 0.0).then_some(Trade { at: at.parse().ok()?, price, qty, buy, prints: 1 })
+}
+
+fn side(word: &str) -> Option<bool> {
+    match word {
+        "buy" | "Buy" => Some(true),
+        "sell" | "Sell" => Some(false),
+        _ => None,
+    }
+}
+
+/// One of Bybit's perpetual trades: `time (s, with a fraction),symbol,Buy|Sell,coins,price,...`.
+fn parse_bybit_perp(line: &str) -> Option<Trade> {
+    let mut f = line.split(',');
+    let at: f64 = f.next()?.parse().ok()?;
+    let buy = side(f.nth(1)?)?;
+    let (qty, price): (f64, f64) = (f.next()?.parse().ok()?, f.next()?.parse().ok()?);
+    (price > 0.0 && qty > 0.0).then_some(Trade { at: (at * 1_000.0) as i64, price, qty, buy, prints: 1 })
+}
+
+/// One of its spot trades: `number,time (ms),price,coins,buy|sell,...`.
+fn parse_bybit_spot(line: &str) -> Option<Trade> {
+    let mut f = line.split(',');
+    let at = f.nth(1)?.parse().ok()?;
+    let (price, qty): (f64, f64) = (f.next()?.parse().ok()?, f.next()?.parse().ok()?);
+    let buy = side(f.next()?)?;
+    (price > 0.0 && qty > 0.0).then_some(Trade { at, price, qty, buy, prints: 1 })
 }
 
 // ---------------------------------------------------------------- the chart's side
@@ -964,6 +1152,47 @@ fn days_in(y: i32, m: u32) -> u32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn bybits_and_bitgets_files_are_found_by_day_and_read_by_line() {
+        let day = day_ms("2026-12-30").unwrap();
+        let url = |market: &str, part| day_url(market, day, part);
+        assert_eq!(url("bybit-perp:BTCUSDT", 1).unwrap(), "https://public.bybit.com/trading/BTCUSDT/BTCUSDT2026-12-30.csv.gz");
+        assert_eq!(url("bybit-spot:ETHUSDT", 1).unwrap(), "https://public.bybit.com/spot/ETHUSDT/ETHUSDT_2026-12-30.csv.gz");
+        assert_eq!((url("bybit-perp:BTCUSDT", 2), url("binance-perp:BTCUSDT", 1)), (None, None), "one file a day; Binance's is read with the trade sizes");
+        assert_eq!(url("bitget-perp:BTCUSDT", 3).unwrap(), "https://img.bitgetimg.com/online/trades/UMCBL/BTCUSDT/BTCUSDT_20261230_003.zip");
+
+        let perp = "1798588800.1036,BTCUSDT,Buy,0.028,48050.40,PlusTick,71682424-606d-5b80-8282-3b2c123f0fae,1.3454112e+11,0.028,1345.4112,0";
+        assert_eq!(parse_bybit_perp(perp), Some(Trade { at: 1_798_588_800_103, price: 48_050.4, qty: 0.028, buy: true, prints: 1 }));
+        assert_eq!(parse_bybit_spot("2,1798588800097,48074.1,0.18551,sell,0"), Some(Trade { at: 1_798_588_800_097, price: 48_074.1, qty: 0.18551, buy: false, prints: 1 }));
+        assert_eq!(parse_bybit_spot("2,1798588800097,48074.1,0.18551,sell"), parse_bybit_spot("2,1798588800097,48074.1,0.18551,sell,0"), "before they told one kind from another");
+        assert!(parse_bybit_perp("timestamp,symbol,side,size,price,tickDirection,trdMatchID,grossValue,homeNotional,foreignNotional,RPI").is_none());
+        assert!(parse_bybit_spot("id,timestamp,price,volume,side,rpi").is_none() && parse_bitget("trade_id,timestamp,price,side,volume(quote),size(base)").is_none());
+    }
+
+    #[test]
+    fn a_published_day_is_read_whole_from_the_hour_it_begins() {
+        let dir = std::env::temp_dir().join(format!("tradoor-published-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("day.csv.gz");
+        let write = |text: &str| {
+            let mut gz = flate2::write::GzEncoder::new(std::fs::File::create(&file).unwrap(), flate2::Compression::fast());
+            gz.write_all(text.as_bytes()).unwrap();
+            gz.finish().unwrap();
+        };
+        // Bitget's 30 December begins at 16:00 UTC on the 29th.
+        let from = day_ms("2026-12-30").unwrap() - 8 * HOUR;
+        let line = |at: i64, side: &str, qty: f64| format!("1,{at},50000.5,{side},1,{qty}\n");
+        write(&format!("trade_id,timestamp,price,side,volume(quote),size(base)\n{}{}{}{}{}", line(from - 1, "buy", 9.0), line(from, "buy", 1.5), line(from + MINUTE - 1, "sell", 0.5), line(from + DAY - 1, "buy", 2.0), line(from + DAY, "buy", 9.0)));
+        let read = |files: &[PathBuf]| read_day(files, parse_bitget, WholeDay::of("bitget-perp:BTCUSDT", from).unwrap());
+        let day = read(std::slice::from_ref(&file)).unwrap();
+        assert_eq!(day.minutes.iter().map(|(at, b)| (at - from, b.trades, b.levels[&50_000])).collect::<Vec<_>>(), [(0, 2, (1.5, 0.5)), (DAY - MINUTE, 1, (2.0, 0.0))]);
+        assert_eq!(day.hours.finish().keys().map(|h| h - from).collect::<Vec<_>>(), [0, 23 * HOUR]);
+
+        write(&format!("trade_id,timestamp\n{}broken\n", line(from, "buy", 1.0)));
+        assert!(read(std::slice::from_ref(&file)).is_err(), "a line that cannot be read leaves the day as it was");
+        std::fs::remove_dir_all(&dir).ok();
+    }
 
     #[test]
     fn histories_kept_have_a_bound_and_the_longest_unasked_go_first() {

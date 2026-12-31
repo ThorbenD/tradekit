@@ -676,10 +676,13 @@ Stopping, the server writes the minute under way as far as it got, and the next
 run adds its own part to it. On Binance and Bitget the minutes cut are then asked
 for whole and put in the place of what was heard (`footprint_gaps.rs`); Lighter's
 are read back in `footprint_lighter.rs`; Bybit and Hyperliquid give no more than
-their last trades, so what passed while the server was away is missing there. A day
-later the file Binance publishes of every trade replaces the whole day, minutes and
-hours, whether or not a hole was seen (`mend` in `footprint_history.rs`; each day
-read is marked in `footprint_archive`), for the month that minutes are kept.
+their last trades, so what passed while the server was away is missing there at
+first. The files Binance, Bybit and Bitget publish of every trade then replace the
+whole day, minutes and hours, whether or not a hole was seen (`mend` in
+`footprint_history.rs`; each day read is marked in `footprint_archive`), for the
+month that minutes are kept. Binance's and Bybit's are out the next morning; one of
+Bitget's runs from 16:00 to 16:00 UTC and is out a day and a half after it ends. So
+Hyperliquid alone keeps what a restart cost it.
 
 A chart of minutes asks for its days one at a time, the minutes already added
 up into the longest bars its own are made of — 1, 2, 3, 5, 10, 15 or 30

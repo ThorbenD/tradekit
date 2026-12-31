@@ -17,8 +17,8 @@
 //!
 //! A minute the server stops in is written as far as it got, and the next run adds
 //! its part. What passed in between is read back where the exchange gives it
-//! (footprint_gaps.rs), and Binance's file of the day replaces the whole of it a day
-//! later (`footprint_history::mend`).
+//! (footprint_gaps.rs), and the file Binance, Bybit and Bitget publish of a day
+//! replaces the whole of it (`footprint_history::mend`).
 
 use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, Mutex};
@@ -540,7 +540,7 @@ async fn day_of(state: &AppState, headers: &axum::http::HeaderMap, market: Strin
                     minutes.insert(at, (base, levels.to_vec()));
                 }
             }
-            settled = stands(from, now, !minutes.is_empty(), rows.len());
+            settled = stands(from, now, late(&market), !minutes.is_empty(), rows.len());
         }
         for r in &rows {
             minutes.insert(r.get(0), (r.get(1), r.get(2)));
@@ -561,12 +561,18 @@ async fn day_of(state: &AppState, headers: &axum::http::HeaderMap, market: Strin
     Ok((kept, [(header::CONTENT_TYPE, "application/octet-stream"), (header::CONTENT_ENCODING, "gzip")], body).into_response())
 }
 
+/// How long after a day the last of it may still be put right: Bitget's file of its last eight hours
+/// comes out two days and three hours later, everyone else's by the next noon.
+fn late(market: &str) -> i64 {
+    if market.starts_with("bitget-") { 3 * DAY } else { 2 * DAY }
+}
+
 /// Whether a day will never change again, so a copy of it may be kept: long enough over that no
 /// read-back reaches it (footprint_lighter goes a day back from a restart, and takes hours), and
 /// every minute of it in its settled file, with none left in the database. A day whose file could
 /// not be read has none, and is asked for again.
-fn stands(from: i64, now: i64, filed: bool, in_database: usize) -> bool {
-    now - (from + DAY) >= 2 * DAY && filed && in_database == 0
+fn stands(from: i64, now: i64, late: i64, filed: bool, in_database: usize) -> bool {
+    now - (from + DAY) >= late && filed && in_database == 0
 }
 
 /// Minutes added up into bars of `length` ms, each with how far its delta went at their closes.
@@ -721,11 +727,13 @@ mod tests {
 
     #[test]
     fn a_day_is_kept_only_once_nothing_more_can_be_written_into_it() {
-        assert!(!stands(0, DAY / 2, true, 0), "under way");
-        assert!(!stands(0, 3 * DAY - 1, true, 0), "a read-back may still reach it");
-        assert!(!stands(0, 3 * DAY, true, 1), "a minute not filed yet");
-        assert!(!stands(0, 3 * DAY, false, 0), "no file, or one that could not be read");
-        assert!(stands(0, 3 * DAY, true, 0));
+        assert!(!stands(0, DAY / 2, 2 * DAY, true, 0), "under way");
+        assert!(!stands(0, 3 * DAY - 1, 2 * DAY, true, 0), "a read-back may still reach it");
+        assert!(!stands(0, 3 * DAY, 2 * DAY, true, 1), "a minute not filed yet");
+        assert!(!stands(0, 3 * DAY, 2 * DAY, false, 0), "no file, or one that could not be read");
+        assert!(stands(0, 3 * DAY, late("bybit-perp:BTCUSDT"), true, 0));
+        assert!(!stands(0, 3 * DAY, late("bitget-perp:BTCUSDT"), true, 0), "its last hours are still to come");
+        assert!(stands(0, 4 * DAY, late("bitget-perp:BTCUSDT"), true, 0));
     }
 
     #[test]

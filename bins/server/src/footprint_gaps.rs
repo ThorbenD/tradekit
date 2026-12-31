@@ -7,11 +7,11 @@
 //! minutes it touches, and those would stand short for the month they are kept.
 //! Binance and Bitget give every trade of a past minute: the cut minutes are
 //! asked for whole once they are over, and put in the place of what was heard of
-//! them. Binance's file of the day puts the whole of it right a day later still
-//! (`mend` in footprint_history.rs).
+//! them. The file an exchange publishes of the day puts the whole of it right later
+//! still, on Binance, Bybit and Bitget (`mend` in footprint_history.rs).
 //!
-//! Elsewhere the seconds away stay away: Bybit gives its last thousand trades and
-//! Hyperliquid its last ten. What was heard before a restart is written down as
+//! Elsewhere the seconds away are missing, on Bybit until that file is out: it gives
+//! its last thousand trades and Hyperliquid its last ten. What was heard before a restart is written down as
 //! the server stops and joined to what is heard after it (footprint.rs). Lighter
 //! is read back in a way of its own (footprint_lighter.rs).
 
