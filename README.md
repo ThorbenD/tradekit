@@ -98,7 +98,7 @@ https://github.com/user-attachments/assets/b2c01779-4422-43ef-a779-b952d131a8eb
 - Panes that move, fold and maximize, the price scale on either side with every label and line to show or hide, a watermark, grid and candle colours of your own
 - Drawings belong to the market and show on every chart and timeframe of it
 - Ctrl+Z brings back a drawing, or an indicator taken off a chart with its settings
-- Watchlists with columns of your choice, 25 themes, a US economic calendar, and shortcuts you can change
+- Watchlists with columns of your choice, 26 themes, a US economic calendar, and shortcuts you can change
 - Signed in with Telegram or Discord, the same workspace on every device
 - tradoor messenger: one public room for everyone on the site, with how many are online
 - Thirteen languages, chosen in Settings: English, Spanish, French, Portuguese, Russian, Turkish, Chinese, Japanese, Korean, Thai, Vietnamese, Indonesian and Malay
@@ -131,7 +131,7 @@ https://github.com/user-attachments/assets/b2c01779-4422-43ef-a779-b952d131a8eb
   <img src="docs/screenshots/themes.webp" alt="The same BTCUSDT 4h chart in six themes: Ink on Paper, a white chart with white and black candles on a dark page; Cobalt Night, black with white and blue candles; Hyperliquid; Daylight, all white with green and red candles; Sketchbook, white with green and rose candles outlined in charcoal; and Binance" width="100%">
 </p>
 
-25 themes, each picked whole in Settings: dark, light, light charts on a dark page, black and white candles, and the looks of the Binance, Bybit, Hyperliquid and trade.xyz apps. Every colour can be changed after, and the theme is kept with the workspace, so it follows your account.
+26 themes, each picked whole in Settings: dark, light, light charts on a dark page, black and white candles, and the looks of the Binance, Bybit, Hyperliquid and trade.xyz apps. Every colour can be changed after, and the theme is kept with the workspace, so it follows your account.
 
 ### Twenty-six exchanges
 

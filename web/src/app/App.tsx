@@ -19,7 +19,7 @@ import { deviceZone, formatClock, LOCAL_ZONE, offsetMinutes, timeZone, zoneLabel
 import { useDismiss } from '../lib/dismiss';
 import { Icon } from '../lib/icons';
 import { tabTitle } from '../lib/tab-title';
-import { CHART_THEME, FONT_BOLD, FONT_PX, readableOn, SCHEME, TEXT_SCALE, UI_THEME } from '../lib/theme';
+import { CHART_THEME, FONT_BOLD, FONT_PX, MIXED, readableOn, SCHEME, TEXT_SCALE, UI_THEME } from '../lib/theme';
 import { allTimeframes, stepTimeframe, tfLabel } from '../lib/timeframes';
 import { tfSay } from '../lib/timeframe-say';
 import { loadMarks } from '../lib/exchanges';
@@ -345,7 +345,7 @@ function applyTheme(): void {
     // A light page mixes its faint text darker (styles.css): grey on white read as nothing.
     root.toggleAttribute('data-light', doc.theme[SCHEME.name] === 'light');
   });
-  for (const t of [...UI_THEME, SCHEME]) {
+  for (const t of [...UI_THEME, SCHEME, ...MIXED]) {
     createEffect(() => {
       const value = doc.theme[t.name];
       if (value) document.documentElement.style.setProperty(t.css, value);

@@ -1281,7 +1281,7 @@ function BrowserHistory() {
   );
 }
 
-/** The chart a theme draws, small: its background, a few candles each way, and the page's accent under it. */
+/** The chart a theme draws, small: its background, a few candles each way, its scale in the colour of its labels, and the page's accent under it. */
 function ThemePreview(props: { theme: ThemePreset }) {
   const color = (name: string): string => props.theme.colors[name] ?? [...CHART_THEME, ...UI_THEME].find((t) => t.name === name)?.value ?? '#000000';
   const candles = [6, 10, 7, 13, 9, 15, 12, 18];
@@ -1290,6 +1290,7 @@ function ThemePreview(props: { theme: ThemePreset }) {
   return (
     <span class="theme-preview" style={{ background: color('background'), 'border-color': color('ui.border') }}>
       <For each={candles}>{(h, i) => <i style={{ height: `${h * 3}%`, background: color(i() % 3 === 2 ? 'bear' : 'bull'), 'box-shadow': outline(i() % 3 !== 2) }} />}</For>
+      <em style={{ color: props.theme.colors['ui.muted'] ?? color('text') }} />
       <b style={{ background: color('ui.primary') }} />
     </span>
   );
