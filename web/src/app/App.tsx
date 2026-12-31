@@ -61,7 +61,7 @@ import {
   toggleMaximized,
   update,
 } from '../workspace/store';
-import { chartControllers, closeOverlay, covered, cycleMagnet, isTypingTarget, journalOpen, mobile, mobileMenu, overlay, panelSteps, ready, setJournalOpen, setOverlay, setTrainingOpen, TRAINING_CHART, trainingOpen } from './ui';
+import { chartControllers, closeOverlay, covered, cycleMagnet, idle, isTypingTarget, journalOpen, mobile, mobileMenu, overlay, panelSteps, ready, setJournalOpen, setOverlay, setTrainingOpen, TRAINING_CHART, trainingOpen } from './ui';
 import { tl, tlf, tlx } from '../lib/i18n';
 
 // Dialogs opened now and then load when first opened: nobody needs them to see a chart.
@@ -71,7 +71,10 @@ const Help = lazy(() => import('../components/Help').then((m) => ({ default: m.H
 const CommandPalette = lazy(() => import('../components/CommandPalette').then((m) => ({ default: m.CommandPalette })));
 const IndicatorPicker = lazy(() => import('../components/IndicatorPicker').then((m) => ({ default: m.IndicatorPicker })));
 const FormulaEditor = lazy(() => import('../components/FormulaEditor').then((m) => ({ default: m.FormulaEditor })));
-const Messenger = lazy(() => import('../components/Messenger').then((m) => ({ default: m.Messenger })));
+const messenger = () => import('../components/Messenger');
+const Messenger = lazy(() => messenger().then((m) => ({ default: m.Messenger })));
+/** Its code and its last messages, read before it is opened. */
+const warmMessenger = () => void (messengerOpen() || messenger().then((m) => m.warm(), () => undefined));
 const Settings = lazy(() => import('../components/Settings').then((m) => ({ default: m.Settings })));
 const LayoutPicker = lazy(() => import('../components/LayoutPicker').then((m) => ({ default: m.LayoutPicker })));
 const Desktops = lazy(() => import('../components/Desktops').then((m) => ({ default: m.Desktops })));
@@ -451,10 +454,17 @@ const SAVE_TEXT = {
   conflict: 'another tab changed this layout',
 } as const;
 
-/** tradoor messenger, open or not: its panel is loaded the first time it is opened. */
+/** tradoor messenger, open or not. */
 const [messengerOpen, setMessengerOpen] = createSignal(false);
 
+/** The messenger is read this long after the page opens, when the charts have had the line to themselves. */
+const MESSENGER_MS = 6000;
+
 function StatusBar() {
+  onMount(() => {
+    const later = setTimeout(() => idle(warmMessenger), MESSENGER_MS);
+    onCleanup(() => clearTimeout(later));
+  });
   return (
     <footer class="statusbar">
       <a class="ver" href={`https://github.com/tradoor-terminal/tradoor/releases/tag/v${import.meta.env.VERSION}`} target="_blank" rel="noopener" data-tip="What's new in this release">
@@ -484,6 +494,7 @@ function StatusBar() {
         data-tip="tradoor messenger — talk with everyone here"
         aria-label={tlf('tradoor messenger, {0} online', online())}
         aria-expanded={messengerOpen()}
+        onPointerEnter={warmMessenger}
         onClick={() => setMessengerOpen((v) => !v)}
       >
         <Icon name="chat" size={13} />
