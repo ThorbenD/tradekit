@@ -5,9 +5,10 @@
 //! connected and the fills of orders tradoor placed, by exchange and network.
 //! The page sends them; an account is kept only as a hash of the exchange's
 //! own account, never its address or key. A fill is a row once, however often
-//! it is sent.
+//! it is sent. Where the exchange's account is named by its API key, a new key
+//! for it is known by the trades it shares with the one before (`joined`).
 
-use std::collections::HashSet;
+use std::collections::{HashMap};
 
 use axum::extract::{Query, State};
 use axum::http::{header, HeaderMap};
@@ -35,11 +36,18 @@ const DAYS: i64 = 30;
 
 /// What was filled by exchange and network: ever, from $1 to $3, and since $2. The accounts that
 /// traded are those still connected: one taken out is not an account any more, though its fills stay.
+/// An account's fills are under the first of its keys, connected or not.
 const FILLS: &str = "SELECT venue, network, count(*), count(*) FILTER (WHERE at >= $1 AND at < $3), count(*) FILTER (WHERE at >= $2),
                         coalesce(sum(notional), 0), coalesce(sum(notional) FILTER (WHERE at >= $1 AND at < $3), 0), coalesce(sum(notional) FILTER (WHERE at >= $2), 0),
                         coalesce(sum(fee), 0), count(DISTINCT a.account) FILTER (WHERE at >= $1 AND at < $3), count(*) FILTER (WHERE taker), min(at),
                         coalesce(sum(fee) FILTER (WHERE at >= $1 AND at < $3), 0), count(*) FILTER (WHERE taker AND at >= $1 AND at < $3)
-                 FROM trade_fill f LEFT JOIN (SELECT venue, network, account FROM trade_account WHERE removed_at IS NULL) a USING (venue, network, account) GROUP BY 1, 2";
+                 FROM trade_fill f LEFT JOIN (SELECT DISTINCT venue, network, coalesce(same_as, account) AS account FROM trade_account WHERE removed_at IS NULL) a USING (venue, network, account) GROUP BY 1, 2";
+
+/// The accounts connected by exchange and network, those new from $1 to $2 and seen since $1, and
+/// whose: an account of several keys is one, as old as its first and connected while any of them is.
+const ACCOUNTS: &str = "SELECT venue, network, count(*), count(*) FILTER (WHERE first >= $1 AND first < $2), count(*) FILTER (WHERE last >= $1), count(DISTINCT owner)
+                 FROM (SELECT venue, network, max(owner) AS owner, min(first_seen) AS first, max(last_seen) FILTER (WHERE removed_at IS NULL) AS last
+                       FROM trade_account GROUP BY venue, network, coalesce(same_as, account) HAVING bool_or(removed_at IS NULL)) one GROUP BY 1, 2";
 
 #[derive(Deserialize)]
 pub struct Account {
@@ -124,11 +132,12 @@ async fn keep(client: &mut tokio_postgres::Client, who: &str, body: &Counts, now
     let client = client.transaction().await?;
     // One send of an account at a time: two tabs send the same fills, and would wait on each other's.
     client.execute("SELECT pg_advisory_xact_lock(hashtext('trade_counts'), hashtext($1))", &[&who]).await?;
-    let mut held: HashSet<String> = client
-        .query("SELECT venue || ':' || network || ':' || account FROM trade_account WHERE owner = $1", &[&who])
+    // Each key held, and the key its fills are under.
+    let mut held: HashMap<String, String> = client
+        .query("SELECT venue || ':' || network || ':' || account, coalesce(same_as, account) FROM trade_account WHERE owner = $1", &[&who])
         .await?
         .iter()
-        .map(|r| r.get(0))
+        .map(|r| (r.get(0), r.get(1)))
         .collect();
     for a in &body.accounts {
         if !place(&a.venue, &a.network)? {
@@ -136,17 +145,19 @@ async fn keep(client: &mut tokio_postgres::Client, who: &str, body: &Counts, now
         }
         let account = hashed(&a.venue, &a.network, &a.account)?;
         let key = format!("{}:{}:{account}", a.venue, a.network);
-        if !held.contains(&key) && held.len() >= most_held {
+        if !held.contains_key(&key) && held.len() >= most_held {
             continue;
         }
-        client
-            .execute(
+        let under = client
+            .query_one(
                 "INSERT INTO trade_account (venue, network, account, owner, first_seen, last_seen) VALUES ($1, $2, $3, $4, $5, $5)
-                 ON CONFLICT (venue, network, account) DO UPDATE SET last_seen = $5, owner = $4, removed_at = NULL",
+                 ON CONFLICT (venue, network, account) DO UPDATE SET last_seen = $5, owner = $4, removed_at = NULL
+                 RETURNING coalesce(same_as, account)",
                 &[&a.venue, &a.network, &account, &who, &now],
             )
-            .await?;
-        held.insert(key);
+            .await?
+            .get(0);
+        held.insert(key, under);
     }
     for a in &body.gone {
         if !place(&a.venue, &a.network)? {
@@ -161,6 +172,8 @@ async fn keep(client: &mut tokio_postgres::Client, who: &str, body: &Counts, now
     }
     let sent: i64 = client.query_opt("SELECT fills FROM trade_sent WHERE owner = $1", &[&who]).await?.map_or(0, |r| r.get(0));
     let mut added = 0;
+    // The new fills' ids, by the exchange, network and key they went under.
+    let mut fresh: HashMap<(&str, &str, String), Vec<&str>> = HashMap::new();
     for f in &body.fills {
         if sent + added >= most_sent {
             break;
@@ -169,13 +182,21 @@ async fn keep(client: &mut tokio_postgres::Client, who: &str, body: &Counts, now
             continue;
         }
         let account = hashed(&f.venue, &f.network, &f.account)?;
-        added += client
+        let account = held.get(&format!("{}:{}:{account}", f.venue, f.network)).cloned().unwrap_or(account);
+        let new = client
             .execute(
                 "INSERT INTO trade_fill (venue, network, account, tid, at, notional, fee, taker) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
                  ON CONFLICT DO NOTHING",
                 &[&f.venue, &f.network, &account, &f.tid, &f.at, &f.notional, &f.fee, &f.taker],
             )
             .await? as i64;
+        added += new;
+        if new > 0 {
+            fresh.entry((&f.venue, &f.network, account)).or_default().push(&f.tid);
+        }
+    }
+    for ((venue, network, account), tids) in &fresh {
+        added -= joined(&client, who, venue, network, account, tids).await?;
     }
     if added > 0 {
         client
@@ -187,6 +208,44 @@ async fn keep(client: &mut tokio_postgres::Client, who: &str, body: &Counts, now
     }
     client.commit().await?;
     Ok(added)
+}
+
+/// Joins the account these new fills went under to those of the same person that hold one of them
+/// already: they are one exchange account under two keys. The first key keeps the fills, and later
+/// ones point at it. The two sides of one trade share its id too, but one is the taker's and the
+/// other the maker's. How many fills were there twice.
+async fn joined(client: &tokio_postgres::Transaction<'_>, who: &str, venue: &str, network: &str, account: &str, tids: &[&str]) -> ApiResult<i64> {
+    let same = client
+        .query(
+            "SELECT account FROM trade_account t WHERE owner = $1 AND venue = $2 AND network = $3 AND same_as IS NULL AND (account = $4 OR EXISTS (
+                 SELECT 1 FROM trade_fill f JOIN trade_fill g USING (venue, network, tid, at, taker)
+                 WHERE f.venue = $2 AND f.network = $3 AND f.account = $4 AND f.tid = ANY($5) AND g.account = t.account))
+             ORDER BY first_seen, account",
+            &[&who, &venue, &network, &account, &tids],
+        )
+        .await?;
+    let same: Vec<String> = same.iter().map(|r| r.get(0)).collect();
+    // Fills of a key that is not held are nobody's to join.
+    if !same.iter().any(|a| a == account) {
+        return Ok(0);
+    }
+    let mut twice = 0;
+    for later in &same[1..] {
+        let kept = client
+            .execute(
+                "INSERT INTO trade_fill (venue, network, account, tid, at, notional, fee, taker)
+                 SELECT venue, network, $3, tid, at, notional, fee, taker FROM trade_fill WHERE venue = $1 AND network = $2 AND account = $4
+                 ON CONFLICT DO NOTHING",
+                &[&venue, &network, &same[0], later],
+            )
+            .await?;
+        let all = client.execute("DELETE FROM trade_fill WHERE venue = $1 AND network = $2 AND account = $3", &[&venue, &network, later]).await?;
+        client
+            .execute("UPDATE trade_account SET same_as = $3 WHERE venue = $1 AND network = $2 AND (account = $4 OR same_as = $4)", &[&venue, &network, &same[0], later])
+            .await?;
+        twice += (all - kept) as i64;
+    }
+    Ok(twice)
 }
 
 /// The days asked for: `from` and `to`, each a UTC day's start in ms, both days counted.
@@ -217,13 +276,7 @@ pub async fn admin(State(state): State<AppState>, headers: HeaderMap, Query(q): 
     let (month, end) = span(&q, now);
     let read = async {
         let client = state.pool.get().await?;
-        let accounts = client
-            .query(
-                "SELECT venue, network, count(*), count(*) FILTER (WHERE first_seen >= $1 AND first_seen < $2), count(*) FILTER (WHERE last_seen >= $1), count(DISTINCT owner)
-                 FROM trade_account WHERE removed_at IS NULL GROUP BY 1, 2",
-                &[&month, &end],
-            )
-            .await?;
+        let accounts = client.query(ACCOUNTS, &[&month, &end]).await?;
         let fills = client.query(FILLS, &[&month, &today, &end]).await?;
         let days = client
             .query(
@@ -383,6 +436,61 @@ mod tests {
         client.execute("DELETE FROM trade_fill f USING trade_account a WHERE f.account = a.account AND a.owner = $1", &[&who]).await.unwrap();
         client.execute("DELETE FROM trade_account WHERE owner = $1", &[&who]).await.unwrap();
         client.execute("DELETE FROM trade_sent WHERE owner = $1", &[&who]).await.unwrap();
+    }
+
+    /// On the scenarios' database, which CI has.
+    #[tokio::test]
+    async fn an_account_connected_again_with_a_new_key_is_one() {
+        let Some(pool) = crate::training::scenarios::database().await else { return };
+        let now = now_ms();
+        let who = format!("counts-again-{now}");
+        let mut client = pool.get().await.unwrap();
+        // An exchange of this test's own, so nothing else is counted with it.
+        let account = |key: &str| Account { venue: "bingx".into(), network: "mainnet".into(), account: format!("{now}-{key}") };
+        let of = |key: &str, tid: &str, taker: bool| Fill { venue: "bingx".into(), account: format!("{now}-{key}"), taker, ..fill(&format!("{now}-{tid}"), now, 10.0) };
+        let send = |keys: &[&str], gone: &[&str], fills: Vec<Fill>| Counts { accounts: keys.iter().map(|k| account(k)).collect(), gone: gone.iter().map(|k| account(k)).collect(), fills };
+        // Accounts, those that traded, fills, their volume.
+        async fn read(client: &tokio_postgres::Client, now: i64) -> (i64, i64, i64, f64) {
+            let (from, to) = (now - DAY_MS, now + DAY_MS);
+            let accounts = client.query(ACCOUNTS, &[&from, &to]).await.unwrap();
+            let fills = client.query(FILLS, &[&from, &from, &to]).await.unwrap();
+            let f = fills.iter().find(|r| r.get::<_, &str>(0) == "bingx");
+            (accounts.iter().find(|r| r.get::<_, &str>(0) == "bingx").map_or(0, |r| r.get(2)), f.map_or(0, |r| r.get(9)), f.map_or(0, |r| r.get(3)), f.map_or(0.0, |r| r.get(6)))
+        }
+
+        keep(&mut client, &who, &send(&["old"], &[], vec![of("old", "1", true), of("old", "2", true)]), now, 10, 100).await.unwrap();
+        assert_eq!(read(&client, now).await, (1, 1, 2, 20.0));
+        // The new key tells of the same trades, and of one since.
+        let again = || vec![of("new", "1", true), of("new", "2", true), of("new", "3", true)];
+        assert_eq!(keep(&mut client, &who, &send(&["old", "new"], &[], again()), now + 1, 10, 100).await.unwrap(), 1, "one was new");
+        assert_eq!(read(&client, now).await, (1, 1, 3, 30.0));
+        // Told again after a reload, by either key: nothing more.
+        assert_eq!(keep(&mut client, &who, &send(&["old", "new"], &[], again()), now + 2, 10, 100).await.unwrap(), 0);
+        assert_eq!(keep(&mut client, &who, &send(&["old"], &[], vec![of("old", "3", true)]), now + 2, 10, 100).await.unwrap(), 0);
+        let sent: i64 = client.query_one("SELECT fills FROM trade_sent WHERE owner = $1", &[&who]).await.unwrap().get(0);
+        assert_eq!(sent, 3);
+        // The old key taken out: the account is still connected, and still traded.
+        keep(&mut client, &who, &send(&["new"], &["old"], vec![of("new", "4", true)]), now + 3, 10, 100).await.unwrap();
+        assert_eq!(read(&client, now).await, (1, 1, 4, 40.0));
+
+        // The other side of one of its trades is another account; so is one with trades of its own, and another person's.
+        keep(&mut client, &who, &send(&["maker", "own"], &[], vec![of("maker", "4", false), of("own", "5", true)]), now + 4, 10, 100).await.unwrap();
+        let other = format!("{who}-other");
+        keep(&mut client, &other, &send(&["theirs"], &[], vec![of("theirs", "4", true)]), now + 4, 10, 100).await.unwrap();
+        assert_eq!(read(&client, now).await, (4, 4, 7, 70.0));
+
+        // Two counted apart until a trade of both is told of: one from then on, a third key's too.
+        keep(&mut client, &who, &send(&["own", "own2"], &[], vec![of("own2", "6", true)]), now + 5, 10, 100).await.unwrap();
+        assert_eq!(read(&client, now).await, (5, 5, 8, 80.0));
+        keep(&mut client, &who, &send(&["own3"], &[], vec![of("own3", "5", true), of("own3", "6", true)]), now + 6, 10, 100).await.unwrap();
+        assert_eq!(read(&client, now).await, (4, 4, 8, 80.0));
+        // All its keys taken out: connected no more, its fills stay.
+        keep(&mut client, &who, &send(&[], &["own", "own2", "own3"], vec![]), now + 7, 10, 100).await.unwrap();
+        assert_eq!(read(&client, now).await, (3, 3, 8, 80.0));
+
+        client.execute("DELETE FROM trade_fill f USING trade_account a WHERE f.account = a.account AND a.owner = ANY($1)", &[&vec![&who, &other]]).await.unwrap();
+        client.execute("DELETE FROM trade_account WHERE owner = ANY($1)", &[&vec![&who, &other]]).await.unwrap();
+        client.execute("DELETE FROM trade_sent WHERE owner = ANY($1)", &[&vec![&who, &other]]).await.unwrap();
     }
 
     #[test]
