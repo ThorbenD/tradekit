@@ -6,7 +6,7 @@
  * and then its exits: a price, a time and a size; at the end what those coins are,
  * or what that step made.
  */
-import { Index, Show } from 'solid-js';
+import { createEffect, Index, Show } from 'solid-js';
 import { tl, tlf } from '../lib/i18n';
 import { Icon } from '../lib/icons';
 import { MAX_LEGS } from './legs';
@@ -16,11 +16,55 @@ import { say } from './say';
 import { pctOf, Splits, type StepHint, without, withOneMore } from './StepBox';
 import { sharesOf, slid, step, type Step, type Unit } from './steps';
 
+/** The browser's own picker, from a press anywhere on the box: its mark alone is a small thing to hit. */
+const openPicker = (el: HTMLInputElement) => {
+  try {
+    el.showPicker();
+  } catch {
+    // An older browser: its mark opens it, and it is typed in as before.
+  }
+};
+
 /** A time in a box of the form: written short, and set with the browser's own picker over it on a phone, where there is no room for both. */
-export const When = (props: { value: string; label: string; disabled?: boolean; onInput: (v: string) => void }) => (
-  <span class="tf-when" classList={{ off: props.disabled }}>
-    <span class="num" aria-hidden="true">{Number.isNaN(typedTime(props.value)) ? '' : moment(typedTime(props.value))}</span>
-    <input class="jr-in num" type="datetime-local" aria-label={props.label} value={props.value} disabled={props.disabled} onInput={(e) => props.onInput(e.currentTarget.value)} />
+export const When = (props: { value: string; label: string; disabled?: boolean; onInput: (v: string) => void }) => {
+  let el!: HTMLInputElement;
+  // Half typed it reads as nothing: writing that back would wipe what is there.
+  createEffect(() => {
+    const v = props.value;
+    if (el.value !== v) el.value = v;
+  });
+  return (
+    <span class="tf-when" classList={{ off: props.disabled }}>
+      <span class="num" aria-hidden="true">{Number.isNaN(typedTime(props.value)) ? '' : moment(typedTime(props.value))}</span>
+      <input ref={el} class="jr-in num" type="datetime-local" aria-label={props.label} disabled={props.disabled} onClick={(e) => openPicker(e.currentTarget)} onInput={(e) => props.onInput(e.currentTarget.value)} />
+    </span>
+  );
+};
+
+/** A price in its box. A component, as every field here must be: a function called in the markup is run again, and its field made anew, whenever what it was called with changes. */
+const Price = (props: { label: string; value: string; blank: string; focus?: boolean; onInput: (v: string) => void }) => (
+  <input
+    class="jr-in num price"
+    inputmode="decimal"
+    autocomplete="off"
+    aria-label={tlf('{0}: price', props.label)}
+    placeholder={props.blank}
+    value={props.value}
+    onInput={(e) => props.onInput(e.currentTarget.value)}
+    onFocus={(e) => e.currentTarget.select()}
+    ref={(el) => props.focus && queueMicrotask(() => el.focus())}
+  />
+);
+
+/** The end of a line: what its step comes to, and its way out where there are several. */
+const Tail = (props: { hint: StepHint | undefined; many: boolean; label: string; onRemove: () => void }) => (
+  <span class="tail">
+    <span class={`num ${props.hint?.tone || 'muted'}`}>{props.hint?.text ?? ''}</span>
+    <Show when={props.many}>
+      <button type="button" class="iconbtn" aria-label={tlf('Take out {0}', props.label)} onClick={() => props.onRemove()}>
+        <Icon name="close" size={11} />
+      </button>
+    </Show>
   </span>
 );
 
@@ -56,29 +100,6 @@ export function StepLines(props: {
     </button>
   );
   const name = (way: 'in' | 'out', i: number, many: boolean) => `${say(way === 'in' ? 'Entry' : 'Exit')}${many ? ` ${i + 1}` : ''}`;
-  const price = (label: string, value: () => string, onInput: (v: string) => void, blank: string, focus = false) => (
-    <input
-      class="jr-in num price"
-      inputmode="decimal"
-      autocomplete="off"
-      aria-label={tlf('{0}: price', label)}
-      placeholder={blank}
-      value={value()}
-      onInput={(e) => onInput(e.currentTarget.value)}
-      onFocus={(e) => e.currentTarget.select()}
-      ref={(el) => focus && queueMicrotask(() => el.focus())}
-    />
-  );
-  const tail = (hint: StepHint | undefined, many: boolean, label: string, onRemove: () => void) => (
-    <span class="tail">
-      <span class={`num ${hint?.tone || 'muted'}`}>{hint?.text ?? ''}</span>
-      <Show when={many}>
-        <button type="button" class="iconbtn" aria-label={tlf('Take out {0}', label)} onClick={onRemove}>
-          <Icon name="close" size={11} />
-        </button>
-      </Show>
-    </span>
-  );
   const manyIn = () => props.ins.length > 1;
   const manyOut = () => (props.outs?.length ?? 0) > 1;
   /** Nothing out yet, while it is one step with no price. */
@@ -101,7 +122,7 @@ export function StepLines(props: {
               <span class="way">
                 <span>{say('Entry')}</span>
               </span>
-              {price(label(), () => s().price, (v) => props.onIns(change(props.ins, i, { price: v })), '', props.focus && i === 0)}
+              <Price label={label()} value={s().price} blank="" focus={props.focus && i === 0} onInput={(v) => props.onIns(change(props.ins, i, { price: v }))} />
               <When
                 label={tlf('{0}: when', label())}
                 value={i === 0 ? props.opened : props.planned ? '' : s().at || props.opened}
@@ -117,7 +138,7 @@ export function StepLines(props: {
                 onInput={(e) => props.onIns(change(props.ins, i, { size: e.currentTarget.value }))}
                 onFocus={(e) => e.currentTarget.select()}
               />
-              {tail(props.inHint(i), manyIn() && i > 0, label(), () => props.onIns(props.ins.filter((_, j) => j !== i)))}
+              <Tail hint={props.inHint(i)} many={manyIn() && i > 0} label={label()} onRemove={() => props.onIns(props.ins.filter((_, j) => j !== i))} />
             </div>
           );
         }}
@@ -132,7 +153,7 @@ export function StepLines(props: {
                   <span class="way">
                     <span>{say('Exit')}</span>
                   </span>
-                  {price(label(), () => s().price, (v) => props.onOuts(change(outs(), i, { price: v })), manyOut() ? '' : tl('Still open'))}
+                  <Price label={label()} value={s().price} blank={manyOut() ? '' : tl('Still open')} onInput={(v) => props.onOuts(change(outs(), i, { price: v }))} />
                   <When
                     label={tlf('{0}: when', label())}
                     value={still() ? '' : s().at || props.closed}
@@ -151,7 +172,7 @@ export function StepLines(props: {
                       onFocus={(e) => e.currentTarget.select()}
                     />
                   </span>
-                  {tail(props.outHint(i), manyOut(), label(), () => props.onOuts(without(outs(), i)))}
+                  <Tail hint={props.outHint(i)} many={manyOut()} label={label()} onRemove={() => props.onOuts(without(outs(), i))} />
                   <Show when={manyOut()}>
                     <ShareSlider pct={sharesOf(outs())[i] ?? 0} label={tlf('{0}: share in per cent', label())} onPct={(v) => props.onOuts(slid(outs(), i, v))} />
                   </Show>

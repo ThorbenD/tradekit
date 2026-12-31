@@ -52,6 +52,20 @@ const MODE_HINT: Record<Mode, string> = {
   cancelled: 'Left out of every figure.',
 };
 
+/** A box of the form: its name, what stands at the end of that line, the figure typed, and what it comes to. A component, so its field stays the same one while it is typed in. */
+const Figure = (props: { label: string; value: string; onInput: (v: string) => void; blank?: string; hint?: StepHint; end?: JSX.Element; unit?: string }) => (
+  <label class="tf-box">
+    <span class="name">
+      <span>{say(props.label)}</span>
+      {props.end}
+    </span>
+    <span class="sb-size" classList={{ pct: props.unit === '%' }}>
+      <input class="jr-in num" inputmode="decimal" autocomplete="off" placeholder={props.blank} value={props.value} onInput={(e) => props.onInput(e.currentTarget.value)} onFocus={(e) => e.currentTarget.select()} />
+    </span>
+    <small class={`num ${props.hint?.tone || 'muted'}`}>{props.hint?.text ?? ''}</small>
+  </label>
+);
+
 export function TradeForm(props: { trade?: Trade; setups: Setups; price: PriceText; digits: (market: string, v: number) => number; onClose: () => void; onDone: (t: Trade) => void }) {
   const was = props.trade;
   const chart = targetChart();
@@ -65,7 +79,7 @@ export function TradeForm(props: { trade?: Trade; setups: Setups; price: PriceTe
   // A price to the market's decimals, as its chart quotes it: not the float's tail an average leaves.
   const plain = (v: number) => String(Number(v.toFixed(props.digits(market(), v))));
   const read = (done: boolean) => stepsOf(was!, { done, unit: unit(), plain, clock: localInput });
-  const start = was ? read(mode() !== 'auto') : { ins: [step('', unit() === 'margin' ? String(Number(last.margin) || 100) : '')], outs: [step()], stops: [step()], targets: [step()] };
+  const start = was ? read(mode() !== 'auto') : { ins: [step('', unit() === 'margin' ? String(cents(Number(last.margin)) || 100) : '')], outs: [step()], stops: [step()], targets: [step()] };
   const [ins, setIns] = createSignal<Step[]>(start.ins);
   const [outs, setOuts] = createSignal<Step[]>(start.outs);
   const [stops, setStops] = createSignal<Step[]>(start.stops);
@@ -313,19 +327,6 @@ export function TradeForm(props: { trade?: Trade; setups: Setups; price: PriceTe
     ['breakeven', 'Break-even'],
     ['cancelled', 'Never taken'],
   ];
-  /** A box of the form: its name, what stands at the end of that line, the figure typed, and what it comes to. */
-  const box = (label: string, value: () => string, onInput: (v: string) => void, more: { blank?: string; hint?: StepHint; end?: JSX.Element; unit?: string }) => (
-    <label class="tf-box">
-      <span class="name">
-        <span>{say(label)}</span>
-        {more.end}
-      </span>
-      <span class="sb-size" classList={{ pct: more.unit === '%' }}>
-        <input class="jr-in num" inputmode="decimal" autocomplete="off" placeholder={more.blank} value={value()} onInput={(e) => onInput(e.currentTarget.value)} onFocus={(e) => e.currentTarget.select()} />
-      </span>
-      <small class={`num ${more.hint?.tone || 'muted'}`}>{more.hint?.text ?? ''}</small>
-    </label>
-  );
   const parts = (tip: string, list: () => Step[], set: (s: Step[]) => void) => (
     <button type="button" class="iconbtn" aria-label={tl('In parts')} data-tip={tip} onClick={() => (set(withOneMore(list())), setTouched(true))}>
       <Icon name="plus" size={11} />
@@ -435,15 +436,22 @@ export function TradeForm(props: { trade?: Trade; setups: Setups; price: PriceTe
                 </label>
               </Show>
               <div class="tf-four">
-                {box('Leverage', leverage, setLeverage, { hint: margin() > 0 ? { text: tlf('{0} margin', money(margin()).replace('+', '')) } : undefined })}
-                {box('Fees', fees, setFees, {
-                  blank: '0',
-                  unit: feeIn() === 'pct' ? '%' : undefined,
-                  end: <Pick items={[['usd', '$'], ['pct', '%']] as const} value={feeIn()} label="Fees in" onChange={(u) => batch(() => (setFees(u === feeIn() || !(fee() > 0) ? fees() : u === 'usd' ? String(Number(fee().toFixed(4))) : feeRate().replace('%', '')), setFeeIn(u)))} class="units" />,
-                  hint: fee() > 0 ? { text: feeIn() === 'pct' ? money(fee()).replace('+', '') : tlf('{0} of each fill', feeRate()) } : undefined,
-                })}
-                <Show when={stops().length === 1}>{box('Stop loss', () => stops()[0]!.price, (v) => setStops([{ ...stops()[0]!, price: v }]), { blank: tl('None'), hint: away(stops(), 0), end: parts(CUT, stops, setStops) })}</Show>
-                <Show when={targets().length === 1}>{box('Take profit', () => targets()[0]!.price, (v) => setTargets([{ ...targets()[0]!, price: v }]), { blank: tl('None'), hint: away(targets(), 0), end: parts(TAKE, targets, setTargets) })}</Show>
+                <Figure label="Leverage" value={leverage()} onInput={setLeverage} hint={margin() > 0 ? { text: tlf('{0} margin', money(margin()).replace('+', '')) } : undefined} />
+                <Figure
+                  label="Fees"
+                  value={fees()}
+                  onInput={setFees}
+                  blank="0"
+                  unit={feeIn() === 'pct' ? '%' : undefined}
+                  end={<Pick items={[['usd', '$'], ['pct', '%']] as const} value={feeIn()} label="Fees in" onChange={(u) => batch(() => (setFees(u === feeIn() || !(fee() > 0) ? fees() : u === 'usd' ? String(Number(fee().toFixed(4))) : feeRate().replace('%', '')), setFeeIn(u)))} class="units" />}
+                  hint={fee() > 0 ? { text: feeIn() === 'pct' ? money(fee()).replace('+', '') : tlf('{0} of each fill', feeRate()) } : undefined}
+                />
+                <Show when={stops().length === 1}>
+                  <Figure label="Stop loss" value={stops()[0]!.price} onInput={(v) => setStops([{ ...stops()[0]!, price: v }])} blank={tl('None')} hint={away(stops(), 0)} end={parts(CUT, stops, setStops)} />
+                </Show>
+                <Show when={targets().length === 1}>
+                  <Figure label="Take profit" value={targets()[0]!.price} onInput={(v) => setTargets([{ ...targets()[0]!, price: v }])} blank={tl('None')} hint={away(targets(), 0)} end={parts(TAKE, targets, setTargets)} />
+                </Show>
               </div>
               <Show when={stops().length > 1}>
                 <StepBox title="Stop loss" tip={CUT} steps={stops()} onSteps={setStops} tone="bear" hint={(i) => away(stops(), i)} />
