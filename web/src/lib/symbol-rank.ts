@@ -45,9 +45,9 @@ const STABLE = new Set([...DOLLARS, 'TUSD', 'DAI', 'USDE', 'USDS', 'USD1', 'PYUS
 /**
  * What an index perpetual is also called: trade.xyz's SP500 is the S&P 500,
  * its XYZ100 the Nasdaq-100. Found after a market spelled so: SPX is first the
- * coin SPX6900.
+ * coin SPX6900. Nano is XNO, and still NANO at Gate.
  */
-const ALIASES: Record<string, string> = { SPX: 'SP500', US500: 'SP500', SPX500: 'SP500', NASDAQ: 'XYZ100', NDX: 'XYZ100', NAS100: 'XYZ100', US100: 'XYZ100', NQ: 'XYZ100', ES: 'SP500', JKSE: 'IHSG', COMPOSITE: 'IHSG' };
+const ALIASES: Record<string, string> = { SPX: 'SP500', US500: 'SP500', SPX500: 'SP500', NASDAQ: 'XYZ100', NDX: 'XYZ100', NAS100: 'XYZ100', US100: 'XYZ100', NQ: 'XYZ100', ES: 'SP500', JKSE: 'IHSG', COMPOSITE: 'IHSG', XNO: 'NANO', NANO: 'XNO' };
 
 /** Common symbol prefixes that name no exchange of ours: `CRYPTOCAP:TOTAL2`, `TVC:VIX`. */
 const PREFIXES = new Set(['CRYPTO', 'INDEX', 'CRYPTOCAP', 'TVC', 'CBOE', 'SP', 'NASDAQ', 'IDX']);

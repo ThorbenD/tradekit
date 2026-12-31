@@ -311,6 +311,7 @@ impl Catalog {
                 let native = listed
                     .and_then(|products| products.iter().find(|p| p.symbol == *symbol))
                     .and_then(|p| p.native.clone())
+                    .or_else(|| kraken::once_listed(symbol).filter(|_| venue == Venue::KrakenSpot).map(str::to_string))
                     .unwrap_or_else(|| symbol.clone());
                 (symbol.clone(), native)
             })

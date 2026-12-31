@@ -58,6 +58,17 @@ fn usual(name: &str) -> &str {
     }
 }
 
+/// Kraken's name for a spot market listed here as NANO until 2027-01-01, so what
+/// was saved under that symbol still finds its prices. The page keeps the same
+/// names (web/src/lib/native.ts).
+pub fn once_listed(symbol: &str) -> Option<&'static str> {
+    match symbol {
+        "NANOUSD" => Some("NANO/USD"),
+        "NANOEUR" => Some("NANO/EUR"),
+        _ => None,
+    }
+}
+
 fn result(body: &str) -> Result<Value, VenueError> {
     let mut v: Value = serde_json::from_str(body)?;
     if let Some(e) = v["error"].as_array().and_then(|e| e.first()) {
@@ -247,6 +258,8 @@ mod tests {
         let eur = p.iter().find(|p| p.symbol == "XNOEUR").unwrap();
         assert_eq!(eur.native.as_deref(), Some("NANO/EUR"));
         assert!(!p.iter().any(|p| p.base == "NANO"));
+        // What was saved under the old symbol asks for the same market.
+        assert_eq!((once_listed("NANOUSD"), once_listed("NANOEUR")), (usd.native.as_deref(), eur.native.as_deref()));
     }
 
     #[test]
