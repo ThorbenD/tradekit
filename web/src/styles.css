@@ -1435,8 +1435,9 @@ table.venues tr.off td { color: var(--dim); }
 .palette .custom, .palette .opacity { display: flex; align-items: center; gap: 8px; margin-top: 8px; color: var(--muted); font-size: .6875rem; }
 .palette .custom input { width: 26px; height: 22px; padding: 0; border: 1px solid var(--border); background: none; }
 .palette .opacity input { flex: 1; }
-.dtoolbar { position: absolute; top: 6px; left: 50%; z-index: 7; display: flex; align-items: center; gap: 4px; transform: translateX(-50%); padding: 3px 4px 3px 8px; border: 1px solid var(--border); background: var(--surface); box-shadow: 0 6px 20px #0009; font-size: .6875rem; }
-.dtoolbar .name { margin-right: 4px; color: var(--muted); white-space: nowrap; }
+.dtoolbar { position: absolute; top: 6px; left: 50%; z-index: 7; display: flex; align-items: center; gap: 4px; width: max-content; max-width: calc(100% - 8px); box-sizing: border-box; transform: translateX(-50%); padding: 3px 4px 3px 8px; border: 1px solid var(--border); background: var(--surface); box-shadow: 0 6px 20px #0009; font-size: .6875rem; }
+.dtoolbar > * { flex: none; }
+.dtoolbar .name { flex: 0 1 auto; min-width: 0; margin-right: 4px; overflow: hidden; color: var(--muted); text-overflow: ellipsis; white-space: nowrap; }
 .dtoolbar > button { display: flex; align-items: center; justify-content: center; width: 26px; height: 26px; color: var(--muted); }
 .dtoolbar > button:hover:not(:disabled) { color: var(--primary); background: var(--surface-3); }
 .dtoolbar > button.del:hover { color: var(--bear); }
@@ -1446,7 +1447,9 @@ table.venues tr.off td { color: var(--dim); }
 .dtoolbar .dstyles { position: relative; display: flex; }
 .dtoolbar .dstyles > button { display: flex; align-items: center; justify-content: center; width: 26px; height: 26px; color: var(--muted); }
 .dtoolbar .dstyles > button:hover, .dtoolbar .dstyles > button.on { color: var(--primary); background: var(--surface-3); }
-.dtoolbar .dstyles > .menu { top: 30px; left: -60px; width: 230px; }
+/* From the strip's right end, which is on screen where a phone's strip is as wide as it is. */
+.dtoolbar .dstyles:has(> .menu:not(.order)) { position: static; }
+.dtoolbar .dstyles > .menu { top: calc(100% + 1px); right: -1px; left: auto; width: 230px; }
 .dtoolbar .dstyles > .menu.order { right: 0; left: auto; width: auto; min-width: 150px; }
 .dtoolbar .menu.order button.sub { padding-left: 10px; }
 @media (pointer: coarse) { .dtoolbar .menu.order button.sub { padding: 9px 12px; } }
