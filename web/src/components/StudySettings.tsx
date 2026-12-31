@@ -258,6 +258,7 @@ export function StudySettings(props: { panel: ChartPanelState; target: string; m
     }
     if (ui.bits) {
       const bits = ui.bits;
+      const ticked = () => ui.read?.(value()) ?? value();
       return (
         <div class="dbits">
           <For each={bits}>
@@ -265,9 +266,9 @@ export function StudySettings(props: { panel: ChartPanelState; target: string; m
               <label class="dcheck">
                 <input
                   type="checkbox"
-                  checked={(value() & (1 << i())) !== 0}
+                  checked={(ticked() & (1 << i())) !== 0}
                   onChange={(e) => {
-                    const next = e.currentTarget.checked ? value() | (1 << i()) : value() & ~(1 << i());
+                    const next = e.currentTarget.checked ? ticked() | (1 << i()) : ticked() & ~(1 << i());
                     // At least one: an empty sum is not a study.
                     if (next === 0) e.currentTarget.checked = true;
                     else set(next);

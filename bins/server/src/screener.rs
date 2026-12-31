@@ -646,7 +646,10 @@ impl Screener {
 
 // ---------------------------------------------------------------- on disk
 
-const MAGIC: &[u8; 5] = b"TSCR1";
+const MAGIC: &[u8; 5] = b"TSCR2";
+/// Written before 2026-12-31, when `TWICE` were counted on both sides.
+const BOTH_SIDES: &[u8; 5] = b"TSCR1";
+const TWICE: [&str; 3] = [BYBIT, BITGET, HYPERLIQUID];
 
 fn save(markets: &HashMap<String, Market>) -> Vec<u8> {
     let mut out = Vec::with_capacity(markets.len() * 1200 + 9);
@@ -674,9 +677,11 @@ fn load(bytes: &[u8], now: i64) -> Option<HashMap<String, Market>> {
         at += n;
         Some(part)
     };
-    if take(MAGIC.len())? != MAGIC {
-        return None;
-    }
+    let both_sides = match take(MAGIC.len())? {
+        m if m == MAGIC => false,
+        m if m == BOTH_SIDES => true,
+        _ => return None,
+    };
     let count = u32::from_le_bytes(take(4)?.try_into().ok()?) as usize;
     let mut markets = HashMap::with_capacity(count.min(10_000));
     for _ in 0..count {
@@ -692,8 +697,9 @@ fn load(bytes: &[u8], now: i64) -> Option<HashMap<String, Market>> {
         for v in &mut m.minute_price {
             *v = f32::from_le_bytes(take(4)?.try_into().ok()?);
         }
+        let twice = both_sides && key.split(':').next().is_some_and(|venue| TWICE.contains(&venue));
         for v in &mut m.minute_oi {
-            *v = f32::from_le_bytes(take(4)?.try_into().ok()?);
+            *v = f32::from_le_bytes(take(4)?.try_into().ok()?) / if twice { 2.0 } else { 1.0 };
         }
         for v in &mut m.half_at {
             *v = u32::from_le_bytes(take(4)?.try_into().ok()?);
@@ -965,6 +971,14 @@ mod tests {
         assert_eq!(m.open_interest, Some(10.0), "open interest goes on from its last reading");
         let later = load(&save(&markets), T + 61 * MINUTE_MS).unwrap();
         assert_eq!(later["bybit-perp:XUSDT"].open_interest, None, "but not from hours before");
+        // One from before each position was counted once: halved where it was twice, or the hour's change would say -50%.
+        let mut m = Market::new();
+        m.read(&stat("X", 110.0, 3.0), T);
+        markets.insert("okx-perp:XUSDT".to_string(), m);
+        let mut old = save(&markets);
+        old[..5].copy_from_slice(BOTH_SIDES);
+        let old = load(&old, T).unwrap();
+        assert_eq!([old["bybit-perp:XUSDT"].open_interest, old["okx-perp:XUSDT"].open_interest], [Some(5.0), Some(10.0)]);
         assert!(load(b"TSCR1\x05\x00\x00\x00", T).is_none(), "a short file is no history");
         assert!(load(b"other", T).is_none());
     }

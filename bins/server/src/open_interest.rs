@@ -96,11 +96,18 @@ impl OiVenue {
     /// goes at the end.
     pub const ALL: [OiVenue; 19] = [Self::BinanceUsdt, Self::BinanceUsdc, Self::BybitUsdt, Self::BybitUsdc, Self::OkxUsdt, Self::Deribit, Self::Hyperliquid, Self::BlofinUsdt, Self::BitfinexUsdt, Self::KrakenUsd, Self::HtxUsdt, Self::BinanceUsd, Self::BybitUsd, Self::OkxUsd, Self::HtxUsd, Self::GateUsdt, Self::BitgetUsdt, Self::BitgetUsdc, Self::HyperliquidGold];
 
-    /// Those a total is made of when none are named. Gate, Bitget and Hyperliquid's gold are
-    /// recorded and can be asked for by name; they join the totals everywhere at once, or a
-    /// chart would say one figure and what reads the total (Frost Script's `oi`, the Values
-    /// panel) another.
-    pub const TOTAL: &[OiVenue] = Self::ALL.split_at(15).0;
+    /// Those a total is made of when none are named: the six big exchanges. The rest are
+    /// recorded and can be asked for by name. The chart ticks the same ones at first
+    /// (`OI_ALL` in web/src/engine/open-interest.ts), or it would say one figure and what
+    /// reads the total (Frost Script's `oi`, the Values panel) another.
+    pub const TOTAL: [OiVenue; 13] = [Self::BinanceUsdt, Self::BinanceUsdc, Self::BybitUsdt, Self::BybitUsdc, Self::OkxUsdt, Self::Hyperliquid, Self::BinanceUsd, Self::BybitUsd, Self::OkxUsd, Self::GateUsdt, Self::BitgetUsdt, Self::BitgetUsdc, Self::HyperliquidGold];
+
+    /// How many times a position is in the figure stored. Hyperliquid's counts both its
+    /// sides, and was stored so from the first day on: halved as it is read out, its past
+    /// is right too.
+    fn sides(self) -> f64 {
+        if self == Self::Hyperliquid { 2.0 } else { 1.0 }
+    }
 
     pub fn id(self) -> &'static str {
         match self {
@@ -1012,6 +1019,7 @@ pub async fn candles(State(state): State<AppState>, Query(p): Query<Params>) -> 
         None => OiVenue::TOTAL.to_vec(),
     };
     let ids: Vec<&str> = venues.iter().map(|v| v.id()).collect();
+    let once = |id: &str, oi: f64| oi / OiVenue::parse(id).map_or(1.0, OiVenue::sides);
     // Recording starts only for a coin some exchange lists a perpetual on: the
     // list is capped, and made-up names would fill it for good.
     let tracked = if recorder.coins().contains(&coin.name) {
@@ -1035,7 +1043,7 @@ pub async fn candles(State(state): State<AppState>, Query(p): Query<Params>) -> 
     let readings = client
         .query("SELECT venue, time, oi FROM open_interest WHERE coin = $1 AND venue = ANY($2) AND time >= $3 AND time < $4", &[&coin.name, &ids, &from, &to])
         .await?;
-    let mut rows = buckets(readings.iter().map(|r| (r.get(0), r.get(1), r.get(2))), p.step);
+    let mut rows = buckets(readings.iter().map(|r| (r.get(0), r.get(1), once(r.get(0), r.get(2)))), p.step);
     let seed: HashMap<String, (i64, f64)> = client
         .query(
             "SELECT DISTINCT ON (venue) venue, time, oi FROM open_interest
@@ -1045,7 +1053,7 @@ pub async fn candles(State(state): State<AppState>, Query(p): Query<Params>) -> 
         )
         .await?
         .iter()
-        .map(|r| (r.get(0), (r.get::<_, i64>(1) - r.get::<_, i64>(1).rem_euclid(p.step), r.get(2))))
+        .map(|r| (r.get(0), (r.get::<_, i64>(1) - r.get::<_, i64>(1).rem_euclid(p.step), once(r.get(0), r.get(2)))))
         .collect();
     // Each venue's first row from the key's own order, one index probe a venue: a
     // GROUP BY read every row of the coin, ~0.2 s for BTC on every 30 s poll.
@@ -1066,10 +1074,10 @@ pub async fn candles(State(state): State<AppState>, Query(p): Query<Params>) -> 
         let read = state.archive.read_aside(&OPEN_INTEREST, &coin.name, from, to.min(earliest), p.step).await?;
         for venue in &venues {
             let Some(col) = OiVenue::ALL.iter().position(|v| v == venue) else { continue };
-            let until = begins(venue);
+            let (until, sides) = (begins(venue), venue.sides());
             for (b, c) in crate::archive::candles(&read, col, p.step) {
                 if b < until {
-                    rows.push((venue.id().to_string(), b, Ohlc { open: c[0], high: c[1], low: c[2], close: c[3] }));
+                    rows.push((venue.id().to_string(), b, Ohlc { open: c[0] / sides, high: c[1] / sides, low: c[2] / sides, close: c[3] / sides }));
                 }
             }
         }
@@ -1265,13 +1273,19 @@ mod tests {
         assert!((got[0].1 - 40_360.27).abs() < 0.01, "{got:?}");
     }
 
-    /// Files keep a column a venue in this order, and a new one is recorded before it counts.
+    /// Files keep a column a venue in this order: a new one goes at the end.
     #[test]
-    fn new_venues_go_at_the_end_and_out_of_the_total() {
-        let first: Vec<&str> = OiVenue::TOTAL.iter().map(|v| v.id()).collect();
-        assert_eq!(first, ["binance-usdt", "binance-usdc", "bybit-usdt", "bybit-usdc", "okx-usdt", "deribit-usd", "hyperliquid-usd", "blofin-usdt", "bitfinex-usdt", "kraken-usd", "htx-usdt", "binance-usd", "bybit-usd", "okx-usd", "htx-usd"]);
-        assert_eq!(OiVenue::ALL[..15], *OiVenue::TOTAL);
-        assert_eq!(OiVenue::ALL[15..], [OiVenue::GateUsdt, OiVenue::BitgetUsdt, OiVenue::BitgetUsdc, OiVenue::HyperliquidGold]);
+    fn the_columns_keep_their_order_and_a_total_is_the_six_big_exchanges() {
+        let all: Vec<&str> = OiVenue::ALL.iter().map(|v| v.id()).collect();
+        assert_eq!(all, ["binance-usdt", "binance-usdc", "bybit-usdt", "bybit-usdc", "okx-usdt", "deribit-usd", "hyperliquid-usd", "blofin-usdt", "bitfinex-usdt", "kraken-usd", "htx-usdt", "binance-usd", "bybit-usd", "okx-usd", "htx-usd", "gate-usdt", "bitget-usdt", "bitget-usdc", "hyperliquid-xyz"]);
+        // Every market recorded of the six, and none of another exchange.
+        let six = ["binance", "bybit", "okx", "hyperliquid", "gate", "bitget"];
+        for venue in OiVenue::ALL {
+            let big = six.contains(&venue.id().split('-').next().unwrap());
+            assert_eq!(OiVenue::TOTAL.contains(&venue), big, "{}", venue.id());
+        }
+        // trade.xyz's gold is halved as it is recorded, Hyperliquid's own as it is read.
+        assert!(OiVenue::ALL.iter().all(|v| (v.sides() == 2.0) == (*v == OiVenue::Hyperliquid)));
         assert_eq!(OiVenue::parse("gate-usdt"), Some(OiVenue::GateUsdt));
     }
 

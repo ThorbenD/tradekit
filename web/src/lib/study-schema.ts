@@ -7,7 +7,7 @@
  * picker and the settings dialog; the engine's own list (tradoor-core studies)
  * holds only what it computes with.
  */
-import { OI_VENUES } from '../engine/open-interest';
+import { oiBits, OI_VENUES } from '../engine/open-interest';
 import type { StudyDefinition, StudyLine, StudyParam } from '../engine/protocol';
 import { readStyles, type StudyStyles } from './study-style';
 
@@ -43,7 +43,7 @@ const STUDIES: Record<string, Described> = {
   volumedelta: { name: 'Volume Delta', category: 'Flow and positioning', keywords: 'cvd cumulative taker buyers sellers orderflow', about: 'What market buyers took less what market sellers did, in coins, bar by bar or added up. Exact where the exchange reports its buyers, as Binance does. Any other bar is estimated from where it closed in its range, and the legend says how many are.' },
   cvd: { name: 'Cumulative Volume Delta', category: 'Flow and positioning', keywords: 'cvd delta cumulative taker buyers sellers orderflow divergence', about: 'What market buyers took less what market sellers did, added up bar by bar in a pane of its own, as a line or as candles of each bar’s move. It can start again from zero each session, week, month, quarter or year, and carry an EMA of itself. Exact where the exchange reports its buyers, as Binance does; elsewhere, and on the forming bar until it closes, each bar is estimated from where it closed in its range, and the legend says which.' },
   liqmap: { name: 'Liquidation Levels', category: 'Flow and positioning', keywords: 'liquidation map heatmap levels liq clusters leverage longs shorts', about: 'Where the positions opened over the last day, week or month would be liquidated, estimated by the tradoor server from each rise in open interest on every exchange it records, spread over a mix of leverage from 5× to 100×. A level goes once price trades through it. Longs below the price, shorts above, against the edge of the pane; the Liquidation Map panel shows each exchange’s share.' },
-  oi: { name: 'Aggregated Open Interest', category: 'Flow and positioning', keywords: 'oi positioning derivatives perpetuals', about: 'Open interest summed across Binance, Bybit, OKX, Deribit and Hyperliquid perpetuals, stablecoin- and coin-margined. Recorded by the tradoor server.' },
+  oi: { name: 'Aggregated Open Interest', category: 'Flow and positioning', keywords: 'oi positioning derivatives perpetuals', about: 'Open interest summed across Binance, Bybit, OKX, Gate, Bitget and Hyperliquid perpetuals, stablecoin- and coin-margined. Recorded by the tradoor server.' },
   sessions: { name: 'Trading Sessions', category: 'Time and cycles', keywords: 'asia london new york ny killzone range', about: 'Each day’s Asia, London and New York sessions boxed from high to low, with London and New York following their summer time. Needs bars of an hour or less.' },
   moon: { name: 'Moon Phases', category: 'Time and cycles', keywords: 'full new lunar', about: 'A disc over the bar a full moon falls in, a ring under the bar a new moon does.' },
 };
@@ -265,6 +265,8 @@ export interface ParamUi {
   band?: number;
   /** One checkbox per bit, with these names. */
   bits?: readonly string[];
+  /** What a saved value of those bits stands for now. */
+  read?: (bits: number) => number;
   /** A box to tick: 1 on, 0 off. */
   toggle?: boolean;
 }
@@ -334,7 +336,7 @@ const PARAMS: Record<string, Record<string, ParamUi>> = {
     band: { label: 'Value area', hint: 'Standard deviations of price around the VWAP to its VAH and VAL. One holds about two thirds of the volume' },
   },
   oi: {
-    venues: { label: 'Venues', bits: OI_VENUES.map((v) => OI_LABELS[v]) },
+    venues: { label: 'Venues', bits: OI_VENUES.map((v) => OI_LABELS[v]), read: oiBits },
     measure: { label: 'Measure', options: ['Coins', 'USD'] },
     view: { label: 'View', options: ['Candles', 'Line'] },
   },

@@ -9,8 +9,10 @@
 
 /** The server's venues, in the order the study's `venues` bits count them. */
 export const OI_VENUES = ['binance-usdt', 'bybit-usdt', 'okx-usdt', 'deribit-usd', 'hyperliquid-usd', 'binance-usd', 'bybit-usd', 'okx-usd', 'blofin-usdt', 'binance-usdc', 'bybit-usdc', 'bitfinex-usdt', 'kraken-usd', 'htx-usdt', 'htx-usd', 'gate-usdt', 'bitget-usdt', 'bitget-usdc'] as const;
-/** Those every total is made of, the server's first 15. The rest can be ticked, and join all totals on the same day. */
-export const OI_ALL = (1 << 15) - 1;
+/** Those every total is made of, the server's `OiVenue::TOTAL`: Binance, Bybit, OKX, Hyperliquid, Gate and Bitget. The rest can be ticked. */
+export const OI_ALL = 0x386f7;
+/** All there were when a study was saved with them all (8, 9, 12, then 15) is that total now. */
+export const oiBits = (bits: number): number => ([255, 511, 4095, 32767].includes(bits) ? OI_ALL : bits);
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
@@ -31,7 +33,7 @@ export function oiVenues(studies: string): number | null {
   for (const token of studies.split(',')) {
     const [kind, venues] = token.trim().split(':');
     // Every venue there was when it was saved with them all (the first 8, then 9, then 12) is every venue now.
-    if (kind === 'oi') return [255, 511, 4095].includes(Number(venues)) ? OI_ALL : Number(venues ?? OI_ALL) || OI_ALL;
+    if (kind === 'oi') return oiBits(Number(venues ?? OI_ALL)) || OI_ALL;
   }
   return null;
 }
@@ -66,7 +68,8 @@ export class OpenInterestFeed {
     // Floored to the hour, so the moving edge of what is kept does not refetch every refold.
     const edge = Math.max(Date.now() - KEPT_MS, Date.now() - step * MAX_STEPS);
     const from = Math.max(firstBar, Math.ceil(edge / HOUR) * HOUR);
-    const list = OI_VENUES.filter((_, i) => venues & (1 << i)).join(',');
+    // Hyperliquid's gold is traded on trade.xyz, which is Hyperliquid too and has no box of its own.
+    const list = OI_VENUES.filter((_, i) => venues & (1 << i)).join().replace('hyperliquid-usd', '$&,hyperliquid-xyz');
     const key = `${coin}|${step}|${list}|${Math.floor(from / step)}`;
     if (key === this.key) return;
     this.stop();

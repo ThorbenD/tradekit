@@ -216,13 +216,13 @@ pub const LIQ_WINDOWS: [&str; 6] = ["12h", "1d", "3d", "7d", "14d", "30d"];
 
 /// One bit per open interest venue, as web/src/engine/open-interest lists them: new ones only ever added at the end.
 pub const OI_VENUES: [&str; 18] = ["binance-usdt", "bybit-usdt", "okx-usdt", "deribit-usd", "hyperliquid-usd", "binance-usd", "bybit-usd", "okx-usd", "blofin-usdt", "binance-usdc", "bybit-usdc", "bitfinex-usdt", "kraken-usd", "htx-usdt", "htx-usd", "gate-usdt", "bitget-usdt", "bitget-usdc"];
-/// All that a total is made of, the server's `OiVenue::TOTAL`: what comes after can be
-/// ticked, and joins every total on the same day.
-pub const OI_ALL_VENUES: u32 = (1 << 15) - 1;
+/// All that a total is made of, the server's `OiVenue::TOTAL`: Binance, Bybit, OKX,
+/// Hyperliquid, Gate and Bitget. The rest can be ticked.
+pub const OI_ALL_VENUES: u32 = 0x386f7;
 
-/// Every venue there was when a study was saved with them all (the first 8, then 9, then 12) is every venue now.
+/// Every venue there was when a study was saved with them all (the first 8, then 9, 12 and 15) is the total now.
 pub fn oi_venues(bits: u32) -> u32 {
-    if bits == 0xff || bits == 0x1ff || bits == 0xfff { OI_ALL_VENUES } else { bits }
+    if matches!(bits, 0xff | 0x1ff | 0xfff | 0x7fff) { OI_ALL_VENUES } else { bits }
 }
 
 pub fn definition(kind: &str) -> Option<&'static StudyDefinition> {
@@ -1562,7 +1562,9 @@ mod tests {
         assert_eq!(line(&study, "close"), &vec![Some(10.0), Some(10.0), Some(20.0), Some(30.0)]);
         assert!(study.label.starts_with("Aggregated OI Coins Candles"));
         let label = |raw: &str| parse_studies(raw, 12)[0].label();
-        // One recorded but in no total yet is ticked by hand, and is no part of "all".
+        // A total is the six big exchanges; the rest are ticked by hand.
+        let six: Vec<&str> = OI_VENUES.iter().enumerate().filter(|(i, _)| OI_ALL_VENUES & (1 << i) != 0).map(|(_, v)| *v).collect();
+        assert_eq!(six, ["binance-usdt", "bybit-usdt", "okx-usdt", "hyperliquid-usd", "binance-usd", "bybit-usd", "okx-usd", "binance-usdc", "bybit-usdc", "gate-usdt", "bitget-usdt", "bitget-usdc"]);
         assert_eq!([label("oi"), label("oi:32767"), label("oi:65535"), label("oi:262143")], ["Aggregated OI Coins Candles", "Aggregated OI Coins Candles", "Aggregated OI Coins Candles · 16 venues", "Aggregated OI Coins Candles · 18 venues"]);
         assert_eq!([label("oi:255:1"), label("oi:511"), label("oi:4095"), label("oi:3")], ["Aggregated OI USD Candles", "Aggregated OI Coins Candles", "Aggregated OI Coins Candles", "Aggregated OI Coins Candles · 2 venues"], "all of them when saved is all of them now");
 
