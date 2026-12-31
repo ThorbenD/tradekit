@@ -351,11 +351,38 @@ label.om-field.slid > span:first-child { flex: none; font-size: .59375rem; lette
 .om-live { display: flex; flex-direction: column; gap: 6px; padding: 8px 10px; border-bottom: 1px solid var(--border); background: var(--surface-2); font-size: .6875rem; }
 .om-live .om-primary, .om-live .om-kill { align-self: flex-start; height: 24px; padding: 0 12px; }
 
-/* A position as a picture. */
-.dialog.om-card { max-width: 860px; }
+/* A position as a picture: as wide as leaves the designs and the buttons under it on the screen. */
+.dialog.om-card { flex: none; width: min(100%, 860px, max(300px, (92vh - 190px) * 1.905)); max-width: none; max-height: 88vh; overflow-y: auto; outline: 0; }
 .dialog.om-card > header .dim { padding: 0 8px; font-size: .65625rem; }
-.dialog.om-card canvas { display: block; width: 100%; height: auto; }
+.dialog.om-card > canvas { display: block; flex: none; width: 100%; height: auto; aspect-ratio: 1200 / 630; }
+.dialog.om-card > canvas.own { cursor: grab; touch-action: none; }
+.dialog.om-card > canvas.own:active { cursor: grabbing; }
+.dialog.om-card > footer { flex-wrap: wrap; padding: 6px 8px; }
 .om-card-opts, .om-card-acts { display: flex; align-items: center; gap: 12px; }
+.om-card-acts { gap: 6px; margin-left: auto; }
+.om-card-acts .dbtn { white-space: nowrap; }
+.om-card-acts .dbtn:disabled { opacity: 0.6; }
+.om-card-designs { display: flex; flex: none; flex-wrap: wrap; gap: 6px; padding: 8px; border-top: 1px solid var(--border); }
+.om-card-design { display: flex; flex: none; flex-direction: column; gap: 5px; width: 98px; padding: 0; color: var(--muted); font-size: .625rem; text-align: center; }
+.om-card-design > :is(canvas, img, .om-card-add) { display: block; box-sizing: border-box; width: 100%; height: auto; aspect-ratio: 224 / 118; border: 1px solid var(--border); border-radius: 4px; background: var(--surface-2); object-fit: cover; }
+.om-card-design > .om-card-add { display: grid; place-items: center; border-style: dashed; font-size: 1.125rem; }
+.om-card-design > span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.om-card-design:hover { color: var(--text); }
+.om-card-design:hover > :first-child { border-color: var(--muted); }
+.om-card-design[aria-pressed='true'] { color: var(--text); }
+.om-card-design[aria-pressed='true'] > :first-child { border-color: var(--primary); box-shadow: 0 0 0 1px var(--primary); }
+.om-card-own { position: relative; flex: none; }
+.om-card-drop { position: absolute; top: 3px; right: 3px; display: grid; place-items: center; width: 18px; height: 18px; border-radius: 3px; background: #070907cc; color: #eef2ee; font-size: .5625rem; }
+.om-card-drop:hover { background: var(--bear); }
+@media (hover: hover) { .om-card-own:not(:hover, :focus-within) .om-card-drop { opacity: 0; } }
+@media (max-width: 760px), (max-height: 500px) and (pointer: coarse) {
+  .om-card-designs { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+  .om-card-designs::-webkit-scrollbar { display: none; }
+  .om-card-drop { width: 26px; height: 26px; }
+  .om-card-opts { flex-wrap: wrap; row-gap: 8px; }
+  .om-card-acts { flex: 1 1 100%; }
+  .om-card-acts .dbtn { flex: 1; height: 38px; padding: 0 6px; }
+}
 
 /* Baskets and hedges. */
 .om-basket { display: flex; flex-direction: column; gap: 6px; }

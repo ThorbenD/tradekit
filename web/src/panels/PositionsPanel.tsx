@@ -36,7 +36,7 @@ import { lastOf, watchDay } from '../lib/day-feed';
 import { isTestnetMarket } from '../lib/markets';
 import { reprice } from '../trade/reprice';
 import { setPanelMarket, targetChart } from '../workspace/store';
-import { fillFocus, mobile, setFillOnChart, setPositionsPanels, TRAINING_CHART } from '../app/ui';
+import { fillFocus, idle, mobile, setFillOnChart, setPositionsPanels, TRAINING_CHART } from '../app/ui';
 import { tl, tlf, tlx } from '../lib/i18n';
 import { EXCHANGES, ExchangeLogo, exchangeOfVenue } from '../lib/exchanges';
 import { Owner } from '../trade/owner';
@@ -45,7 +45,7 @@ import { keptReads } from '../trade/kept-reads';
 import { keepItems } from '../trade/settle';
 import { LazyRows } from './lazy-rows';
 import { tableSort, type SortTh } from './sort-table';
-import type { Shot } from '../trade/PnlCard';
+import type { Shot } from '../trade/card/face';
 
 /** The chart a coin of the account is shown on: training's own for training, else the one last used. */
 const chartFor = (a: AccountRef): string | undefined => (a.venue === 'paper' ? TRAINING_CHART : targetChart()?.id);
@@ -122,6 +122,8 @@ const visited = new Map<string, Tab>();
 
 export default function PositionsPanel(props: { panel: PositionsPanelState; extra?: { label: string; view: () => JSXElement } }) {
   onMount(openAccounts);
+  // The share card's code and artwork, in a quiet moment: it then opens as its button is pressed. Not had now, it is asked for again at the press.
+  onMount(() => idle(() => void PnlCard.preload().catch(() => {})));
   // Kept in this browser: what loads first carries none of the order system.
   const tabKey = `positionsTab:${props.panel.id}`;
   const stored = readJson(tabKey) as Tab;
@@ -767,7 +769,7 @@ function PositionRow(props: { a: AccountRef; p: Position; many: boolean }) {
         </button>
         <Show when={card()}>
           <Portal>
-            <PnlCard shot={{ coin: p().coin, long: p().size > 0, leverage: p().leverage || null, pct: p().roe, pnl: p().pnl, entry: p().entry, last: mark(a(), p().coin), closed: false, venue: a().venue }} onClose={() => setCard(false)} />
+            <PnlCard shot={{ coin: p().coin, long: p().size > 0, leverage: p().leverage || null, pct: p().roe, pnl: p().pnl, entry: p().entry, last: markNow(), closed: false, venue: a().venue }} onClose={() => setCard(false)} />
           </Portal>
         </Show>
         <Show when={trading()}>
