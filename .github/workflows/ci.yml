@@ -155,8 +155,9 @@ jobs:
           GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           SITE_URL: ${{ vars.SITE_URL }}
         # The key may run one thing there, /usr/local/bin/tradoor-deploy (deploy/tradoor-deploy,
-        # installed by hand): it takes compose.yml and the image from this commit, and the
-        # job's token on stdin, which can pull only while the job runs.
+        # installed by hand): it takes the image from this commit, and the job's token on
+        # stdin, which can pull only while the job runs. compose.yml is the server's own; when
+        # this commit's differs the job fails here, and the owner installs it first.
         run: |
           set -euo pipefail
           printf '%s' "$GHCR_TOKEN" | ssh -i ~/.ssh/deploy -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \

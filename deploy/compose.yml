@@ -2,11 +2,19 @@
 # the one image the Dockerfile builds. Keep this file in /var/www/tradoor with a
 # .env beside it (see env.example). nginx on the host serves ./web and proxies
 # /api and /data to the server.
+#
+# This file decides what the containers may touch on the host, so a deploy never
+# takes it from a commit: tradoorterminal.com runs the copy its owner installed,
+# and stops when the two differ (see tradoor-deploy).
 name: tradoor
 
 x-app: &app
   image: ${TRADOOR_IMAGE:-tradoor:latest}
   restart: unless-stopped
+  # The image's own tradoor user, named here so that no image can choose root.
+  user: "10001:10001"
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
   depends_on:
     postgres:
       condition: service_healthy
@@ -92,6 +100,7 @@ services:
   web:
     image: ${TRADOOR_IMAGE:-tradoor:latest}
     restart: "no"
+    user: "10001:10001"
     network_mode: none
     read_only: true
     cap_drop: [ALL]
