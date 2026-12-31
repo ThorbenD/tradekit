@@ -172,6 +172,8 @@ fn mark_at(plot: Rect, bottom: f32) -> Option<(f32, f32)> {
 
 /// How many bars past the last one a key level still in force runs, unless its settings say otherwise.
 const LEVEL_AHEAD_BARS: f64 = 8.0;
+/// How far past the right edge names are placed too: which of them have room is settled there, not as they come into view.
+const NAMES_PAST: f32 = 600.0;
 const CLICK_SLOP: f32 = 5.0;
 /// A fingertip rolls further than a mouse moves in a click: past five pixels a
 /// tap read as a slide, and a tool's point was not placed.
@@ -376,6 +378,17 @@ pub struct StudyMeta {
 /// The exchanges' marks as the page numbers them (web/src/lib/mark-order.ts MARK_ORDER): a script's
 /// line named after one wears its mark on the axis.
 const MARK_NAMES: [&str; 26] = ["binance", "bybit", "okx", "bitget", "gate", "htx", "bitfinex", "aster", "lighter", "kraken", "deribit", "hyperliquid", "coinbase", "bitstamp", "bingx", "blofin", "bitunix", "upbit", "bithumb", "kucoin", "cryptocom", "hashkey", "mexc", "woofi", "nado", "poloniex"];
+
+/// Whether a name `w` wide has room at `x`, `y` among those written, and then it is one of them.
+/// They come from the newest back: only the nearest few can be in its way.
+#[inline(never)]
+fn roomy(names: &mut Vec<[f32; 3]>, x: f32, w: f32, y: f32, h: f32) -> bool {
+    let free = names.iter().rev().take(48).all(|n| (n[2] - y).abs() >= h || n[0] > x + w + 2.0 || n[0] + n[1] + 2.0 < x);
+    if free {
+        names.push([x, w, y]);
+    }
+    free
+}
 
 /// A line through `points` in its pattern.
 fn stroke(f: &mut Frame, scale: &PriceScale, points: &[(f32, f32)], width: f32, color: Color, pattern: Pattern) {
@@ -3863,70 +3876,11 @@ impl Chart {
                 }
             }
             self.paint_tags(f, &pane, tags, index, &mut lines);
-            let last = self.times.len().saturating_sub(1) as f64;
-            let ahead = self.styles.number(&study.id, "ahead", LEVEL_AHEAD_BARS).within(0.0, 500.0).round();
-            for seg in &study.segments {
-                let own = self.styles.of(&study.id, seg.key);
-                if own.off {
-                    continue;
-                }
-                let (Some(l0), Some(l1)) = (time_to_logical(&self.times, seg.from as f64), time_to_logical(&self.times, seg.to as f64)) else { continue };
-                let (x0, mut x1) = (self.time.x(l0) as f32, self.time.x(l1) as f32);
-                // A level still in force runs on into the space ahead, as far as its label still fits.
-                if l1 >= last && ahead > 0.0 {
-                    let label = seg.label.len() as f32 * self.char_width * (t.font_px - 1.0) / t.font_px;
-                    x1 = x1.max((self.time.x(last + ahead) as f32).min(plot_w - label - 9.0));
-                }
-                if x1 < 0.0 || x0 > plot_w {
-                    continue;
-                }
-                let y = pane.scale.y(seg.price) as f32;
-                let color = own.color.or_else(|| Color::parse(seg.color)).unwrap_or(t.text);
-                f.hline(x0, x1, y, own.width.unwrap_or(1.0) + more, color);
-                lines.push((index, x0, x1, y));
-                f.text(x1 + 5.0, y - 3.0, seg.label, color, Align::Left, Baseline::Bottom, t.font_px - 1.0, None, Some(pane.plot));
+            if !study.segments.is_empty() {
+                self.paint_levels(f, &pane, study, index, &mut lines);
             }
-            for m in &study.markers {
-                let own = self.styles.of(&study.id, m.plot);
-                let Ok(i) = self.candles.binary_search_by_key(&m.time, |c| c.open_time) else { continue };
-                if own.off || i < i0 || i > i1 {
-                    continue;
-                }
-                let c = &self.candles[i];
-                let x = self.time.x(i as f64) as f32;
-                let color = own.color.unwrap_or(match m.tone {
-                    Tone::Bull => t.study_up,
-                    Tone::Bear => t.study_down,
-                    Tone::Neutral => t.text,
-                    Tone::Ink(ink) => self.named_color(ink).unwrap_or(t.text),
-                    Tone::Rgba(v) => Color::rgba(v),
-                });
-                let size = t.font_px - 1.0;
-                // On a price of its own: a dot there, and its text in a box of its colour beyond it.
-                if let Some(price) = m.price {
-                    let y = pane.scale.y(price) as f32;
-                    f.circle(x, y, 3.5, color);
-                    let (w, h) = (letters(&m.text) as f32 * self.char_width * size / t.font_px + 10.0, size + 6.0);
-                    let top = if m.above { y - 6.0 - h } else { y + 6.0 };
-                    f.rect(x - w / 2.0, top, w, h, color);
-                    f.text(x, top + h / 2.0, m.text.clone(), color.ink(), Align::Center, Baseline::Middle, size, None, Some(pane.plot));
-                    continue;
-                }
-                let (s, edge) = if m.above { (-1.0, pane.scale.y(c.high) as f32) } else { (1.0, pane.scale.y(c.low) as f32) };
-                if m.arrow {
-                    drawings::fill_arrow(f, x, edge + 4.0 * s, s, color);
-                    continue;
-                }
-                let radius = if m.text.is_empty() { 5.0 } else { 2.5 };
-                let y = edge + s * (3.0 + 2.0 * radius);
-                if m.hollow {
-                    f.ring(x, y, radius, 1.5, color);
-                } else {
-                    f.circle(x, y, radius, color);
-                }
-                if !m.text.is_empty() {
-                    f.text(x, y + 5.0 * s, m.text.clone(), color, Align::Center, if m.above { Baseline::Bottom } else { Baseline::Top }, size, None, Some(pane.plot));
-                }
+            if !study.markers.is_empty() {
+                self.paint_marks(f, &pane, study, i0, i1);
             }
             if let Some(art) = study.art.as_ref() {
                 self.paint_art(f, &pane, art, under);
@@ -4702,17 +4656,26 @@ impl Chart {
         tradoor_core::sort::insertion_sort_by(&mut tags, |a, b| a.0 < b.0);
         let font = self.theme.font_px - 1.0;
         let (stub, line) = (14.0, font + 1.0);
-        let mut labels: Vec<(f32, String, Color)> = Vec::new();
+        let wide = |label: &str| label.len() as f32 * self.char_width * font / self.theme.font_px;
+        let mut labels: Vec<(f32, String, Color, u32)> = Vec::new();
         for (y, label, color) in &tags {
             match labels.last_mut() {
+                // Names on one row, as many as leave the chart in sight, and how many more there are.
                 Some(above) if *y < above.0 + line / 2.0 => {
-                    above.1 += " | ";
-                    above.1 += label;
+                    if wide(&above.1) + wide(label) < pane.plot.w * 0.4 {
+                        above.1 += " | ";
+                        above.1 += label;
+                    } else {
+                        above.3 += 1;
+                    }
                 }
-                _ => labels.push((labels.last().map_or(*y, |above| y.max(above.0 + line)), label.clone(), *color)),
+                _ => labels.push((labels.last().map_or(*y, |above| y.max(above.0 + line)), label.clone(), *color, 0)),
             }
         }
-        let wide = |label: &str| label.len() as f32 * self.char_width * font / self.theme.font_px;
+        for row in labels.iter_mut().filter(|l| l.3 > 0) {
+            row.1 += " +";
+            row.1 += &tradoor_core::format::fixed(f64::from(row.3), 0);
+        }
         let widest = labels.iter().map(|l| wide(&l.1)).fold(0.0, f32::max);
         // One column past the newest bar, drawn back over the bars where the edge is near.
         let newest = self.time.x(self.total_bars().saturating_sub(1) as f64) as f32;
@@ -4722,7 +4685,7 @@ impl Chart {
             lines.push((index, x, x + stub, y));
         }
         let backing = self.theme.background.with_alpha(210);
-        for (y, label, color) in labels {
+        for (y, label, color, _) in labels {
             f.rect(x + stub + 1.0, y - font / 2.0 - 1.0, wide(&label) + 4.0, font + 2.0, backing);
             f.text(x + stub + 3.0, y, label, color, Align::Left, Baseline::Middle, font, None, Some(pane.plot));
         }
@@ -4783,20 +4746,136 @@ impl Chart {
         flush(f, &mut top, &mut bottom, above);
     }
 
+    /// Levels that hold for a stretch of time, each a line with its name at the end.
+    fn paint_levels(&self, f: &mut Frame, pane: &PaneView, study: &ComputedStudy, index: usize, lines: &mut Vec<(usize, f32, f32, f32)>) {
+        let t = &self.theme;
+        let more = self.wider(&study.id);
+        let mut names = Vec::new();
+        let last = self.times.len().saturating_sub(1) as f64;
+        let ahead = self.styles.number(&study.id, "ahead", LEVEL_AHEAD_BARS).within(0.0, 500.0).round();
+        for (k, seg) in study.segments.iter().enumerate() {
+            let own = self.styles.of(&study.id, seg.key);
+            if own.off {
+                continue;
+            }
+            let (Some(l0), Some(l1)) = (time_to_logical(&self.times, seg.from as f64), time_to_logical(&self.times, seg.to as f64)) else { continue };
+            let (x0, mut x1) = (self.time.x(l0) as f32, self.time.x(l1) as f32);
+            let label = seg.label.len() as f32 * self.char_width * (t.font_px - 1.0) / t.font_px;
+            // The last of its kind is still in force: it runs on into the space ahead, as far as its label still fits.
+            let now = study.segments.get(k + 1).is_none_or(|next| next.key != seg.key);
+            if now && ahead > 0.0 {
+                x1 = x1.max((self.time.x(last + ahead) as f32).min(pane.plot.w - label - 9.0));
+            }
+            // One before it is drawn where it held for longer than a bar and has room for its name:
+            // the weeks inside a year's candle are a smear, and a bar's own open is on the bar.
+            if x1 < 0.0 || x0 > pane.plot.w || !now && (l1 - l0 < 1.0 || x1 - x0 < label + 8.0) {
+                continue;
+            }
+            let y = pane.scale.y(seg.price) as f32;
+            let color = own.color.or_else(|| Color::parse(seg.color)).unwrap_or(t.text);
+            f.hline(x0, x1, y, own.width.unwrap_or(1.0) + more, color);
+            lines.push((index, x0, x1, y));
+            // The name past its end; of one in force whole, and beside those at much the same price,
+            // as the month's and the year's in January.
+            let mut x = if now { (x1 + 5.0).min(pane.plot.w - label - 3.0) } else { x1 + 5.0 };
+            while now && !roomy(&mut names, x, label, y, t.font_px) {
+                x -= self.char_width;
+            }
+            f.text(x, y - 3.0, seg.label, color, Align::Left, Baseline::Bottom, t.font_px - 1.0, None, Some(pane.plot));
+        }
+    }
+
+    /// Marks on bars, and on prices of their own, with their words where there is room.
+    fn paint_marks(&self, f: &mut Frame, pane: &PaneView, study: &ComputedStudy, i0: usize, i1: usize) {
+        let t = &self.theme;
+        let mut names = Vec::new();
+        let past = i1 + (f64::from(NAMES_PAST) / self.time.bar_spacing) as usize;
+        let at = |i: usize| self.times.get(i).copied().unwrap_or(f64::MAX);
+        let (from, to) = (at(i0), at(past));
+        for m in study.markers.iter().rev() {
+            // By time first: most of a long history's marks are far out of sight.
+            if (m.time as f64) < from || m.time as f64 > to {
+                continue;
+            }
+            let own = self.styles.of(&study.id, m.plot);
+            let Ok(i) = self.candles.binary_search_by_key(&m.time, |c| c.open_time) else { continue };
+            if own.off {
+                continue;
+            }
+            let c = &self.candles[i];
+            let x = self.time.x(i as f64) as f32;
+            let color = own.color.unwrap_or(match m.tone {
+                Tone::Bull => t.study_up,
+                Tone::Bear => t.study_down,
+                Tone::Neutral => t.text,
+                Tone::Ink(ink) => self.named_color(ink).unwrap_or(t.text),
+                Tone::Rgba(v) => Color::rgba(v),
+            });
+            let size = t.font_px - 1.0;
+            let s = if m.above { -1.0 } else { 1.0 };
+            let mut y = pane.scale.y(m.price.unwrap_or(if m.above { c.high } else { c.low })) as f32;
+            if m.arrow {
+                drawings::fill_arrow(f, x, y + 4.0 * s, s, color);
+                continue;
+            }
+            // On a price of its own: a dot there, and its text in a box of its colour beyond it.
+            let boxed = m.price.is_some();
+            let radius = if boxed { 3.5 } else if m.text.is_empty() { 5.0 } else { 2.5 };
+            if !boxed {
+                y += s * (3.0 + 2.0 * radius);
+            }
+            // Past the edge only the room its words take counts.
+            let shown = i <= i1;
+            if shown {
+                if m.hollow {
+                    f.ring(x, y, radius, 1.5, color);
+                } else {
+                    f.circle(x, y, radius, color);
+                }
+            }
+            // Its words whole where the newer ones leave room, else the first of them, else the mark alone.
+            let mut text = &m.text[..];
+            while !text.is_empty() {
+                let w = letters(text) as f32 * self.char_width * size / t.font_px;
+                let (w, h, off) = if boxed { (w + 10.0, size + 6.0, 6.0) } else { (w, size, 5.0) };
+                let middle = y + s * (off + h / 2.0);
+                if roomy(&mut names, x - w / 2.0, w, middle, h) {
+                    if !shown {
+                        break;
+                    }
+                    let (at, ink, base) = if boxed {
+                        f.rect(x - w / 2.0, middle - h / 2.0, w, h, color);
+                        (middle, color.ink(), Baseline::Middle)
+                    } else {
+                        (y + off * s, color, if m.above { Baseline::Bottom } else { Baseline::Top })
+                    };
+                    f.text(x, at, text, ink, Align::Center, base, size, None, Some(pane.plot));
+                    break;
+                }
+                text = text.bytes().position(|b| b == b' ').and_then(|at| text.get(..at)).unwrap_or("");
+            }
+        }
+    }
+
     /// A study's stretches of time: a tinted box over the bars, with its name.
     fn paint_boxes(&self, f: &mut Frame, pane: &PaneView, study: &ComputedStudy) {
-        for b in &study.boxes {
+        let mut names = Vec::new();
+        for b in study.boxes.iter().rev() {
             let own = self.styles.of(&study.id, b.key);
             let (Some(l0), Some(l1)) = (time_to_logical(&self.times, b.from as f64), time_to_logical(&self.times, b.to as f64)) else { continue };
             let [x0, x1] = [l0, l1 + 1.0].map(|edge| self.time.edge_x(edge) as f32);
-            if own.off || x1 < 0.0 || x0 > pane.plot.w {
+            if own.off || x1 < 0.0 || x0 > pane.plot.w + NAMES_PAST {
                 continue;
             }
             let (top, bottom) = (pane.scale.y(b.top) as f32, pane.scale.y(b.bottom) as f32);
             let color = own.color.or_else(|| Color::parse(b.color)).unwrap_or(self.theme.text);
             f.rect(x0, top, x1 - x0, bottom - top, color.faded(0x1c));
             f.stroke_rect(x0, top, x1 - x0, bottom - top, 1.0, color.faded(0x90));
-            f.text(x0 + 3.0, top - 2.0, b.label, color, Align::Left, Baseline::Bottom, self.theme.font_px - 1.0, None, Some(pane.plot));
+            // Its name where the newer ones leave room for it.
+            let size = self.theme.font_px - 1.0;
+            if roomy(&mut names, x0 + 3.0, b.label.len() as f32 * self.char_width * size / self.theme.font_px, top, size) && x0 < pane.plot.w {
+                f.text(x0 + 3.0, top - 2.0, b.label, color, Align::Left, Baseline::Bottom, size, None, Some(pane.plot));
+            }
         }
     }
 
@@ -6764,6 +6843,83 @@ mod tests {
         let near = reach(&mut c);
         let plot_w = c.panes[0].plot.w;
         assert!(near > c.time.x(last) as f32 && near < plot_w - 2.0 * c.char_width, "ends at {near} of {plot_w}");
+    }
+
+    /// A chart of bars opening at these times and prices.
+    fn long_chart(studies: &str, spacing: f64, bars: &[(i64, f64)]) -> Chart {
+        let bar = |t: i64, p: f64, q: f64| Candle { open_time: t, open: p, high: p.max(q) * 1.01 + p * 0.01, low: p.min(q) * 0.99 - p * 0.01, close: q, volume: 5.0, quote_volume: None, taker_buy: None };
+        let mut c = chart();
+        c.set_hidden("ribbon,ema200,volume,liquidations");
+        c.set_studies(studies);
+        c.set_candles(bars.windows(2).map(|w| bar(w[0].0, w[0].1, w[1].1)).collect());
+        c.time.bar_spacing = spacing;
+        c.time.right_offset = 12.0;
+        c
+    }
+
+    /// The names written on the price pane, with the box each takes.
+    fn written(c: &mut Chart, of: &[&str]) -> Vec<(String, [f32; 4])> {
+        let frame = c.render(1_800_000_000_000).clone();
+        let share = c.char_width / c.theme.font_px;
+        frame.texts.iter().filter(|t| t.x < c.panes[0].plot.w && of.iter().any(|o| t.text.starts_with(o))).map(|t| {
+            let w = letters(&t.text) as f32 * share * t.size;
+            let x = if t.align == Align::Center { t.x - w / 2.0 } else { t.x };
+            let y = match t.baseline { Baseline::Bottom => t.y - t.size, Baseline::Top => t.y, _ => t.y - t.size / 2.0 };
+            (t.text.clone(), [x, y, w, t.size])
+        }).collect()
+    }
+
+    fn apart(names: &[(String, [f32; 4])]) {
+        for (i, a) in names.iter().enumerate() {
+            for b in &names[..i] {
+                let [ax, ay, aw, ah] = a.1;
+                let [bx, by, bw, bh] = b.1;
+                assert!(ax + aw <= bx || bx + bw <= ax || ay + ah <= by + 0.5 || by + bh <= ay + 0.5, "{a:?} is written over {b:?}");
+            }
+        }
+    }
+
+    const DAY_MS: i64 = 86_400_000;
+
+    #[test]
+    fn a_long_bar_shows_only_the_key_levels_in_force() {
+        // Days of three years and a half, up to Friday 1 January 2027: the month's open is the year's.
+        let end = 1_798_761_600_000;
+        let days: Vec<(i64, f64)> = (0..=1280).map(|i| (end - (1280 - i) * DAY_MS, 50_000.0 + 20_000.0 * (i as f64 / 90.0).sin())).collect();
+        let daily: Vec<Candle> = days.iter().map(|&(t, p)| Candle { open_time: t, open: p, high: p + 400.0, low: p - 400.0, close: p + 50.0, volume: 5.0, quote_volume: None, taker_buy: None }).collect();
+        let year = |y: i64| tradoor_core::time::parse_iso(&format!("{y}-01-01")).unwrap();
+        for (spacing, starts) in [(40.0, (2023..=2028).map(year).collect::<Vec<_>>()), (9.0, (0..=43).map(|m| tradoor_core::time::parse_iso(&format!("{}-{:02}-01", 2023 + (6 + m) / 12, (6 + m) % 12 + 1)).unwrap()).collect())] {
+            let bars: Vec<(i64, f64)> = starts.iter().map(|&t| (t, days.iter().rev().find(|d| d.0 <= t).map_or(50_000.0, |d| d.1))).collect();
+            let mut c = long_chart("keylevels", spacing, &bars);
+            c.set_days(daily.clone());
+            let seen = written(&mut c, &["WO", "MO", "Mon"]);
+            let count = |n: &str| seen.iter().filter(|s| s.0 == n).count();
+            assert_eq!((count("WO"), count("MO"), count("Mon H"), count("Mon L")), (1, 1, 1, 1), "at {spacing} px a bar: {seen:?}");
+            let all = written(&mut c, &["WO", "MO", "YO", "Mon"]);
+            assert!(all.iter().any(|n| n.0 == "YO"));
+            apart(&all);
+        }
+    }
+
+    #[test]
+    fn names_of_levels_swings_and_sessions_are_never_written_over_each_other() {
+        let end = 1_798_761_600_000;
+        let bars = |n: i64, ms: i64| -> Vec<(i64, f64)> { (0..=n).map(|i| (end - (n - i) * ms, 50_000.0 + 9_000.0 * (i as f64 / 37.0).sin() + 1_500.0 * (i as f64 / 5.0).sin())).collect() };
+        for spacing in [12.0, 5.0, 2.0, 0.8, 0.3] {
+            let mut c = long_chart("keylevels", spacing, &bars(3000, DAY_MS));
+            let weeks: Vec<_> = written(&mut c, &["WO"]);
+            // Two letters and their gap are some 21 pixels: past weeks narrower than that go, this one stays.
+            assert!(if spacing * 6.0 > 25.0 { weeks.len() > 3 } else { weeks.len() == 1 }, "{} weekly opens at {spacing} px a day", weeks.len());
+            apart(&weeks);
+            let mut c = long_chart("swingmap:3:3", spacing, &bars(3000, DAY_MS));
+            let swings = written(&mut c, &["HH", "HL", "LH", "LL"]);
+            assert!(swings.len() > 3, "{} swings named at {spacing}", swings.len());
+            apart(&swings);
+            let mut c = long_chart("sessions", spacing, &bars(3000, DAY_MS / 24));
+            let sessions = written(&mut c, &["Asia", "London", "New York"]);
+            assert!(sessions.len() > 3, "{} sessions named at {spacing}", sessions.len());
+            apart(&sessions);
+        }
     }
 
     #[test]
