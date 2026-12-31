@@ -313,6 +313,7 @@ impl Recorder {
     /// The hours before recording began, or missed since, from the settled rates.
     async fn backfill(self: Arc<Self>, coin: Coin) {
         tokio::time::sleep(BACKFILL_WAIT).await;
+        let _turn = oi::FILLING.acquire().await;
         let name = &coin.name;
         let now = now_ms();
         let from = now - BACKFILL_MS;

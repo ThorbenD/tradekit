@@ -4,8 +4,9 @@
 //! The long/short account ratio: the share of accounts long on Binance, Bybit
 //! and OKX, every five minutes, for the coins open interest is recorded for.
 //! The exchanges keep about a month of it, so a coin's month is backfilled when
-//! it is first seen and the rest recorded from then on; closed days go to the
-//! metric files (archive.rs), only the open ones stay in `long_short`.
+//! it is first seen, later starts ask only for what is missing from it, and the
+//! rest is recorded; closed days go to the metric files (archive.rs), only the
+//! open ones stay in `long_short`.
 
 use std::collections::HashSet;
 use std::sync::{Arc, Mutex};
@@ -28,6 +29,8 @@ const DAY: i64 = 86_400_000;
 const BACKFILL_MS: i64 = 29 * DAY;
 /// A new coin's month is filled once its first readings are in.
 const BACKFILL_WAIT: Duration = Duration::from_secs(150);
+/// The readings of a page at OKX, the shortest of the three: gaps closer than that are asked for as one.
+const PAGE: i64 = 100;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Exchange {
@@ -126,6 +129,42 @@ async fn read(http: &Http, exchange: Exchange, coin: &Coin, from: i64, to: i64) 
     out
 }
 
+/// The stretches of `from..to` with no reading kept, oldest first.
+fn gaps(from: i64, to: i64, kept: &HashSet<i64>) -> Vec<(i64, i64)> {
+    let mut out: Vec<(i64, i64)> = Vec::new();
+    let mut t = from;
+    while t < to {
+        if !kept.contains(&t) {
+            match out.last_mut() {
+                Some(last) if t - last.1 < PAGE * STEP => last.1 = t + STEP,
+                _ => out.push((t, t + STEP)),
+            }
+        }
+        t += STEP;
+    }
+    out
+}
+
+/// When each exchange's readings of a coin are kept, in the files and the database.
+async fn kept(pool: &deadpool_postgres::Pool, archive: &Arc<Archive>, coin: &str, from: i64, to: i64) -> Result<[HashSet<i64>; 3], String> {
+    let mut out: [HashSet<i64>; 3] = Default::default();
+    let files = archive.read_aside(&LONG_SHORT, coin, from, to, STEP).await.map_err(|e| e.1)?;
+    for (t, _, row) in files.iter().filter(|r| r.1 == STEP) {
+        for (kept, _) in out.iter_mut().zip(row).filter(|(_, v)| v.is_finite()) {
+            kept.insert(*t);
+        }
+    }
+    let client = pool.get().await.map_err(|e| e.to_string())?;
+    for r in client.query("SELECT time, binance, bybit, okx FROM long_short WHERE coin = $1 AND time >= $2 AND time < $3", &[&coin, &from, &to]).await.map_err(|e| e.to_string())? {
+        for (c, kept) in out.iter_mut().enumerate() {
+            if r.get::<_, Option<f64>>(c + 1).is_some() {
+                kept.insert(r.get(0));
+            }
+        }
+    }
+    Ok(out)
+}
+
 pub struct Recorder {
     pool: deadpool_postgres::Pool,
     http: Http,
@@ -186,17 +225,26 @@ impl Recorder {
         Ok(())
     }
 
-    /// The month the exchanges keep: days already closed go straight to the
-    /// files, under anything recorded; the open ones to the database.
+    /// What is missing of the month the exchanges keep: days already closed go
+    /// straight to the files, under anything recorded; the open ones to the database.
     async fn backfill(self: Arc<Self>, coin: Coin) {
         tokio::time::sleep(BACKFILL_WAIT).await;
-        let now = now_ms();
-        let from = now - BACKFILL_MS;
+        let _turn = oi::FILLING.acquire().await;
+        // The newest are read every five minutes, three at a time.
+        let to = now_ms() - 3 * STEP;
+        let from = to - BACKFILL_MS;
         let from = from - from.rem_euclid(STEP);
+        let kept = match kept(&self.pool, &self.archive, &coin.name, from, to).await {
+            Ok(kept) => kept,
+            Err(e) => return tracing::warn!(coin = %coin.name, error = %e, "long/short backfill failed"),
+        };
         let closed = self.archive.closed(&LONG_SHORT).unwrap_or(i64::MIN);
         let mut rows = empty();
         for (c, exchange) in EXCHANGES.into_iter().enumerate() {
-            let points = read(&self.http, exchange, &coin, from, now).await;
+            let mut points = Vec::new();
+            for (a, b) in gaps(from, to, &kept[c]) {
+                points.extend(read(&self.http, exchange, &coin, a, b).await);
+            }
             let (old, open): (Vec<_>, Vec<_>) = points.into_iter().partition(|(t, _)| *t < closed);
             if let Err(e) = self.write(&coin.name, exchange, &open).await {
                 tracing::warn!(coin = %coin.name, error = %e, "long/short backfill write failed");
@@ -210,6 +258,9 @@ impl Recorder {
             rows = rows.merge(&one);
         }
         let n = rows.len();
+        if n == 0 {
+            return;
+        }
         match self.archive.add(&LONG_SHORT, &coin.name, STEP, &rows) {
             Ok(()) => tracing::info!(coin = %coin.name, points = n, "long/short backfilled"),
             Err(e) => tracing::warn!(coin = %coin.name, error = %e, "long/short backfill failed"),
@@ -292,6 +343,50 @@ mod tests {
 
     fn v(s: &str) -> Value {
         serde_json::from_str(s).unwrap()
+    }
+
+    #[test]
+    fn only_what_is_missing_is_asked_for_again() {
+        let (from, to) = (0, 8_352 * STEP);
+        let all: HashSet<i64> = (0..8_352).map(|i| i * STEP).collect();
+        let without = |gone: &[std::ops::Range<i64>]| all.iter().copied().filter(|t| !gone.iter().any(|g| g.contains(&(t / STEP)))).collect::<HashSet<i64>>();
+        assert_eq!(gaps(from, to, &HashSet::new()), [(from, to)], "a coin never seen: the whole month");
+        assert!(gaps(from, to, &all).is_empty(), "a start with nothing missing asks for nothing");
+        // OKX keeps 27 days of the 29, and the server was away for an hour: two short stretches, not the month between.
+        assert_eq!(gaps(from, to, &without(&[0..367, 8_000..8_012])), [(0, 367 * STEP), (8_000 * STEP, 8_012 * STEP)]);
+        assert_eq!(gaps(from, to, &without(&[10..11, 60..61, 161..162])), [(10 * STEP, 61 * STEP), (161 * STEP, 162 * STEP)], "two within a page are asked for as one");
+    }
+
+    /// What is kept of a coin, in the files and the database, each exchange apart.
+    /// Needs DATABASE_URL with the schema applied, as the liquidations' own test does.
+    #[tokio::test]
+    #[ignore = "needs a Postgres at DATABASE_URL"]
+    async fn readings_in_the_files_and_the_database_are_not_asked_for_again() {
+        let url = std::env::var("DATABASE_URL").expect("DATABASE_URL");
+        let pool = deadpool_postgres::Config { url: Some(url), ..Default::default() }.create_pool(Some(deadpool_postgres::Runtime::Tokio1), tokio_postgres::NoTls).unwrap();
+        let dir = std::env::temp_dir().join(format!("tradoor-long-short-{}", std::process::id()));
+        let archive = Arc::new(Archive::new(&dir));
+        let coin = "ZZLONGSHORT";
+        let from = 1_800_000_000_000 - 1_800_000_000_000 % DAY;
+        // A closed day in the files, Bybit away for its last hour, and half an hour after it in the database, OKX away.
+        let mut day = empty();
+        for i in 0..288 {
+            day.push(from + i * STEP, &[60.0, if i < 276 { 61.0 } else { f64::NAN }, 62.0]);
+        }
+        archive.add(&LONG_SHORT, coin, STEP, &day).unwrap();
+        let client = pool.get().await.unwrap();
+        client.execute("DELETE FROM long_short WHERE coin = $1", &[&coin]).await.unwrap();
+        for i in 288..294 {
+            client.execute("INSERT INTO long_short (coin, time, binance, bybit) VALUES ($1, $2, 60, 61)", &[&coin, &(from + i * STEP)]).await.unwrap();
+        }
+        let to = from + 300 * STEP;
+        let kept = super::kept(&pool, &archive, coin, from, to).await.unwrap();
+        client.execute("DELETE FROM long_short WHERE coin = $1", &[&coin]).await.unwrap();
+        std::fs::remove_dir_all(&dir).ok();
+        assert_eq!(kept.each_ref().map(HashSet::len), [294, 282, 288]);
+        assert_eq!(gaps(from, to, &kept[0]), [(from + 294 * STEP, to)]);
+        assert_eq!(gaps(from, to, &kept[1]), [(from + 276 * STEP, to)], "the hour in the files and the last half hour, a page apart: one stretch");
+        assert_eq!(gaps(from, to, &kept[2]), [(from + 288 * STEP, to)]);
     }
 
     // Captured 2026-12-08.

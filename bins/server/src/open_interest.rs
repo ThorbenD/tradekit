@@ -41,6 +41,10 @@ const READ: Duration = Duration::from_secs(5);
 /// Coins read side by side. With an exchange that hangs on every one of `MAX_COINS`
 /// a round still ends well inside its minute.
 const AT_ONCE: usize = 8;
+/// Coins whose history is being filled, this and funding's and the long/short ratio's
+/// together: every coin at once queued so deep at an exchange that the live figures,
+/// which wait five seconds at most, were held back behind them.
+pub(crate) static FILLING: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(4);
 const HOUR: i64 = 60 * MINUTE;
 const DAY: i64 = 24 * HOUR;
 /// Rows a minute apart are kept a week, then only those on five minutes for
@@ -743,6 +747,7 @@ impl Recorder {
     /// before recording began, and any gap since it last ran.
     async fn backfill(self: Arc<Self>, name: String) {
         let Some(coin) = Coin::parse(&name) else { return };
+        let _turn = FILLING.acquire().await;
         let now = now_ms();
         for venue in OiVenue::ALL.into_iter().filter(|v| v.has_history()) {
             let span: Option<(Option<i64>, Option<i64>)> = async {
