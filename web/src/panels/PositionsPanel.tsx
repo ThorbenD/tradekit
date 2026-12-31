@@ -14,7 +14,7 @@ import { Portal } from 'solid-js/web';
 import { formatClock, formatDateTime } from '../lib/timezone';
 import { readJson, writePref } from '../lib/prefs';
 import { toast } from '../lib/toasts';
-import { cancel, closePrefs, liqOf, flatten, fundingHistory, history, isRead, mmrFor, openAccounts, order, placeOf, protectPrefs, reverse, trade, whyUnread } from '../trade/client';
+import { cancel, closePrefs, liqOf, flatten, fundingHistory, history, isRead, mmrFor, notClosed, openAccounts, order, placeOf, protectPrefs, reverse, trade, whyUnread } from '../trade/client';
 import { distance, exitPnl, markOf } from '../trade/liq';
 import { MMR_BAD, MMR_WARN, mmrText } from '../trade/mmr';
 import { waitingExits } from '../trade/waiting-exits';
@@ -688,12 +688,14 @@ function PositionRow(props: { a: AccountRef; p: Position; many: boolean }) {
   };
   const go = (f: number | 'reverse') => (f === 'reverse' ? turn() : close(f));
   const close = async (f: number) => {
+    // The row goes with its position: its coin is kept for what is said after.
+    const { coin } = p();
     setAsking(null);
     setBusy(true);
     const no = f >= 1 ? await flatten(a().id, p().coin, p().size > 0) : await order(a().id, { coin: p().coin, buy: p().size < 0, size: Math.abs(p().size) * f, kind: 'market', reduceOnly: true });
     setBusy(false);
     // Refused, it says so where it was asked: the row alone would look as if nothing happened.
-    if (no) toast({ tone: 'warn', title: no.startsWith(LEFT) ? tlf('{0} closed', p().coin) : tlf('{0} not closed', p().coin), body: no }, 10_000);
+    if (no) toast({ tone: 'warn', title: no.startsWith(LEFT) ? tlf('{0} closed', coin) : notClosed(coin, no), body: no }, 10_000);
   };
   /** Closed, and as much opened the other way. The row goes with its position: its coin is kept for what is said after. */
   const turn = async () => {

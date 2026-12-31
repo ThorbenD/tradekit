@@ -233,7 +233,8 @@ export class Reach {
   only = (direct: string): Promise<WebSocket> => opened(direct, RELAY_MS).catch(() => Promise.reject(new Unreached(`${this.name} could not be reached`)));
 
   private async ticketed(relayed: Relayed): Promise<WebSocket> {
-    const res = await fetch(`/api/trade/${this.exchange}/ticket`, { method: 'POST', headers: relayed.env.auth() });
+    // One that never answers (the server going down as it is asked) would keep the line from ever being tried again.
+    const res = await fetch(`/api/trade/${this.exchange}/ticket`, { method: 'POST', headers: relayed.env.auth(), signal: AbortSignal.timeout(RELAY_REST_MS) }).catch(() => Promise.reject(new Error("tradoor's server could not be reached")));
     const j = await res.json().catch(() => null);
     if (typeof j?.ticket !== 'string') throw new Error(j?.error ?? `tradoor's server answered ${res.status}`);
     const q = [`ticket=${j.ticket}`, ...(relayed.line ? [`line=${relayed.line}`] : []), ...(relayed.key ? [`key=${relayed.key}`] : []), ...(this.demo ? ['demo=true'] : [])];

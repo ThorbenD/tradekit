@@ -11,7 +11,7 @@ import { Portal } from 'solid-js/web';
 import { pickPrice } from '../app/ui';
 import { tl, tlf } from '../lib/i18n';
 import { toast } from '../lib/toasts';
-import { cancel, closePrefs, exits, flatten, order, placeOf, trade } from './client';
+import { cancel, closePrefs, exits, flatten, notClosed, order, placeOf, trade } from './client';
 import { fromRight, litShare, shareOf } from './dialog-fit';
 import { coins, pct, price, usd } from './format';
 import { inFull, unread } from './price-text';
@@ -341,7 +341,7 @@ export function CloseDialog(props: { a: AccountRef; p: Position; mark: number; l
     const no = !limit() && all() ? await flatten(props.a.id, p().coin, p().size > 0) : await order(props.a.id, { coin: p().coin, buy, size: shown(), kind: limit() ? 'limit' : 'market', ...(limit() ? { price: at(), tif: 'Gtc' as const } : {}), reduceOnly: true });
     setBusy(false);
     const left = !!no?.startsWith(LEFT);
-    if (no) toast({ tone: 'warn', title: left ? tlf('{0} closed', p().coin) : tlf('{0} not closed', p().coin), body: no }, 10_000);
+    if (no) toast({ tone: 'warn', title: left ? tlf('{0} closed', p().coin) : notClosed(p().coin, no), body: no }, 10_000);
     if (!no || left) props.onClose();
   };
   return (

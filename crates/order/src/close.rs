@@ -11,7 +11,7 @@ use crate::figures::{most, print, round_to, some};
 use crate::kinds::{Held, Market, Name, No, Order, Ref, Request};
 use crate::limits::{Guards, Kind};
 use crate::run::{pooled, Over};
-use crate::words::{gone, KEPT, LEFT, SPOT_UNREAD, UNSEEN, USDC_UNREAD};
+use crate::words::{gone, unanswered, KEPT, LEFT, SPOT_UNREAD, UNSEEN, USDC_UNREAD};
 
 /// Requests at once where an exchange takes them one by one.
 const AT_ONCE: usize = 10;
@@ -22,6 +22,10 @@ const LATE_MS: f64 = 1_500.0;
 /// How long a close is given to be shown: the account's stream tells of one well within it, and its lists, `lag` behind, after.
 const CLOSED_MS: f64 = 1_000.0;
 const LOOK_MS: f64 = 50.0;
+/// A close that got no answer may have gone through all the same: for so long the account is asked what became of it,
+/// so often. tradoor's server is back from a restart well within it.
+const LOST_MS: f64 = 30_000.0;
+const ASK_MS: f64 = 1_000.0;
 /// What a close may slip, at least: getting out matters more than the last cent.
 const SLIP: f64 = 0.02;
 
@@ -124,7 +128,7 @@ impl Account {
         // Those whose close was refused, never answered or took only a part keep their exits.
         let mut kept: Vec<(Name, bool, bool, String)> = left.await.into_iter().flatten().collect();
         // One gone all the same has nothing left for them to guard.
-        if kept.iter().any(|(_, _, refused, _)| *refused) && self.desk.read_account(self).await {
+        if kept.iter().any(|(_, _, refused, _)| *refused) && self.known(&kept).await {
             let held = self.still_held();
             kept.retain(|(c, buy, refused, _)| !refused || held.iter().any(|p| p.coin == *c && (p.size < 0.0) == *buy));
         }
@@ -138,6 +142,29 @@ impl Account {
         let what = coin.map_or("Cancel every TP / SL".into(), |c| format!("Cancel {c}'s TP / SL"));
         self.off(&|o| exit(o) && !kept.iter().any(|(c, buy, ..)| o.coin == *c && o.buy == *buy), what, coin.is_none(), &mut errors).await;
         (!errors.is_empty()).then(|| format!("{}{}", if closed { format!("{LEFT}: ") } else { String::new() }, errors.join("; ")))
+    }
+
+    /// Whether what became of the refused closes is known: the account read, or its stream told that they are gone. Asked
+    /// once, and for as long as it takes where one of them got no answer; none is sent again.
+    async fn known(&self, kept: &[(Name, bool, bool, String)]) -> bool {
+        if !kept.iter().any(|(_, _, refused, no)| *refused && unanswered(no)) {
+            return self.desk.read_account(self).await;
+        }
+        let there = || self.still_held().iter().any(|p| kept.iter().any(|(c, buy, refused, _)| *refused && p.coin == *c && (p.size < 0.0) == *buy));
+        let until = self.now() + LOST_MS;
+        // One that did go through is in the lists only `lag` after.
+        let lag = self.ledger.borrow().lag;
+        self.hub.run.sleep(LOOK_MS + lag).await;
+        while there() {
+            if self.desk.read_account(self).await {
+                return true;
+            }
+            if self.now() >= until {
+                return false;
+            }
+            self.hub.run.sleep(ASK_MS).await;
+        }
+        true
     }
 
     /// What a close that went through left of its position, said. An order at the market takes no more than the book has

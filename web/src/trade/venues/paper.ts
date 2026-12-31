@@ -13,7 +13,7 @@
  * No key and no signer: the browser's sign-in is the account.
  */
 import { PAPER_ID, type AccountRef, type Fill, type FundingPay, type Guards, type Link, type MarketInfo, type Network, type OpenOrder, type OrderRequest, type PastOrder, type Position } from '../protocol';
-import { clientId, emptyState, Follows, guard, isMarketId, isPartial, partialSize, throttle, TF_MS, tpslOf, type Candle, type Child, type Conn, type Env, type Hub } from './common';
+import { clientId, emptyState, Follows, guard, isMarketId, isPartial, partialSize, throttle, TF_MS, tpslOf, unanswered, type Candle, type Child, type Conn, type Env, type Hub } from './common';
 
 
 export const PAPER_REF: AccountRef = { id: PAPER_ID, venue: 'paper', network: 'testnet', owner: 'training', label: 'Training', mode: 'trade', agent: null, validUntil: 0, created: 0 };
@@ -38,6 +38,11 @@ const SOCKETS = ['wss://fstream.binance.com/public/ws', 'wss://fstream.binance.c
 const REST = 'https://fapi.binance.com/fapi/v1';
 /** How often the account's change count is asked for. */
 const POLL_MS = 1_000;
+/** How long the server has to answer: one going down may never, and a read left waiting would hold up every one after it. */
+const READ_MS = 8_000;
+const DO_MS = 15_000;
+/** For how long the account is asked what became of a close that got no answer: the server is back from a restart within it. */
+const LOST_MS = 30_000;
 
 const parse = (d: unknown): any => {
   if (typeof d !== 'string') return null;
@@ -308,6 +313,7 @@ export class PaperConn implements Conn {
   private poller = 0;
   private version = -1;
   private reading = false;
+  private polling = false;
   private again = false;
   private server: ServerState | null = null;
   /** Its algorithms' orders, by tradoor's id, and those of them no longer open. */
@@ -343,6 +349,7 @@ export class PaperConn implements Conn {
         method,
         headers: { ...this.hub.env.auth(), ...(body === undefined ? {} : { 'content-type': 'application/json' }) },
         ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+        signal: AbortSignal.timeout(method === 'GET' ? READ_MS : DO_MS),
       });
       const data = await res.json().catch(() => null);
       // A gateway's 502/504 (or Cloudflare's 52x) carries no word of the server's: the server is out of reach.
@@ -364,8 +371,10 @@ export class PaperConn implements Conn {
   }
 
   private async poll() {
-    if (this.stopped) return;
+    if (this.stopped || this.polling) return;
+    this.polling = true;
     const r = await this.api('GET', '/version');
+    this.polling = false;
     if (!r.error && r.data?.v !== this.version) void this.read();
   }
 
@@ -610,6 +619,15 @@ export class PaperConn implements Conn {
     return (await this.asked(`${coin} margin +$${usd.toFixed(2)}`, 'POST', `/positions/${symbol}/margin`, { usd })).error;
   }
 
+  /** Whether a position whose close got no answer is closed all the same: asked until the server says. The close is never sent again. */
+  private async closed(p: ServerPosition): Promise<boolean> {
+    for (const until = Date.now() + LOST_MS; ; await new Promise((r) => setTimeout(r, POLL_MS))) {
+      const { data } = await this.api('GET', '');
+      if (data) return !(data as ServerState).positions.some((x) => x.symbol === p.symbol && x.side === p.side && x.qty !== 0);
+      if (Date.now() >= until) return false;
+    }
+  }
+
   async flatten(coin: string | null, _g: Guards): Promise<string | null> {
     // The account as the server has it now, not the page's copy: just after a load that is empty, and a kill
     // switch pressed then closed nothing and said it had (2026-12-20). One read, of the state alone.
@@ -630,7 +648,7 @@ export class PaperConn implements Conn {
       srv.positions.filter((x) => x.qty !== 0 && mine(x.symbol)).map(async (x) => {
         const c = coinOfSymbol(x.symbol);
         const r = await this.asked(`Close ${c} at market`, 'POST', `/positions/${x.symbol}/close`, {});
-        if (r.error) errors.push(`${c}: ${r.error}`);
+        if (r.error && !(unanswered(r.error) && (await this.closed(x)))) errors.push(`${c}: ${r.error}${unanswered(r.error) ? ': check the position before closing it again' : ''}`);
       }),
     );
     void this.read();
