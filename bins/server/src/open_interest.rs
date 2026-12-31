@@ -29,6 +29,7 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 
 use crate::api::{ApiError, ApiResult, AppState};
+use crate::archive::{Archive, OPEN_INTEREST};
 use crate::liquidations::now_ms;
 
 const MINUTE: i64 = 60_000;
@@ -80,11 +81,18 @@ pub enum OiVenue {
     KrakenUsd,
     HtxUsdt,
     HtxUsd,
+    GateUsdt,
 }
 
 impl OiVenue {
-    /// Stablecoin-margined first, then the coin-margined contracts.
-    pub const ALL: [OiVenue; 15] = [Self::BinanceUsdt, Self::BinanceUsdc, Self::BybitUsdt, Self::BybitUsdc, Self::OkxUsdt, Self::Deribit, Self::Hyperliquid, Self::BlofinUsdt, Self::BitfinexUsdt, Self::KrakenUsd, Self::HtxUsdt, Self::BinanceUsd, Self::BybitUsd, Self::OkxUsd, Self::HtxUsd];
+    /// Every venue recorded, in the order of the columns of the metric files: a new one
+    /// goes at the end.
+    pub const ALL: [OiVenue; 16] = [Self::BinanceUsdt, Self::BinanceUsdc, Self::BybitUsdt, Self::BybitUsdc, Self::OkxUsdt, Self::Deribit, Self::Hyperliquid, Self::BlofinUsdt, Self::BitfinexUsdt, Self::KrakenUsd, Self::HtxUsdt, Self::BinanceUsd, Self::BybitUsd, Self::OkxUsd, Self::HtxUsd, Self::GateUsdt];
+
+    /// Those a total is made of when none are named. Gate is recorded and can be asked for
+    /// by name; it joins the totals everywhere at once, or a chart would say one figure and
+    /// what reads the total (Frost Script's `oi`, the Values panel) another.
+    pub const TOTAL: &[OiVenue] = Self::ALL.split_at(15).0;
 
     pub fn id(self) -> &'static str {
         match self {
@@ -103,6 +111,7 @@ impl OiVenue {
             Self::KrakenUsd => "kraken-usd",
             Self::HtxUsdt => "htx-usdt",
             Self::HtxUsd => "htx-usd",
+            Self::GateUsdt => "gate-usdt",
         }
     }
 
@@ -123,6 +132,7 @@ impl OiVenue {
             Self::KrakenUsd => "Kraken USD Perp",
             Self::HtxUsdt => "HTX USDT Perp",
             Self::HtxUsd => "HTX USD Perp",
+            Self::GateUsdt => "Gate USDT Perp",
         }
     }
 
@@ -134,16 +144,17 @@ impl OiVenue {
     /// Binance's coin-margined history disagrees with its live figure by more
     /// than double, so it is recorded from now on only.
     pub fn has_history(self) -> bool {
-        matches!(self, Self::BinanceUsdt | Self::BinanceUsdc | Self::BybitUsdt | Self::BybitUsdc | Self::OkxUsdt | Self::BybitUsd | Self::OkxUsd)
+        matches!(self, Self::BinanceUsdt | Self::BinanceUsdc | Self::BybitUsdt | Self::BybitUsdc | Self::OkxUsdt | Self::BybitUsd | Self::OkxUsd | Self::GateUsdt)
     }
 
     /// How far back the exchange keeps an HOURLY history, beyond its
-    /// five-minute one: Bybit a year and more, OKX about seven weeks, Binance
-    /// nothing past its thirty days.
+    /// five-minute one: Bybit a year and more, Gate half a year (a day more is
+    /// refused), OKX about seven weeks, Binance nothing past its thirty days.
     pub fn hourly_reach(self) -> Option<i64> {
         match self {
             Self::BybitUsdt | Self::BybitUsdc | Self::BybitUsd => Some(365 * DAY),
             Self::OkxUsdt | Self::OkxUsd => Some(55 * DAY),
+            Self::GateUsdt => Some(179 * DAY),
             _ => None,
         }
     }
@@ -191,6 +202,10 @@ const BLOFIN: &str = "https://openapi.blofin.com";
 const BITFINEX: &str = "https://api-pub.bitfinex.com";
 const KRAKEN: &str = "https://futures.kraken.com";
 const HTX: &str = "https://api.hbdm.com";
+const GATE: &str = "https://api.gateio.ws/api/v4/futures/usdt";
+/// Gate's contracts on something else of the same name: its CAT is Caterpillar's share,
+/// its JD trades at twice Binance's price. Seen 2026-12-31, against every name both list.
+const NOT_GATES: [&str; 2] = ["CAT", "JD"];
 pub(crate) const DERIBIT: &str = "https://www.deribit.com";
 pub(crate) const HYPERLIQUID: &str = "https://api.hyperliquid.xyz/info";
 
@@ -245,6 +260,23 @@ pub fn parse_kraken(v: &Value) -> Markets {
 /// HTX's `amount` is in coins on both its USDT and its coin-margined swaps.
 pub fn parse_htx(v: &Value) -> Markets {
     markets(&v["data"], "/contract_code", "/amount")
+}
+
+/// Gate's `total_size` counts both sides of every contract, twice the `position_size` of
+/// its contract list on all 997 markets (2026-12-31): half of it, in coins.
+pub fn parse_gate(v: &Value) -> Markets {
+    v.as_array().map(|rows| rows.iter().filter_map(|r| Some((r["contract"].as_str()?.to_string(), num(&r["total_size"])? * num(&r["quanto_multiplier"])? / 2.0))).collect()).unwrap_or_default()
+}
+
+/// Gate's `contract_stats` in coins, both sides again: `[{time, open_interest,
+/// open_interest_usd, mark_price}]`, oldest first. A row is named by where its `step`
+/// begins and holds the figure at its end.
+pub fn parse_gate_history(v: &Value, step: i64) -> Vec<(i64, f64)> {
+    let row = |r: &Value| {
+        let (usd, mark) = (num(&r["open_interest_usd"])?, num(&r["mark_price"])?);
+        (mark > 0.0).then_some((int(&r["time"])? * 1000 + step, usd / mark / 2.0))
+    };
+    v.as_array().map(|rows| rows.iter().filter_map(row).collect()).unwrap_or_default()
 }
 
 /// Deribit's perpetual is counted in dollars.
@@ -353,6 +385,7 @@ struct Whole {
     bitfinex: Result<Markets, String>,
     // Not in its documentation, but public: it answers without a key.
     blofin: Result<Markets, String>,
+    gate: Result<Markets, String>,
     htx_usdt: Result<Markets, String>,
     htx_usd: Result<Markets, String>,
     hyperliquid: Result<Markets, String>,
@@ -371,16 +404,17 @@ impl Whole {
     async fn read(http: &Http) -> Self {
         let get = |url: String, parse: fn(&Value) -> Markets| async move { whole(in_time(http.get(&url)).await, parse) };
         let hyperliquid = json!({ "type": "metaAndAssetCtxs" });
-        let (bitfinex, blofin, htx_usdt, htx_usd, hyperliquid, kraken, okx) = tokio::join!(
+        let (bitfinex, blofin, gate, htx_usdt, htx_usd, hyperliquid, kraken, okx) = tokio::join!(
             get(format!("{BITFINEX}/v2/status/deriv?keys=ALL"), parse_bitfinex),
             get(format!("{BLOFIN}/api/v1/market/open-interest"), parse_blofin),
+            get(format!("{GATE}/tickers"), parse_gate),
             get(format!("{HTX}/linear-swap-api/v1/swap_open_interest"), parse_htx),
             get(format!("{HTX}/swap-api/v1/swap_open_interest"), parse_htx),
             async { whole(in_time(http.post(HYPERLIQUID, &hyperliquid)).await, parse_hyperliquid) },
             get(format!("{KRAKEN}/derivatives/api/v3/tickers"), parse_kraken),
             get(format!("{OKX}/api/v5/public/open-interest?instType=SWAP"), parse_okx),
         );
-        Self { bitfinex, blofin, htx_usdt, htx_usd, hyperliquid, kraken, okx }
+        Self { bitfinex, blofin, gate, htx_usdt, htx_usd, hyperliquid, kraken, okx }
     }
 
     /// A coin on one of these exchanges, in the chart's coins: Ok(None) where it is
@@ -392,6 +426,7 @@ impl Whole {
         let (all, market, mult) = match venue {
             OiVenue::BitfinexUsdt => (&self.bitfinex, Some(format!("t{bare}F0:USTF0")), coin.mult),
             OiVenue::BlofinUsdt => (&self.blofin, Some(format!("{bare}-USDT")), coin.mult),
+            OiVenue::GateUsdt => (&self.gate, (!NOT_GATES.contains(&bare.as_str())).then(|| format!("{bare}_USDT")), coin.mult),
             OiVenue::HtxUsdt => (&self.htx_usdt, Some(format!("{bare}-USDT")), coin.mult),
             OiVenue::HtxUsd => (&self.htx_usd, single.then(|| format!("{bare}-USD")), 1.0),
             // Its thousands are counted in thousands already.
@@ -499,6 +534,16 @@ async fn history(http: &Http, venue: OiVenue, coin: &Coin, from: i64, to: i64, h
                 let inst = if venue == OiVenue::OkxUsdt { format!("{bare}-USDT-SWAP") } else { format!("{bare}-USD-SWAP") };
                 parse_okx_history(&http.get(&format!("{OKX}/api/v5/rubik/stat/contracts/open-interest-history?instId={inst}&period={okx_period}&limit=100&end={end}")).await?).into_iter().map(|(t, c)| (t, c / coin.mult)).collect()
             }
+            OiVenue::GateUsdt => {
+                if NOT_GATES.contains(&bare.as_str()) {
+                    return Ok(Vec::new());
+                }
+                let start = (end - 1000 * step).max(from);
+                let interval = if hourly { "1h" } else { "5m" };
+                // From a step before: a row is named by where it begins.
+                let since = (start - step).div_euclid(1000);
+                parse_gate_history(&http.get(&format!("{GATE}/contract_stats?contract={bare}_USDT&interval={interval}&from={since}&limit=1000")).await?, step).into_iter().map(|(t, c)| (t, c / coin.mult)).collect()
+            }
             _ => return Ok(Vec::new()),
         };
         let Some(&(oldest, _)) = page.first() else { break };
@@ -531,6 +576,7 @@ pub struct VenueHealth {
 pub struct Recorder {
     pool: deadpool_postgres::Pool,
     http: Http,
+    archive: Arc<Archive>,
     coins: Mutex<Vec<String>>,
     /// Per coin, each venue's last outcome.
     health: Mutex<HashMap<String, Vec<VenueHealth>>>,
@@ -538,14 +584,14 @@ pub struct Recorder {
 
 impl Recorder {
     /// Starts recording `configured` and every coin a chart asked for before.
-    pub async fn start(pool: deadpool_postgres::Pool, configured: Vec<String>, doh: &Arc<crate::dns::Doh>) -> anyhow::Result<Arc<Self>> {
+    pub async fn start(pool: deadpool_postgres::Pool, configured: Vec<String>, archive: Arc<Archive>, doh: &Arc<crate::dns::Doh>) -> anyhow::Result<Arc<Self>> {
         let client = pool.get().await?;
         for coin in &configured {
             client.execute("INSERT INTO open_interest_coin (coin) VALUES ($1) ON CONFLICT DO NOTHING", &[coin]).await?;
         }
         let coins: Vec<String> = client.query("SELECT coin FROM open_interest_coin ORDER BY added_at", &[]).await?.iter().map(|r| r.get(0)).collect();
         drop(client);
-        let recorder = Arc::new(Self { pool, http: Http::new(doh)?, coins: Mutex::new(coins.clone()), health: Mutex::new(HashMap::new()) });
+        let recorder = Arc::new(Self { pool, http: Http::new(doh)?, archive, coins: Mutex::new(coins.clone()), health: Mutex::new(HashMap::new()) });
         for coin in coins {
             tokio::spawn(recorder.clone().backfill(coin));
         }
@@ -682,11 +728,22 @@ impl Recorder {
                 }
                 .await;
                 let deep = now - reach;
-                if let Some(first) = first.filter(|f| *f > deep + HOUR) {
+                let Some(first) = first.filter(|f| *f > deep + HOUR) else { continue };
+                // Past five weeks the hours are in the files: what those hold is not asked for
+                // again, or every start would read each coin's half year or year once more.
+                let first = self.filed(&name, venue, deep, first).await.unwrap_or(first);
+                if first > deep + HOUR {
                     self.fill(&coin, venue, deep, first - first.rem_euclid(HOUR), true).await;
                 }
             }
         }
+    }
+
+    /// A venue's first hour in the metric files, from `from` up to `to`.
+    async fn filed(&self, coin: &str, venue: OiVenue, from: i64, to: i64) -> Option<i64> {
+        let col = OiVenue::ALL.iter().position(|v| *v == venue)?;
+        let rows = self.archive.read_aside(&OPEN_INTEREST, coin, from, to, HOUR).await.ok()?;
+        rows.iter().find(|(_, step, row)| *step == HOUR && row[col].is_finite()).map(|r| r.0)
     }
 
     /// Fetch one stretch of history and store it under what is already there.
@@ -899,7 +956,7 @@ pub async fn candles(State(state): State<AppState>, Query(p): Query<Params>) -> 
     };
     let venues: Vec<OiVenue> = match &p.venues {
         Some(list) => list.split(',').filter(|s| !s.is_empty()).map(|s| OiVenue::parse(s).ok_or_else(|| ApiError::bad_request(format!("unknown venue: {s}")))).collect::<Result<_, _>>()?,
-        None => OiVenue::ALL.to_vec(),
+        None => OiVenue::TOTAL.to_vec(),
     };
     let ids: Vec<&str> = venues.iter().map(|v| v.id()).collect();
     // Recording starts only for a coin some exchange lists a perpetual on: the
@@ -953,7 +1010,7 @@ pub async fn candles(State(state): State<AppState>, Query(p): Query<Params>) -> 
     let begins = |v: &OiVenue| since.get(v.id()).map_or(i64::MAX, |t| t - t.rem_euclid(p.step));
     let earliest = venues.iter().map(begins).max().unwrap_or(i64::MAX);
     if from < earliest {
-        let read = state.archive.read_aside(&crate::archive::OPEN_INTEREST, &coin.name, from, to.min(earliest), p.step).await?;
+        let read = state.archive.read_aside(&OPEN_INTEREST, &coin.name, from, to.min(earliest), p.step).await?;
         for venue in &venues {
             let Some(col) = OiVenue::ALL.iter().position(|v| v == venue) else { continue };
             let until = begins(venue);
@@ -972,7 +1029,8 @@ pub async fn candles(State(state): State<AppState>, Query(p): Query<Params>) -> 
         "coin": coin.name,
         "step": p.step,
         "tracked": tracked,
-        "venues": OiVenue::ALL.iter().map(|v| {
+        // Those a total has, and any asked for by name.
+        "venues": OiVenue::ALL.iter().filter(|v| OiVenue::TOTAL.contains(v) || venues.contains(v)).map(|v| {
             let h = health.iter().find(|h| h.venue == v.id());
             json!({
                 "id": v.id(),
@@ -1077,6 +1135,9 @@ mod tests {
         assert_eq!(of(parse_kraken(&v), "PF_XBTUSD"), Some(2302.0969));
         let v = serde_json::json!({"status": "ok", "data": [{"volume": 1099158, "amount": "1099.158", "symbol": "BTC", "contract_code": "BTC-USDT"}]});
         assert_eq!(of(parse_htx(&v), "BTC-USDT"), Some(1099.158));
+        // Gate's, captured 2026-12-31: its total is both sides, its contract list's position_size 403336947.
+        let v = serde_json::json!([{"contract": "BTC_USDT", "total_size": "806673894", "quanto_multiplier": "0.0001", "mark_price": "51408.82"}]);
+        assert!((of(parse_gate(&v), "BTC_USDT").unwrap() - 40_333.69).abs() < 0.01);
         let v: Value = serde_json::from_str(r#"{"result":[{"instrument_name":"BTC-PERPETUAL","open_interest":851127620,"mark_price":86829.05}]}"#).unwrap();
         assert!((parse_deribit(&v).unwrap() - 9802.337).abs() < 0.01);
         let v: Value = serde_json::from_str(r#"[{"universe":[{"name":"BTC"},{"name":"kPEPE"}]},[{"openInterest":"46244.4424"},{"openInterest":"9"}]]"#).unwrap();
@@ -1092,6 +1153,7 @@ mod tests {
         let all = Whole {
             bitfinex: one(&[("tBTCF0:USTF0", 1.0), ("tPEPEF0:USTF0", 7_000.0)]),
             blofin: one(&[("BTC-USDT", 2.0), ("PEPE-USDT", 8_000.0)]),
+            gate: one(&[("BTC_USDT", 12.0), ("PEPE_USDT", 13_000.0), ("CAT_USDT", 14.0)]),
             htx_usdt: one(&[("BTC-USDT", 3.0)]),
             htx_usd: one(&[("BTC-USD", 4.0)]),
             hyperliquid: one(&[("BTC", 5.0), ("kPEPE", 9.0)]),
@@ -1099,9 +1161,11 @@ mod tests {
             okx: one(&[("BTC-USDT-SWAP", 10.0), ("BTC-USD-SWAP", 11.0), ("PEPE-USDT-SWAP", 12_000.0)]),
         };
         let read = |coin: &str| OiVenue::ALL.into_iter().filter_map(|v| Some((v.id(), all.coins(v, &Coin::parse(coin).unwrap())?.unwrap()?))).collect::<Vec<_>>();
-        assert_eq!(read("BTC"), [("okx-usdt", 10.0), ("hyperliquid-usd", 5.0), ("blofin-usdt", 2.0), ("bitfinex-usdt", 1.0), ("kraken-usd", 6.0), ("htx-usdt", 3.0), ("okx-usd", 11.0), ("htx-usd", 4.0)]);
+        assert_eq!(read("BTC"), [("okx-usdt", 10.0), ("hyperliquid-usd", 5.0), ("blofin-usdt", 2.0), ("bitfinex-usdt", 1.0), ("kraken-usd", 6.0), ("htx-usdt", 3.0), ("okx-usd", 11.0), ("htx-usd", 4.0), ("gate-usdt", 12.0)]);
         // Thousands of PEPE on every venue, Hyperliquid's as it counts them.
-        assert_eq!(read("1000PEPE"), [("okx-usdt", 12.0), ("hyperliquid-usd", 9.0), ("blofin-usdt", 8.0), ("bitfinex-usdt", 7.0)]);
+        assert_eq!(read("1000PEPE"), [("okx-usdt", 12.0), ("hyperliquid-usd", 9.0), ("blofin-usdt", 8.0), ("bitfinex-usdt", 7.0), ("gate-usdt", 13.0)]);
+        // Gate's CAT is a share, not the coin.
+        assert_eq!(read("1000CAT"), []);
         // The rest are asked coin by coin.
         let asked: Vec<&str> = OiVenue::ALL.into_iter().filter(|v| all.coins(*v, &Coin::parse("BTC").unwrap()).is_none()).map(OiVenue::id).collect();
         assert_eq!(asked, ["binance-usdt", "binance-usdc", "bybit-usdt", "bybit-usdc", "deribit-usd", "binance-usd", "bybit-usd"]);
@@ -1133,6 +1197,21 @@ mod tests {
         assert_eq!(parse_okx_history(&v), vec![(1_790_140_200_000, 30_054.3561), (1_790_140_500_000, 30_049.8126)]);
         let v: Value = serde_json::from_str(r#"{"retCode":0,"result":{"list":[["1790140800000","86836.7","86879.48","86727","86783.06"]]}}"#).unwrap();
         assert_eq!(parse_bybit_marks(&v).get(&1_790_140_800_000), Some(&86_783.06));
+        // Gate's, captured 2026-12-31: one side of the two, at the end of the five minutes the row is named by.
+        let v = serde_json::json!([{"time": 1_798_692_600, "open_interest": 807_205_316, "open_interest_usd": 4_149_747_279.328712, "mark_price": 51_408.82}, {"time": 1_798_692_900, "open_interest": 0, "open_interest_usd": 0, "mark_price": 0}]);
+        let got = parse_gate_history(&v, FIVE_MINUTES);
+        assert_eq!((got.len(), got[0].0), (1, 1_798_692_900_000));
+        assert!((got[0].1 - 40_360.27).abs() < 0.01, "{got:?}");
+    }
+
+    /// Files keep a column a venue in this order, and a new one is recorded before it counts.
+    #[test]
+    fn new_venues_go_at_the_end_and_out_of_the_total() {
+        let first: Vec<&str> = OiVenue::TOTAL.iter().map(|v| v.id()).collect();
+        assert_eq!(first, ["binance-usdt", "binance-usdc", "bybit-usdt", "bybit-usdc", "okx-usdt", "deribit-usd", "hyperliquid-usd", "blofin-usdt", "bitfinex-usdt", "kraken-usd", "htx-usdt", "binance-usd", "bybit-usd", "okx-usd", "htx-usd"]);
+        assert_eq!(OiVenue::ALL[..15], *OiVenue::TOTAL);
+        assert_eq!(OiVenue::ALL[15..], [OiVenue::GateUsdt]);
+        assert_eq!(OiVenue::parse("gate-usdt"), Some(OiVenue::GateUsdt));
     }
 
     #[test]

@@ -288,12 +288,12 @@ async fn main() -> anyhow::Result<()> {
             // Background work has connections of its own, so a burst of readers and a
             // recorder's writes never wait on each other; its queries may run long.
             let work = self::pool(&database_url, WORK_CONNECTIONS, None)?;
-            let open_interest = if coins.is_empty() { None } else { Some(open_interest::Recorder::start(work.clone(), coins, &doh).await?) };
+            let archive = Arc::new(archive::Archive::new(&cli.data_dir));
+            let open_interest = if coins.is_empty() { None } else { Some(open_interest::Recorder::start(work.clone(), coins, archive.clone(), &doh).await?) };
             let funding = match &open_interest {
                 Some(oi) => Some(funding::Recorder::start(work.clone(), oi.clone(), &doh)?),
                 None => None,
             };
-            let archive = Arc::new(archive::Archive::new(&cli.data_dir));
             archive::start(work.clone(), archive.clone());
             let long_short = match &open_interest {
                 Some(oi) => Some(long_short::Recorder::start(work.clone(), oi.clone(), archive.clone(), &doh)?),

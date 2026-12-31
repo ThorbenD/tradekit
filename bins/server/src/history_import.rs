@@ -135,6 +135,8 @@ pub fn venue_market<'a>(markets: &'a [Market], venue: OiVenue, coin: &Coin) -> O
         OiVenue::KrakenUsd => (&["kraken"], vec![format!("PF_{kraken}USD"), format!("pf_{}usd", kraken.to_lowercase())]),
         OiVenue::HtxUsdt => (&["huobi", "htx"], vec![format!("{bare}-USDT")]),
         OiVenue::HtxUsd => (&["huobi", "htx"], vec![format!("{bare}-USD")]),
+        // The recorder reads Gate's own history; whether this one counts one side or both is not known.
+        OiVenue::GateUsdt => return None,
     };
     markets.iter().find(|m| m.perpetual && names.iter().any(|n| m.exchange.contains(n)) && symbols.iter().any(|s| m.on_exchange.eq_ignore_ascii_case(s)))
 }
