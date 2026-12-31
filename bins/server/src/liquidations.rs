@@ -596,6 +596,50 @@ pub async fn live(State(state): State<AppState>, headers: axum::http::HeaderMap,
     Ok(([("x-accel-buffering", "no")], Sse::new(stream).keep_alive(KeepAlive::default())).into_response())
 }
 
+/// Longs and shorts closed out on one exchange, in dollars.
+#[derive(Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct OnExchange {
+    venue: String,
+    long_usd: f64,
+    short_usd: f64,
+}
+
+/// The hits from `from` up to `to` added up by exchange, the largest first.
+async fn by_exchange(client: &deadpool_postgres::Object, tickers: &[&str], from: i64, to: i64) -> Result<Vec<OnExchange>, tokio_postgres::Error> {
+    let rows = client
+        .query(
+            "SELECT venue, COALESCE(SUM(usd) FILTER (WHERE long), 0), COALESCE(SUM(usd) FILTER (WHERE NOT long), 0)
+             FROM liquidation WHERE ticker = ANY($1) AND time >= $2 AND time < $3 GROUP BY venue ORDER BY SUM(usd) DESC, venue",
+            &[&tickers, &from, &to],
+        )
+        .await?;
+    Ok(rows.iter().map(|r| OnExchange { venue: r.get(0), long_usd: r.get(1), short_usd: r.get(2) }).collect())
+}
+
+#[derive(serde::Deserialize)]
+pub struct ExchangesParams {
+    coin: String,
+    from: i64,
+    to: i64,
+}
+
+/// `GET /api/liquidation-exchanges?coin=BTC&from=…&to=…`: how much of the coin's
+/// liquidations was on each exchange. Of the last day alone: before it only their
+/// sum is kept, a minute at a time.
+pub async fn exchanges(State(state): State<AppState>, Query(p): Query<ExchangesParams>) -> ApiResult<Json<Value>> {
+    let collector = state.liquidations.as_ref().ok_or_else(|| ApiError::not_found("liquidations are not being kept on this server"))?;
+    let tickers: Vec<&str> = collector.tickers.iter().map(String::as_str).filter(|t| coin_of(t) == p.coin).collect();
+    if tickers.is_empty() {
+        return Err(ApiError::not_found("liquidations of that coin are not kept"));
+    }
+    let Some((from, to)) = crate::span::span(p.from, p.to, 60_000, 24 * 60).filter(|(from, to)| to > from && *from >= now_ms() - DAY_MS) else {
+        return Err(ApiError::bad_request("from..to must be a time within the last 24 hours"));
+    };
+    let exchanges = by_exchange(&state.pool.get().await?, &tickers, from, to).await?;
+    Ok(Json(json!({ "coin": p.coin, "from": from, "to": to, "exchanges": exchanges })))
+}
+
 #[derive(serde::Deserialize)]
 pub struct HistoryParams {
     coin: String,
@@ -737,6 +781,12 @@ mod tests {
         assert_eq!((before[1].long_usd, before[1].short_usd, before[1].shorts), (200.0, 150.0, 1), "4h: both exchanges together");
         assert_eq!(before[2].long_usd, 210.0, "12h");
         assert_eq!(before[3].long_usd, 210.0, "24h leaves out the day-old hit");
+
+        // The same by exchange: from the start of a stretch up to its end, the largest first.
+        let on = |venue: &str, long_usd: f64, short_usd: f64| OnExchange { venue: venue.into(), long_usd, short_usd };
+        assert_eq!(by_exchange(&client, &[T], now - 12 * 3_600_000, now).await.unwrap(), [on("binance-perp", 200.0, 0.0), on("bybit-perp", 10.0, 150.0)]);
+        assert_eq!(by_exchange(&client, &[T], now - 2 * 3_600_000, now - 10 * 60_000).await.unwrap(), [on("bybit-perp", 0.0, 150.0)], "one at its end is not in it");
+        assert_eq!(by_exchange(&client, &["ZZNONEUSDT"], 0, now).await.unwrap(), []);
 
         trim_old(&pool).await.unwrap();
         let left: i64 = client.query_one("SELECT COUNT(*) FROM liquidation WHERE ticker = $1", &[&T]).await.unwrap().get(0);
