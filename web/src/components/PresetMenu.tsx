@@ -18,7 +18,7 @@ export function PresetMenu<T extends object>(props: {
   /** Whose they are: `study:vwap`, `drawing:fib`. */
   of: string;
   read(raw: Record<string, unknown>): T | null;
-  /** From before these were kept in the workspace: moved there at the next change. */
+  /** From before these were kept in the workspace: moved there when the menu opens. */
   old?: { list: Named<T>[]; moved(): void };
   /** What is set now, as a preset would keep it. */
   now(): T;
@@ -74,6 +74,8 @@ export function PresetMenu<T extends object>(props: {
   // As tall as the window leaves it, whichever way it opens; the list scrolls.
   let box!: HTMLDivElement;
   onMount(() => {
+    // Into the workspace as soon as they are seen, so the other devices have them too.
+    if (props.old?.list.length) keep(list());
     const menu = box.parentElement!;
     const r = menu.getBoundingClientRect();
     const up = r.top < menu.parentElement!.getBoundingClientRect().top;

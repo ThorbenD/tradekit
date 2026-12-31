@@ -5,6 +5,7 @@
 import { assert, assertEquals } from 'jsr:@std/assert@1';
 import { addDesktop, freshLayout, removeDesktop } from './desktop-edits.ts';
 import { aheadOf, keepMarkets, merge, merge3, moveTo, pack, sameDoc, unpack } from './desktops.ts';
+import { firstWorkspace } from './first.ts';
 import { defaultWorkspace, MAX_DESKTOPS, validate, type WorkspaceDoc } from './model.ts';
 
 const stored = (doc: WorkspaceDoc): WorkspaceDoc => validate(JSON.parse(JSON.stringify(doc)))!;
@@ -80,6 +81,37 @@ Deno.test('two PCs on one desktop: a watchlist symbol from one survives a market
   assertEquals(ofType(merge3(b, a2, base), 'chart').studies, 'rsi:14');
   // Nothing changed here: the server's copy as it is, with no save owed.
   assert(sameDoc(merge3(base, a, base), a));
+});
+
+/** The first layout as a browser makes it, its ids its own, arranged at `at` by its owner: 0 for never. */
+const arranged = (at: number, change: (d: WorkspaceDoc) => void = () => {}): WorkspaceDoc => {
+  const doc = firstWorkspace();
+  doc.savedAt = doc.desktops[0]!.savedAt = at;
+  change(doc);
+  return stored(doc);
+};
+const ids = (doc: WorkspaceDoc) => doc.desktops.map((d) => d.id);
+
+Deno.test('a new device takes the account’s layout, and never puts the first layout over it', () => {
+  const account = arranged(1000, (d) => (d.timeframes = ['4h']));
+  assertEquals(ids(merge3(arranged(0), account, null, false, true)), ids(account));
+  // The chart moved before the server had answered: that is no reason either.
+  const moved = merge3(arranged(5000, (d) => (d.timeframes = ['1m'])), account, null, false, true);
+  assert(sameDoc(moved, account), 'as it is on the server, nothing left to send');
+});
+
+Deno.test('two layouts that never met are both kept, and both devices end with the same', () => {
+  const [a, b] = [arranged(1000), arranged(2000)];
+  const onA = merge3(a, b, null);
+  assertEquals([...ids(onA)].sort(), [...ids(b), ids(a)[0]!].sort(), 'the one never arranged is not kept twice');
+  assertEquals(ids(onA)[0], ids(b)[0], 'the later first');
+  assertEquals(ids(merge3(b, onA, null)), ids(onA));
+  assertEquals(ids(merge3(a, onA, null)), ids(onA));
+  // Closed since on one of them: closed.
+  const closed = stored(onA);
+  assert(removeDesktop(closed, ids(a)[0]!, ids(b)[0]!, 3000));
+  assertEquals(ids(merge3(a, closed, null)), ids(closed));
+  assert(ids(merge(arranged(1), { ...b, desktops: Array.from({ length: MAX_DESKTOPS }, (_, i) => ({ ...b.desktops[0]!, id: `d${i}` })) })).length === MAX_DESKTOPS);
 });
 
 Deno.test('ten at most; the last one and the one on screen stay', () => {

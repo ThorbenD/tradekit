@@ -20,6 +20,9 @@ import { allTimeframes } from '../lib/timeframes';
 const LOCAL_KEY = 'workspace';
 /** Whose the local copy is, written beside it. */
 const LOCAL_OWNER_KEY = 'workspace-owner';
+/** When the copy this browser and the server last agreed on was saved: a local copy of that time holds nothing unsent. `NEW` until they first meet. */
+const AGREED_KEY = 'workspace-agreed';
+const NEW = 'new';
 const SERVER_ID = 'default';
 
 /**
@@ -42,10 +45,9 @@ function readSession(): string | null {
   }
 }
 
-const opened = unpack(
-  (localIsOurs(readPref(LOCAL_OWNER_KEY), identity()) ? validate(readJson(LOCAL_KEY)) : null) ?? firstWorkspace(),
-  readSession() ?? readPref('desktop'),
-);
+const kept = localIsOurs(readPref(LOCAL_OWNER_KEY), identity()) ? validate(readJson(LOCAL_KEY)) : null;
+if (!kept) writePref(AGREED_KEY, NEW);
+const opened = unpack(kept ?? firstWorkspace(), readSession() ?? readPref('desktop'));
 const [doc, setDoc] = createStore<WorkspaceDoc>(opened.doc);
 const [activeDesktop, setActiveDesktop] = createSignal(opened.active);
 export { activeDesktop, doc };
@@ -372,7 +374,7 @@ export function setThemeValue(key: string, value: string | null): void {
 
 export function resetWorkspace(): void {
   // The presets saved by name are no part of a layout (lib/presets).
-  update((d) => Object.assign(d, firstWorkspace(), { studyDefaults: { '~presets': d.studyDefaults['~presets'] } }));
+  update((d) => Object.assign(d, firstWorkspace(), { desktopsAt: Date.now(), studyDefaults: { '~presets': d.studyDefaults['~presets'] } }));
 }
 
 // ---------------------------------------------------------------- server
@@ -382,7 +384,8 @@ let saveAgain = false;
 
 /** A stored copy into the page, on this tab's desktop if it still has it; another open tab's keeps this tab's markets. */
 function open(next: WorkspaceDoc, keep = false): void {
-  const opened = unpack(next, activeDesktop());
+  // A copy of its own: the page changes what it holds in place, and would change `base` and the other half of a merge with it.
+  const opened = unpack(structuredClone(next), activeDesktop());
   batch(() => {
     if (opened.active !== activeDesktop()) {
       setMaximized(null);
@@ -395,11 +398,15 @@ function open(next: WorkspaceDoc, keep = false): void {
 
 /** The server's copy merged with ours; true when ours added to it, and so is still to save. */
 function adopt(server: WorkspaceDoc, keep = false): boolean {
-  const merged = merge3(packed(), server, base);
+  const mine = packed();
+  const agreed = readPref(AGREED_KEY);
+  const merged = merge3(mine, server, base, agreed === String(mine.savedAt), agreed === NEW);
+  const ahead = !sameDoc(merged, server);
   base = server;
+  writePref(AGREED_KEY, ahead ? '' : String(merged.savedAt));
   open(merged, keep);
   saveLocal();
-  return !sameDoc(merged, server);
+  return ahead;
 }
 
 async function saveServer(): Promise<void> {
@@ -411,11 +418,12 @@ async function saveServer(): Promise<void> {
   setSaveState('saving');
   try {
     for (let attempt = 0; attempt < 2; attempt += 1) {
-      const sent = packed();
+      const sent = structuredClone(packed());
       const res = await api.saveWorkspace(SERVER_ID, { name: doc.name, doc: sent, version: serverVersion });
       serverVersion = res.version;
       if (!res.conflict) {
         base = sent;
+        writePref(AGREED_KEY, String(sent.savedAt));
         setSaveState('saved');
         break;
       }
@@ -462,7 +470,10 @@ export async function syncWithServer(): Promise<void> {
  * ours waits to be saved: that save meets theirs and the two merge then.
  */
 async function refresh(): Promise<void> {
-  if (saving || saveState() !== 'saved' || document.visibilityState !== 'visible') return;
+  if (saving || document.visibilityState !== 'visible') return;
+  // A save that did not get through, for want of a connection or since two met twice: once more.
+  if (saveState() === 'local' || saveState() === 'conflict') return saveServer();
+  if (saveState() !== 'saved') return;
   try {
     const res = await api.workspace(SERVER_ID, serverVersion);
     if (res.version === serverVersion || !res.doc || saving || saveState() !== 'saved') return;

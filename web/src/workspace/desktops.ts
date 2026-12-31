@@ -16,7 +16,7 @@
  * first's are the top-level ones too. In the page ("unpacked"), the one on
  * screen's live in `root`, `panels` and `theme`, and its entry holds none.
  */
-import type { Desktop, LinkColor, WorkspaceDoc } from './model';
+import { MAX_DESKTOPS, type Desktop, type LinkColor, type WorkspaceDoc } from './model';
 
 /** What each desktop has of its own; the rest of the workspace they share. */
 type Own = Pick<WorkspaceDoc, 'root' | 'panels' | 'theme'>;
@@ -39,15 +39,19 @@ export function unpack(doc: WorkspaceDoc, wanted: string | null): { doc: Workspa
 /**
  * Two stored copies as one: the shared settings and the list of desktops from
  * whichever changed them last, and each desktop's layout and colours from
- * whichever changed that desktop last.
+ * whichever changed that desktop last. When neither list was changed after the
+ * other, no desktop was closed: one only the other copy has is kept as well.
  */
 export function merge(a: WorkspaceDoc, b: WorkspaceDoc): WorkspaceDoc {
   const newer = a.savedAt >= b.savedAt ? a : b;
-  const [list, other] = a.desktopsAt >= b.desktopsAt ? [a.desktops, b.desktops] : [b.desktops, a.desktops];
+  const tie = a.desktopsAt === b.desktopsAt;
+  const at = (d: WorkspaceDoc): number => (tie ? Math.max(...d.desktops.map((x) => x.savedAt)) : d.desktopsAt);
+  const [list, other] = at(a) >= at(b) ? [a.desktops, b.desktops] : [b.desktops, a.desktops];
   const desktops = list.map((d) => {
     const o = other.find((x) => x.id === d.id);
     return o && o.savedAt > d.savedAt && holds(o) ? { ...d, savedAt: o.savedAt, ...own(o) } : d;
   });
+  if (tie) desktops.push(...other.filter((d) => d.savedAt > 0 && holds(d) && !list.some((x) => x.id === d.id)).slice(0, MAX_DESKTOPS - list.length));
   return { ...newer, savedAt: Math.max(a.savedAt, b.savedAt), desktopsAt: Math.max(a.desktopsAt, b.desktopsAt), desktops, ...own(desktops[0] as Desktop & Own) };
 }
 
@@ -63,22 +67,54 @@ function pick<T>(ours: T, theirs: T, base: T | undefined, oursNewer: boolean): T
   if (base !== undefined) {
     if (sameDoc(ours, base)) return theirs;
     if (sameDoc(theirs, base)) return ours;
-  }
+  } else if (ours === undefined || theirs === undefined) return ours ?? theirs;
   return oursNewer ? ours : theirs;
 }
 
-const OWN_KEYS = new Set(['root', 'panels', 'theme', 'desktops', 'savedAt', 'desktopsAt']);
+type Parts = Record<string, unknown>;
+type Choose = (ours: unknown, theirs: unknown, base: unknown, oursNewer: boolean) => unknown;
+
+/** Two copies of a list of presets, each picked by its name: one saved here stands beside one saved there. In the server's order, so that both end with the same. */
+const presetLists: Choose = (ours, theirs, base, newer) => {
+  if (sameDoc(ours, base)) return theirs;
+  if (sameDoc(theirs, base)) return ours;
+  const list = (l: unknown): { name: string }[] => (Array.isArray(l) ? l.filter(Boolean) : []);
+  const [o, t, b] = [list(ours), list(theirs), list(base)];
+  return [...new Set([...t, ...o].map((p) => p.name))]
+    .map((n) => {
+      const named = (l: { name: string }[]): unknown => l.find((p) => p.name === n);
+      return pick(named(o), named(t), named(b), newer);
+    })
+    .filter(Boolean);
+};
+
+/** Two copies of `studyDefaults`, indicator by indicator, and the presets in it (lib/presets) list by list. */
+function defaults(ours: unknown, theirs: unknown, base: unknown, newer: boolean, each?: Choose): Parts {
+  const [o, t, b] = [ours, theirs, base].map((x) => x ?? {}) as [Parts, Parts, Parts];
+  const out: Parts = {};
+  for (const k of new Set([...Object.keys(t), ...Object.keys(o)])) {
+    const v = (each ?? (k === '~presets' ? (x, y, z, n) => defaults(x, y, z, n, presetLists) : pick))(o[k], t[k], b[k], newer);
+    if (v !== undefined) out[k] = v;
+  }
+  return out;
+}
+
+const OWN_KEYS = new Set(['root', 'panels', 'theme', 'desktops', 'savedAt', 'desktopsAt', 'studyDefaults']);
 
 /**
  * Two copies as one, against `base`, the last copy this page and the server
  * agreed on: of each shared setting, the list of desktops, and each desktop's
  * layout, colours and every panel, the side that changed it, or the newer
  * copy when both did. So a symbol one PC adds to a watchlist survives another
- * PC switching a chart's market on the same desktop. With no base, `merge`.
+ * PC switching a chart's market on the same desktop. With no base, `merge`, and
+ * the presets of both, or theirs alone when ours has nothing unsent (`agreed`).
+ * A browser that never met the server's copy (`fresh`) takes it as it is: ours
+ * is the first layout every visitor gets, and only a preset in it is anyone's.
  */
-export function merge3(ours: WorkspaceDoc, theirs: WorkspaceDoc, base: WorkspaceDoc | null): WorkspaceDoc {
-  if (!base) return merge(ours, theirs);
+export function merge3(ours: WorkspaceDoc, theirs: WorkspaceDoc, base: WorkspaceDoc | null, agreed = false, fresh = false): WorkspaceDoc {
   const newer = ours.savedAt >= theirs.savedAt;
+  const studyDefaults = defaults(ours.studyDefaults, theirs.studyDefaults, (base ?? (agreed ? ours : null))?.studyDefaults, newer);
+  if (!base) return { ...(fresh ? theirs : merge(ours, theirs)), studyDefaults };
   const out: Record<string, unknown> = { ...(newer ? ours : theirs) };
   const [o, t, b] = [ours, theirs, base] as unknown as Record<string, unknown>[];
   for (const key of new Set([...Object.keys(o!), ...Object.keys(t!)])) {
@@ -103,7 +139,7 @@ export function merge3(ours: WorkspaceDoc, theirs: WorkspaceDoc, base: Workspace
     );
     return { id: d.id, name: d.name, savedAt: Math.max(od.savedAt, td.savedAt), root, panels, theme: pick(od.theme, td.theme, bb?.theme, dNewer) };
   });
-  return { ...(out as unknown as WorkspaceDoc), savedAt: Math.max(ours.savedAt, theirs.savedAt), desktopsAt: Math.max(ours.desktopsAt, theirs.desktopsAt), desktops, ...own(desktops[0] as Desktop & Own) };
+  return { ...(out as unknown as WorkspaceDoc), studyDefaults, savedAt: Math.max(ours.savedAt, theirs.savedAt), desktopsAt: Math.max(ours.desktopsAt, theirs.desktopsAt), desktops, ...own(desktops[0] as Desktop & Own) };
 }
 
 /**
