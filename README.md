@@ -62,25 +62,25 @@
 
 https://github.com/user-attachments/assets/b2c01779-4422-43ef-a779-b952d131a8eb
 
-**⚡ Light and fast.** The chart engine is Rust in a Web Worker, drawing with WebGL2 on an OffscreenCanvas, so the page thread never touches a candle. A minute chart with months behind it costs what one opened today does.
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/icons/fast-dark.svg"><img src="docs/icons/fast-light.svg" alt="" width="18" height="21" align="absmiddle"></picture>&nbsp; **Light and fast.** The chart engine is Rust in a Web Worker, drawing with WebGL2 on an OffscreenCanvas, so the page thread never touches a candle. A minute chart with months behind it costs what one opened today does.
 
-**📊 Order flow and market profile.** A DOM and a tape on every exchange, an order book that adds several exchanges together, its heatmap under the candles, TPO profiles by session, footprints with bid and ask at every price, liquidations and net taker flow.
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/icons/order-flow-dark.svg"><img src="docs/icons/order-flow-light.svg" alt="" width="18" height="21" align="absmiddle"></picture>&nbsp; **Order flow and market profile.** A DOM and a tape on every exchange, an order book that adds several exchanges together, its heatmap under the candles, TPO profiles by session, footprints with bid and ask at every price, liquidations and net taker flow.
 
-**🔥 Live from the source.** Twenty-six exchanges streamed straight to the browser: trades fold into the forming bar and order books fill the DOM, from one-second bars to a year.
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/icons/live-dark.svg"><img src="docs/icons/live-light.svg" alt="" width="18" height="21" align="absmiddle"></picture>&nbsp; **Live from the source.** Twenty-six exchanges streamed straight to the browser: trades fold into the forming bar and order books fill the DOM, from one-second bars to a year.
 
-**❄️ Your own indicators.** Frost Script, a small language that can only draw on its chart, with a Community to share scripts in.
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/icons/indicators-dark.svg"><img src="docs/icons/indicators-light.svg" alt="" width="18" height="21" align="absmiddle"></picture>&nbsp; **Your own indicators.** Frost Script, a small language that can only draw on its chart, with a Community to share scripts in.
 
-**🔔 Alerts that keep watching.** RSI, Stoch RSI, crosses, MACD, Bollinger, VWAP, volume or your own Frost Script, on one market or a whole watchlist, weighed on the server and sent to Telegram, Discord or your phone with tradoor closed.
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/icons/alerts-dark.svg"><img src="docs/icons/alerts-light.svg" alt="" width="18" height="21" align="absmiddle"></picture>&nbsp; **Alerts that keep watching.** RSI, Stoch RSI, crosses, MACD, Bollinger, VWAP, volume or your own Frost Script, on one market or a whole watchlist, weighed on the server and sent to Telegram, Discord or your phone with tradoor closed.
 
-**🧪 Backtests in your browser.** Rules picked from lists or a Frost Script strategy, filled with each exchange's fees, slippage and funding, beside the chart or under it.
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/icons/backtests-dark.svg"><img src="docs/icons/backtests-light.svg" alt="" width="18" height="21" align="absmiddle"></picture>&nbsp; **Backtests in your browser.** Rules picked from lists or a Frost Script strategy, filled with each exchange's fees, slippage and funding, beside the chart or under it.
 
-**✏️ 62 drawing tools.** Fibonacci, channels, pitchforks, Gann, anchored VWAP, volume profiles, long and short positions, kept with the market on every chart of it.
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/icons/drawing-dark.svg"><img src="docs/icons/drawing-light.svg" alt="" width="18" height="21" align="absmiddle"></picture>&nbsp; **62 drawing tools.** Fibonacci, channels, pitchforks, Gann, anchored VWAP, volume profiles, long and short positions, kept with the market on every chart of it.
 
-**🎯 Orders from the chart.** A ticket, the chart, the DOM and hotkeys send your orders to your own exchange account. They are signed in your browser, and a secret key you paste never leaves it.
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/icons/orders-dark.svg"><img src="docs/icons/orders-light.svg" alt="" width="18" height="21" align="absmiddle"></picture>&nbsp; **Orders from the chart.** A ticket, the chart, the DOM and hotkeys send your orders to your own exchange account. They are signed in your browser, and a secret key you paste never leaves it.
 
-**📓 Journal and training.** Every position you draw becomes a trade that price settles, and a paper account trades Binance's perpetuals at live prices.
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/icons/journal-dark.svg"><img src="docs/icons/journal-light.svg" alt="" width="18" height="21" align="absmiddle"></picture>&nbsp; **Journal and training.** Every position you draw becomes a trade that price settles, and a paper account trades Binance's perpetuals at live prices.
 
-**🔓 Free and open.** AGPL-3.0, and one Docker image to host it yourself.
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/icons/open-dark.svg"><img src="docs/icons/open-light.svg" alt="" width="18" height="21" align="absmiddle"></picture>&nbsp; **Free and open.** AGPL-3.0, and one Docker image to host it yourself.
 
 > **Tradoor Terminal is software.** It is not a financial service. It gives no advice, holds no money, manages no account and makes no decision for you: what to trade, when, and whether to trade at all is yours alone. Read the [disclaimer](#disclaimer).
 
@@ -163,7 +163,7 @@ Binance, Bybit, OKX, Bitget, Kraken, Hyperliquid, Lighter, Gate, Aster, HTX, Bit
     <td><a href="https://partner.bitget.com/bg/tradoorr"><img src="docs/exchanges/bitget.svg" alt="" width="22" height="22" align="top"></a> <a href="https://partner.bitget.com/bg/tradoorr"><b>Bitget</b></a></td>
     <td><img src="docs/exchanges/badges/partner.svg" alt="Partner" height="20"></td>
     <td><img src="docs/exchanges/badges/perps.svg" alt="Perps" height="20"> <img src="docs/exchanges/badges/spot.svg" alt="Spot" height="20"></td>
-    <td><img src="docs/exchanges/badges/api-key.svg" alt="API key" height="20"> <img src="docs/exchanges/badges/passphrase.svg" alt="Passphrase" height="20"></td>
+    <td><img src="docs/exchanges/badges/oauth.svg" alt="OAuth" height="20"> <img src="docs/exchanges/badges/api-key.svg" alt="API key" height="20"> <img src="docs/exchanges/badges/passphrase.svg" alt="Passphrase" height="20"></td>
     <td><a href="https://partner.bitget.com/bg/tradoorr"><img src="docs/exchanges/badges/fee-10.svg" alt="Fee 10% back" height="20"></a></td>
   </tr>
 </table>
@@ -527,7 +527,7 @@ Reload the page afterwards. If a tab still shows the old version, a hard reload 
 
 **Bots are optional.** With `TRADOOR_TELEGRAM_TOKEN` or the Discord keys set, Telegram or Discord can be linked to your account in Settings to receive alerts. They are never used to sign in. Browser push alerts need no keys.
 
-**Secret keys you paste and wallet keys** for the order system never reach the server, in local mode or not. The one exception is a key made with Connect with Bybit, which the server hands to your browser once and does not keep. Bitget and Gate requests pass through it with the API key and, for Bitget, its passphrase; it keeps neither. The keys are encrypted in the browser that added them, and the browser only allows that on HTTPS or on `localhost`/`127.0.0.1`. A phone opening the server as `http://192.168.x.x` can chart but cannot add a trading account; HTTPS in front fixes that.
+**Secret keys you paste and wallet keys** for the order system never reach the server, in local mode or not. The one exception is a key made with Connect with Bybit or Connect with Bitget, which the server hands to your browser once and does not keep. Bitget and Gate requests pass through it with the API key and, for Bitget, its passphrase; it keeps neither. The keys are encrypted in the browser that added them, and the browser only allows that on HTTPS or on `localhost`/`127.0.0.1`. A phone opening the server as `http://192.168.x.x` can chart but cannot add a trading account; HTTPS in front fixes that.
 
 ## How it's built
 
@@ -698,7 +698,7 @@ You only need a key to trade from tradoor. Charts, alerts, the journal and Train
 
 - It is kept in your browser, encrypted, and only the part of the page that signs orders can open it. It is opened for one signature and wiped again.
 - Unlocking it takes this browser and your signed-in tradoor account together. A lock password of your own can be added on top; nobody can recover that password, us included.
-- **A secret you paste never leaves your browser.** tradoor's server never receives it and cannot place an order without you. With Connect with Bybit, Bybit gives the new key to the server, which hands it to your browser once, encrypted for that browser alone, and keeps nothing.
+- **A secret you paste never leaves your browser.** tradoor's server never receives it and cannot place an order without you. With Connect with Bybit or Connect with Bitget, the exchange gives the new key to the server, which hands it to your browser once, encrypted for that browser alone, and keeps nothing.
 - Bitget and Gate do not accept orders straight from a web page, and a Bybit key made for tradoor works from tradoor's server alone, so the signed request passes through tradoor's server. It carries the API key's id, Bitget's passphrase and a signature good for that one request, never the secret. The server passes it on and keeps none of it.
 - Hyperliquid's agent key cannot withdraw, and tradoor's Lighter signer cannot sign a withdrawal or a transfer.
 - A Bybit or Bitget key that can withdraw is refused when you connect it, and so is a Gate key where Gate says it can.
