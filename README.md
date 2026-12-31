@@ -144,27 +144,21 @@ Binance, Bybit, OKX, Bitget, Kraken, Hyperliquid, Lighter, Gate, Aster, HTX, Bit
 ### Trade on your own account
 
 <table>
-  <tr><th align="left">Exchange</th><th align="left">Status</th><th align="left">Trade</th><th align="left">Connect with</th><th align="left">Fee offer</th></tr>
+  <tr><th align="left">Exchange</th><th align="left">Trade</th><th align="left">Connect</th></tr>
   <tr>
-    <td><a href="https://www.bybit.com/invite?ref=EWPZAPL"><img src="docs/exchanges/bybit.svg" alt="" width="22" height="22" align="top"></a> <a href="https://www.bybit.com/invite?ref=EWPZAPL"><b>Bybit</b></a></td>
-    <td><img src="docs/exchanges/badges/partner.svg" alt="Partner" height="20"></td>
-    <td><img src="docs/exchanges/badges/perps.svg" alt="Perps" height="20"> <img src="docs/exchanges/badges/spot.svg" alt="Spot" height="20"></td>
-    <td><img src="docs/exchanges/badges/oauth.svg" alt="OAuth" height="20"> <img src="docs/exchanges/badges/api-key.svg" alt="API key" height="20"></td>
-    <td>–</td>
+    <td><a href="https://www.bybit.com/invite?ref=EWPZAPL"><img src="docs/exchanges/badges/bybit.svg" alt="" width="26" height="29" align="absmiddle"></a> <a href="https://www.bybit.com/invite?ref=EWPZAPL"><b>Bybit</b></a><br><img src="docs/exchanges/badges/partner.svg" alt="Partner" height="29" align="absmiddle"></td>
+    <td><img src="docs/exchanges/badges/markets.svg" alt="Perps and spot" height="58" align="absmiddle"></td>
+    <td><img src="docs/exchanges/badges/oauth.svg" alt="OAuth" height="29" align="absmiddle"><br><img src="docs/exchanges/badges/api-key.svg" alt="API key" height="29" align="absmiddle"></td>
   </tr>
   <tr>
-    <td><a href="https://www.gate.com/signup?ref=SFNBQMGEFT&amp;invite_uid=63950620"><img src="docs/exchanges/gate.svg" alt="" width="22" height="22" align="top"></a> <a href="https://www.gate.com/signup?ref=SFNBQMGEFT&amp;invite_uid=63950620"><b>Gate</b></a></td>
-    <td><img src="docs/exchanges/badges/partner.svg" alt="Partner" height="20"></td>
-    <td><img src="docs/exchanges/badges/perps.svg" alt="Perps" height="20"> <img src="docs/exchanges/badges/spot.svg" alt="Spot" height="20"></td>
-    <td><img src="docs/exchanges/badges/api-key.svg" alt="API key" height="20"></td>
-    <td>–</td>
+    <td><a href="https://www.gate.com/signup?ref=SFNBQMGEFT&amp;invite_uid=63950620"><img src="docs/exchanges/badges/gate.svg" alt="" width="26" height="29" align="absmiddle"></a> <a href="https://www.gate.com/signup?ref=SFNBQMGEFT&amp;invite_uid=63950620"><b>Gate</b></a><br><img src="docs/exchanges/badges/partner.svg" alt="Partner" height="29" align="absmiddle"></td>
+    <td><img src="docs/exchanges/badges/markets.svg" alt="Perps and spot" height="58" align="absmiddle"></td>
+    <td><img src="docs/exchanges/badges/api-key.svg" alt="API key" height="29" align="absmiddle"></td>
   </tr>
   <tr>
-    <td><a href="https://partner.bitget.com/bg/tradoorr"><img src="docs/exchanges/bitget.svg" alt="" width="22" height="22" align="top"></a> <a href="https://partner.bitget.com/bg/tradoorr"><b>Bitget</b></a></td>
-    <td><img src="docs/exchanges/badges/partner.svg" alt="Partner" height="20"></td>
-    <td><img src="docs/exchanges/badges/perps.svg" alt="Perps" height="20"> <img src="docs/exchanges/badges/spot.svg" alt="Spot" height="20"></td>
-    <td><img src="docs/exchanges/badges/oauth.svg" alt="OAuth" height="20"> <img src="docs/exchanges/badges/api-key.svg" alt="API key" height="20"> <img src="docs/exchanges/badges/passphrase.svg" alt="Passphrase" height="20"></td>
-    <td><a href="https://partner.bitget.com/bg/tradoorr"><img src="docs/exchanges/badges/fee-10.svg" alt="Fee 10% back" height="20"></a></td>
+    <td><a href="https://partner.bitget.com/bg/tradoorr"><img src="docs/exchanges/badges/bitget.svg" alt="" width="26" height="29" align="absmiddle"></a> <a href="https://partner.bitget.com/bg/tradoorr"><b>Bitget</b></a><br><img src="docs/exchanges/badges/partner.svg" alt="Partner" height="29" align="absmiddle"><br><a href="https://partner.bitget.com/bg/tradoorr"><img src="docs/exchanges/badges/fee-10.svg" alt="Fee: 10% back" height="29" align="absmiddle"></a></td>
+    <td><img src="docs/exchanges/badges/markets.svg" alt="Perps and spot" height="58" align="absmiddle"></td>
+    <td><img src="docs/exchanges/badges/oauth.svg" alt="OAuth" height="29" align="absmiddle"><br><img src="docs/exchanges/badges/api-key.svg" alt="API key" height="29" align="absmiddle"><br><img src="docs/exchanges/badges/passphrase.svg" alt="Passphrase" height="29" align="absmiddle"></td>
   </tr>
 </table>
 
