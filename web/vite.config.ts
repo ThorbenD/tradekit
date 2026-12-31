@@ -10,6 +10,7 @@ import { loadedAlready } from './loaded-already.ts';
 import { preload } from './preload.ts';
 import { scriptVersions } from './script-versions.ts';
 import { LEARN, site } from './site.ts';
+import { themesFile } from './theme-list.ts';
 
 declare const process: { env: Record<string, string | undefined> };
 
@@ -22,7 +23,7 @@ const version = /^version = "(.+)"$/m.exec(new TextDecoder().decode(readFileSync
 
 export default defineConfig({
   define: { 'import.meta.env.VERSION': JSON.stringify(version) },
-  plugins: [solid(), site(), loadedAlready(), preload(), scriptVersions(), compress()],
+  plugins: [solid(), site(), themesFile(), loadedAlready(), preload(), scriptVersions(), compress()],
   // Typed by hand in hover-only.ts (postcss is Vite's, not ours): the same plugin shape PostCSS takes.
   css: { postcss: { plugins: [hoverOnly() as never] } },
   server: {

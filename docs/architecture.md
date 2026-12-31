@@ -851,6 +851,10 @@ an offset (again every minute, for daylight saving) and the engine shifts
 intraday axis and crosshair labels by it; daily and longer bars keep their
 exchange's UTC dates, as a daily candle is a UTC day.
 
+The themes (`web/src/lib/themes.ts`) are also written at each build as a file of
+their own, `/themes.json` (`web/theme-list.ts`), for pages of this site that are
+not built here and colour themselves as the terminal does.
+
 What a chart writes on its scales and draws around its bars can each be hidden:
 the switches (`web/src/lib/chart-labels.ts`) are kept with the theme and reach
 the engine as one number, `chart/labels`, a bit each. An indicator's values are
