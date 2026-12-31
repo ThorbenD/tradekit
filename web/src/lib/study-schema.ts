@@ -489,6 +489,12 @@ export function savedDefault(all: Record<string, unknown> | undefined, kind: str
   return { params, styles: readStyles(styles) };
 }
 
+/** A named preset of an indicator's as stored: a number that did not keep (JSON has no NaN) is left to the study's own default. */
+export function readStudyPreset(raw: Record<string, unknown>): StudyDefault | null {
+  if (!Array.isArray(raw.params) || raw.params.length > 64) return null;
+  return { params: raw.params.map((v: unknown) => (typeof v === 'number' ? v : NaN)), styles: readStyles(raw.styles) };
+}
+
 /** The workspace's `studyDefaults` with `saved` for `kind`, or with it forgotten at null. */
 export function withDefault(all: Record<string, unknown> | undefined, kind: string, saved: StudyDefault | null): Record<string, unknown> {
   const next = { ...all };

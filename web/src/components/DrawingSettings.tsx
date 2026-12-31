@@ -5,7 +5,7 @@
  * One drawing's settings, in tabs: style, coordinates, visibility. Every change
  * shows on the chart at once; Ok saves it, Cancel puts the drawing back.
  */
-import { StyleMenu } from './StyleMenu';
+import { DrawingPresets } from './PresetMenu';
 import { pointerDrag } from '../lib/drag';
 import { createEffect, createSignal, For, type JSX, on, onCleanup, onMount, Show } from 'solid-js';
 import type { DrawingPoint } from '../engine/protocol';
@@ -22,6 +22,7 @@ import {
   saveDefaultStyle,
   serializeLevels,
   serializeProfileLine,
+  settingsOf,
   VISIBILITY_UNITS,
   everywhere,
   onlyOn,
@@ -72,14 +73,15 @@ export function DrawingSettings(props: {
 }) {
   const kind = props.drawing.kind;
   const original: DrawingPatch = { style: { ...props.drawing.style }, label: props.drawing.label, points: props.drawing.points.map((p) => ({ ...p })) };
-  // A position saved with no `sizeBy` keeps to its risk: its size is not the factory's margin.
-  const [style, setStyleState] = createSignal<Style>({ ...factoryStyle(kind), ...(isPosition(kind) ? { sizeBy: 'risk' } : {}), ...original.style });
+  const [style, setStyleState] = createSignal<Style>(settingsOf(kind, original.style));
   const [label, setLabelState] = createSignal<string | null>(original.label);
   const [points, setPointsState] = createSignal<DrawingPoint[]>(original.points);
   const tabs: Tab[] = isPosition(kind) ? ['inputs', 'style', 'visibility'] : STUDY_KINDS.has(kind) ? ['inputs', 'style', 'coordinates', 'visibility'] : kind === 'text' ? ['style', 'coordinates', 'visibility'] : ['style', 'text', 'coordinates', 'visibility'];
   const [tab, setTab] = createSignal<Tab>(tabs[0]!);
   const [templateMenu, setTemplateMenu] = createSignal<true | null>(null);
   useDismiss(templateMenu, () => setTemplateMenu(null));
+  const [presetMenu, setPresetMenu] = createSignal<true | null>(null);
+  useDismiss(presetMenu, () => setPresetMenu(null));
 
   const patch = (): DrawingPatch => ({ style: style(), label: label(), points: points() });
   const preview = () => props.onPreview(patch());
@@ -421,8 +423,18 @@ export function DrawingSettings(props: {
 
       <footer>
         <div class="dtemplate">
-          <button class="dbtn" onClick={() => setTemplateMenu((v) => (v ? null : true))} onPointerDown={(e) => e.stopPropagation()}>
-            {tl('Template ▾')}
+          <button class="dbtn" aria-expanded={!!presetMenu()} onClick={() => (setTemplateMenu(null), setPresetMenu((v) => (v ? null : true)))} onPointerDown={(e) => e.stopPropagation()}>
+            {tl('Presets')} ▾
+          </button>
+          <Show when={presetMenu()}>
+            <div class="menu up" onPointerDown={(e) => e.stopPropagation()}>
+              <DrawingPresets kind={kind} style={style()} onApply={setStyle} onDone={() => setPresetMenu(null)} />
+            </div>
+          </Show>
+        </div>
+        <div class="dtemplate">
+          <button class="dbtn" aria-haspopup="menu" aria-expanded={!!templateMenu()} onClick={() => (setPresetMenu(null), setTemplateMenu((v) => (v ? null : true)))} onPointerDown={(e) => e.stopPropagation()}>
+            {tl('Defaults')} ▾
           </button>
           <Show when={templateMenu()}>
             <div class="menu up" onPointerDown={(e) => e.stopPropagation()}>
@@ -452,18 +464,17 @@ export function DrawingSettings(props: {
               >
                 {tl('Reset to factory')}
               </button>
-              <hr />
-              <StyleMenu kind={kind} style={style()} onApply={(s) => setStyle({ ...style(), ...s })} onDone={() => setTemplateMenu(null)} />
             </div>
           </Show>
         </div>
-        <span class="spacer" />
-        <button class="dbtn" onClick={cancel}>
-          {tl('Cancel')}
-        </button>
-        <button class="dbtn primary" onClick={ok}>
-          {tl('Ok')}
-        </button>
+        <div class="dend">
+          <button class="dbtn" onClick={cancel}>
+            {tl('Cancel')}
+          </button>
+          <button class="dbtn primary" onClick={ok}>
+            {tl('Ok')}
+          </button>
+        </div>
       </footer>
     </div>
   );

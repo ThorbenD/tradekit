@@ -5,7 +5,7 @@
  *  the level tables (the same defaults the engine draws with), templates and
  *  visibility. Loaded with them, not with the chart. */
 import { readJson, writePref } from './prefs';
-import { forgetLook, hiddenUnits, lookOf, UNIT_MAX, TEMPLATE_KEY, templates, type Style } from './drawing-style';
+import { factoryStyle, forgetLook, hiddenUnits, lookOf, UNIT_MAX, TEMPLATE_KEY, templates, type Style } from './drawing-style';
 
 export interface Level {
   value: number;
@@ -176,32 +176,64 @@ export function resetDefaultStyle(kind: string): void {
   forgetLook(kind);
 }
 
-// ---------------------------------------------------------------- saved styles
+// ---------------------------------------------------------------- presets
+
+/**
+ * What is one drawing's alone and no preset's: where it stands, its trade, its
+ * targets' prices, its lock and group, and what makes it the tool it is.
+ */
+const OWN_KEYS = ['pane', 'journal', 'ofTrade', 'legs', 'locked', 'hidden', 'group', 'order', 'behind', 'tool', 'axis'];
+
+/** A drawing's settings saved under a name. `look` marks one from when only colours and widths were kept: it goes over the rest. */
+export interface DrawingPreset {
+  style: Style;
+  look?: true;
+}
+
+/** Whose presets a kind takes: a long's and a short's are the same. */
+export const presetsFor = (kind: string): string => `drawing:${isPosition(kind) ? 'position' : kind}`;
+
+/** Every setting of a drawing, what it leaves out included: a position saved with no `sizeBy` keeps to its risk. */
+export const settingsOf = (kind: string, style: Style): Style => ({ ...factoryStyle(kind), ...(isPosition(kind) ? { sizeBy: 'risk' } : {}), ...style });
+
+/** What a preset keeps of a drawing. */
+export const presetStyle = (kind: string, style: Style): Style => Object.fromEntries(Object.entries(settingsOf(kind, style)).filter(([k]) => !OWN_KEYS.includes(k)));
+
+/** A drawing set as a preset has it, what is its own kept. */
+export function withPreset(kind: string, style: Style, preset: DrawingPreset): Style {
+  if (preset.look) return { ...style, ...preset.style };
+  const own = Object.fromEntries(Object.entries(style).filter(([k]) => OWN_KEYS.includes(k)));
+  return { ...factoryStyle(kind), ...preset.style, ...own };
+}
+
+export function readDrawingPreset(raw: Record<string, unknown>): DrawingPreset | null {
+  if (typeof raw.style !== 'object' || raw.style === null || Array.isArray(raw.style)) return null;
+  const style = Object.fromEntries(Object.entries(raw.style).filter(([k, v]) => !OWN_KEYS.includes(k) && ['string', 'number', 'boolean'].includes(typeof v))) as Style;
+  return raw.look === true ? { style, look: true } : { style };
+}
 
 const STYLES_KEY = 'drawingStyles';
-export type SavedStyle = { name: string; style: Style };
-
-/** A kind's styles saved by name, the newest first. */
-export function savedStyles(kind: string): SavedStyle[] {
+const kindsOf = (kind: string): string[] => (isPosition(kind) ? ['long', 'short'] : [kind]);
+const oldStyles = (): Record<string, unknown> => {
   const raw = readJson(STYLES_KEY);
-  const list = raw && typeof raw === 'object' ? (raw as Record<string, unknown>)[kind] : null;
-  return Array.isArray(list) ? list.filter((s): s is SavedStyle => !!s && typeof s.name === 'string' && !!s.style && typeof s.style === 'object') : [];
+  return raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
+};
+
+/** Styles saved by name in this browser alone, from before presets were synced. */
+export function oldPresets(kind: string): (DrawingPreset & { name: string })[] {
+  const all = oldStyles();
+  return kindsOf(kind).flatMap((k) => {
+    const list = all[k];
+    return Array.isArray(list) ? list.flatMap((s) => (s && typeof s.name === 'string' && s.name && s.style && typeof s.style === 'object' ? [{ name: s.name as string, style: lookOf(s.style as Style), look: true as const }] : [])) : [];
+  });
 }
 
-function writeStyles(kind: string, list: SavedStyle[]): void {
-  const raw = readJson(STYLES_KEY);
-  const all = raw && typeof raw === 'object' ? (raw as Record<string, SavedStyle[]>) : {};
-  all[kind] = list;
+/** Once they stand in the workspace. */
+export function forgetOldPresets(kind: string): void {
+  const all = oldStyles();
+  if (!kindsOf(kind).some((k) => k in all)) return;
+  for (const k of kindsOf(kind)) delete all[k];
   writePref(STYLES_KEY, JSON.stringify(all));
-}
-
-/** Saved under a name already used, it takes that one's place. */
-export function saveStyle(kind: string, name: string, style: Style): void {
-  writeStyles(kind, [{ name, style: lookOf(style) }, ...savedStyles(kind).filter((s) => s.name !== name)]);
-}
-
-export function deleteStyle(kind: string, name: string): void {
-  writeStyles(kind, savedStyles(kind).filter((s) => s.name !== name));
 }
 
 /** Timeframe families a drawing can be hidden on, by the timeframe's unit letter. */

@@ -2,13 +2,13 @@
 // Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
 
 /** The strip over the chart while a drawing is selected: its colour and width
- *  at hand, its saved styles, its place before or behind the candles, its
+ *  at hand, its presets, its place before or behind the candles, its
  *  lock, its settings, and delete. A locked one
  *  keeps only the lock and delete: it is not moved or edited until unlocked. */
 import { createSignal, For, Show } from 'solid-js';
 import { useDismiss } from '../lib/dismiss';
 import { OrderMenu } from './OrderMenu';
-import { StyleMenu } from './StyleMenu';
+import { DrawingPresets } from './PresetMenu';
 import type { Drawing } from '../lib/api';
 import type { OrderMove } from '../lib/drawing-order';
 import { KIND_NAMES, recolored } from '../lib/drawing-options';
@@ -17,7 +17,7 @@ import { Icon } from '../lib/icons';
 import { ColorField } from './ColorField';
 import { tl } from '../lib/i18n';
 
-export function DrawingToolbar(props: { drawing: Drawing; onRestyle(patch: Style): void; onSettings(): void; canMove(move: OrderMove): boolean; onMove(move: OrderMove): void; onDelete(): void }) {
+export function DrawingToolbar(props: { drawing: Drawing; onRestyle(patch: Style): void; onPreset(style: Style): void; onSettings(): void; canMove(move: OrderMove): boolean; onMove(move: OrderMove): void; onDelete(): void }) {
   const d = () => props.drawing;
   const locked = () => d().style.locked === true;
   const [styles, setStyles] = createSignal(false);
@@ -35,12 +35,12 @@ export function DrawingToolbar(props: { drawing: Drawing; onRestyle(patch: Style
       </Show>
       <Show when={!locked() && d().id >= 0}>
         <span class="dstyles">
-          <button classList={{ on: styles() }} data-tip="Saved styles — apply one, or save this look" aria-expanded={styles()} onClick={() => setStyles((v) => !v)}>
+          <button classList={{ on: styles() }} data-tip="Presets: put one on, or save these settings" aria-expanded={styles()} onClick={() => setStyles((v) => !v)}>
             <Icon name="droplet" size={13} />
           </button>
           <Show when={styles()}>
             <div class="menu" onPointerDown={(e) => e.stopPropagation()}>
-              <StyleMenu kind={d().kind} style={d().style} onApply={(s) => props.onRestyle(s)} onDone={() => setStyles(false)} />
+              <DrawingPresets kind={d().kind} style={d().style} onApply={props.onPreset} onDone={() => setStyles(false)} />
             </div>
           </Show>
         </span>

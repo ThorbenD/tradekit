@@ -4,8 +4,9 @@
 /**
  * One indicator's settings, under Inputs, Style and Source tabs, beside the
  * chart rather than over it: every change shows at once. Ok keeps them, Cancel
- * puts the chart back as it was; Defaults starts over, or saves what is set as
- * what the indicator starts with when added. A study's identity is its
+ * puts the chart back as it was; Presets keeps what is set under a name, or puts
+ * one on; Defaults starts over, or saves what is set as what the indicator
+ * starts with when added. A study's identity is its
  * parameters, so a new length swaps it for the study of that length, its style
  * and its place in the legend kept.
  */
@@ -15,15 +16,17 @@ import { readUsd, typedSize } from '../lib/flow';
 import { Portal } from 'solid-js/web';
 import { studyCatalog } from '../engine/client';
 import type { StudyMeta, StudyParam } from '../engine/protocol';
-import { currentDefault, entries, LAYER_DEFS, NOTES, otherOwners, paramOrder, paramUi, savedDefault, startingStyles, startingValues, studyId, studyNumbers, studyPlots, toHex, withValueRows, withDefault, type NumberInput, type ParamUi, type StudyDefault, type StylePlot } from '../lib/study-schema';
+import { currentDefault, entries, LAYER_DEFS, NOTES, otherOwners, paramOrder, paramUi, readStudyPreset, savedDefault, startingStyles, startingValues, studyId, studyNumbers, studyPlots, toHex, withValueRows, withDefault, type NumberInput, type ParamUi, type StudyDefault, type StylePlot } from '../lib/study-schema';
 import { toast } from '../lib/toasts';
 import { dropOwner, numberOf, plotStyle, replaceStudy, splitList, withNumber, withPlot } from '../lib/study-style';
 import { CHART_THEME } from '../lib/theme';
 import type { ChartPanelState } from '../workspace/model';
+import { sameDoc } from '../workspace/desktops';
 import { doc, patchPanel, update } from '../workspace/store';
 import { formulaDefinition, formulaLabels, formulaOf, isFormulaKind, isOurs, setEditing } from '../lib/formulas';
 import { SOURCES, UNWRITTEN } from '../lib/formula-sources';
 import { ColorField } from './ColorField';
+import { PresetMenu } from './PresetMenu';
 import { NumField, SettingRow, Tabs } from './controls';
 import { tl, tlf, tlx } from '../lib/i18n';
 
@@ -89,18 +92,19 @@ export function StudySettings(props: { panel: ChartPanelState; target: string; m
   /** What was saved as its default; a layer, on every chart already, has none. */
   const saved = () => (layer ? null : savedDefault(doc.studyDefaults, kind));
   const saveDefault = (next: StudyDefault | null) => update((d) => void (d.studyDefaults = withDefault(d.studyDefaults, kind, next)));
-  const [menu, setMenu] = createSignal(false);
+  const [menu, setMenu] = createSignal<'defaults' | 'presets' | null>(null);
+  const toggle = (which: 'defaults' | 'presets') => setMenu(menu() === which ? null : which);
   /** Whole: to what was saved as its default, or tradoor's own where none was or `own` says so; a layer's own numbers and styles forgotten. */
-  const reset = (own: boolean) => {
-    setMenu(false);
+  const reset = (own: boolean) => startOver(own ? null : saved(), 'The same one with its usual inputs is already on this chart, so the inputs stay.');
+  const startOver = (start: StudyDefault | null, twice: string) => {
+    setMenu(null);
     setProblem(null);
     const d = def();
-    const start = own ? null : saved();
     const id = d && d.params.length > 0 ? studyId(d, startingValues(d, start)) : current();
     const taken = id !== current() && splitList(props.panel.studies).includes(id);
     let next = dropOwner(props.panel.studyStyles, current());
     for (const other of otherOwners(kind)) next = dropOwner(next, other);
-    if (taken) setProblem('The same one with its usual inputs is already on this chart, so the inputs stay.');
+    if (taken) setProblem(twice);
     const at = id !== current() && !taken ? id : current();
     if (start) next = startingStyles(next, kind, at, start);
     if (at !== current()) {
@@ -110,11 +114,14 @@ export function StudySettings(props: { panel: ChartPanelState; target: string; m
       patch({ studyStyles: next });
     }
   };
+  const asSet = () => currentDefault(kind, current(), values(), props.panel.studyStyles, otherOwners(kind));
+  /** Whether it is set as a preset has it. */
+  const isSet = (p: StudyDefault) => sameDoc({ params: def() ? startingValues(def()!, p) : [], styles: p.styles }, asSet());
   /** What is set now, as what it starts with when added to a chart; tradoor's own again is nothing to keep. */
   const saveAsDefault = () => {
-    setMenu(false);
+    setMenu(null);
     const now = values();
-    const mine = currentDefault(kind, current(), now, props.panel.studyStyles, otherOwners(kind));
+    const mine = asSet();
     const usual = (def()?.params ?? []).every((p, i) => now[i] === p.default) && Object.keys(mine.styles).length === 0;
     saveDefault(usual ? null : mine);
     toast({ tone: 'info', title: tlf('Saved as the default for {0}', about()?.name ?? kind), body: 'Added to a chart from now on, it starts with these inputs and styles' });
@@ -180,7 +187,7 @@ export function StudySettings(props: { panel: ChartPanelState; target: string; m
     const onKey = (e: KeyboardEvent) => {
       e.stopPropagation();
       if (e.key === 'Escape') {
-        if (menu()) setMenu(false);
+        if (menu()) setMenu(null);
         else cancel();
       }
       else if (e.key === 'Enter' && e.target instanceof HTMLInputElement) props.onClose();
@@ -450,7 +457,7 @@ export function StudySettings(props: { panel: ChartPanelState; target: string; m
         style={{ left: `${at().left}px`, top: `${at().top}px`, 'max-height': `calc(100dvh - ${at().top + 8}px)` }}
         onPointerDown={(e) => {
           e.stopPropagation();
-          if (!(e.target as Element).closest('.dmenu-at')) setMenu(false);
+          if (!(e.target as Element).closest('.dmenu-at')) setMenu(null);
         }}
         onWheel={(e) => e.stopPropagation()}
       >
@@ -522,10 +529,20 @@ export function StudySettings(props: { panel: ChartPanelState; target: string; m
         </div>
         <footer>
           <div class="dmenu-at">
-            <button class="dbtn" aria-haspopup="menu" aria-expanded={menu()} onClick={() => setMenu(!menu())}>
+            <button class="dbtn" disabled={defs.loading} aria-expanded={menu() === 'presets'} onClick={() => toggle('presets')}>
+              {tl('Presets')} ▾
+            </button>
+            <Show when={menu() === 'presets'}>
+              <div class="menu dmenu">
+                <PresetMenu of={`study:${kind}`} read={readStudyPreset} now={asSet} on={isSet} onApply={(p) => startOver(p, 'The same one is already on this chart.')} onDone={() => setMenu(null)} />
+              </div>
+            </Show>
+          </div>
+          <div class="dmenu-at">
+            <button class="dbtn" aria-haspopup="menu" aria-expanded={menu() === 'defaults'} onClick={() => toggle('defaults')}>
               {tl('Defaults')} ▾
             </button>
-            <Show when={menu()}>
+            <Show when={menu() === 'defaults'}>
               <div class="menu dmenu" role="menu">
                 <button role="menuitem" data-tip={saved() ? 'Back to the inputs and styles saved as its default' : 'Its usual inputs and colours'} onClick={() => reset(false)}>
                   {tl('Reset settings')}
@@ -543,13 +560,14 @@ export function StudySettings(props: { panel: ChartPanelState; target: string; m
               </div>
             </Show>
           </div>
-          <span class="spacer" />
-          <button class="dbtn" onClick={cancel}>
-            {tl('Cancel')}
-          </button>
-          <button class="dbtn primary" onClick={() => props.onClose()}>
-            {tl('Ok')}
-          </button>
+          <div class="dend">
+            <button class="dbtn" onClick={cancel}>
+              {tl('Cancel')}
+            </button>
+            <button class="dbtn primary" onClick={() => props.onClose()}>
+              {tl('Ok')}
+            </button>
+          </div>
         </footer>
       </div>
     </Portal>

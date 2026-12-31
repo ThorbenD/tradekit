@@ -1823,8 +1823,8 @@ function ChartPanelMount(props: ChartPanelProps & { lost: () => void }) {
   }
   const canMove = (drawingId: number, move: OrderMove) => reorder(drawings(), drawingId, move).size > 0;
   /** Restyled, a drawing sets how the next of its kind looks. */
-  const restyle = (d: Drawing, patch: Style) => {
-    const style = { ...d.style, ...patch };
+  const restyle = (d: Drawing, patch: Style) => dress(d, { ...d.style, ...patch });
+  const dress = (d: Drawing, style: Style) => {
     rememberLook(d.kind, style);
     void changeDrawing(d.id, { style });
   };
@@ -2799,7 +2799,7 @@ function ChartPanelMount(props: ChartPanelProps & { lost: () => void }) {
             )}
           </Show>
           <Show when={editing() === null && selectedDrawing()}>
-            {(d) => <DrawingToolbar drawing={d()} onRestyle={(patch) => restyle(d(), patch)} onSettings={() => setEditing(d().id)} canMove={(move) => canMove(d().id, move)} onMove={(move) => moveDrawing(d().id, move)} onDelete={() => void deleteDrawing(d().id)} />}
+            {(d) => <DrawingToolbar drawing={d()} onRestyle={(patch) => restyle(d(), patch)} onPreset={(style) => dress(d(), style)} onSettings={() => setEditing(d().id)} canMove={(move) => canMove(d().id, move)} onMove={(move) => moveDrawing(d().id, move)} onDelete={() => void deleteDrawing(d().id)} />}
           </Show>
           <Show when={legend()?.mark}>{(m) => <ChartMark x={m().x} y={m().y} paused={paused()} />}</Show>
           <Show when={crossButton() !== '0' && !crossMoving() && clock()}>

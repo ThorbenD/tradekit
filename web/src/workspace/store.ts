@@ -371,7 +371,8 @@ export function setThemeValue(key: string, value: string | null): void {
 }
 
 export function resetWorkspace(): void {
-  update((d) => Object.assign(d, firstWorkspace()));
+  // The presets saved by name are no part of a layout (lib/presets).
+  update((d) => Object.assign(d, firstWorkspace(), { studyDefaults: { '~presets': d.studyDefaults['~presets'] } }));
 }
 
 // ---------------------------------------------------------------- server

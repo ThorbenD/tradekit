@@ -1414,7 +1414,10 @@ table.venues tr.off td { color: var(--dim); }
 .pickmenu > button { display: flex; align-items: center; gap: 10px; padding: 8px 10px; color: var(--text); white-space: nowrap; }
 .pickmenu > button:hover, .pickmenu > button.cur { background: var(--surface-3); }
 .pickmenu .dcheck { padding: 2px 8px; white-space: nowrap; }
-.dsettings > footer { position: relative; display: flex; align-items: center; gap: 8px; padding: 10px 14px; border-top: 1px solid var(--border); }
+.dsettings > footer { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 14px; border-top: 1px solid var(--border); }
+.dsettings > footer .dbtn { white-space: nowrap; text-box: trim-both cap alphabetic; }
+/* Cancel and Ok, at the end; in a language whose words are long, on a line of their own. */
+.dend { display: flex; gap: 8px; margin-left: auto; }
 .dtemplate { position: relative; }
 .dtemplate .menu.up { bottom: 30px; top: auto; left: 0; }
 .dbtn { height: 28px; padding: 0 12px; border: 1px solid var(--border); background: var(--surface-2); color: var(--text); font-size: .75rem; }
@@ -1448,18 +1451,29 @@ table.venues tr.off td { color: var(--dim); }
 .dtoolbar .menu.order button.sub { padding-left: 10px; }
 @media (pointer: coarse) { .dtoolbar .menu.order button.sub { padding: 9px 12px; } }
 /* A kind's saved styles (StyleMenu): a row each, and a name to save the look under. */
-.stylemenu { display: flex; flex-direction: column; padding: 2px 0; }
-.stylemenu .cap { padding: 6px 10px 3px; color: var(--dim); font-size: .625rem; letter-spacing: 0.14em; text-transform: uppercase; }
-.stylemenu .none { margin: 0; padding: 4px 10px 6px; color: var(--dim); font-size: .6875rem; }
-.stylemenu .srow { display: flex; align-items: center; }
-.stylemenu .srow .sapply { flex: 1; min-width: 0; justify-content: flex-start; gap: 8px; }
-.stylemenu .srow .grow { overflow: hidden; text-overflow: ellipsis; }
-.stylemenu .srow .sdel { flex: none; width: 28px; justify-content: center; color: var(--dim); }
-.stylemenu .srow .sdel:hover { color: var(--bear); }
-.stylemenu .swatch-dot { flex: none; width: 10px; height: 10px; border: 1px solid var(--border); border-radius: 50%; }
-.stylemenu .ssave { display: flex; gap: 4px; padding: 6px 8px 4px; border-top: 1px solid var(--border); }
-.stylemenu .ssave input.box { flex: 1; min-width: 0; }
-.stylemenu .ssave .dbtn { flex: none; width: auto; justify-content: center; padding: 4px 10px; }
+.presets { display: flex; flex-direction: column; width: 230px; max-width: 100%; box-sizing: border-box; padding: 2px 0; }
+.presets .cap { display: flex; flex: none; justify-content: space-between; padding: 6px 10px 3px; color: var(--dim); font-size: .625rem; letter-spacing: 0.14em; text-transform: uppercase; }
+.presets .cap .num { letter-spacing: 0; }
+.presets .plist { flex: 0 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+.presets .none { flex: none; margin: 0; padding: 4px 10px 6px; color: var(--dim); font-size: .6875rem; white-space: normal; }
+.presets .none.warn { color: var(--warn); }
+.presets .prow { display: flex; align-items: stretch; min-height: 28px; }
+.presets .prow .papply { flex: 1; min-width: 0; justify-content: flex-start; gap: 8px; }
+.presets .prow .grow { padding: 5px 0; overflow: hidden; text-overflow: ellipsis; text-box: trim-both cap alphabetic; }
+.presets .prow .pdel { flex: none; width: 32px; padding: 0; justify-content: center; color: var(--dim); }
+.presets .prow .pdel:hover { color: var(--bear); }
+.presets .swatch-dot { flex: none; width: 10px; height: 10px; border: 1px solid var(--border); border-radius: 50%; }
+.presets .psave { display: flex; flex: none; gap: 4px; padding: 6px 8px 4px; border-top: 1px solid var(--border); }
+.presets .psave .dinput { flex: 1; width: auto; min-width: 0; height: 28px; }
+.presets .psave .dbtn { display: inline-flex; flex: none; align-items: center; justify-content: center; width: auto; height: 28px; padding: 0 10px; }
+.presets .psave .dbtn > span { text-box: trim-both cap alphabetic; }
+.presets .psave .dbtn:disabled { color: var(--dim); }
+@media (pointer: coarse) {
+  .presets .prow { min-height: 38px; }
+  .presets .prow .pdel { width: 42px; }
+  .presets .psave .dinput, .presets .psave .dbtn { height: 36px; }
+  .presets .psave .dinput { font-size: 1rem; }
+}
 /* A position's Inputs: rsalianto's trade form, one compact column; a sheet from the bottom on a phone. */
 .dsettings.wide { width: 500px; }
 /* An indicator's settings: on the page, not in a panel, so a small chart does not cut them off. */
