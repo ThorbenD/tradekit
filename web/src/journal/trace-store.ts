@@ -3,21 +3,26 @@
 
 /**
  * The prices on the trades' cards, read and kept: from this browser where it
- * has them, else asked of the exchange, two requests to each at a time and the
+ * has them, else asked of the exchange, a few requests to each at a time and the
  * card come to last first; one scrolled past before its turn is not asked for.
- * A closed trade's are asked for once. Where the browser keeps no database, a
+ * The next ones down are asked for ahead of their turn, while none in sight
+ * waits (`warm`). A closed trade's are asked for once. Where the browser keeps no database, a
  * private window say, they last as long as the page.
  */
 import { intervalMs, pageLimit, rowsIn } from '../engine/exchange-rest';
 import { marketInterval } from '../engine/intervals';
 import { parseMarket } from '../lib/markets';
-import type { Trade } from './model';
+import { isClosed, type Trade } from './model';
 import { lengthsFor, paidOf, spanOf, tradedOn, traceOf, type Paid, type Span, type Trace } from './trace';
 
 type Show = (trace: Trace | null) => void;
 /** An open trade's line is read again when it is come back to this much later. */
 const FRESH_MS = 5 * 60_000;
-const AT_ONCE = 2;
+const AT_ONCE = 3;
+/** Of those, how many may be for cards not in sight yet: the rest are kept for one that is. */
+const AHEAD_AT_ONCE = 2;
+/** An exchange that did not answer is not asked ahead for this long. */
+const REST_MS = 60_000;
 
 const memory = new Map<string, Trace | null>();
 const viewers = new Map<string, Set<Show>>();
@@ -88,16 +93,70 @@ export async function ask(market: string, span: Span, paid: readonly Paid[]): Pr
   return null;
 }
 
+interface Job {
+  key: string;
+  trade: Trade;
+  span: Span;
+}
 interface Line {
   busy: number;
-  waiting: (() => Promise<void>)[];
+  waiting: Job[];
+  /** Those not in sight yet, the nearest first. */
+  ahead: Job[];
+  restUntil: number;
 }
 const lines = new Map<string, Line>();
+const lineOf = (t: Trade): Line => {
+  const venue = t.market.split(/[-:]/)[0]!;
+  const line = lines.get(venue) ?? { busy: 0, waiting: [], ahead: [], restUntil: 0 };
+  lines.set(venue, line);
+  return line;
+};
+/** Being asked for now: a card come to meanwhile is told with it, not asked for twice. */
+const going = new Set<string>();
 function next(line: Line): void {
-  while (line.busy < AT_ONCE && line.waiting.length > 0) {
+  while (line.busy < AT_ONCE) {
+    let job = line.waiting.pop();
+    // Scrolled past before its turn: asked for again if it is come back to.
+    while (job && !viewers.get(job.key)?.size) job = line.waiting.pop();
+    job ??= line.busy < AHEAD_AT_ONCE && Date.now() >= line.restUntil ? line.ahead.shift() : undefined;
+    if (!job) return;
     line.busy++;
-    void line.waiting.pop()!().finally(() => (line.busy--, next(line)));
+    void bring(line, job).finally(() => (line.busy--, next(line)));
   }
+}
+
+/** One trade's prices: kept here, or asked of the exchange. */
+async function bring(line: Line, { key, trade, span }: Job): Promise<void> {
+  if (going.has(key)) return;
+  if (memory.has(key)) return tell(key, memory.get(key)!);
+  going.add(key);
+  try {
+    const had = await stored(key);
+    const trace = had === undefined ? await ask(trade.market, span, paidOf(trade)) : had;
+    memory.set(key, trace);
+    // Not while the market is still on its way through what the card shows.
+    if (had === undefined && Date.now() > span.to) void store(key, trace);
+    tell(key, trace);
+  } catch {
+    // Not answered: the way from step to step for now, and asked again the next time it is seen.
+    line.restUntil = Date.now() + REST_MS;
+    tell(key, null);
+  } finally {
+    going.delete(key);
+  }
+}
+
+/** Reads the prices of trades soon to be in sight, the nearest first; those named before and not begun are let go. */
+export function warm(trades: readonly Trade[]): void {
+  for (const line of lines.values()) line.ahead = [];
+  for (const trade of trades) {
+    const span = isClosed(trade) ? spanOf(trade, 0) : null;
+    if (!span) continue;
+    const key = keyOf(trade, span);
+    if (!memory.has(key) && !going.has(key)) lineOf(trade).ahead.push({ key, trade, span });
+  }
+  for (const line of lines.values()) next(line);
 }
 
 function tell(key: string, trace: Trace | null): void {
@@ -111,22 +170,8 @@ async function load(key: string, t: Trade, span: Span): Promise<void> {
     memory.set(key, had);
     return tell(key, had);
   }
-  const venue = t.market.split(/[-:]/)[0]!;
-  const line = lines.get(venue) ?? { busy: 0, waiting: [] };
-  lines.set(venue, line);
-  line.waiting.push(async () => {
-    if (!viewers.get(key)?.size) return void viewers.delete(key);
-    try {
-      const trace = await ask(t.market, span, paidOf(t));
-      memory.set(key, trace);
-      // Not while the market is still on its way through what the card shows.
-      if (Date.now() > span.to) void store(key, trace);
-      tell(key, trace);
-    } catch {
-      // Not answered: the way from step to step for now, and asked again the next time it is seen.
-      tell(key, null);
-    }
-  });
+  const line = lineOf(t);
+  line.waiting.push({ key, trade: t, span });
   next(line);
 }
 
@@ -140,7 +185,7 @@ export function watchTrace(t: Trade, now: number, show: Show): () => void {
   }
   const key = keyOf(t, span);
   const all = viewers.get(key);
-  if (all) all.add(show);
+  if (all?.size) all.add(show);
   else {
     viewers.set(key, new Set([show]));
     void load(key, t, span);

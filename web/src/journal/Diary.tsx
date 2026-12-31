@@ -32,6 +32,7 @@ import { tradePicture } from './picture';
 import { dateText, say } from './say';
 import { SESSIONS } from './sessions';
 import { spanOf } from './trace';
+import { warm } from './trace-store';
 import { TradeMore } from './TradeMore';
 import type { Said, Words } from './words';
 
@@ -79,6 +80,8 @@ const FIRST = 8;
 const TICK_ROOM = 38;
 /** How far past the glass a trade is still kept there. */
 const MARGIN = '700px 0px';
+/** Trades past those whose prices are read before they are come to, below and above; and the pause in scrolling before it is looked at again. */
+const [BELOW, ABOVE, LOOK_MS] = [40, 10, 120];
 
 export function Diary(props: {
   trades: Trade[];
@@ -219,7 +222,19 @@ export function Diary(props: {
 
   // Which trades are in sight, or nearly: one watcher for all of them.
   const near = new Map<Element, (inSight: boolean, high: number) => void>();
-  const watcher = new IntersectionObserver((seen) => batch(() => seen.forEach((e) => near.get(e.target)?.(e.isIntersecting, e.boundingClientRect.height))), { root: untrack(() => props.scroller) ?? null, rootMargin: MARGIN });
+  /** The numbers of those in sight, or nearly. */
+  const inSight = new Set<number>();
+  let looking: ReturnType<typeof setTimeout> | undefined;
+  const lookAhead = () => {
+    looking ??= setTimeout(() => {
+      looking = undefined;
+      const all = untrack(listed);
+      const [first, last] = [all.findIndex((t) => inSight.has(t.id)), all.findLastIndex((t) => inSight.has(t.id))];
+      warm(untrack(look) === 'details' || first < 0 ? [] : [...all.slice(last + 1, last + 1 + BELOW), ...all.slice(Math.max(0, first - ABOVE), first).reverse()]);
+    }, LOOK_MS);
+  };
+  onCleanup(() => (clearTimeout(looking), warm([])));
+  const watcher = new IntersectionObserver((seen) => (batch(() => seen.forEach((e) => near.get(e.target)?.(e.isIntersecting, e.boundingClientRect.height))), lookAhead()), { root: untrack(() => props.scroller) ?? null, rootMargin: MARGIN });
   onMount(() => {
     const measure = () => {
       if (!feed) return;
@@ -249,14 +264,17 @@ export function Diary(props: {
     const [there, setThere] = createSignal(untrack(() => slot.first));
     let [high, was]: [number, Look] = [0, untrack(look)];
     const place = (el: HTMLElement) => {
-      near.set(el, (inSight, height) => {
+      near.set(el, (seen, height) => {
         // Kept as tall as it was, so what is under it does not move.
-        if (!inSight && untrack(there)) [high, was] = [height, untrack(look)];
-        setThere(inSight);
+        if (!seen && untrack(there)) [high, was] = [height, untrack(look)];
+        if (seen) inSight.add(slot.id);
+        else inSight.delete(slot.id);
+        setThere(seen);
       });
       watcher.observe(el);
       onCleanup(() => {
         near.delete(el);
+        inSight.delete(slot.id);
         watcher.unobserve(el);
       });
     };
