@@ -571,6 +571,7 @@ One image holds the binaries and the web app; `deploy/compose.yml` runs it besid
 # On your machine
 docker build -t tradoor:latest .
 ssh user@server 'sudo mkdir -p /var/www/tradoor && sudo chown $USER /var/www/tradoor'
+ssh user@server 'sudo mkdir -p /var/www/tradoor/web && sudo chown 10001 /var/www/tradoor/web'   # the container that fills it runs as uid 10001
 docker save tradoor:latest | gzip | ssh user@server 'gunzip | docker load'
 scp deploy/compose.yml deploy/nginx/tradoor.conf deploy/nginx/security-headers.conf deploy/nginx/http.conf user@server:/var/www/tradoor/
 scp deploy/env.example user@server:/var/www/tradoor/.env
@@ -602,19 +603,54 @@ Migrations run when the server starts. To update, load a new image and run `dock
 
 <br>
 
-Every push runs the Rust tests, the WASM build, and the web app's type check, build and size budget. A push to `main` then builds the image, pushes it to `ghcr.io/<owner>/tradoor:<commit>`, points the server at it and waits for `/api/health`.
+Every push runs the Rust tests, the WASM build, and the web app's type check, build and size budget. A push to `main` then builds the image, pushes it to `ghcr.io/<owner>/<repository>:<commit>`, points the server at it and waits for `/api/health`.
+
+CI never gets a shell on the server. Its key logs in as a user of its own and runs one script, `deploy/tradoor-deploy`, which takes only commits on `main`. Do the steps under **On a server** first, then:
 
 ```sh
-ssh-keygen -t ed25519 -N '' -C tradoor-github-actions -f ~/.ssh/tradoor_deploy
-ssh -p <port> root@<server> 'cat >> ~/.ssh/authorized_keys' < ~/.ssh/tradoor_deploy.pub
-gh secret set VPS_HOST --body <server>
-gh secret set VPS_PORT --body <port>
-gh secret set VPS_USER --body root
-gh secret set VPS_SSH_KEY < ~/.ssh/tradoor_deploy
-ssh-keyscan -p <port> <server> | gh secret set VPS_KNOWN_HOSTS
+# On your machine: your repository's name in lowercase, and a key for CI alone
+sed -i 's#^REPO=.*#REPO=<owner>/<repository>#' deploy/tradoor-deploy
+ssh-keygen -t ed25519 -N '' -C tradoor-deploy-ci -f tradoor_deploy
+scp deploy/tradoor-deploy deploy/compose.yml tradoor_deploy.pub user@server:/tmp/
 ```
 
-To roll back, set `TRADOOR_IMAGE` in `.env` to an earlier commit's tag and run `docker compose up -d`.
+If you set `SITE_URL` (see Options), put your address in the script's line that checks `$site` before you copy it.
+
+```sh
+# On the server, as root
+cd /tmp
+useradd --create-home --shell /bin/bash --groups docker --password '*' tradoor-deploy
+chown tradoor-deploy /var/www/tradoor /var/www/tradoor/.env
+chmod 600 /var/www/tradoor/.env
+install -D -m 644 compose.yml /etc/tradoor/compose.yml
+ln -sf /etc/tradoor/compose.yml /var/www/tradoor/compose.yml
+install -m 755 tradoor-deploy /usr/local/bin/tradoor-deploy
+install -d -m 700 -o tradoor-deploy -g tradoor-deploy /home/tradoor-deploy/.ssh
+echo "restrict,command=\"/usr/local/bin/tradoor-deploy\" $(cat tradoor_deploy.pub)" > /home/tradoor-deploy/.ssh/authorized_keys
+chown tradoor-deploy:tradoor-deploy /home/tradoor-deploy/.ssh/authorized_keys
+chmod 600 /home/tradoor-deploy/.ssh/authorized_keys
+rm compose.yml tradoor-deploy tradoor_deploy.pub
+```
+
+```sh
+# On your machine
+gh secret set VPS_HOST --body <server>
+gh secret set VPS_PORT --body <port>
+gh secret set VPS_USER --body tradoor-deploy
+gh secret set VPS_SSH_KEY < tradoor_deploy
+ssh-keyscan -p <port> <server> | gh secret set VPS_KNOWN_HOSTS
+rm tradoor_deploy tradoor_deploy.pub
+```
+
+**`compose.yml` is installed by hand.** It decides what the containers may touch on the server, so whoever can change it can become root there. The server therefore runs its own copy, `/etc/tradoor/compose.yml`, and never one from a commit. When a commit changes `deploy/compose.yml` (comments aside), its deploy stops before it changes anything. Read what changed, install it, then run the job again:
+
+```sh
+ssh root@server 'cat > /etc/tradoor/compose.yml' < deploy/compose.yml
+```
+
+Whoever can push to `main` can still change the site's own code, so turn on two-factor authentication for every GitHub account that can.
+
+To roll back, set `TRADOOR_IMAGE` in `/var/www/tradoor/.env` to an earlier commit's tag and run `docker compose up -d` there, as root.
 
 </details>
 
