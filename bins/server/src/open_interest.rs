@@ -6,7 +6,7 @@
 //!
 //! Only some exchanges publish an open interest history, and none of them for
 //! long — Deribit, Hyperliquid and BloFin publish none at all. So the server records
-//! it: every few seconds it reads each venue's current figure and keeps one row
+//! it: three times a minute it reads each venue's current figure and keeps one row
 //! a minute, and where a venue does keep a five-minute history it backfills the
 //! last month from it. A chart then asks for the sum over the venues it wants,
 //! as candles of any step from a minute to an hour, and folds those into its
@@ -23,17 +23,23 @@ use std::time::Duration;
 
 use axum::extract::{Query, State};
 use axum::Json;
+use futures_util::future::join_all;
+use futures_util::StreamExt;
 use serde::Deserialize;
 use serde_json::{json, Value};
-use tokio::task::JoinSet;
 
 use crate::api::{ApiError, ApiResult, AppState};
 use crate::liquidations::now_ms;
 
 const MINUTE: i64 = 60_000;
 const FIVE_MINUTES: i64 = 5 * MINUTE;
-/// How often every venue is read.
-const POLL: Duration = Duration::from_secs(15);
+/// How often every venue is read: three times a minute, so each has its row.
+const POLL: Duration = Duration::from_secs(20);
+/// Longer than this and a venue is left out of the round, its last figure carried on.
+const READ: Duration = Duration::from_secs(5);
+/// Coins read side by side. With an exchange that hangs on every one of `MAX_COINS`
+/// a round still ends well inside its minute.
+const AT_ONCE: usize = 8;
 const HOUR: i64 = 60 * MINUTE;
 const DAY: i64 = 24 * HOUR;
 /// Rows a minute apart are kept a week, then only those on five minutes for
@@ -209,31 +215,36 @@ pub fn parse_bybit_ticker(v: &Value) -> Option<(f64, f64)> {
     Some((oi, num(&t["markPrice"]).unwrap_or(f64::NAN)))
 }
 
-pub fn parse_okx_current(v: &Value) -> Option<f64> {
-    num(&v["data"][0]["oiCcy"])
+/// Each market's open interest by the exchange's own name for it.
+type Markets = HashMap<String, f64>;
+
+/// A list of markets, `name` and `oi` where each row keeps them.
+fn markets(rows: &Value, name: &str, oi: &str) -> Markets {
+    rows.as_array().map(|rows| rows.iter().filter_map(|r| Some((r.pointer(name)?.as_str()?.to_string(), num(r.pointer(oi)?)?))).collect()).unwrap_or_default()
 }
 
-/// BloFin's in coins; a market it does not list is a refused `instId`.
-pub fn parse_blofin(v: &Value) -> Option<f64> {
-    num(&v["data"][0]["openInterestCurrency"])
+pub fn parse_okx(v: &Value) -> Markets {
+    markets(&v["data"], "/instId", "/oiCcy")
 }
 
-/// Bitfinex's `status/deriv`: the open interest, in coins, is the nineteenth field;
-/// a market it does not list is an empty list.
-pub fn parse_bitfinex(v: &Value) -> Option<f64> {
-    num(&v[0][18])
+/// BloFin's in coins, not its contracts.
+pub fn parse_blofin(v: &Value) -> Markets {
+    markets(&v["data"], "/instId", "/openInterestCurrency")
 }
 
-/// Kraken's linear perpetual, in coins; a market it does not list is a
-/// `contractNotFound` error with no ticker.
-pub fn parse_kraken(v: &Value) -> Option<f64> {
-    num(&v["ticker"]["openInterest"])
+/// Bitfinex's `status/deriv`: the open interest, in coins, is the nineteenth field.
+pub fn parse_bitfinex(v: &Value) -> Markets {
+    markets(v, "/0", "/18")
 }
 
-/// HTX's `amount` is in coins on both its USDT and its coin-margined swaps; a
-/// market it does not list is an error with no data.
-pub fn parse_htx(v: &Value) -> Option<f64> {
-    num(&v["data"][0]["amount"])
+/// Kraken's linear perpetuals (`PF_`), in coins.
+pub fn parse_kraken(v: &Value) -> Markets {
+    markets(&v["tickers"], "/symbol", "/openInterest")
+}
+
+/// HTX's `amount` is in coins on both its USDT and its coin-margined swaps.
+pub fn parse_htx(v: &Value) -> Markets {
+    markets(&v["data"], "/contract_code", "/amount")
 }
 
 /// Deribit's perpetual is counted in dollars.
@@ -243,10 +254,10 @@ pub fn parse_deribit(v: &Value) -> Option<f64> {
     (mark > 0.0).then(|| usd / mark)
 }
 
-pub fn parse_hyperliquid(v: &Value, name: &str) -> Option<f64> {
-    let universe = v[0]["universe"].as_array()?;
-    let i = universe.iter().position(|u| u["name"] == name)?;
-    num(&v[1][i]["openInterest"])
+/// Hyperliquid's `metaAndAssetCtxs`: the names, then the figures in the same order.
+pub fn parse_hyperliquid(v: &Value) -> Markets {
+    let (Some(universe), Some(figures)) = (v[0]["universe"].as_array(), v[1].as_array()) else { return Markets::new() };
+    universe.iter().zip(figures).filter_map(|(u, f)| Some((u["name"].as_str()?.to_string(), num(&f["openInterest"])?))).collect()
 }
 
 /// Binance's coin-margined contracts are $100 for BTC and $10 for the rest.
@@ -334,24 +345,81 @@ fn reading(result: Result<Option<f64>, String>) -> Reading {
     }
 }
 
-async fn current(http: &Http, venue: OiVenue, coin: &Coin, hyperliquid: &Option<Value>) -> Reading {
+/// The exchanges that answer for all their markets at once, each asked one time a
+/// round whatever the number of coins. Asked coin by coin, a round went at the
+/// pace of the tightest allowance: Bitfinex's lets the server ask 22 times a
+/// minute, so some thirty coins took over a minute and that minute had no row.
+struct Whole {
+    bitfinex: Result<Markets, String>,
+    // Not in its documentation, but public: it answers without a key.
+    blofin: Result<Markets, String>,
+    htx_usdt: Result<Markets, String>,
+    htx_usd: Result<Markets, String>,
+    hyperliquid: Result<Markets, String>,
+    kraken: Result<Markets, String>,
+    okx: Result<Markets, String>,
+}
+
+/// An exchange's whole list. One that names no market is a fault of the answer,
+/// not every coin unlisted.
+fn whole(answer: Result<Value, String>, parse: fn(&Value) -> Markets) -> Result<Markets, String> {
+    let all = parse(&answer.map_err(|e| format!("all markets: {e}"))?);
+    if all.is_empty() { Err("all markets: none in the answer".into()) } else { Ok(all) }
+}
+
+impl Whole {
+    async fn read(http: &Http) -> Self {
+        let get = |url: String, parse: fn(&Value) -> Markets| async move { whole(in_time(http.get(&url)).await, parse) };
+        let hyperliquid = json!({ "type": "metaAndAssetCtxs" });
+        let (bitfinex, blofin, htx_usdt, htx_usd, hyperliquid, kraken, okx) = tokio::join!(
+            get(format!("{BITFINEX}/v2/status/deriv?keys=ALL"), parse_bitfinex),
+            get(format!("{BLOFIN}/api/v1/market/open-interest"), parse_blofin),
+            get(format!("{HTX}/linear-swap-api/v1/swap_open_interest"), parse_htx),
+            get(format!("{HTX}/swap-api/v1/swap_open_interest"), parse_htx),
+            async { whole(in_time(http.post(HYPERLIQUID, &hyperliquid)).await, parse_hyperliquid) },
+            get(format!("{KRAKEN}/derivatives/api/v3/tickers"), parse_kraken),
+            get(format!("{OKX}/api/v5/public/open-interest?instType=SWAP"), parse_okx),
+        );
+        Self { bitfinex, blofin, htx_usdt, htx_usd, hyperliquid, kraken, okx }
+    }
+
+    /// A coin on one of these exchanges, in the chart's coins: Ok(None) where it is
+    /// not listed, and None for a venue that is asked coin by coin.
+    fn coins(&self, venue: OiVenue, coin: &Coin) -> Option<Result<Option<f64>, String>> {
+        let bare = &coin.bare;
+        // Coin-margined contracts are never in thousands.
+        let single = coin.mult == 1.0;
+        let (all, market, mult) = match venue {
+            OiVenue::BitfinexUsdt => (&self.bitfinex, Some(format!("t{bare}F0:USTF0")), coin.mult),
+            OiVenue::BlofinUsdt => (&self.blofin, Some(format!("{bare}-USDT")), coin.mult),
+            OiVenue::HtxUsdt => (&self.htx_usdt, Some(format!("{bare}-USDT")), coin.mult),
+            OiVenue::HtxUsd => (&self.htx_usd, single.then(|| format!("{bare}-USD")), 1.0),
+            // Its thousands are counted in thousands already.
+            OiVenue::Hyperliquid => (&self.hyperliquid, coin.hyperliquid(), 1.0),
+            OiVenue::KrakenUsd => (&self.kraken, Some(format!("PF_{}USD", if bare == "BTC" { "XBT" } else { bare })), coin.mult),
+            OiVenue::OkxUsdt => (&self.okx, Some(format!("{bare}-USDT-SWAP")), coin.mult),
+            OiVenue::OkxUsd => (&self.okx, single.then(|| format!("{bare}-USD-SWAP")), 1.0),
+            _ => return None,
+        };
+        let Some(market) = market else { return Some(Ok(None)) };
+        Some(all.as_ref().map(|all| all.get(&market).map(|c| c / mult)).map_err(Clone::clone))
+    }
+}
+
+/// A request's answer, or a failure once it has taken `READ`.
+async fn in_time<T>(request: impl Future<Output = Result<T, String>>) -> Result<T, String> {
+    tokio::time::timeout(READ, request).await.unwrap_or_else(|_| Err(format!("no answer in {} s", READ.as_secs())))
+}
+
+async fn current(http: &Http, venue: OiVenue, coin: &Coin, all: &Whole) -> Reading {
+    if let Some(found) = all.coins(venue, coin) {
+        return reading(found);
+    }
     let (name, bare) = (&coin.name, &coin.bare);
-    let result: Result<Option<f64>, String> = async {
+    let result: Result<Option<f64>, String> = in_time(async {
         Ok(match venue {
             OiVenue::BinanceUsdt => parse_binance_current(&http.get(&format!("{BINANCE}/fapi/v1/openInterest?symbol={name}USDT")).await?),
             OiVenue::BinanceUsdc => parse_binance_current(&http.get(&format!("{BINANCE}/fapi/v1/openInterest?symbol={name}USDC")).await?),
-            OiVenue::BitfinexUsdt => parse_bitfinex(&http.get(&format!("{BITFINEX}/v2/status/deriv?keys=t{bare}F0:USTF0")).await?).map(|c| c / coin.mult),
-            OiVenue::KrakenUsd => {
-                let base = if bare == "BTC" { "XBT" } else { bare.as_str() };
-                parse_kraken(&http.get(&format!("{KRAKEN}/derivatives/api/v3/tickers/PF_{base}USD")).await?).map(|c| c / coin.mult)
-            }
-            OiVenue::HtxUsdt => parse_htx(&http.get(&format!("{HTX}/linear-swap-api/v1/swap_open_interest?contract_code={bare}-USDT")).await?).map(|c| c / coin.mult),
-            OiVenue::HtxUsd => {
-                if coin.mult != 1.0 {
-                    return Ok(None);
-                }
-                parse_htx(&http.get(&format!("{HTX}/swap-api/v1/swap_open_interest?contract_code={bare}-USD")).await?)
-            }
             OiVenue::BybitUsdt | OiVenue::BybitUsdc => {
                 let symbol = if venue == OiVenue::BybitUsdt { format!("{name}USDT") } else { format!("{name}PERP") };
                 let v = http.get(&format!("{BYBIT}/v5/market/tickers?category=linear&symbol={symbol}")).await?;
@@ -360,18 +428,12 @@ async fn current(http: &Http, venue: OiVenue, coin: &Coin, hyperliquid: &Option<
                 }
                 parse_bybit_ticker(&v).map(|(oi, _)| oi)
             }
-            OiVenue::OkxUsdt => parse_okx_current(&http.get(&format!("{OKX}/api/v5/public/open-interest?instType=SWAP&instId={bare}-USDT-SWAP")).await?).map(|c| c / coin.mult),
             OiVenue::Deribit => {
                 if coin.mult != 1.0 || !matches!(bare.as_str(), "BTC" | "ETH") {
                     return Ok(None);
                 }
                 parse_deribit(&http.get(&format!("{DERIBIT}/api/v2/public/get_book_summary_by_instrument?instrument_name={bare}-PERPETUAL")).await?)
             }
-            OiVenue::Hyperliquid => match (coin.hyperliquid(), hyperliquid) {
-                (Some(n), Some(v)) => parse_hyperliquid(v, &n),
-                (Some(_), None) => return Err("Hyperliquid did not answer".into()),
-                (None, _) => None,
-            },
             OiVenue::BinanceUsd => {
                 if coin.mult != 1.0 {
                     return Ok(None);
@@ -390,16 +452,10 @@ async fn current(http: &Http, venue: OiVenue, coin: &Coin, hyperliquid: &Option<
                 }
                 parse_bybit_ticker(&v).and_then(|(usd, mark)| (mark > 0.0).then(|| usd / mark))
             }
-            // Not in its documentation, but public: it answers without a key.
-            OiVenue::BlofinUsdt => parse_blofin(&http.get(&format!("{BLOFIN}/api/v1/market/open-interest?instId={bare}-USDT")).await?).map(|c| c / coin.mult),
-            OiVenue::OkxUsd => {
-                if coin.mult != 1.0 {
-                    return Ok(None);
-                }
-                parse_okx_current(&http.get(&format!("{OKX}/api/v5/public/open-interest?instType=SWAP&instId={bare}-USD-SWAP")).await?)
-            }
+            // The rest are read whole.
+            _ => None,
         })
-    }
+    })
     .await;
     reading(result)
 }
@@ -532,39 +588,40 @@ impl Recorder {
         loop {
             every.tick().await;
             let now = now_ms();
-            // One Hyperliquid call covers every coin.
-            let hyperliquid = self.http.post(HYPERLIQUID, &json!({ "type": "metaAndAssetCtxs" })).await.ok();
-            let hyperliquid = Arc::new(hyperliquid);
-            let mut rows: Vec<(String, &'static str, f64)> = Vec::new();
-            for name in self.coins() {
-                let Some(coin) = Coin::parse(&name) else { continue };
-                let skip: Vec<&'static str> = self.health(&name).iter().filter(|h| h.state == "unlisted" && now - h.unlisted_at < UNLISTED_RETRY_MS).map(|h| h.venue).collect();
-                let mut reads = JoinSet::new();
-                for venue in OiVenue::ALL.into_iter().filter(|v| !skip.contains(&v.id())) {
-                    let (recorder, coin, hl) = (self.clone(), coin.clone(), hyperliquid.clone());
-                    reads.spawn(async move { (venue, current(&recorder.http, venue, &coin, &hl).await) });
-                }
-                let mut health: Vec<VenueHealth> = self.health(&name).into_iter().filter(|h| skip.contains(&h.venue)).collect();
-                while let Some(Ok((venue, read))) = reads.join_next().await {
-                    let (state, error, unlisted_at) = match read {
-                        Reading::Coins(v) => {
-                            rows.push((name.clone(), venue.id(), v));
-                            ("ok", None, 0)
-                        }
-                        Reading::Unlisted => ("unlisted", None, now),
-                        Reading::Failed(e) => ("failing", Some(e), 0),
-                    };
-                    health.push(VenueHealth { venue: venue.id(), state, error, unlisted_at });
-                }
-                health.sort_by_key(|h| OiVenue::ALL.iter().position(|v| v.id() == h.venue));
-                if let Ok(mut all) = self.health.lock() {
-                    all.insert(name.clone(), health);
-                }
-            }
+            let all = Arc::new(Whole::read(&self.http).await);
+            let coins = futures_util::stream::iter(self.coins()).map(|name| self.clone().read(name, all.clone(), now));
+            let rows: Vec<(String, &'static str, f64)> = coins.buffer_unordered(AT_ONCE).collect::<Vec<_>>().await.concat();
             if let Err(e) = self.write(&rows, now - now.rem_euclid(MINUTE), true).await {
                 tracing::error!(error = %e, "writing open interest");
             }
         }
+    }
+
+    /// One coin on every venue that may list it, all at once: its rows, each
+    /// venue's outcome kept for the chart's list.
+    async fn read(self: Arc<Self>, name: String, all: Arc<Whole>, now: i64) -> Vec<(String, &'static str, f64)> {
+        let Some(coin) = Coin::parse(&name) else { return Vec::new() };
+        let mut health: Vec<VenueHealth> = self.health(&name).into_iter().filter(|h| h.state == "unlisted" && now - h.unlisted_at < UNLISTED_RETRY_MS).collect();
+        let venues = OiVenue::ALL.into_iter().filter(|v| !health.iter().any(|h| h.venue == v.id()));
+        let (http, coin, all) = (&self.http, &coin, &*all);
+        let reads = join_all(venues.map(|venue| async move { (venue.id(), current(http, venue, coin, all).await) })).await;
+        let mut rows = Vec::new();
+        for (venue, read) in reads {
+            let (state, error, unlisted_at) = match read {
+                Reading::Coins(v) => {
+                    rows.push((name.clone(), venue, v));
+                    ("ok", None, 0)
+                }
+                Reading::Unlisted => ("unlisted", None, now),
+                Reading::Failed(e) => ("failing", Some(e), 0),
+            };
+            health.push(VenueHealth { venue, state, error, unlisted_at });
+        }
+        health.sort_by_key(|h| OiVenue::ALL.iter().position(|v| v.id() == h.venue));
+        if let Ok(mut kept) = self.health.lock() {
+            kept.insert(name, health);
+        }
+        rows
     }
 
     /// Rows at one time; the current minute's row is overwritten by each read.
@@ -1006,30 +1063,64 @@ mod tests {
         assert_eq!(parse_binance_current(&v), Some(106_186.376));
         let v: Value = serde_json::from_str(r#"{"retCode":0,"result":{"list":[{"symbol":"BTCUSDT","openInterest":"61800.723","singleOpenInterest":"30900.362","markPrice":"86800.00"}]}}"#).unwrap();
         assert_eq!(parse_bybit_ticker(&v), Some((30_900.362, 86_800.0)));
+        let of = |all: Markets, market: &str| all.get(market).copied();
         let v: Value = serde_json::from_str(r#"{"code":"0","data":[{"instId":"BTC-USDT-SWAP","oi":"3001119.97","oiCcy":"30011.1997","oiUsd":"2603498584.05"}]}"#).unwrap();
-        assert_eq!(parse_okx_current(&v), Some(30_011.1997));
-        // BloFin's, captured 2026-11-27: coins, not its contracts; an unlisted market is refused.
+        assert_eq!((of(parse_okx(&v), "BTC-USDT-SWAP"), of(parse_okx(&v), "ETH-USDT-SWAP")), (Some(30_011.1997), None));
+        // BloFin's, captured 2026-11-27: coins, not its contracts.
         let v: Value = serde_json::from_str(r#"{"code":"0","msg":"success","data":[{"instId":"PEPE-USDT","openInterest":"66101","openInterestCurrency":"661010000000","ts":"1795716240000"}]}"#).unwrap();
-        assert_eq!(parse_blofin(&v), Some(661_010_000_000.0));
-        assert_eq!(parse_blofin(&serde_json::from_str(r#"{"code":"152002","msg":"Parameter instId error."}"#).unwrap()), None);
-        // Bitfinex's, captured 2026-12-08: coins in the nineteenth field; an unlisted market answers [].
+        assert_eq!(of(parse_blofin(&v), "PEPE-USDT"), Some(661_010_000_000.0));
+        // Bitfinex's, captured 2026-12-08: coins in the nineteenth field.
         let v: Value = serde_json::from_str(r#"[["tBTCF0:USTF0",1796725860000,null,47557.57,47542,null,58185428.58,null,1796745600000,0.00018435,2891,null,0.00049571,null,null,47542.7069,null,null,10070.28257781,null,null,null,0.0005,0.0025]]"#).unwrap();
-        assert_eq!(parse_bitfinex(&v), Some(10_070.282_577_81));
-        assert_eq!(parse_bitfinex(&serde_json::from_str("[]").unwrap()), None);
-        // Kraken's and HTX's, captured 2026-12-08, and their answers for a market they do not list.
-        let v = serde_json::json!({"result": "success", "ticker": {"symbol": "PF_XBTUSD", "markPrice": 47505.9, "openInterest": 2302.0969}});
-        assert_eq!(parse_kraken(&v), Some(2302.0969));
-        assert_eq!(parse_kraken(&serde_json::json!({"result": "error", "error": "contractNotFound"})), None);
+        assert_eq!(of(parse_bitfinex(&v), "tBTCF0:USTF0"), Some(10_070.282_577_81));
+        // Kraken's and HTX's, captured 2026-12-08.
+        let v = serde_json::json!({"result": "success", "tickers": [{"symbol": "PF_XBTUSD", "markPrice": 47505.9, "openInterest": 2302.0969}]});
+        assert_eq!(of(parse_kraken(&v), "PF_XBTUSD"), Some(2302.0969));
         let v = serde_json::json!({"status": "ok", "data": [{"volume": 1099158, "amount": "1099.158", "symbol": "BTC", "contract_code": "BTC-USDT"}]});
-        assert_eq!(parse_htx(&v), Some(1099.158));
-        assert_eq!(parse_htx(&serde_json::json!({"status": "error", "err_code": 1014})), None);
+        assert_eq!(of(parse_htx(&v), "BTC-USDT"), Some(1099.158));
         let v: Value = serde_json::from_str(r#"{"result":[{"instrument_name":"BTC-PERPETUAL","open_interest":851127620,"mark_price":86829.05}]}"#).unwrap();
         assert!((parse_deribit(&v).unwrap() - 9802.337).abs() < 0.01);
         let v: Value = serde_json::from_str(r#"[{"universe":[{"name":"BTC"},{"name":"kPEPE"}]},[{"openInterest":"46244.4424"},{"openInterest":"9"}]]"#).unwrap();
-        assert_eq!((parse_hyperliquid(&v, "BTC"), parse_hyperliquid(&v, "kPEPE"), parse_hyperliquid(&v, "ETH")), (Some(46_244.4424), Some(9.0), None));
+        assert_eq!((of(parse_hyperliquid(&v), "BTC"), of(parse_hyperliquid(&v), "kPEPE"), of(parse_hyperliquid(&v), "ETH")), (Some(46_244.4424), Some(9.0), None));
         let oi: Value = serde_json::from_str(r#"{"symbol":"BTCUSD_PERP","openInterest":"12102006"}"#).unwrap();
         let premium: Value = serde_json::from_str(r#"[{"symbol":"BTCUSD_PERP","markPrice":"86744.89"}]"#).unwrap();
         assert!((parse_binance_coin(&oi, &premium, "BTC").unwrap() - 13_951.26).abs() < 0.01);
+    }
+
+    #[test]
+    fn exchanges_read_whole_give_each_coin_its_own_market() {
+        let one = |rows: &[(&str, f64)]| Ok(rows.iter().map(|(m, v)| (m.to_string(), *v)).collect::<Markets>());
+        let all = Whole {
+            bitfinex: one(&[("tBTCF0:USTF0", 1.0), ("tPEPEF0:USTF0", 7_000.0)]),
+            blofin: one(&[("BTC-USDT", 2.0), ("PEPE-USDT", 8_000.0)]),
+            htx_usdt: one(&[("BTC-USDT", 3.0)]),
+            htx_usd: one(&[("BTC-USD", 4.0)]),
+            hyperliquid: one(&[("BTC", 5.0), ("kPEPE", 9.0)]),
+            kraken: one(&[("PF_XBTUSD", 6.0)]),
+            okx: one(&[("BTC-USDT-SWAP", 10.0), ("BTC-USD-SWAP", 11.0), ("PEPE-USDT-SWAP", 12_000.0)]),
+        };
+        let read = |coin: &str| OiVenue::ALL.into_iter().filter_map(|v| Some((v.id(), all.coins(v, &Coin::parse(coin).unwrap())?.unwrap()?))).collect::<Vec<_>>();
+        assert_eq!(read("BTC"), [("okx-usdt", 10.0), ("hyperliquid-usd", 5.0), ("blofin-usdt", 2.0), ("bitfinex-usdt", 1.0), ("kraken-usd", 6.0), ("htx-usdt", 3.0), ("okx-usd", 11.0), ("htx-usd", 4.0)]);
+        // Thousands of PEPE on every venue, Hyperliquid's as it counts them.
+        assert_eq!(read("1000PEPE"), [("okx-usdt", 12.0), ("hyperliquid-usd", 9.0), ("blofin-usdt", 8.0), ("bitfinex-usdt", 7.0)]);
+        // The rest are asked coin by coin.
+        let asked: Vec<&str> = OiVenue::ALL.into_iter().filter(|v| all.coins(*v, &Coin::parse("BTC").unwrap()).is_none()).map(OiVenue::id).collect();
+        assert_eq!(asked, ["binance-usdt", "binance-usdc", "bybit-usdt", "bybit-usdc", "deribit-usd", "binance-usd", "bybit-usd"]);
+    }
+
+    #[test]
+    fn a_list_that_fails_or_is_empty_unlists_nobody() {
+        for answer in [Err("400 Bad Request: down".to_string()), Ok(json!({ "code": "50001", "data": [] })), Ok(json!([]))] {
+            let failed = whole(answer, parse_okx).map(|_| None);
+            assert!(matches!(reading(failed), Reading::Failed(_)));
+        }
+    }
+
+    /// Every minute has its row as long as rounds start less than a minute apart,
+    /// even with an exchange that never answers for any of the coins.
+    #[test]
+    fn a_round_ends_inside_its_minute_at_its_slowest() {
+        let slowest = READ * (1 + MAX_COINS.div_ceil(AT_ONCE)) as u32;
+        assert!(slowest.max(POLL) + Duration::from_secs(20) < Duration::from_secs(60), "{slowest:?}");
     }
 
     #[test]
