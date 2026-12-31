@@ -1,27 +1,19 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
 
-/** What a share card says, and the words every design of it writes the same way: 1200 × 630, the size a post shows whole. */
+/** What a share card says, and the words every design of it writes the same way: 1200 × 630, the size a post shows whole. Drawn on the page and in a worker alike. */
+import type { Trace } from '../../journal/trace';
 import type { ExchangeMark } from '../../lib/exchange-marks';
-import { price } from '../format';
-import { isUsdc, VENUE_NAME, type Venue } from '../protocol';
+import { VENUE_NAME, type Venue } from '../protocol';
 
-/** What the card shows: a position held, or a trade closed. */
-export interface Shot {
-  coin: string;
-  long: boolean;
-  /** Unknown for a trade closed whose leverage the account no longer says: then left off. */
-  leverage: number | null;
-  /** Its return as a fraction: on the margin where the leverage is known, else the price's move. */
-  pct: number;
-  pnl: number;
-  entry: number;
-  last: number | null;
-  /** Mark for a position held, Exit for a trade closed. */
-  closed: boolean;
-  venue: Venue;
-  /** When it closed; now for a position held. */
-  at?: number;
+/** The price over the time a card is about. */
+export interface Way {
+  trace: Trace;
+  /** Null where it is not known: the way is then the last day's. */
+  opened: number | null;
+  closed: number;
+  /** What time it is of, in words. */
+  said: string;
 }
 
 export const [W, H] = [1200, 630];
@@ -38,27 +30,17 @@ export interface Face {
   /** Null where it is not to be shown, as with the prices. */
   money: string | null;
   prices: [string, string][] | null;
+  entry: number;
+  last: number | null;
+  /** Null until it is read, and where the exchange has none. */
+  way: Way | null;
+  /** The theme's colours, for the designs in them (card/plain). */
+  ink: Ink;
   venue: Venue;
   day: string;
-  logo: HTMLImageElement | null;
+  logo: CanvasImageSource | null;
   mark: ExchangeMark | null;
   font: string;
-}
-
-export function faceOf(p: Shot, show: { money: boolean; prices: boolean }, art: Pick<Face, 'logo' | 'mark' | 'font'>): Face {
-  const gain = p.pnl >= 0;
-  return {
-    name: isUsdc(p.coin) ? p.coin : `${p.coin}-PERP`,
-    long: p.long,
-    leverage: p.leverage ? `${p.leverage}×` : null,
-    gain,
-    pct: `${p.pct >= 0 ? '+' : '−'}${Math.abs(p.pct * 100).toFixed(2)}%`,
-    money: show.money ? `${gain ? '+' : '−'}$${Math.abs(p.pnl).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : null,
-    prices: show.prices ? [['Entry', price(p.entry)], [p.closed ? 'Exit' : 'Mark', price(p.last)]] : null,
-    venue: p.venue,
-    day: new Date(p.at ?? Date.now()).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }),
-    ...art,
-  };
 }
 
 export interface Ink {
@@ -85,6 +67,13 @@ export function drawMark(c: Ctx, m: ExchangeMark, x: number, y: number, size: nu
   c.restore();
 }
 
+/** A line around the card. */
+export function edge(c: Ctx, color: string): void {
+  c.strokeStyle = color;
+  c.lineWidth = 3;
+  c.strokeRect(1.5, 1.5, W - 3, H - 3);
+}
+
 /** `size`, or as much smaller as `text` needs to be no wider than `room`. */
 export function fit(c: Ctx, font: string, weight: number, size: number, text: string, room: number): number {
   c.font = `${weight} ${size}px ${font}`;
@@ -94,21 +83,56 @@ export function fit(c: Ctx, font: string, weight: number, size: number, text: st
   return fits;
 }
 
+/** Another canvas to draw on, on the page or in a worker. */
+export function blank(w: number, h: number): Ctx {
+  const of = typeof document === 'undefined' ? new OffscreenCanvas(w, h) : Object.assign(document.createElement('canvas'), { width: w, height: h });
+  return of.getContext('2d', { alpha: false }) as Ctx;
+}
+
+/** Whether the price went up from where it went in: what a scene goes by, as a short gains on its way down. */
+export const rose = (f: Pick<Face, 'entry' | 'last' | 'long' | 'gain'>): boolean => (f.last === null || f.last === f.entry ? f.long === f.gain : f.last > f.entry);
+
 /**
- * The words. `room`: how wide the coin and its return may be, a picture standing right of them.
- * `quip`: a line of the design's own over the coin. `foot`: where the prices and the day are, over the
- * whole width, or all on the left where a picture has the right, or not at all.
+ * The mark and the name as the top bar has them (components/Brand, and `.brand` in styles.css): its sizes
+ * there, `k` times as large, from x on, their middle at `mid`.
  */
-export function words(c: Ctx, f: Face, ink: Ink, { room = W - 128, quip = '', foot = 'wide' as 'wide' | 'left' | 'none' } = {}): void {
-  const { font } = f;
-  const { bull, text, muted } = ink;
-  const tone = f.gain ? ink.bull : ink.bear;
+export function brand(c: Ctx, f: Pick<Face, 'logo' | 'font'>, color: string, x = 64, mid = 84, k = 2.5): void {
+  const cap = () => c.measureText('H').actualBoundingBoxAscent;
   c.textBaseline = 'alphabetic';
   c.textAlign = 'left';
-  if (f.logo) c.drawImage(f.logo, 64, 56, 56, 56);
-  c.fillStyle = bull;
-  c.font = `700 34px ${font}`;
-  c.fillText('tradoor', f.logo ? 134 : 64, 96);
+  if (f.logo) c.drawImage(f.logo, x, mid - 11.5 * k, 29 * k, 23 * k);
+  const x0 = f.logo ? x + 35 * k : x;
+  const [name, under] = [`700 ${12.5 * k}px ${f.font}`, `600 ${8 * k}px ${f.font}`];
+  c.font = under;
+  const low = cap();
+  c.font = name;
+  const high = cap();
+  const top = mid - (high + 3.5 * k + low) / 2;
+  c.fillStyle = color;
+  let at = x0;
+  for (const l of 'TRADOOR') {
+    c.fillText(l, at, top + high);
+    at += c.measureText(l).width + 1.5 * k;
+  }
+  // The line under it as wide as it is, its letters spread evenly.
+  const wide = at - 1.5 * k - x0;
+  c.font = under;
+  const letters = [...'TERMINAL'];
+  const each = letters.map((l) => c.measureText(l).width);
+  const gap = (wide - each.reduce((a, b) => a + b, 0)) / (letters.length - 1);
+  c.globalAlpha = 0.75;
+  at = x0;
+  letters.forEach((l, i) => {
+    c.fillText(l, at, top + high + 3.5 * k + low);
+    at += each[i]! + gap;
+  });
+  c.globalAlpha = 1;
+}
+
+/** The top line: tradoor's own mark and name, and the exchange or Training's stamp. `note`: whether the stamp says where its prices came from. */
+export function head(c: Ctx, f: Face, { bull, text, muted }: Pick<Ink, 'bull' | 'text' | 'muted'>, { note = true } = {}): void {
+  const { font } = f;
+  brand(c, f, text);
   c.fillStyle = muted;
   c.font = `400 20px ${font}`;
   c.textAlign = 'right';
@@ -127,8 +151,7 @@ export function words(c: Ctx, f: Face, ink: Ink, { room = W - 128, quip = '', fo
     c.fillText(word, W - 64 - 16, mid + cap / 2);
     c.fillStyle = muted;
     c.font = `400 18px ${font}`;
-    // A picture has that place where there is one: the stamp says enough.
-    if (!quip) c.fillText("Paper trade at Binance's prices", W - 64, mid + bh / 2 + 30);
+    if (note) c.fillText("Paper trade at Binance's prices", W - 64, mid + bh / 2 + 30);
   } else {
     // The exchange by its name and its own mark, the mark to the name's left. Test or real money is not said.
     const venue = VENUE_NAME[f.venue];
@@ -138,6 +161,44 @@ export function words(c: Ctx, f: Face, ink: Ink, { room = W - 128, quip = '', fo
     if (f.mark) drawMark(c, f.mark, W - 64 - c.measureText(venue).width - 44, 92 - cap / 2 - 17, 34);
   }
   c.textAlign = 'left';
+}
+
+/** The prices and, on the right, the day; or all of it on the left, where a picture has the right. */
+export function foot(c: Ctx, f: Face, { text, muted }: Pick<Ink, 'text' | 'muted'>, side: 'wide' | 'left' = 'wide'): void {
+  const { font } = f;
+  const up = side === 'left' ? 18 : 0;
+  f.prices?.forEach(([name, value], i) => {
+    c.font = `400 22px ${font}`;
+    c.fillStyle = muted;
+    c.fillText(name, 64 + i * 280, 528 - up);
+    c.fillStyle = text;
+    c.font = `600 30px ${font}`;
+    c.fillText(value, 64 + i * 280, 566 - up);
+  });
+  c.fillStyle = muted;
+  if (side === 'left') {
+    c.font = `400 18px ${font}`;
+    c.fillText(`tradoorterminal.com  ${f.day}`, 64, f.prices ? 594 : 566);
+    return;
+  }
+  c.textAlign = 'right';
+  c.font = `400 20px ${font}`;
+  c.fillText(f.day, W - 64, 566);
+  c.fillText('tradoorterminal.com', W - 64, 536);
+  c.textAlign = 'left';
+}
+
+/**
+ * The words. `room`: how wide the coin and its return may be, a picture standing right of them.
+ * `quip`: a line of the design's own over the coin. `note`: as the top line's, where there is no quip. `foot`: where the prices and the day are, over the
+ * whole width, or all on the left where a picture has the right, or not at all.
+ */
+export function words(c: Ctx, f: Face, ink: Ink, { room = W - 128, quip = '', note = true, foot: at = 'wide' as 'wide' | 'left' | 'none' } = {}): void {
+  const { font } = f;
+  const { text, muted } = ink;
+  const tone = f.gain ? ink.bull : ink.bear;
+  // A picture has the note's place where there is one: the stamp says enough.
+  head(c, f, ink, { note: note && !quip });
   if (quip) {
     c.font = `600 19px ${font}`;
     c.fillStyle = muted;
@@ -169,25 +230,5 @@ export function words(c: Ctx, f: Face, ink: Ink, { room = W - 128, quip = '', fo
     fit(c, font, 600, 36, f.money, room);
     c.fillText(f.money, 64, 450);
   }
-  if (foot === 'none') return;
-  const up = foot === 'left' ? 18 : 0;
-  f.prices?.forEach(([name, value], i) => {
-    c.font = `400 22px ${font}`;
-    c.fillStyle = muted;
-    c.fillText(name, 64 + i * 280, 528 - up);
-    c.fillStyle = text;
-    c.font = `600 30px ${font}`;
-    c.fillText(value, 64 + i * 280, 566 - up);
-  });
-  c.fillStyle = muted;
-  if (foot === 'left') {
-    c.font = `400 18px ${font}`;
-    c.fillText(`tradoorterminal.com  ${f.day}`, 64, f.prices ? 594 : 566);
-    return;
-  }
-  c.textAlign = 'right';
-  c.font = `400 20px ${font}`;
-  c.fillText(f.day, W - 64, 566);
-  c.fillText('tradoorterminal.com', W - 64, 536);
-  c.textAlign = 'left';
+  if (at !== 'none') foot(c, f, ink, at);
 }

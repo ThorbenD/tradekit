@@ -4,11 +4,13 @@
 /**
  * The share card's designs. Each draws the whole card at a moment of its loop, `t` from 0 to 1, and
  * ends where it began, so a GIF of it runs on without a jump. All of it is drawn here, from shapes:
- * nothing is downloaded, and nobody else's picture is on it. Each has a face for a gain and one for a loss.
+ * nothing is downloaded, and nobody else's picture is on it. Each has a face for a gain and one for a loss;
+ * where a price is drawn going somewhere it goes where it went, so a short gains on its way down.
  */
 import { arcade } from './arcade';
-import { fit, H, INK, W, words, type Ctx, type Face, type Ink } from './face';
+import { edge, fit, H, INK, rose, W, words, type Ctx, type Face, type Ink } from './face';
 import { candle, chance, coin, disc, line, owl, round, shape, slab, wave } from './owl';
+import { banknote, chart, classic, contour, minimal, poster, statement } from './plain';
 
 export interface Design {
   id: string;
@@ -39,57 +41,20 @@ function ground(c: Ctx, top: string, foot: string, from = W, to = from): void {
   }
   c.globalAlpha = 1;
 }
-function edge(c: Ctx, color: string): void {
-  c.strokeStyle = color;
-  c.lineWidth = 3;
-  c.strokeRect(1.5, 1.5, W - 3, H - 3);
-}
-
-// ---------------------------------------------------------------- classic
-
-/** A theme's colour, or tradoor's own where the theme's is too dark for the card's black: `least` from 0, black, to 1, white. */
-export function lit(color: string, otherwise: string, least: number): string {
-  const m = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(color);
-  if (!m) return otherwise;
-  const [r, g, b] = m.slice(1).map((v) => (Number.parseInt(v, 16) / 255) ** 2.2) as [number, number, number];
-  return 0.2126 * r + 0.7152 * g + 0.0722 * b > least ? color : otherwise;
-}
-const themed = (name: string, otherwise: string, least: number) => lit(getComputedStyle(document.documentElement).getPropertyValue(name).trim(), otherwise, least);
-
-function classic(c: Ctx, f: Face): void {
-  const ink: Ink = { bull: themed('--bull', INK.bull, 0.1), bear: themed('--bear', INK.bear, 0.1), text: themed('--text', '#e6e8e6', 0.4), muted: themed('--muted', '#8a908a', 0.18) };
-  const tone = f.gain ? ink.bull : ink.bear;
-  // The ground: dark, a faint grid, a glow of the result's colour.
-  c.fillStyle = '#070907';
-  c.fillRect(0, 0, W, H);
-  c.strokeStyle = 'rgba(255,255,255,0.035)';
-  c.lineWidth = 1;
-  c.beginPath();
-  for (let x = 0; x <= W; x += 40) (c.moveTo(x + 0.5, 0), c.lineTo(x + 0.5, H));
-  for (let y = 0; y <= H; y += 40) (c.moveTo(0, y + 0.5), c.lineTo(W, y + 0.5));
-  c.stroke();
-  const glow = c.createRadialGradient(W * 0.78, H * 0.45, 20, W * 0.78, H * 0.45, 520);
-  glow.addColorStop(0, `${tone}33`);
-  glow.addColorStop(1, `${tone}00`);
-  c.fillStyle = glow;
-  c.fillRect(0, 0, W, H);
-  edge(c, `${tone}88`);
-  words(c, f, ink);
-}
-
 // ---------------------------------------------------------------- to the moon
 
+/** `speed` below zero: going down past them. */
 function stars(c: Ctx, t: number, speed: number): void {
   c.save();
   c.translate(W / 2, H / 2);
-  c.rotate(0.6);
+  c.rotate(speed < 0 ? -0.6 : 0.6);
   for (let i = 0; i < 90; i++) {
     const x = (chance(i) - 0.5) * 1500;
     const pace = speed * (1 + (i % 3));
     const y = (round(t, pace, chance(i + 500)) - 0.5) * 1500;
     const bright = 0.25 + 0.5 * chance(i + 900) + (speed ? 0 : 0.25 * wave(t, 1 + (i % 2), chance(i)));
     c.fillStyle = `rgba(214,226,255,${Math.max(0.08, bright).toFixed(2)})`;
-    const long = speed ? 8 + pace * 9 : 3;
+    const long = speed ? 8 + Math.abs(pace) * 9 : 3;
     c.fillRect(x, y, 2.4, long);
   }
   c.restore();
@@ -124,7 +89,61 @@ function rocket(c: Ctx, t: number, burn: number): void {
   slab(c, -46, 48, 92, 16, 3, '#93dc12');
 }
 
+/** Where a short is bound: the ground, and it is glad to see who comes. */
+function earth(c: Ctx, x: number, y: number, r: number): void {
+  disc(c, x, y, r * 1.1, 'rgba(120,200,255,0.10)');
+  disc(c, x, y, r, '#2a6fb8');
+  c.save();
+  c.beginPath();
+  c.arc(x, y, r, 0, Math.PI * 2);
+  c.clip();
+  for (const [mx, my, rx, ry] of [[-0.62, -0.5, 0.34, 0.2], [-0.4, -0.72, 0.26, 0.14], [0.5, -0.66, 0.36, 0.17], [0.86, -0.3, 0.24, 0.3], [-0.95, -0.05, 0.22, 0.26]] as const) disc(c, x + mx * r, y + my * r, rx * r, '#5fae3a', ry * r);
+  c.restore();
+}
+
 function moon(c: Ctx, f: Face, t: number): void {
+  const up = rose(f);
+  if (f.gain && !up) {
+    // The moon left behind, and the ground coming.
+    ground(c, '#0c1638', '#070a18');
+    stars(c, t, -1);
+    moonFace(c, 716, 196, 34, t);
+    earth(c, 1100, 700, 230);
+    ground(c, '#0c1638', '#070a18', 480, 640);
+    const [x, y] = [890 + wave(t, 2) * 5, 330 + wave(t, 1, 0.2) * 9];
+    owl(c, x + 58, y - 58, 0.74, { mood: 'glad', t, lean: 0.34, wings: [0.88 + 0.1 * wave(t, 4), 0.88 + 0.1 * wave(t, 4, 0.5)], feet: false });
+    c.save();
+    c.translate(x, y);
+    c.rotate(Math.PI - 0.62);
+    rocket(c, t, 1);
+    c.restore();
+    words(c, f, INK, { room: ROOM, foot: 'left', quip: 'NEXT STOP: THE BOTTOM' });
+    return;
+  }
+  if (!f.gain && up) {
+    // It went, and who bet against it was not on it.
+    ground(c, '#10131f', '#0a0c14');
+    stars(c, t, 0);
+    moonFace(c, 1096, 214, 50, t);
+    disc(c, 900, 1060, 540, '#1c2a22');
+    disc(c, 900, 1068, 540, '#16211b');
+    ground(c, '#10131f', '#0a0c14', 480, 720);
+    c.save();
+    c.translate(1000 + wave(t, 2) * 3, 338 + wave(t, 1, 0.2) * 6);
+    c.rotate(0.62);
+    c.scale(0.56, 0.56);
+    rocket(c, t, 1);
+    c.restore();
+    for (let i = 0; i < 7; i++) {
+      const p = round(t, 1, i / 7);
+      c.globalAlpha = Math.min(1, p * 5) * (1 - p) * 0.55;
+      disc(c, 912 - p * 46 + wave(p, 1, i / 3) * 6, 462 + p * 44, 10 + p * 18, i % 2 ? '#7d8398' : '#626880');
+    }
+    c.globalAlpha = 1;
+    owl(c, 776, 446, 0.86, { mood: 'sad', t, lean: 0.04 * wave(t), wings: [0.05, 0.62 + 0.08 * wave(t, 2)] });
+    words(c, f, INK, { room: ROOM, foot: 'left', quip: 'IT LEFT WITHOUT ME' });
+    return;
+  }
   if (f.gain) {
     ground(c, '#0c1638', '#070a18');
     stars(c, t, 1);
@@ -190,10 +209,10 @@ function star(c: Ctx, x: number, y: number, r: number, fill: string): void {
 // ---------------------------------------------------------------- rollercoaster
 
 function ride(c: Ctx, f: Face, t: number): void {
-  const up = f.gain;
-  ground(c, up ? '#1a1440' : '#2a1022', '#0c0a18');
+  const [up, glad] = [rose(f), f.gain];
+  ground(c, glad ? '#1a1440' : '#2a1022', '#0c0a18');
   // Hills far off, going by.
-  for (const [n, color, y] of [[1, up ? '#221b52' : '#35152b', 430], [2, up ? '#2a2163' : '#421a35', 500]] as const) {
+  for (const [n, color, y] of [[1, glad ? '#221b52' : '#35152b', 430], [2, glad ? '#2a2163' : '#421a35', 500]] as const) {
     c.beginPath();
     c.moveTo(0, H);
     for (let x = 0; x <= W; x += 20) c.lineTo(x, y + Math.sin((x / 600 + t * n) * Math.PI * 2) * 34 + Math.sin((x / 300 + t * n) * Math.PI * 2) * 12);
@@ -230,7 +249,7 @@ function ride(c: Ctx, f: Face, t: number): void {
   }
   line(c, path(16), '#5e6588', 6);
   line(c, path(0), '#dfe5ff', 7);
-  ground(c, up ? '#1a1440' : '#2a1022', '#0c0a18', 560, 740);
+  ground(c, glad ? '#1a1440' : '#2a1022', '#0c0a18', 560, 740);
   // The car, and the wind of it.
   const lean = Math.atan(slope + (bend(AT + from + 8) - bend(AT + from - 8)) / 16);
   c.save();
@@ -243,27 +262,27 @@ function ride(c: Ctx, f: Face, t: number): void {
   }
   c.globalAlpha = 1;
   const flap = 0.08 * wave(t, 6);
-  owl(c, 4, -98, 0.86, { mood: up ? 'glad' : 'scared', t, lean: up ? 0.12 : -0.2, wings: [0.88 + flap, 0.88 - flap], feet: false });
-  if (!up)
+  owl(c, 4, -98, 0.86, { mood: glad ? 'glad' : 'scared', t, lean: up ? 0.12 : -0.2, wings: [0.88 + flap, 0.88 - flap], feet: false });
+  if (!glad)
     for (let i = 0; i < 4; i++) {
       const p = round(t, 2, i / 4);
       c.globalAlpha = 1 - p;
       disc(c, -46 - p * 70, -176 + i * 16 - p * 40, 6, '#8fd6ff', 9);
     }
   c.globalAlpha = 1;
-  shape(c, 'M-92 -66H70C92 -66 100 -46 100 -20H-92Z', up ? '#93dc12' : '#ff4d5f');
-  shape(c, 'M-92 -36H98C100 -30 100 -26 100 -20H-92Z', up ? '#6fae1c' : '#c93a4b');
+  shape(c, 'M-92 -66H70C92 -66 100 -46 100 -20H-92Z', glad ? '#93dc12' : '#ff4d5f');
+  shape(c, 'M-92 -36H98C100 -30 100 -26 100 -20H-92Z', glad ? '#6fae1c' : '#c93a4b');
   c.fillStyle = '#10180f';
   c.font = '800 30px sans-serif';
   c.textAlign = 'center';
   c.textBaseline = 'alphabetic';
-  c.fillText(up ? 'BULL' : 'YOLO', 0, -34);
+  c.fillText(!glad ? 'YOLO' : f.long ? 'BULL' : 'BEAR', 0, -34);
   for (const x of [-58, 62]) {
     disc(c, x, -14, 16, '#20243a');
     disc(c, x, -14, 7, '#dfe5ff');
   }
   c.restore();
-  words(c, f, INK, { room: ROOM, foot: 'left', quip: up ? 'PLEASE REMAIN SEATED' : 'I WANT TO GET OFF' });
+  words(c, f, INK, { room: ROOM, foot: 'left', quip: !glad ? 'I WANT TO GET OFF' : up ? 'PLEASE REMAIN SEATED' : 'HANDS UP, GOING DOWN' });
 }
 
 // ---------------------------------------------------------------- kitchen
@@ -300,11 +319,12 @@ function kitchen(c: Ctx, f: Face, t: number): void {
     const x = 920 + i * 26.5;
     shape(c, `M${x - 13} 470C${x - 15} ${470 - h * 0.6} ${x - 2} ${470 - h * 0.7} ${x} ${470 - h}C${x + 4} ${470 - h * 0.7} ${x + 15} ${470 - h * 0.6} ${x + 13} 470Z`, up ? '#ff8a1f' : '#5a86ff');
   }
-  // What is in the pan: thrown up green, or lying there black.
+  // What is in the pan: thrown up, of the colour it was made with, or lying there black.
+  const [most, one] = rose(f) ? ['#93dc12', '#ff4d5f'] : ['#ff4d5f', '#93dc12'];
   if (up)
     for (let i = 0; i < 6; i++) {
       const p = round(t, 1, i / 6);
-      candle(c, px - 92 + 184 * p, py - 8 - Math.sin(p * Math.PI) * (150 + 96 * chance(i + 2)), 28, 44 + 18 * chance(i + 4), i === 3 ? '#ff4d5f' : '#93dc12', (p * 2 + chance(i)) * Math.PI);
+      candle(c, px - 92 + 184 * p, py - 8 - Math.sin(p * Math.PI) * (150 + 96 * chance(i + 2)), 28, 44 + 18 * chance(i + 4), i === 3 ? one : most, (p * 2 + chance(i)) * Math.PI);
     }
   else {
     candle(c, px - 30, py - 12, 26, 60, '#3d2226', 1.2);
@@ -366,11 +386,11 @@ function rain(c: Ctx, f: Face, t: number): void {
     c.ellipse(1050 - i * 130, 572, 12 + p * 54, 2 + p * 9, 0, 0, Math.PI * 2);
     c.stroke();
   }
-  // One candle afloat.
+  // One candle afloat: the kind that did it.
   c.save();
   c.translate(1092, 548 + 4 * wave(t, 1));
   c.rotate(1.35 + 0.07 * wave(t, 1, 0.25));
-  candle(c, 0, 0, 26, 56, '#ff4d5f');
+  candle(c, 0, 0, 26, 56, rose(f) ? '#93dc12' : '#ff4d5f');
   c.restore();
   owl(c, 906, 452, 1.02, { mood: 'sad', t, wings: [0.02, 0.02], lean: 0.02 * wave(t) });
   for (let i = 0; i < 46; i++) {
@@ -408,7 +428,7 @@ function receipt(c: Ctx, f: Face, t: number): void {
   const up = f.gain;
   ground(c, up ? '#14290f' : '#33121a', up ? '#0a1408' : '#180a0e');
   const rows: ([string, string] | string)[] = [
-    'TRADOOR',
+    'TRADOOR TERMINAL',
     up ? '* PAID IN FULL *' : '* TUITION FEE *',
     '-',
     [`1 x ${f.long ? 'LONG' : 'SHORT'}`, f.name],
@@ -490,6 +510,12 @@ function receipt(c: Ctx, f: Face, t: number): void {
 
 export const DESIGNS: readonly Design[] = [
   { id: 'classic', name: 'Classic', ms: 0, pose: 0, draw: classic },
+  { id: 'chart', name: 'Chart', ms: 0, pose: 0, draw: chart },
+  { id: 'minimal', name: 'Minimal', ms: 0, pose: 0, draw: minimal },
+  { id: 'contour', name: 'Contour', ms: 0, pose: 0, draw: contour },
+  { id: 'banknote', name: 'Banknote', ms: 0, pose: 0, draw: banknote },
+  { id: 'statement', name: 'Statement', ms: 0, pose: 0, draw: statement },
+  { id: 'poster', name: 'Poster', ms: 0, pose: 0, draw: poster },
   { id: 'moon', name: 'To the moon', ms: 2400, pose: 0.12, draw: moon },
   { id: 'ride', name: 'Rollercoaster', ms: 2400, pose: 0.3, draw: ride },
   { id: 'kitchen', name: 'Kitchen', ms: 2400, pose: 0.1, draw: kitchen },

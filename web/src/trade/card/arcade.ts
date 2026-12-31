@@ -3,7 +3,7 @@
 
 /** The card as an old arcade machine's screen: 300 × 158 fat pixels, its letters and figures of 5 × 7 dots. */
 import { VENUE_NAME } from '../protocol';
-import { type Ctx, type Face, H, W } from './face';
+import { blank, brand, type Ctx, type Face, H, W } from './face';
 import { chance, round } from './owl';
 
 /** Each letter's five columns, the top dot the lowest bit. */
@@ -47,9 +47,10 @@ function dots(c: Ctx, font: string, text: string, x: number, y: number, size: nu
   return w;
 }
 
-const COLOURS: Record<string, string> = { g: '#2f6b3b', l: '#aafd35', w: '#f4f8f6', k: '#0b0d10', o: '#ffb020', r: '#ff4d5f', d: '#a32436', b: '#8a5a3a', n: '#5e3a24', y: '#ffd84a', a: '#c98b12' };
+const COLOURS: Record<string, string> = { g: '#2f6b3b', l: '#aafd35', w: '#f4f8f6', k: '#0b0d10', o: '#ffb020', r: '#ff4d5f', d: '#a32436', b: '#8a5a3a', n: '#5e3a24', y: '#ffd84a', a: '#c98b12', m: '#b5533c', p: '#f0b89c' };
 const OWL = ['l............l', 'll..........ll', '.lll.llll.lll.', '.gllllllllllg.', 'ggwwwllllwwwgg', 'gwwkkwllwkkwwg', 'gwwkkwoowkkwwg', 'ggwwwwoowwwwgg', '.ggggglloggg..', 'gggllllllllggg', 'gg.llgllgll.gg', 'g..lllgglll..g', '...llllllll...', '....oo..oo....'];
 const BEAR = ['.bb......bb.', 'bnnb....bnnb', 'bnbbbbbbbbnb', '.bbbbbbbbbb.', 'bbkkbbbbkkbb', 'bbrkbbbbkrbb', 'bbbbnnnnbbbb', 'bbbnnkknnbbb', '.bbwnnnnwbb.', '..bbwwwwbb..'];
+const BULL = ['w..........w', 'ww........ww', '.wwmmmmmmww.', 'mm.mmmmmm.mm', '.mmkkmmkkmm.', '..mrkmmkrm..', '..mmmmmmmm..', '..pppppppp..', '..pkpyypkp..', '...pwwwwp...'];
 const COIN = ['.yyyy.', 'yyaayy', 'yayyyy', 'yyaayy', 'yyyyay', 'yyaayy', '.yyyy.'];
 const HEART = ['.rr.rr.', 'rwrrrrr', 'rrrrrrr', '.rrrrr.', '..rrr..', '...r...'];
 
@@ -72,11 +73,7 @@ let screen: Ctx | undefined;
 
 export function arcade(card: Ctx, f: Face, t: number): void {
   const [w, h] = [W / 4, Math.ceil(H / 4)];
-  if (!screen) {
-    const small = document.createElement('canvas');
-    [small.width, small.height] = [w, h];
-    screen = small.getContext('2d', { alpha: false })!;
-  }
+  screen ??= blank(w, h);
   const c = screen;
   const { font } = f;
   const [LIME, RED, WHITE, DIM, GOLD] = ['#aafd35', '#ff4d5f', '#f4f8f6', '#8b93b5', '#ffd84a'];
@@ -87,8 +84,7 @@ export function arcade(card: Ctx, f: Face, t: number): void {
     c.fillStyle = i % 4 ? '#2c3160' : '#5a62a8';
     c.fillRect(Math.floor(chance(i) * w), Math.floor(round(t, 1 + (i % 2), chance(i + 80)) * h), 1, 1);
   }
-  // Along the top: who made it, and where the trade was.
-  dots(c, font, 'TRADOOR', 14, 14, 1, LIME);
+  // Along the top: where the trade was. Who made it stands left of that, drawn on the card itself, as its mark has no fat pixels.
   dots(c, font, f.venue === 'paper' ? 'TRAINING' : VENUE_NAME[f.venue], w - 14, 14, 1, DIM, 'right');
   c.fillStyle = '#2c3160';
   c.fillRect(14, 25, w - 28, 1);
@@ -112,15 +108,15 @@ export function arcade(card: Ctx, f: Face, t: number): void {
   });
   dots(c, font, 'TRADOORTERMINAL.COM', w - 14, 129, 1, DIM, 'right');
   dots(c, font, f.day, w - 14, 139, 1, DIM, 'right');
-  const [mid, step] = [245, Math.floor(t * 20)];
+  const [mid, step, foe] = [245, Math.floor(t * 20), f.long ? BEAR : BULL];
   if (f.gain) {
-    // The owl shoots coins up at bears coming down; each that is hit bursts.
+    // The owl shoots coins up at those who bet the other way; each that is hit bursts.
     const at = [-24, 20, -2, 24, -20][Math.floor(t * 5) % 5]!;
     const p = (t * 5) % 1;
     for (let i = 0; i < 3; i++) {
       const bx = mid - 34 + i * 27 + (step % 2 ? 2 : 0);
       const hit = Math.abs(bx + 6 - (mid + at)) < 13 && p > 0.62;
-      if (!hit) sprite(c, BEAR, bx - 1, 34 + (i % 2) * 4, 1);
+      if (!hit) sprite(c, foe, bx - 1, 34 + (i % 2) * 4, 1);
       else
         for (let k = 0; k < 8; k++) {
           c.fillStyle = k % 2 ? GOLD : WHITE;
@@ -131,8 +127,8 @@ export function arcade(card: Ctx, f: Face, t: number): void {
     if (p < 0.62) sprite(c, COIN, mid + at - 3, 86 - (p / 0.62) * 44, 1);
     sprite(c, OWL, mid + at * Math.min(1, 0.6 + p) - 14, 92 + (step % 2), 2);
   } else {
-    // Lost: the bear jumps for joy over an owl that is a ghost of itself, and a count to put another coin in.
-    sprite(c, BEAR, mid - 24, 34 + (step % 4 < 2 ? 0 : 3), 4);
+    // Lost: one of them jumps for joy over an owl that is a ghost of itself, and a count to put another coin in.
+    sprite(c, foe, mid - 24, 34 + (step % 4 < 2 ? 0 : 3), 4);
     const left = 9 - Math.floor(t * 10);
     dots(c, font, 'GAME OVER', mid, 86, 1, RED, 'center');
     dots(c, font, `CONTINUE? ${left}`, mid, 98, 1, WHITE, 'center');
@@ -146,4 +142,5 @@ export function arcade(card: Ctx, f: Face, t: number): void {
   card.imageSmoothingEnabled = false;
   card.drawImage(c.canvas, 0, 0, w * 4, h * 4);
   card.restore();
+  brand(card, f, WHITE, 56, 70, 2.1);
 }

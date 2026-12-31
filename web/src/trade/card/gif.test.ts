@@ -8,7 +8,7 @@
  * Run with `deno task test`; tsc skips this file (see tsconfig exclude).
  */
 import { assert, assertEquals } from 'jsr:@std/assert@1';
-import { coloursOf, gifMaker } from './gif.ts';
+import { coloursOf, gifMaker, gifOf } from './gif.ts';
 import { momentsOf, readGif } from './gif-read.ts';
 
 const [W, H] = [120, 80];
@@ -19,10 +19,12 @@ const picture = (of: (x: number, y: number) => [number, number, number]) => {
   return px;
 };
 const written = (all: Uint8ClampedArray[], ms: number[], how = {}) => {
-  const gif = gifMaker(W, H, coloursOf(all), how);
+  const colours = coloursOf(all);
+  const gif = gifMaker(W, H, colours, how);
   all.forEach((px, i) => gif.add(px, ms[i]!));
-  return gif.end();
+  return joined(gifOf(W, H, colours, [gif.end()]));
 };
+const joined = (parts: Uint8Array[]) => new Uint8Array(parts.flatMap((p) => [...p]));
 /** The furthest any channel of any pixel is from what it was. */
 const off = (a: Uint8ClampedArray, b: Uint8ClampedArray) => a.reduce((most, v, i) => Math.max(most, Math.abs(v - b[i]!)), 0);
 
@@ -60,6 +62,18 @@ Deno.test('what stands still costs next to nothing, and is not touched', () => {
   const frames = readGif(written([still, still.map((v, i) => (i % 4 < 3 ? 255 - v : v))], [80, 80], { calm: 40 }))!.frames();
   frames.next();
   assert(off((frames.next().value as { px: Uint8ClampedArray }).px, still) > 100);
+});
+
+Deno.test('runs of frames written apart are the same file as all of them written in one go', () => {
+  const all = [0, 9, 9, 30, 55, 70, 0].map((at) => picture((x, y) => (x >= at && x < at + 25 && y > 20 && y < 60 ? [170, 253, 53] : [(x * 2) & 0xf0, y & 0xf0, 40])));
+  const colours = coloursOf(all);
+  const parts = [[0, 3], [3, 4], [4, 7]].map(([from, to]) => {
+    const gif = gifMaker(W, H, colours);
+    if (from) gif.after(all[from - 1]!);
+    for (const px of all.slice(from, to)) gif.add(px, 80);
+    return gif.end();
+  });
+  assertEquals(joined(gifOf(W, H, colours, parts)), written(all, all.map(() => 80)));
 });
 
 Deno.test('a file that is no GIF, or is cut short, breaks nothing', () => {

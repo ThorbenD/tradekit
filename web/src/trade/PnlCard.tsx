@@ -18,9 +18,12 @@ import type { ExchangeMark } from '../lib/exchange-marks';
 import { tl, tlf } from '../lib/i18n';
 import { toast } from '../lib/toasts';
 import { DESIGNS, drawOwn, type Design } from './card/designs';
-import { type Ctx, faceOf, type Face, H, type Shot, W } from './card/face';
-import { makeGif, type Picture } from './card/moving';
+import { type Ctx, type Face, H, W, type Way } from './card/face';
+import { endGifs, type Loop, makeGif, type Picture, pngOf, readyGif, smallOf } from './card/moving';
+import { forget, themed } from './card/plain';
 import { dropOwn, keepOwn, MOST_MB, MOST_OWN, type Own, ownPictures, pictureOf, takeIn } from './card/own';
+import { faceOf, type Shot } from './card/shot';
+import { wayOf } from './card/way-store';
 
 /** The ticks and the design as last left, in this browser. */
 const KEPT = 'pnlCard';
@@ -38,11 +41,11 @@ owl.onload = () => {
   idle(() => {
     const c = document.createElement('canvas');
     [c.width, c.height] = [W, H];
-    const f = faceOf({ coin: 'BTC', long: true, leverage: 1, pct: 0, pnl: 0, entry: 1, last: 1, closed: false, venue: 'paper' }, { money: true, prices: true }, { logo: owl, mark: null, font: pageFont() });
+    const f = faceOf({ coin: 'BTC', long: true, leverage: 1, pct: 0, pnl: 0, entry: 1, last: 1, closed: false, venue: 'paper' }, { money: true, prices: true }, { logo: owl, mark: null, way: null, ink: themed(), font: pageFont() });
     (DESIGNS.find((d) => d.id === kept()?.design) ?? DESIGNS[0]!).draw(c.getContext('2d')!, f, 0);
   });
 };
-owl.src = '/logo.svg';
+owl.src = '/mark.svg';
 import('../lib/exchange-marks').then((m) => setMarks(m.MARKS), () => {});
 void ownPictures().then((all) => {
   setOwn(all);
@@ -58,13 +61,14 @@ const THUMB = { w: 224, h: 118 };
 interface Look {
   ms: number;
   pose: number;
-  /** Frames in its GIF. */
+  /** Frames in its GIF, and what they are of; null where it stands still. */
   frames: number;
-  photo: boolean;
+  loop: Loop | null;
   draw(c: Ctx, f: Face, t: number): void;
 }
 
-export function PnlCard(props: { shot: Shot; onClose: () => void }) {
+/** `market`: the one it was traded on, as the catalog names it, for its prices of then; null where there is none. */
+export function PnlCard(props: { shot: Shot; market?: () => Promise<string | null>; onClose: () => void }) {
   let canvas!: HTMLCanvasElement;
   let picker!: HTMLInputElement;
   let dialog!: HTMLDivElement;
@@ -81,7 +85,18 @@ export function PnlCard(props: { shot: Shot; onClose: () => void }) {
   onCleanup(() => clearInterval(follow));
 
   const font = pageFont();
-  const face = createMemo(() => faceOf(shot(), { money: money(), prices: prices() }, { logo: logo(), mark: marks()[shot().venue] ?? null, font }));
+  const [way, setWay] = createSignal<Way | null>(null);
+  const face = createMemo(() => faceOf(shot(), { money: money(), prices: prices() }, { logo: logo(), mark: marks()[shot().venue] ?? null, way: way(), font, ink: themed() }));
+  // Asked of the exchange once the card is up: it does not wait for it.
+  let open = true;
+  onCleanup(() => (open = false));
+  onMount(() =>
+    idle(async () => {
+      const market = open ? await props.market?.().catch(() => null) : null;
+      const is = market && open ? await wayOf(untrack(shot), market).catch(() => null) : null;
+      if (is && open) setWay(is);
+    }),
+  );
 
   // ---- the design, or a picture of your own
   const mine = createMemo(() => own()?.find((o) => o.id === design()));
@@ -108,10 +123,10 @@ export function PnlCard(props: { shot: Shot; onClose: () => void }) {
     if (o) {
       const is = p?.of === o.id ? p.is : null;
       const n = is?.frames.length ?? 0;
-      return { ms: is?.ms ?? 0, pose: 0, frames: n, photo: true, draw: (c, f, t) => drawOwn(c, f, is && { of: is.frames[Math.min(n - 1, Math.floor(t * n + 1e-6))]!, w: is.w, h: is.h }, o) };
+      return { ms: is?.ms ?? 0, pose: 0, frames: n, loop: is?.ms ? { pictures: is.frames as ImageBitmap[], w: is.w, h: is.h, x: o.x, y: o.y } : null, draw: (c, f, t) => drawOwn(c, f, is && { of: is.frames[Math.min(n - 1, Math.floor(t * n + 1e-6))]!, w: is.w, h: is.h }, o) };
     }
     const d: Design = DESIGNS.find((e) => e.id === shown())!;
-    return { ...d, frames: Math.round(d.ms / GIF_MS), photo: false, draw: (c, f, t) => d.draw(c, f, t) };
+    return { ...d, frames: Math.round(d.ms / GIF_MS), loop: d.ms ? { design: d.id } : null, draw: (c, f, t) => d.draw(c, f, t) };
   });
   const moves = () => look().ms > 0;
 
@@ -135,14 +150,14 @@ export function PnlCard(props: { shot: Shot; onClose: () => void }) {
 
   // ---- as a file
   let made: { l: Look; f: Face; file: Promise<Blob | null> } | undefined;
-  /** Its picture. Begun as a button goes down, so it is in hand at the press: a phone's share sheet and clipboard are only given then. */
+  /** Its picture. Begun as the pointer comes to the buttons, or as one goes down, so it is in hand at the press: a phone's share sheet and clipboard are only given then. */
   const file = (): Promise<Blob | null> => {
     const [l, f] = [look(), face()];
     if (made?.l !== l || made.f !== f) {
       const c = document.createElement('canvas');
       [c.width, c.height] = [W, H];
       l.draw(c.getContext('2d')!, f, l.pose);
-      made = { l, f, file: new Promise((r) => c.toBlob(r, 'image/png')) };
+      made = { l, f, file: pngOf(c) };
     }
     return made.file;
   };
@@ -151,18 +166,51 @@ export function PnlCard(props: { shot: Shot; onClose: () => void }) {
     const b = await file();
     if (b) savePicture(b, name('png'));
   };
-  /** How much of a GIF is made, from 0 to 1; null while none is. */
-  const [making, setMaking] = createSignal<number | null>(null);
-  const closed = new AbortController();
-  onCleanup(() => closed.abort());
+  /** The pointer is over the buttons: the picture is kept as the card is, price by price, until it leaves. */
+  const [near, setNear] = createSignal(false);
+  createEffect(() => {
+    look();
+    face();
+    if (near()) void untrack(file);
+  });
+
+  /** The GIF last begun: as the pointer comes to its button, and asked for by a press, now or later. */
+  let gif: { l: Look; f: Face; at: number; off: AbortController; file: Promise<Blob | null> } | undefined;
+  const [part, setPart] = createSignal(0);
+  onCleanup(() => {
+    gif?.off.abort();
+    endGifs();
+    forget();
+  });
+  // What it needs before its first frame is made ready once a moving design has stood a moment: at the buttons it would hold up a copy.
+  createEffect(() => {
+    const { loop, frames } = look();
+    if (!loop) return;
+    const wait = setTimeout(() => readyGif(loop, untrack(face), frames), 500);
+    onCleanup(() => clearTimeout(wait));
+  });
+  /** One begun this long ago is still the card's: its price has moved on by a second or two. */
+  const RECENT = 2500;
+  const begin = (): Promise<Blob | null> => {
+    const [l, f] = [look(), face()];
+    if (gif && gif.l === l && (gif.f === f || (f.day === gif.f.day && f.gain === gif.f.gain && !f.money === !gif.f.money && !f.prices === !gif.f.prices && performance.now() - gif.at < RECENT))) return gif.file;
+    gif?.off.abort();
+    setPart(0);
+    const off = new AbortController();
+    const mine = { l, f, at: performance.now(), off, file: makeGif(l.loop!, f, l, (p) => gif === mine && setPart(p), off.signal) };
+    gif = mine;
+    // One that failed is not kept: the next press tries again.
+    void mine.file.then((b) => !b && gif === mine && (gif = undefined));
+    return mine.file;
+  };
+  const [saving, setSaving] = createSignal(false);
   const saveGif = async () => {
-    // As it stands at the press: a price that moves meanwhile does not move in it.
-    const [l, f, as] = [look(), face(), name('gif')];
-    setMaking(0);
-    const b = await makeGif((c, t) => l.draw(c, f, t), l, setMaking, closed.signal).catch(() => null);
-    setMaking(null);
+    const as = name('gif');
+    setSaving(true);
+    const b = await begin();
+    setSaving(false);
     if (b) savePicture(b, as);
-    else if (!closed.signal.aborted) toast({ tone: 'warn', title: 'Not saved', body: 'This browser could not make the GIF: save the PNG instead' });
+    else if (open) toast({ tone: 'warn', title: 'Not saved', body: 'This browser could not make the GIF: save the PNG instead' });
   };
 
   // ---- pictures of your own
@@ -198,28 +246,29 @@ export function PnlCard(props: { shot: Shot; onClose: () => void }) {
     };
   };
 
-  // ---- the designs, each drawn small, in quiet moments: the card itself comes first
+  // ---- the designs, each drawn small
   const small = new Map<string, HTMLCanvasElement>();
-  let open = true;
-  onCleanup(() => (open = false));
-  createEffect(
-    on(
-      () => [face().gain, face().logo, face().mark],
-      () => {
-        const left = [...DESIGNS];
-        const f = untrack(face);
-        const next = () => {
-          const d = left.shift();
-          if (!d || !open || untrack(face).gain !== f.gain) return;
-          const c = small.get(d.id)!.getContext('2d')!;
-          c.setTransform(THUMB.w / W, 0, 0, THUMB.w / W, 0, 0);
-          d.draw(c, f, d.pose);
-          idle(next);
-        };
-        idle(next);
-      },
-    ),
-  );
+  const left: Design[] = [];
+  let going = false;
+  const again = async (these: readonly Design[]) => {
+    left.push(...these.filter((d) => !left.includes(d)));
+    if (going) return;
+    going = true;
+    for (let d = left.shift(); d && open; d = left.shift()) {
+      const f = untrack(face);
+      const is = await smallOf(d.id, f, THUMB.w, THUMB.h);
+      if (!open) return;
+      const c = small.get(d.id)!.getContext('2d')!;
+      c.setTransform(THUMB.w / W, 0, 0, THUMB.w / W, 0, 0);
+      if (is) c.drawImage(is, 0, 0, W, (W * THUMB.h) / THUMB.w);
+      else d.draw(c, f, d.pose);
+      is?.close();
+    }
+    going = false;
+  };
+  createEffect(on(() => [face().gain, face().logo, face().mark], () => void again(DESIGNS)));
+  // The price's own way comes later, and one design draws it.
+  createEffect(on(() => face().way, (way) => way && void again(DESIGNS.filter((d) => d.id === 'chart')), { defer: true }));
   onMount(() => dialog.focus({ preventScroll: true }));
   // On a phone the designs are one row to pull along: the one that is on is brought into it.
   createEffect(on(shown, () => queueMicrotask(() => dialog.querySelector('.om-card-designs [aria-pressed="true"]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' }))));
@@ -276,7 +325,7 @@ export function PnlCard(props: { shot: Shot; onClose: () => void }) {
               <input type="checkbox" checked={prices()} onChange={(e) => (setPrices(e.currentTarget.checked), keep())} /> {props.shot.closed ? tl('Entry and exit') : tl('Entry and mark')}
             </label>
           </span>
-          <span class="om-card-acts">
+          <span class="om-card-acts" onPointerEnter={() => setNear(true)} onPointerLeave={() => setNear(false)} onFocusIn={() => setNear(true)} onFocusOut={() => setNear(false)}>
             <button class="dbtn" data-tip={moves() ? 'As a still picture: no browser copies a GIF' : undefined} onPointerDown={() => void file()} onClick={() => copyPicture(file())}>
               {tl('Copy')}
             </button>
@@ -284,8 +333,8 @@ export function PnlCard(props: { shot: Shot; onClose: () => void }) {
               {tl('Save PNG')}
             </button>
             <Show when={moves()}>
-              <button class="dbtn primary" disabled={making() !== null} onClick={() => void saveGif()}>
-                {making() === null ? tl('Save GIF') : tlf('Making… {0}%', Math.round(making()! * 100))}
+              <button class="dbtn primary" disabled={saving()} onPointerEnter={() => !saving() && void begin()} onPointerDown={() => !saving() && void begin()} onClick={() => void saveGif()}>
+                {saving() ? tlf('Making… {0}%', Math.round(part() * 100)) : tl('Save GIF')}
               </button>
             </Show>
           </span>

@@ -3,18 +3,40 @@
 
 /// <reference lib="webworker" />
 /**
- * GIFs off the page's thread: one of yours read into the pictures a card is drawn with, or a card's
- * frames written into one. A worker does one of the two and is then done with.
+ * A card's files made off the page's thread, which has the market to draw: a PNG packed, a GIF's frames
+ * drawn and written, several workers a run of them each, and a GIF of yours read into its pictures.
  */
-import { coloursOf, gifMaker, type GifMaker } from './gif';
+import { DESIGNS, drawOwn } from './designs';
+import { type Ctx, type Face, H, W } from './face';
+import { coloursOf, type Colours, gifMaker } from './gif';
 import { momentsOf, readGif } from './gif-read';
 
+/** What a GIF is of: one of the designs, or a loop of yours with those of its pictures this worker needs, by their number. */
+export type Of = { design: string } | { pictures: Map<number, ImageBitmap>; w: number; h: number; x: number; y: number };
+export interface Card {
+  of: Of;
+  face: Face;
+  /** The GIF's own size, and how many frames it has. */
+  w: number;
+  h: number;
+  frames: number;
+}
 export type Ask =
   | { kind: 'read'; file: ArrayBuffer; w: number; h: number }
-  | { kind: 'start'; w: number; h: number; samples: ArrayBuffer[]; photo: boolean }
-  | { kind: 'frame'; px: ArrayBuffer; ms: number }
-  | { kind: 'end' };
-export type Told = { kind: 'read'; w: number; h: number; ms: number; frames: ImageBitmap[] } | { kind: 'more' } | { kind: 'gif'; file: ArrayBuffer } | { kind: 'no' };
+  | { kind: 'png'; is: ImageBitmap }
+  | { kind: 'small'; design: string; face: Face; w: number; h: number }
+  | { kind: 'card'; card: Card }
+  | { kind: 'colours'; at: number[] }
+  | { kind: 'frames'; colours: Colours; from: number; to: number; ms: number };
+export type Told =
+  | { kind: 'read'; w: number; h: number; ms: number; frames: ImageBitmap[] }
+  | { kind: 'png'; file: Blob }
+  | { kind: 'small'; is: ImageBitmap }
+  | { kind: 'ready' }
+  | { kind: 'colours'; colours: Colours }
+  | { kind: 'one' }
+  | { kind: 'part'; part: Uint8Array<ArrayBuffer> }
+  | { kind: 'no' };
 
 declare const self: DedicatedWorkerGlobalScope;
 const tell = (t: Told, with_: Transferable[] = []) => self.postMessage(t, with_);
@@ -50,14 +72,52 @@ function read(file: ArrayBuffer, w: number, h: number): void {
   tell({ kind: 'read', w: gif.w, h: gif.h, ms: step * pick.length, frames }, [...made.values()]);
 }
 
-let gif: GifMaker | undefined;
-self.onmessage = ({ data }: MessageEvent<Ask>) => {
+let card: Card | undefined;
+let canvas: Ctx | undefined;
+/** Frame `i` as the card's design draws it, `small` times as large as the GIF. */
+function shoot(i: number, small = 1): Uint8ClampedArray<ArrayBuffer> {
+  const { of, face, w, h, frames } = card!;
+  canvas ??= new OffscreenCanvas(w, h).getContext('2d', { alpha: false, willReadFrequently: true }) as unknown as Ctx;
+  const [sw, sh] = [Math.round(w * small), Math.round(h * small)];
+  canvas.setTransform(sw / W, 0, 0, sh / H, 0, 0);
+  if ('design' in of) DESIGNS.find((d) => d.id === of.design)!.draw(canvas, face, i / frames);
+  else drawOwn(canvas, face, { of: of.pictures.get(i)!, w: of.w, h: of.h }, of);
+  return canvas.getImageData(0, 0, sw, sh).data as Uint8ClampedArray<ArrayBuffer>;
+}
+
+/** Its colours are picked from a few of its frames at half their size: it has the same ones. */
+const HALF = 0.5;
+
+async function answer(data: Ask): Promise<void> {
   if (data.kind === 'read') return read(data.file, data.w, data.h);
-  if (data.kind === 'start') gif = gifMaker(data.w, data.h, coloursOf(data.samples.map((s) => new Uint8ClampedArray(s))), data.photo ? { grain: 14, calm: 10 } : {});
-  else if (data.kind === 'frame') gif!.add(new Uint8ClampedArray(data.px), data.ms);
-  else {
-    const file = gif!.end().buffer;
-    return tell({ kind: 'gif', file }, [file]);
+  if (data.kind === 'png') {
+    const whole = new OffscreenCanvas(data.is.width, data.is.height);
+    whole.getContext('2d', { alpha: false })!.drawImage(data.is, 0, 0);
+    data.is.close();
+    return tell({ kind: 'png', file: await whole.convertToBlob({ type: 'image/png' }) });
   }
-  tell({ kind: 'more' });
-};
+  if (data.kind === 'small') {
+    const sheet = new OffscreenCanvas(data.w, data.h);
+    const c = sheet.getContext('2d') as unknown as Ctx;
+    c.setTransform(data.w / W, 0, 0, data.w / W, 0, 0);
+    const d = DESIGNS.find((o) => o.id === data.design)!;
+    d.draw(c, data.face, d.pose);
+    const is = sheet.transferToImageBitmap();
+    return tell({ kind: 'small', is }, [is]);
+  }
+  if (data.kind === 'card') {
+    [card, canvas] = [data.card, undefined];
+    return tell({ kind: 'ready' });
+  }
+  if (data.kind === 'colours') return tell({ kind: 'colours', colours: coloursOf(data.at.map((i) => shoot(i, HALF))) });
+  const { w, h, of } = card!;
+  const gif = gifMaker(w, h, data.colours, 'design' in of ? {} : { grain: 14, calm: 10 });
+  if (data.from) gif.after(shoot(data.from - 1));
+  for (let i = data.from; i < data.to; i++) {
+    gif.add(shoot(i), data.ms);
+    tell({ kind: 'one' });
+  }
+  const part = gif.end();
+  tell({ kind: 'part', part }, [part.buffer]);
+}
+self.onmessage = ({ data }: MessageEvent<Ask>) => void answer(data).catch(() => tell({ kind: 'no' }));

@@ -45,7 +45,7 @@ import { keptReads } from '../trade/kept-reads';
 import { keepItems } from '../trade/settle';
 import { LazyRows } from './lazy-rows';
 import { tableSort, type SortTh } from './sort-table';
-import type { Shot } from '../trade/card/face';
+import type { Shot } from '../trade/card/shot';
 
 /** The chart a coin of the account is shown on: training's own for training, else the one last used. */
 const chartFor = (a: AccountRef): string | undefined => (a.venue === 'paper' ? TRAINING_CHART : targetChart()?.id);
@@ -603,6 +603,12 @@ function MmrCell(props: { a: AccountRef; p: Position }) {
   );
 }
 
+/** The market an account trades a coin on: a testnet's only where it has one there, never mainnet's in its place. */
+async function ownMarket(a: AccountRef, coin: string): Promise<string | null> {
+  const m = await venueMarket(a, coin);
+  return m && (a.venue === 'paper' || a.network === 'mainnet' || isTestnetMarket(m)) ? m : null;
+}
+
 function PositionRow(props: { a: AccountRef; p: Position; many: boolean }) {
   const a = () => props.a;
   // Its market's last trade, from the page's own stream: the price the chart and the watchlist show, every
@@ -610,10 +616,7 @@ function PositionRow(props: { a: AccountRef; p: Position; many: boolean }) {
   // A testnet account only at its testnet market: a coin with none falls back to mainnet's, another price.
   const [market] = createResource(
     () => (a().venue === 'paper' ? null : `${a().id}|${props.p.coin}`),
-    async () => {
-      const m = await venueMarket(a(), props.p.coin);
-      return m && (a().network === 'mainnet' || isTestnetMarket(m)) ? m : null;
-    },
+    () => ownMarket(a(), props.p.coin),
   );
   createEffect(() => {
     const m = market();
@@ -653,7 +656,7 @@ function PositionRow(props: { a: AccountRef; p: Position; many: boolean }) {
   /** The book's middle; with no book followed, the mark the exchange valued the position at (from its PnL). */
   // Worked again only when the fills or the position change, not on every price.
   const real = createMemo(() => realizedOf(trade.states()[a().id]?.fills ?? [], p().coin, p().size, p().funding), undefined, {
-    equals: (x, y) => x.total === y.total && x.whole === y.whole,
+    equals: (x, y) => x.total === y.total && x.opened === y.opened,
   });
   const realTip = () => {
     const r = real();
@@ -769,7 +772,7 @@ function PositionRow(props: { a: AccountRef; p: Position; many: boolean }) {
         </button>
         <Show when={card()}>
           <Portal>
-            <PnlCard shot={{ coin: p().coin, long: p().size > 0, leverage: p().leverage || null, pct: p().roe, pnl: p().pnl, entry: p().entry, last: markNow(), closed: false, venue: a().venue }} onClose={() => setCard(false)} />
+            <PnlCard shot={{ coin: p().coin, long: p().size > 0, leverage: p().leverage || null, pct: p().roe, pnl: p().pnl, entry: p().entry, last: markNow(), closed: false, venue: a().venue, opened: real().opened }} market={() => ownMarket(a(), p().coin)} onClose={() => setCard(false)} />
           </Portal>
         </Show>
         <Show when={trading()}>
@@ -981,9 +984,9 @@ async function showFill(a: AccountRef, f: Fill, trade?: readonly Fill[]): Promis
 const levOf = (a: AccountRef, coin: string): number | null => trade.states()[a.id]?.assetData[coin]?.leverage || trade.states()[a.id]?.positions.find((p) => p.coin === coin)?.leverage || null;
 
 /** A trade closed, as the share card shows it: its return on the margin where the leverage is known, else its price's move. */
-function tripShot(a: AccountRef, t: { coin: string; long: boolean; entry: number; exit: number; pnl: number; closed: number }): Shot {
+function tripShot(a: AccountRef, t: { coin: string; long: boolean; entry: number; exit: number; pnl: number; closed: number; opened?: number }): Shot {
   const lev = levOf(a, t.coin);
-  return { coin: t.coin, long: t.long, leverage: lev, pct: moveOf(t) * (lev ?? 1), pnl: t.pnl, entry: t.entry, last: t.exit, closed: true, venue: a.venue, at: t.closed };
+  return { coin: t.coin, long: t.long, leverage: lev, pct: moveOf(t) * (lev ?? 1), pnl: t.pnl, entry: t.entry, last: t.exit, closed: true, venue: a.venue, at: t.closed, opened: t.opened };
 }
 
 /** A fill's closed PnL, shared: the trade it closed, its entry worked from what it made. */
@@ -994,7 +997,7 @@ function fillShot(a: AccountRef, f: Fill): Shot {
 }
 
 /** The share icon by a closed PnL, and the card it opens. */
-function ShareTrade(props: { shot: () => Shot }) {
+function ShareTrade(props: { a: AccountRef; shot: () => Shot }) {
   const [open, setOpen] = createSignal(false);
   return (
     <>
@@ -1006,7 +1009,7 @@ function ShareTrade(props: { shot: () => Shot }) {
       </button>
       <Show when={open()}>
         <Portal>
-          <PnlCard shot={props.shot()} onClose={() => setOpen(false)} />
+          <PnlCard shot={props.shot()} market={() => ownMarket(props.a, props.shot().coin)} onClose={() => setOpen(false)} />
         </Portal>
       </Show>
     </>
@@ -1167,7 +1170,7 @@ function Trips(props: { list: { a: AccountRef; item: Trip }[]; many: boolean; fu
                       <td class="num" data-tip={`${tl('PnL')} ${usd(r.item.pnl, true)} · ${tl('fees')} ${usd(-r.item.fee, true)} · ${tl('funding')} ${usd(made(), true)}`}>
                         <span class="om-pnlcell">
                           <b classList={{ bull: net() > 0, bear: net() < 0 }}>{usd(net(), true)}</b>
-                          <ShareTrade shot={() => ({ ...tripShot(r.a, r.item), pnl: net() })} />
+                          <ShareTrade a={r.a} shot={() => ({ ...tripShot(r.a, r.item), pnl: net() })} />
                         </span>
                       </td>
                     </>
@@ -1234,7 +1237,7 @@ function Fills(props: { list: { a: AccountRef; item: Fill }[]; many: boolean; li
                   <span class="om-pnlcell">
                     <span classList={{ bull: r.item.pnl > 0, bear: r.item.pnl < 0 }}>{r.item.pnl ? usd(r.item.pnl, true) : '—'}</span>
                     <Show when={r.item.pnl}>
-                      <ShareTrade shot={() => fillShot(r.a, r.item)} />
+                      <ShareTrade a={r.a} shot={() => fillShot(r.a, r.item)} />
                     </Show>
                   </span>
                 </td>

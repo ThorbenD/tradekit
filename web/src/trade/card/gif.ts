@@ -3,7 +3,8 @@
 
 /**
  * A moving card written as a GIF: one table of 255 colours for all of it, picked from a few of its
- * frames, and after the first frame only what changed. No page is needed: run in card/gif-worker.
+ * frames, and after the first frame only what changed. Runs of its frames can be written apart, by
+ * several workers at once, and put together. No page is needed: run in card/gif-worker.
  */
 
 /** Of every 256 numbers a pixel can be, the one that says "as it was". */
@@ -13,8 +14,22 @@ const MOST = 255;
 export interface Colours {
   /** r, g, b of each, 256 of them. */
   table: Uint8Array;
-  /** The one nearest to each colour of 5, 6 and 5 bits. */
-  near: Uint8Array;
+  /** How many of them are colours. */
+  many: number;
+  /** r, g, b of each colour of 5 bits a channel as the samples have it, on average; the middle of it where they have none. */
+  true: Uint8Array;
+}
+
+/** The nearest of the table to a colour. */
+function nearest(table: Uint8Array, many: number, r: number, g: number, b: number): number {
+  let [best, far] = [0, Infinity];
+  for (let i = 0; i < many; i++) {
+    const [x, y, z] = [r - table[i * 3]!, g - table[i * 3 + 1]!, b - table[i * 3 + 2]!];
+    // The eye tells greens best and blues least.
+    const d = 3 * x * x + 6 * y * y + z * z;
+    if (d < far) [best, far] = [i, d];
+  }
+  return best;
 }
 
 /** The colours that say most of the samples: boxes of like colours, the most uneven split until there are enough, then each moved to the middle of what fell to it. */
@@ -84,28 +99,14 @@ export function coloursOf(samples: readonly Uint8ClampedArray[]): Colours {
     for (let c = 0; c < 3; c++) table[i * 3 + c] = Math.round(s[c]! / n);
   };
   boxes.forEach((b, i) => mean(b.keys, i));
-  const nearest = (r: number, g: number, b: number) => {
-    let [best, far] = [0, Infinity];
-    for (let i = 0; i < boxes.length; i++) {
-      const [x, y, z] = [r - table[i * 3]!, g - table[i * 3 + 1]!, b - table[i * 3 + 2]!];
-      // The eye tells greens best and blues least.
-      const d = 3 * x * x + 6 * y * y + z * z;
-      if (d < far) [best, far] = [i, d];
-    }
-    return best;
-  };
   for (let round = 0; round < 2; round++) {
     const mine: number[][] = boxes.map(() => []);
-    for (const k of used) mine[nearest(at(0, k), at(1, k), at(2, k))]!.push(k);
+    for (const k of used) mine[nearest(table, boxes.length, at(0, k), at(1, k), at(2, k))]!.push(k);
     mine.forEach((keys, i) => keys.length && mean(keys, i));
   }
-  const near = new Uint8Array(65536);
-  for (let k = 0; k < 65536; k++) {
-    // A colour the samples have is matched as it is, not as the middle of its 5, 6 and 5 bits: a flat ground stays its own.
-    const five = ((k >> 11) << 10) | (((k >> 6) & 31) << 5) | (k & 31);
-    near[k] = count[five] ? nearest(at(0, five), at(1, five), at(2, five)) : nearest(((k >> 11) << 3) | 4, (((k >> 5) & 63) << 2) | 2, ((k & 31) << 3) | 4);
-  }
-  return { table, near };
+  const own = new Uint8Array(32768 * 3);
+  for (let k = 0; k < 32768; k++) for (let c = 0; c < 3; c++) own[k * 3 + c] = count[k] ? Math.round(at(c, k)) : (((k >> (10 - c * 5)) & 31) << 3) | 4;
+  return { table, many: boxes.length, true: own };
 }
 
 /** What a GIF is written into, longer as it fills. */
@@ -134,12 +135,16 @@ class Bytes {
   }
 }
 
+/** Each run of pixels known, by the run before it and its last pixel: 0 where there is none. Wiped by what was written, not whole. */
+let runs: Uint16Array | undefined;
+const written = new Uint32Array(4096);
 /** The pixels packed as a GIF packs them (LZW, 8 bits), in blocks of 255 bytes. */
 function pack(out: Bytes, px: Uint8Array): void {
-  const [CLEAR, END, ROOM] = [256, 257, 8192];
-  // Each run known, by the run before it and its last pixel.
-  const keys = new Int32Array(ROOM).fill(-1);
-  const codes = new Uint16Array(ROOM);
+  const [CLEAR, END] = [256, 257];
+  const codes = (runs ??= new Uint16Array(4096 << 8));
+  const wipe = () => {
+    for (let c = 258; c < next; c++) codes[written[c]!] = 0;
+  };
   let [next, size, held, bits, filled] = [258, 9, 0, 0, 0];
   const block = new Uint8Array(255);
   const flush = () => {
@@ -164,25 +169,25 @@ function pack(out: Bytes, px: Uint8Array): void {
   for (let i = 1; i < px.length; i++) {
     const p = px[i]!;
     const key = (run << 8) | p;
-    let slot = (Math.imul(key, 0x9e3779b1) >>> 19) % ROOM;
-    while (keys[slot] !== -1 && keys[slot] !== key) slot = (slot + 1) % ROOM;
-    if (keys[slot] === key) {
-      run = codes[slot]!;
+    const known = codes[key]!;
+    if (known) {
+      run = known;
       continue;
     }
     put(run);
     run = p;
     if (next < 4096) {
       if (next === 1 << size) size++;
-      keys[slot] = key;
-      codes[slot] = next++;
+      written[next] = key;
+      codes[key] = next++;
     } else {
       put(CLEAR);
-      keys.fill(-1);
+      wipe();
       [next, size] = [258, 9];
     }
   }
   put(run);
+  wipe();
   if (next === 1 << size && size < 12) size++;
   put(END);
   if (bits > 0) block[filled++] = held & 255;
@@ -191,17 +196,16 @@ function pack(out: Bytes, px: Uint8Array): void {
 }
 
 export interface GifMaker {
+  /** The frame before the first of these, written by another. Without it they are the GIF's first. */
+  after(px: Uint8ClampedArray): void;
   /** The next frame, r g b a a pixel, and how long it stands. */
   add(px: Uint8ClampedArray, ms: number): void;
+  /** What they came to: a part for `gifOf`. */
   end(): Uint8Array<ArrayBuffer>;
 }
 
-/**
- * A GIF that starts over for ever. `grain`: how far a pixel is moved, up here and down there, so that
- * a photograph's soft shades are not steps; none for flat colours, which it would only speckle.
- * `calm`: how far a colour may be off what already stands there and still be left standing.
- */
-export function gifMaker(w: number, h: number, { table, near }: Colours, { grain = 0, calm = 0 } = {}): GifMaker {
+/** The parts, in their order, as a file that starts over for ever. */
+export function gifOf(w: number, h: number, { table }: Colours, parts: readonly Uint8Array<ArrayBuffer>[]): Uint8Array<ArrayBuffer>[] {
   const out = new Bytes();
   out.set([...'GIF89a'].map((c) => c.charCodeAt(0)));
   out.short(w, h);
@@ -210,20 +214,54 @@ export function gifMaker(w: number, h: number, { table, near }: Colours, { grain
   out.byte(0x21, 0xff, 11);
   out.set([...'NETSCAPE2.0'].map((c) => c.charCodeAt(0)));
   out.byte(3, 1, 0, 0, 0);
+  return [out.done(), ...parts, new Uint8Array([0x3b])];
+}
+
+/**
+ * Frames that follow one another, written for a GIF. `grain`: how far a pixel is moved, up here and down
+ * there, so that a photograph's soft shades are not steps; none for flat colours, which it would only speckle.
+ * `calm`: how far a colour may be off what already stands there and still be left standing.
+ */
+export function gifMaker(w: number, h: number, { table, many, true: own }: Colours, { grain = 0, calm = 0 } = {}): GifMaker {
+  const out = new Bytes();
   // Bayer's sixteen steps: the same pixel is moved the same way in every frame, so what stands still packs as nothing.
   const steps = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5].map((v) => ((v + 0.5) / 16 - 0.5) * grain);
   const shown = new Uint8Array(w * h);
   const now = new Uint8Array(w * h);
+  /** The last frame's pixels, four bytes at once: one that is as it was needs no look at its colour. */
+  let last: Uint32Array | null = null;
+  /** The nearest of the table to each colour of 5, 6 and 5 bits, one more than it, worked out as each is first met; 0 until then. */
+  const near = new Uint16Array(65536);
   const clamp = (v: number) => (v < 0 ? 0 : v > 255 ? 255 : v);
-  let first = true;
+  const pick = (r: number, g: number, b: number, s: number): number => {
+    const [x, y, z] = s ? [clamp(r + s), clamp(g + s), clamp(b + s)] : [r, g, b];
+    const k = ((x >> 3) << 11) | ((y >> 2) << 5) | (z >> 3);
+    const had = near[k]!;
+    if (had) return had - 1;
+    // A colour the samples have is matched as it is, not as the middle of its bits: a flat ground stays its own.
+    const five = (((x >> 3) << 10) | ((y >> 3) << 5) | (z >> 3)) * 3;
+    const is = nearest(table, many, own[five]!, own[five + 1]!, own[five + 2]!);
+    near[k] = is + 1;
+    return is;
+  };
+  const whole = (px: Uint8ClampedArray) => new Uint32Array(px.buffer, px.byteOffset, w * h);
   return {
+    after(px) {
+      for (let y = 0, i = 0; y < h; y++) for (let x = 0; x < w; x++, i++) shown[i] = pick(px[i * 4]!, px[i * 4 + 1]!, px[i * 4 + 2]!, grain ? steps[(y & 3) * 4 + (x & 3)]! : 0);
+      last = whole(px);
+    },
     add(px, ms) {
+      const first = !last;
+      const all = whole(px);
       let [x0, y0, x1, y1] = first ? [0, 0, w - 1, h - 1] : [w, h, -1, -1];
       for (let y = 0, i = 0; y < h; y++)
         for (let x = 0; x < w; x++, i++) {
+          if (last && last[i] === all[i]) {
+            now[i] = SAME;
+            continue;
+          }
           const [r, g, b] = [px[i * 4]!, px[i * 4 + 1]!, px[i * 4 + 2]!];
-          const s = grain ? steps[(y & 3) * 4 + (x & 3)]! : 0;
-          let c = near[((clamp(r + s) >> 3) << 11) | ((clamp(g + s) >> 2) << 5) | (clamp(b + s) >> 3)]!;
+          let c = pick(r, g, b, grain ? steps[(y & 3) * 4 + (x & 3)]! : 0);
           if (!first) {
             const was = shown[i]! * 3;
             if (c * 3 === was || (calm && Math.abs(r - table[was]!) + Math.abs(g - table[was + 1]!) + Math.abs(b - table[was + 2]!) <= calm)) c = SAME;
@@ -237,6 +275,7 @@ export function gifMaker(w: number, h: number, { table, near }: Colours, { grain
           now[i] = c;
           if (c !== SAME) shown[i] = c;
         }
+      last = all;
       // Nothing moved: a frame of one pixel, for the time it stands.
       if (x1 < 0) [x0, y0, x1, y1] = [0, 0, 0, 0];
       const [fw, fh] = [x1 - x0 + 1, y1 - y0 + 1];
@@ -248,11 +287,7 @@ export function gifMaker(w: number, h: number, { table, near }: Colours, { grain
       out.short(x0, y0, fw, fh);
       out.byte(0);
       pack(out, part);
-      first = false;
     },
-    end() {
-      out.byte(0x3b);
-      return out.done();
-    },
+    end: () => out.done(),
   };
 }
