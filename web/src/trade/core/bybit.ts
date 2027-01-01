@@ -2,6 +2,7 @@
 // Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
 
 /** Bybit on the order core: where it is, its sockets, its signature, and what may be signed. How it words things is in `crates/order/src/exchanges/bybit`. */
+import { siteHosts } from '../bybit-sites';
 import { PARTNER } from '../partner';
 import { num } from '../venues/common';
 import { HOSTS, login, ping, signedHeaders } from '../venues/bybit-api';
@@ -13,10 +14,13 @@ const news = (to: (raw: string) => void) => (raw: string) => raw.includes('"topi
 
 /** What Bybit says of a key bound to other addresses than the one that asks. */
 const ELSEWHERE = 10010;
+/** And of a key it does not know: as likely one of another of its sites. */
+const UNKNOWN = 10003;
 
 export const BYBIT: Exchange = {
   venue: 'bybit',
   host: (network) => HOSTS[network].rest,
+  siteHost: (site) => siteHosts(site).rest,
   may: {
     GET: ['/v5/account/info', '/v5/account/transaction-log', '/v5/account/wallet-balance', '/v5/execution/list', '/v5/order/history', '/v5/order/realtime', '/v5/position/list', '/v5/user/query-api'],
     POST: ['/v5/order/amend', '/v5/order/cancel', '/v5/order/cancel-all', '/v5/order/cancel-batch', '/v5/order/create', '/v5/order/create-batch', '/v5/position/add-margin', '/v5/position/set-leverage', '/v5/position/trading-stop'],
@@ -46,7 +50,8 @@ export const BYBIT: Exchange = {
   lines(conn) {
     const { hub } = conn;
     const open = async (path: string, line: string) => {
-      const ws = await hub.reach.socket(`${HOSTS[hub.network].ws}${path}`, { env: hub.env, line }, !!conn.ref.bound);
+      const site = hub.network === 'mainnet' ? conn.ref.site : undefined;
+      const ws = await hub.reach.socket(`${(site ? siteHosts(site) : HOSTS[hub.network]).ws}${path}`, { env: hub.env, line, ...(site ? { site } : {}) }, !!conn.ref.bound);
       try {
         return await loggedIn(ws, 'Bybit', await login(await conn.creds(true), hub.reach.now()), (m) => (m.op !== 'auth' ? undefined : (m.success ?? m.retCode === 0) ? null : hub.words(m.retCode, m.retMsg ?? m.ret_msg)));
       } catch (e) {
@@ -76,6 +81,7 @@ export const BYBIT: Exchange = {
       const there = await ask();
       if (there.got?.retCode !== ELSEWHERE) ({ no, got } = there);
     }
+    if (got?.retCode === UNKNOWN) throw new Error(`${no}: check it is whole, and that the Bybit site chosen is the one it was made on`);
     if (no) throw new Error(no);
     const k = got.result;
     const may = (k.permissions ?? {}) as Record<string, string[]>;

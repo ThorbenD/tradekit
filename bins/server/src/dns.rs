@@ -30,10 +30,14 @@ use crate::inflate::{self, Inflating};
 pub type Socket = WebSocketStream<Inflating<MaybeTlsStream<TcpStream>>>;
 
 /// Names under these are looked up over HTTPS.
-const EXCHANGE_DOMAINS: [&str; 28] = [
+const EXCHANGE_DOMAINS: [&str; 32] = [
     "binance.com",
     "binance.vision",
     "bybit.com",
+    "bybit.id",
+    "bybit.kz",
+    "bybitgeorgia.ge",
+    "bybit.ae",
     "okx.com",
     "bitget.com",
     "hyperliquid.xyz",

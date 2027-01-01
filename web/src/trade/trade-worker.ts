@@ -202,10 +202,10 @@ async function keep(ref: Omit<AccountRef, 'id' | 'created'>, secret?: Uint8Array
 
 /** How an API key is tried and kept. */
 const ways: Ways = {
-  async tried(venue, network, key, bound) {
+  async tried(venue, network, key, bound, site) {
     const { tried } = await moduleOf(venue);
     if (!tried) throw new Error('This exchange connects with a wallet');
-    return tried(network, env, key, bound);
+    return tried(network, env, key, bound, site);
   },
   keep,
   auth: () => auth,
@@ -468,7 +468,7 @@ async function handle(m: ToWorker): Promise<{ error: string | null; data?: unkno
       const { keyPair: paired } = VENUE_INFO[m.venue];
       const secret = m.secret.trim() || (paired ? pair : '');
       if (paired && !secret) return { error: 'Make the key pair again: it is kept only until this page is reloaded' };
-      const error = await connect(ways, m.venue, m.network, m.label, { k: m.apiKey, s: secret, p: m.passphrase });
+      const error = await connect(ways, m.venue, m.network, m.label, { k: m.apiKey, s: secret, p: m.passphrase }, false, m.site);
       if (paired && !error) pair = '';
       return { error };
     }

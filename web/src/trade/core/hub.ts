@@ -12,6 +12,7 @@
  * asks for it. No list has a transfer or a withdrawal on it.
  */
 import { timeText } from '../algos';
+import type { BybitSite } from '../bybit-sites';
 import { VENUE_INFO, type AccountRef, type AccountState, type AlgoSpec, type AlgoState, type Books, type FundingPay, type Guards, type KeptWith, type Link, type MarketInfo, type Network, type OpenOrder, type OrderRequest, type PastOrder, type ProtectAsk, type Venue } from '../protocol';
 import { clientId, emptyState, type Conn, type Env, type Hub } from '../venues/common';
 import { Reach, words, type Feed, type Signed, type Way } from '../venues/reach';
@@ -23,6 +24,8 @@ export interface Exchange {
   venue: Venue;
   /** Its REST address; that of a public `path`, where it has more than one. */
   host(network: Network, path?: string): string;
+  /** The REST address of a country's site of its own, where an account may be on one. */
+  siteHost?(site: BybitSite): string;
   /** Which of its REST goes through tradoor's server always, where the exchange answers a page some of it; false: none, it answers a page all of it. */
   relayed?: 'signed' | false;
   /** Its public reads go through tradoor's server with the signed ones where the network blocks it, and on its testnet always. */
@@ -317,6 +320,13 @@ export class CoreConn implements Conn {
     this.lines = hub.own.lines(this);
   }
 
+  /** Where what is asked for this account goes: its exchange's host, or its own site's, by name for tradoor's server as well. */
+  private get home(): { host: string; site: { site?: string } } {
+    const { own, network, host } = this.hub;
+    const { site } = this.is;
+    return site && own.siteHost && network === 'mainnet' ? { host: own.siteHost(site), site: { site } } : { host, site: {} };
+  }
+
   get ref(): AccountRef {
     return this.is;
   }
@@ -423,11 +433,12 @@ export class CoreConn implements Conn {
 
   /** One request, signed here with the account's key, which goes no further than this. */
   private async signed(a: With<'rest'>): Promise<void> {
-    const { own, reach, env, host } = this.hub;
+    const { own, reach, env } = this.hub;
+    const { host, site } = this.home;
     if (!listed(own.may[a.method], a.path)) return this.refused(a.id, `${a.method} ${a.path}`);
     const req = { method: a.method, path: a.path, query: a.query, body: a.body };
     try {
-      const r = await reach.signed(env, host, { ...req, ...(await own.sign(this, { ...req, quiet: a.quiet })) }, !!this.is.bound, asItCame);
+      const r = await reach.signed(env, host, { ...req, ...site, ...(await own.sign(this, { ...req, quiet: a.quiet })) }, !!this.is.bound, asItCame);
       // Left as it came, for the core to read.
       const text = typeof r.json === 'string' ? r.json : JSON.stringify(r.json);
       this.core.reply(a.id, r.refused === null, r.status, r.refused ?? text);
@@ -438,9 +449,10 @@ export class CoreConn implements Conn {
 
   /** A request of tradoor's own, for a key that is tried: the answer, with the refusal in words where it is one. All who are asked so say it by a number, that is 0 or none where it went well. */
   async once(method: Method, path: string, query = '', body = ''): Promise<{ no: string | null; got: any }> {
-    const { own, reach, env, host } = this.hub;
+    const { own, reach, env } = this.hub;
+    const { host, site } = this.home;
     const req = { method, path, query, body };
-    const { refused, json } = await reach.signed(env, host, { ...req, ...(await own.sign(this, { ...req, quiet: false })) }, !!this.is.bound);
+    const { refused, json } = await reach.signed(env, host, { ...req, ...site, ...(await own.sign(this, { ...req, quiet: false })) }, !!this.is.bound);
     if (refused) return { no: refused, got: null };
     const code = json.code ?? json.retCode ?? 0;
     return { no: Number(code) === 0 ? null : this.hub.words(code, json.msg ?? json.retMsg), got: json };
@@ -465,13 +477,13 @@ export class CoreConn implements Conn {
 }
 
 /** A key tried on its exchange, on a hub of its own where nothing is followed and no account read. */
-export async function tried(own: Exchange, module: WebAssembly.Module, network: Network, env: Env, c: Creds, bound: boolean): Promise<KeptWith> {
+export async function tried(own: Exchange, module: WebAssembly.Module, network: Network, env: Env, c: Creds, bound: boolean, site?: BybitSite): Promise<KeptWith> {
   const hub = new CoreHub(own, network, { ...env, secret: async () => new TextEncoder().encode(JSON.stringify(c)) });
   hub.open(module);
   try {
     // A clock not read stops no key: this device's may do, and if not the exchange says so. One that does not serve this network has said it.
     await hub.setClock().catch((e) => /does not serve/.test(words(e)) && Promise.reject(e));
-    return await own.tries!(new CoreConn({ id: '', venue: own.venue, network, owner: c.k, label: '', mode: 'trade', agent: c.k, validUntil: 0, created: 0, ...(bound ? { bound } : {}) }, hub));
+    return await own.tries!(new CoreConn({ id: '', venue: own.venue, network, owner: c.k, label: '', mode: 'trade', agent: c.k, validUntil: 0, created: 0, ...(bound ? { bound } : {}), ...(site ? { site } : {}) }, hub));
   } finally {
     hub.close();
   }

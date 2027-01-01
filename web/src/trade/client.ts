@@ -34,6 +34,7 @@ import { mmrOf, type Mmr } from './mmr';
 import { turnRound } from './reverse';
 import { HALTED, unanswered as noAnswer } from './venues/common';
 import type { ProtectRules } from './protector';
+import type { BybitSite } from './bybit-sites';
 import { DEFAULT_GUARDS, isSpot, isUsdc, PAPER_ID, spotOn, spotPair, VENUE_INFO, type AccountRef, type AccountState, type Activity, type AlgoSpec, type AlgoState, type Books, type FromWorker, type FundingPay, type Guards, type Link, type MarketInfo, type Network, type OpenOrder, type OrderRequest, type PastOrder, type Position, type ProtectAsk, type ToWorker, type VaultState, type Venue } from './protocol';
 import { personalSign, signTyped, walletAccount, walletById, walletError } from './wallet';
 
@@ -302,7 +303,7 @@ export async function connectLighter(network: Network, label: string, apiKeyInde
 export const makeKeyPair = () => ask<string>((id) => ({ t: 'keyPair', id }));
 export const connectBybitOauth = async (label: string, code: string) => notOpen('bybit', 'mainnet') ?? err(ask((id) => ({ t: 'bybitOauth', id, label, code })));
 export const connectBitgetOauth = async (label: string, serial: string) => notOpen('bitget', 'mainnet') ?? err(ask((id) => ({ t: 'bitgetOauth', id, label, serial })));
-export const connectApiKey = async (o: { venue: Venue; network: Network; label: string; apiKey: string; secret: string; passphrase: string }) => notOpen(o.venue, o.network) ?? err(ask((id) => ({ t: 'apiKey', id, ...o })));
+export const connectApiKey = async (o: { venue: Venue; network: Network; label: string; apiKey: string; secret: string; passphrase: string; site?: BybitSite }) => notOpen(o.venue, o.network) ?? err(ask((id) => ({ t: 'apiKey', id, ...o })));
 
 export const importKey = async (o: { venue: Venue; network: Network; owner: string; label: string; key: string; accountIndex?: number; apiKeyIndex?: number }) =>
   notOpen(o.venue, o.network) ?? err(ask((id) => ({ t: 'importKey', id, ...o, owner: o.owner.trim().toLowerCase() })));

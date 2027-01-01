@@ -30,7 +30,7 @@ function on(url: string, own: Exchange | ((deps: VenueDeps) => Exchange)): Venue
   const load = () => (core ??= compiled(url).catch((e) => ((core = undefined), Promise.reject(e))));
   const module: VenueModule = { hub: (network, env, deps) => new CoreHub(typeof own === 'function' ? own(deps) : own, network, env, load), conn: (ref, hub) => new CoreConn(ref, hub as CoreHub) };
   // Those of a wallet are asked for by the worker, and need none of it.
-  return typeof own === 'function' ? module : { ...module, tried: async (network, env, key, bound) => tried(own, await load(), network, env, key, bound) };
+  return typeof own === 'function' ? module : { ...module, tried: async (network, env, key, bound, site) => tried(own, await load(), network, env, key, bound, site) };
 }
 
 export const EXCHANGES: Record<Exclude<Venue, 'paper'>, VenueModule> = {

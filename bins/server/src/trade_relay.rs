@@ -409,6 +409,9 @@ pub struct Signed {
     /// The exchange's demo or testnet.
     #[serde(default)]
     demo: bool,
+    /// Bybit: the country's site the account is on, where that is not bybit.com.
+    #[serde(default)]
+    site: String,
 }
 
 fn client(state: &AppState) -> &'static reqwest::Client {
@@ -500,7 +503,7 @@ pub async fn carry(State(state): State<AppState>, Path(name): Path<String>, head
     if let Some(why) = refuse(x, &s) {
         return Err(ApiError::bad_request(why));
     }
-    let host = if s.demo { x.demo } else { x.live };
+    let Some(host) = rest_host(x, s.demo, &s.site) else { return Err(ApiError::bad_request("no such site")) };
     let url = if s.query.is_empty() { format!("{host}{}", s.path) } else { format!("{host}{}?{}", s.path, s.query) };
     let method = reqwest::Method::from_bytes(s.method.as_bytes()).map_err(|_| ApiError::bad_request("method"))?;
     let http = client(&state);
@@ -557,6 +560,38 @@ pub async fn carry(State(state): State<AppState>, Path(name): Path<String>, head
         .header(header::CACHE_CONTROL, "no-store")
         .body(Body::from(bytes))
         .unwrap_or_else(|_| Response::new(Body::empty())))
+}
+
+/// Bybit's sites for some countries, each with its own accounts: their REST, private stream and order stream
+/// (https://bybit-exchange.github.io/docs/v5/guide). The page has the same list (web/src/trade/bybit-sites.ts).
+fn bybit_site(site: &str) -> Option<[&'static str; 3]> {
+    Some(match site {
+        "id" => ["https://api.bybit.id", "wss://stream.bybit.id/v5/private", "wss://stream.bybit.id/v5/trade"],
+        "kz" => ["https://api.bybit.kz", "wss://stream.bybit.kz/v5/private", "wss://stream.bybit.kz/v5/trade"],
+        "ge" => ["https://api.bybitgeorgia.ge", "wss://stream.bybitgeorgia.ge/v5/private", "wss://stream.bybitgeorgia.ge/v5/trade"],
+        "ae" => ["https://api.bybit.ae", "wss://stream.bybit.ae/v5/private", "wss://stream.bybit.ae/v5/trade"],
+        _ => return None,
+    })
+}
+
+/// Where a signed request goes: the exchange, its demo, or the site the account is on. None for a site there is not.
+fn rest_host(x: &Exchange, demo: bool, site: &str) -> Option<&'static str> {
+    match (site, demo) {
+        ("", false) => Some(x.live),
+        ("", true) => Some(x.demo),
+        (_, false) if x.name == "bybit" => bybit_site(site).map(|[rest, ..]| rest),
+        _ => None,
+    }
+}
+
+/// The private stream asked for, on the site the account is on.
+fn stream_on(name: &str, line: &str, demo: bool, site: &str) -> Option<&'static str> {
+    match (site, name, line, demo) {
+        ("", ..) => private_stream(name, line, demo),
+        (_, "bybit", "", false) => bybit_site(site).map(|[_, own, _]| own),
+        (_, "bybit", "orders", false) => bybit_site(site).map(|[.., orders]| orders),
+        _ => None,
+    }
 }
 
 /// An account's private streams, by exchange and demo or not: where a network blocks the exchange, the page's
@@ -645,12 +680,15 @@ pub struct StreamQuery {
     key: String,
     #[serde(default)]
     demo: bool,
+    /// Bybit: the country's site the account is on.
+    #[serde(default)]
+    site: String,
 }
 
 /// `GET /api/relay/ws/trade/{exchange}?ticket=…&demo=…`: the account's private stream, frame for frame. The page logs
 /// in over it with a signature made from its secret, as it would directly; this server never sees the secret.
 pub async fn ws(State(state): State<AppState>, Path(name): Path<String>, headers: HeaderMap, Query(q): Query<StreamQuery>, upgrade: WebSocketUpgrade) -> Response {
-    let Some(base) = private_stream(&name, &q.line, q.demo) else {
+    let Some(base) = stream_on(&name, &q.line, q.demo, &q.site) else {
         return ApiError::not_found("no such stream").into_response();
     };
     let Some(url) = stream_address(base, &q.key) else {
@@ -686,7 +724,7 @@ mod tests {
     }
 
     fn signed(x: &Exchange, method: &str, path: &str) -> Signed {
-        Signed { method: method.into(), path: path.into(), query: String::new(), body: String::new(), headers: x.auth.iter().map(|h| (h.to_string(), "c2lnbg".to_string())).collect(), demo: true }
+        Signed { method: method.into(), path: path.into(), query: String::new(), body: String::new(), headers: x.auth.iter().map(|h| (h.to_string(), "c2lnbg".to_string())).collect(), demo: true, site: String::new() }
     }
 
     #[test]
@@ -813,6 +851,27 @@ mod tests {
         for x in EXCHANGES.iter().filter(|x| x.name != "gate") {
             assert!(private_stream(x.name, "", false).is_some(), "{}", x.name);
             assert_eq!(private_stream(x.name, "", true).is_some(), x.name != "bitunix", "{}: Bitunix has no demo", x.name);
+        }
+    }
+
+    #[test]
+    fn a_bybit_account_is_asked_for_on_its_own_site() {
+        let b = ex("bybit");
+        assert_eq!(rest_host(b, false, ""), Some("https://api.bybit.com"));
+        assert_eq!(rest_host(b, true, ""), Some("https://api-testnet.bybit.com"));
+        assert_eq!(rest_host(b, false, "id"), Some("https://api.bybit.id"));
+        assert_eq!(stream_on("bybit", "", false, ""), private_stream("bybit", "", false));
+        for site in ["id", "kz", "ge", "ae"] {
+            let host = rest_host(b, false, site).unwrap().strip_prefix("https://api.").unwrap();
+            assert_eq!(stream_on("bybit", "", false, site).unwrap(), format!("wss://stream.{host}/v5/private"));
+            assert_eq!(stream_on("bybit", "orders", false, site).unwrap(), format!("wss://stream.{host}/v5/trade"));
+            assert!(crate::dns::is_exchange_host(&format!("api.{host}")), "{host} is looked up as the exchanges are");
+            // No demo of its own, and no other exchange has it.
+            assert!(rest_host(b, true, site).is_none() && stream_on("bybit", "", true, site).is_none());
+            assert!(rest_host(ex("okx"), false, site).is_none() && stream_on("okx", "", false, site).is_none());
+        }
+        for bad in ["com", "ID", "evil.example", "id/../x", "bybit.id"] {
+            assert!(rest_host(b, false, bad).is_none() && stream_on("bybit", "", false, bad).is_none(), "{bad}");
         }
     }
 

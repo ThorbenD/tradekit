@@ -60,6 +60,8 @@ export interface Signed {
   query?: string;
   body?: string;
   headers: Record<string, string>;
+  /** Bybit: the country's site the account is on, for tradoor's server to ask there. */
+  site?: string;
   /** tradoor's partner code, on what goes straight to the exchange: tradoor's server adds its own, and refuses one sent to it. */
   partner?: Record<string, string>;
 }
@@ -69,6 +71,8 @@ export interface Relayed {
   env: Env;
   line?: string;
   key?: string;
+  /** Bybit: the country's site the account is on. */
+  site?: string;
 }
 
 export class Reach {
@@ -237,7 +241,7 @@ export class Reach {
     const res = await fetch(`/api/trade/${this.exchange}/ticket`, { method: 'POST', headers: relayed.env.auth(), signal: AbortSignal.timeout(RELAY_REST_MS) }).catch(() => Promise.reject(new Error("tradoor's server could not be reached")));
     const j = await res.json().catch(() => null);
     if (typeof j?.ticket !== 'string') throw new Error(j?.error ?? `tradoor's server answered ${res.status}`);
-    const q = [`ticket=${j.ticket}`, ...(relayed.line ? [`line=${relayed.line}`] : []), ...(relayed.key ? [`key=${relayed.key}`] : []), ...(this.demo ? ['demo=true'] : [])];
+    const q = [`ticket=${j.ticket}`, ...(relayed.line ? [`line=${relayed.line}`] : []), ...(relayed.key ? [`key=${relayed.key}`] : []), ...(relayed.site ? [`site=${relayed.site}`] : []), ...(this.demo ? ['demo=true'] : [])];
     return opened(`${wsOrigin()}/api/relay/ws/trade/${this.exchange}?${q.join('&')}`, RELAY_MS).catch(() => Promise.reject(new Error(`${this.name} could not be reached, nor through tradoor`)));
   }
 }

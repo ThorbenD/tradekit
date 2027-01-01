@@ -14,6 +14,7 @@ import { walletChoices, type WalletChoice } from './wallet';
 import { bitgetConsent } from './bitget-oauth';
 import { consent } from './bybit-oauth';
 import { askConsentWays, askingWays, bybitSetup, consentWays } from './consent-ways';
+import { BYBIT_SITES, keyPage, type BybitSite } from './bybit-sites';
 import { short } from './format';
 import { EXCHANGES, ExchangeLogo } from '../lib/exchanges';
 import { VenueLogo } from './venue-logo';
@@ -433,6 +434,10 @@ function ApiKeyAccount(props: { venue: Venue; onNetwork?: (n: NetTag) => void; o
   const [done, setDone] = createSignal('');
   const name = () => label().trim() || `${info().name} ${trade.accounts().filter((a) => a.venue === props.venue).length + 1}`;
   const page = () => KEY_PAGE[props.venue];
+  /** Bybit: the country's site the key is made on; none is bybit.com. */
+  const [site, setSite] = createSignal<BybitSite | undefined>();
+  const sites = () => props.venue === 'bybit' && network() === 'mainnet';
+  const keyUrl = () => (sites() ? keyPage(site()) : page()!.url);
   /** Connect with Bybit or Bitget, where this server has it set up for this account: Bybit's needs the server's word first. */
   const ready = () => props.venue !== 'bybit' || !!bybitSetup();
   const oauth = () => consentWays().includes(props.venue) && (ready() || askingWays());
@@ -465,7 +470,7 @@ function ApiKeyAccount(props: { venue: Venue; onNetwork?: (n: NetTag) => void; o
     setBusy(true);
     setError('');
     setDone('');
-    const no = await connectApiKey({ venue: props.venue, network: network(), label: name(), apiKey: apiKey(), secret: secret(), passphrase: passphrase() });
+    const no = await connectApiKey({ venue: props.venue, network: network(), label: name(), apiKey: apiKey(), secret: secret(), passphrase: passphrase(), ...(sites() && site() ? { site: site() } : {}) });
     setBusy(false);
     if (no) return setError(no);
     setDone('Key connected');
@@ -494,6 +499,16 @@ function ApiKeyAccount(props: { venue: Venue; onNetwork?: (n: NetTag) => void; o
         <p class="dim om-note">{tl(props.venue === 'bitget' ? "Bitget makes a key that trades and cannot withdraw. tradoor's server passes it sealed to this browser and keeps nothing." : "Bybit asks you to agree, then makes a key for tradoor. It is kept only if it trades and cannot withdraw. Bybit hands it to tradoor's server once, which passes it sealed to this browser and keeps nothing; its requests go through tradoor's server.")}</p>
         <p class="dim om-note">{tlf('Or paste a key you made on {0}:', info().name)}</p>
       </Show>
+      <Show when={sites()}>
+        <label class="om-field om-site">
+          <span>{tl('Bybit site')}</span>
+          <select value={site() ?? ''} onChange={(e) => setSite((e.currentTarget.value || undefined) as BybitSite | undefined)}>
+            <option value="">Global (bybit.com)</option>
+            <For each={Object.entries(BYBIT_SITES)}>{([id, s]) => <option value={id}>{s.name}</option>}</For>
+          </select>
+        </label>
+        <p class="dim om-note">{tl('The site you make the key on. Accounts of Brazil and Argentina use Global.')}</p>
+      </Show>
       <Show when={page()?.steps}>
         {(steps) => (
           <details class="om-howto">
@@ -505,7 +520,7 @@ function ApiKeyAccount(props: { venue: Venue; onNetwork?: (n: NetTag) => void; o
               <li>
                 {rich(
                   'Open {0} (signed in).',
-                  <a href={page()!.url} target="_blank" rel="noopener">
+                  <a href={keyUrl()} target="_blank" rel="noopener">
                     {tlf("{0}'s API page", info().name)}
                   </a>,
                 )}
@@ -520,7 +535,7 @@ function ApiKeyAccount(props: { venue: Venue; onNetwork?: (n: NetTag) => void; o
         <p class="dim om-note">
           {rich(
             'From {0}: {1}',
-            <a href={page()!.url} target="_blank" rel="noopener">
+            <a href={keyUrl()} target="_blank" rel="noopener">
               {tlf("{0}'s API page", info().name)}
             </a>,
             tl(page()!.needs ?? ''),

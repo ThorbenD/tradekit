@@ -10,6 +10,7 @@
  * of its own, fetched the first time an account of it attaches: training opens
  * with the paper venue alone, none of the exchanges' code.
  */
+import type { BybitSite } from '../bybit-sites';
 import type { AccountRef, KeptWith, Network, Venue } from '../protocol';
 import type { LighterSign } from '../lighter-signer';
 import type { Signer } from '../signer';
@@ -26,7 +27,7 @@ export interface VenueModule {
   hub(network: Network, env: Env, deps: VenueDeps): Hub;
   conn(ref: AccountRef, hub: Hub): Conn;
   /** An API key tried before it is kept: throws why it will not do, says what is kept with it. */
-  tried?(network: Network, env: Env, key: Creds, bound: boolean): Promise<KeptWith>;
+  tried?(network: Network, env: Env, key: Creds, bound: boolean, site?: BybitSite): Promise<KeptWith>;
 }
 
 async function paper(): Promise<VenueModule> {
