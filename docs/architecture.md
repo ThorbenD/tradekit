@@ -433,10 +433,15 @@ out had made: each exit is against what was held as it went (`book`).
 The view has three pages. The Diary is the list, a day at a time, what is open
 first (`Diary.tsx`), each trade a card (`Card.tsx`) or, picked as Details, a thin
 line without a chart. A card has the price's way through the trade: its closes
-from the exchange, one request a trade, straight from the browser as the charts
-ask (through the relay where a network blocks it), kept in the browser's own
-`tradoor-journal` database and asked for once the card is nearly in sight
-(`trace-store.ts`). Where the exchange has none left, or where the trade's prices
+from the exchange, straight from the browser as the charts ask (through the
+relay where a network blocks it), kept in the browser's own `tradoor-journal`
+database and asked for once the card is nearly in sight (`trace-store.ts`).
+Trades of a market near each other share a request, at most three go to an
+exchange at once, and what is kept of the newest is read before the list is
+drawn, so a card opens with its line. No answer, or an empty one for a trade of
+the last days, is asked again within seconds while the card is looked at; where
+there were none the trade is asked for again later, never written off for good.
+Where the exchange has none left, or where the trade's prices
 are none the market had then (`tradedOn` in `trace.ts`), only its steps are
 drawn, dotted between them. Only the cards near the screen exist. A closed
 trade asks for what is still missing: its setup, then how it was traded (by the

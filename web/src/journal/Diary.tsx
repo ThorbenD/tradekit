@@ -230,10 +230,10 @@ export function Diary(props: {
       looking = undefined;
       const all = untrack(listed);
       const [first, last] = [all.findIndex((t) => inSight.has(t.id)), all.findLastIndex((t) => inSight.has(t.id))];
-      warm(untrack(look) === 'details' || first < 0 ? [] : [...all.slice(last + 1, last + 1 + BELOW), ...all.slice(Math.max(0, first - ABOVE), first).reverse()]);
+      void warm(untrack(look) === 'details' || first < 0 ? [] : [...all.slice(last + 1, last + 1 + BELOW), ...all.slice(Math.max(0, first - ABOVE), first).reverse()]);
     }, LOOK_MS);
   };
-  onCleanup(() => (clearTimeout(looking), warm([])));
+  onCleanup(() => (clearTimeout(looking), void warm([])));
   const watcher = new IntersectionObserver((seen) => (batch(() => seen.forEach((e) => near.get(e.target)?.(e.isIntersecting, e.boundingClientRect.height))), lookAhead()), { root: untrack(() => props.scroller) ?? null, rootMargin: MARGIN });
   onMount(() => {
     const measure = () => {

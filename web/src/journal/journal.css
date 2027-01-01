@@ -11,7 +11,7 @@
 .jx-go, .jx-btn, .jc, .js-pick button, .jh-tag, .jh-badge, .jh-test, .sb-more, .sb-splits button, .jx-link, .jy-box, .tf-another { display: inline-flex; align-items: center; justify-content: center; white-space: nowrap; }
 /* Every label sits on its capitals, in the exact middle of its box. */
 .jx-go > span, .jx-btn > span, .jc > span, .js-pick button > span, .jh-badge > span, .jh-tag > span, .jh-test > span, .jf-said > span, .sb-more > span, .sb-splits button > span, .jx-link > span, .jy-box > span, .tf-another > span, .journal:not(.training) h3, .tf h2, .tf h3, .jr-weeks button > .grow, .journal:not(.training) > .jr-head > .tab-strip > button > span, .journal:not(.training) > .jr-head > .jr-title, .jp-fold summary > span, .jt-sum dt, .jt-sum dd,
-.jy-share > header h2 > span, .jy-share > .picks > div > span:not(.also), .jy-picking > .all > span, .jy-picking > .count, .jy-net > *, .jy-figures :is(dt, dd), .jy-day > h2 > *, .leaf > * > *, .jy-where, .jy-nums :is(dt, dd), .jy-which > button > span, .jy-name > :not(.jy-box, .jh-test), .jy-facts > span, .jy-setup > b, .jy-how, .jy-made > :is(b, small), .jy-ask > p > b, .jy-steps > span > span, .jy-line > :is(.at, .prices, .for, .fees), .jy-line > .share:not(:has(.jy-box)), .jy-line > .made:not(:has(.jh-badge)), .jy-line > .who > :not(.jy-box, .jh-test), .jy-fill > *,
+.jy-share > header h2 > span, .jy-share > .picks > div > span:not(.also), .jy-picking > .all > span, .jy-picking > .count, .jy-net > *, .jy-figures :is(dt, dd), .jy-day > h2 > *, .leaf > * > *, .jy-where > :not(.jy-venue), .jy-venue > span, .jy-nums :is(dt, dd), .jy-which > button > span, .jy-name > :not(.jy-box, .jh-test), .jy-facts > span, .jy-setup > b, .jy-how, .jy-made > :is(b, small), .jy-ask > p > b, .jy-steps > span > span, .jy-line > :is(.at, .prices, .for, .fees), .jy-line > .share:not(:has(.jy-box)), .jy-line > .made:not(:has(.jh-badge)), .jy-line > .who > :not(.jy-box, .jh-test), .jy-fill > *,
 .jk-made, .jk-wd > span, .jk-week > span, .jk-fig, .jk-date, .jx-made > *, .jx-figures > div > *, .jx-sides > div > *, .jx-group > :is(.name, .of, .made), .jx-eq-y span, .jx-eq-x span, .jx-step > b, .jx-col > .of, .jx-col > .stand > b, .jy-sessions > button > *, .jx-zone > span,
 .sb-n, .sb-rest > span, .sb-row .sb-hint, .tf-where > b, .tf-market > b, .tf-step .way > span, .tf-step.names > span, .tf-step .tail > span, .tf-box > .name > span, .tf-box > small, .tf-sum > :is(p, b), .tf-sum :is(dt, dd), .tf-draw .plot > span, .tf-brief > :is(b, small), .tf-average { text-box: trim-both cap alphabetic; }
 /* The one thing to do, in the text's own colour as the terminal's main buttons are: the accent marks what is picked. */
@@ -174,7 +174,7 @@ textarea.jr-in { resize: vertical; line-height: 1.5; }
   .jy-select > span, .jy-picking > .done > span { display: none; }
   .jy-bar > .jx-btn.jy-select, .jy-picking > .jx-btn.done { order: 4; min-width: 38px; padding: 0; }
   .jy-picking { margin: 14px 0 0; }
-  .jy-feed.picking .jy-name > small { display: none; }
+  .jy-feed.picking .jy-name > .jy-venue { display: none; }
 }
 
 /* A picture to share: seen as it will be, what stands on it picked under it. */
@@ -229,7 +229,9 @@ div.jy-chart { display: flex; align-items: center; justify-content: center; widt
 .jy-name { display: flex; align-items: center; gap: 12px; min-width: 0; min-height: 22px; color: var(--muted); text-align: left; }
 .jy-name .jy-box { height: 22px; }
 .jy-name > b { min-width: 0; overflow-x: clip; color: var(--text); font-size: 1.0625rem; font-weight: 400; text-overflow: ellipsis; white-space: nowrap; }
-.jy-name > small { overflow-x: clip; font-size: .75rem; text-overflow: ellipsis; white-space: nowrap; }
+.jy-name > .jy-venue { font-size: .75rem; }
+.jy-venue { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
+.jy-venue > span { min-width: 0; overflow-x: clip; text-overflow: ellipsis; white-space: nowrap; }
 .jy-facts { display: flex; flex-wrap: wrap; gap: 11px 22px; margin: 0; color: var(--muted); }
 .jy-facts > span { white-space: nowrap; }
 /* The session, last and only where it fits whole: with no room left it falls under the first line of its own box, out of sight. */
@@ -700,7 +702,7 @@ div.jy-chart { display: flex; align-items: center; justify-content: center; widt
   .jy-made > b { font-size: 1.375rem; }
   .jy-made > small { font-size: .8125rem; }
   .jy-card > .jy-about > :not(.jy-name) { grid-column: 1 / -1; }
-  .jy-card > .jy-about > .jy-where { grid-column: 1; grid-row: 2; margin: -4px 0 0; overflow-x: clip; color: var(--muted); font-size: .8125rem; text-overflow: ellipsis; white-space: nowrap; }
+  .jy-card > .jy-about > .jy-where { grid-column: 1; grid-row: 2; display: flex; align-items: center; gap: 12px; min-width: 0; margin: -6px 0 0; color: var(--muted); font-size: .8125rem; white-space: nowrap; }
   .jy-nums { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 16px 12px; margin: 2px 0; }
   .jy-nums > div { display: grid; gap: 10px; }
   .jy-nums dt { color: var(--muted); font-size: .75rem; }

@@ -18,6 +18,7 @@ import { formatPrice, roughDecimals } from '../lib/format';
 import { tl } from '../lib/i18n';
 import { Icon } from '../lib/icons';
 import { symbolOf } from '../lib/markets';
+import { session } from '../lib/owner';
 import { activate, tabsOf, type ChartPanelState } from '../workspace/model';
 import { doc, focusPanel, marketOf, onShow, setPanelMarket, setPanelTimeframe, targetChart, update } from '../workspace/store';
 import { Dashboard } from './Dashboard';
@@ -28,6 +29,7 @@ import { isLive, journalApi, toFill, type Focus, type Trade } from './model';
 import { ALL, type Period, rezoned } from './period';
 import { frameFor, marketOf as marketOfTrades, summaryOf, tradePicture } from './picture';
 import { Review } from './Review';
+import { ready } from './trace-store';
 import { TradeForm } from './TradeForm';
 import { createWords, type Said } from './words';
 import './journal.css';
@@ -47,6 +49,8 @@ const REFRESH_MS = 30_000;
 // Outside the page, so what could not be saved is still there when it is opened again.
 const [trades, setTrades] = createSignal<Trade[]>([]);
 const [said, setSaid] = createSignal(new Map<number, Said>());
+/** Whose journal it is, as last read: opened again, it is there at once and read anew behind. Signing out loads the page again. */
+const [account, setAccount] = createSignal<AccountStatus | null>(null);
 /** Counts what this page has changed: a list asked for before a change is not shown after it. */
 let changes = 0;
 const replace = (t: Trade) => {
@@ -125,16 +129,15 @@ export function Journal() {
   /** What is being made a picture of: one trade, or those of a period. */
   const [share, setShare] = createSignal<{ trade: Trade } | { trades: Trade[]; period: Period } | null>(null);
   const [decimals, setDecimals] = createSignal(new Map<string, number>());
-  const [account, setAccount] = createSignal<AccountStatus | null>(null);
   const signedIn = () => !!account()?.account;
 
-  const load = async (): Promise<void> => {
-    if (!signedIn()) return;
+  const load = async (asked = { before: changes, list: journalApi.trades() }): Promise<void> => {
     try {
-      const before = changes;
-      const list = await journalApi.trades();
+      const list = await asked.list;
+      // Their charts come with them, not a moment after.
+      if (!loaded()) await ready(list);
       // Changed here while it was read: read again rather than shown as it was.
-      if (before !== changes) return void (await load());
+      if (asked.before !== changes) return void (await load());
       // What has not reached the server yet stays over what it answers, and is sent again.
       setTrades(list.map(words.over));
       void words.again();
@@ -146,13 +149,16 @@ export function Journal() {
     }
   };
   const readAccount = async () => {
+    // Signed in, as far as this browser knows: the trades are asked for with the account, not after it.
+    const asked = session() ? { before: changes, list: journalApi.trades() } : undefined;
+    asked?.list.catch(() => {});
     try {
       setAccount(await api.account());
       setError(null);
     } catch (e) {
       setError(errorText(e));
     }
-    await load();
+    if (signedIn()) await load(asked);
   };
   // Each market's tick, so a dragged anchor's 81,234.56789 reads as the exchange quotes it;
   // asked again with the trades while the first asking has not answered.
@@ -163,9 +169,11 @@ export function Journal() {
   /** Whatever is still to be read: the account while that is unknown, then the trades. */
   const refresh = () => {
     if (decimals().size === 0) readDecimals();
-    return account() ? load() : readAccount();
+    if (!account()) void readAccount();
+    else if (signedIn()) void load();
   };
   onMount(() => {
+    void ready([]);
     void readAccount();
     // Asked again only while the page is in view, and either a first read has
     // yet to answer or price still has a trade to decide; back in view, at once.

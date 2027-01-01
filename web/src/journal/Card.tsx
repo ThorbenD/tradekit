@@ -7,9 +7,10 @@
  * one answer at a time, and named; pressed, it opens to the rest where it stands.
  */
 import { createEffect, createMemo, createSignal, For, on, onCleanup, Show } from 'solid-js';
+import { ExchangeLogo, exchangeOfVenue } from '../lib/exchanges';
 import { tl, tlf } from '../lib/i18n';
 import { Icon } from '../lib/icons';
-import { symbolOf, venueLabel } from '../lib/markets';
+import { parseMarket, symbolOf, venueLabel } from '../lib/markets';
 import { SetupChip, setupLabel, SetupSketch, TagChips, type Setups } from './FillIn';
 import { book, entryOf, heldFor, isClosed, isLive, missing, outcome, pnl, PLAN, sizeOf, sumText, tagLabel, toFill, when, type Missing, type Trade } from './model';
 import { Badge, Box, clock, coinOf, held, lev, moment, onMargin, type PriceText, sessionText, sizeText } from './parts';
@@ -117,6 +118,15 @@ const FEW = 5;
 /** Taps this soon after the question changed were meant for the one before it. */
 const STRAY_MS = 350;
 
+/** The exchange it was on, by its mark and its name. */
+const Venue = (props: { market: string }) => (
+  <span class="jy-venue">
+    <Show when={parseMarket(props.market)}>{(ref) => <ExchangeLogo exchange={exchangeOfVenue(ref().venue)} size={14} />}</Show>
+    <span>{venueLabel(props.market)}</span>
+  </span>
+);
+
+/** A trade as a card. */
 export function Card(props: Shown & { setups: Setups; width: number; phone: boolean; onSay: (words: Words) => void; onMore: () => void; onNote: () => void }) {
   const t = () => props.trade;
   const p = (v: number | null) => props.price(t().market, v);
@@ -151,7 +161,7 @@ export function Card(props: Shown & { setups: Setups; width: number; phone: bool
           <b>{symbolOf(t().market)}</b>
           <span class="num">{lev(t().leverage)}</span>
           <Show when={!props.phone}>
-            <small>{venueLabel(t().market)}</small>
+            <Venue market={t().market} />
           </Show>
           <Testnet trade={t()} />
         </button>
@@ -159,7 +169,10 @@ export function Card(props: Shown & { setups: Setups; width: number; phone: bool
           when={!props.phone}
           fallback={
             <>
-              <p class="jy-where num">{[isLive(t()) ? moment(t().openedAt ?? t().startAt) : clock(when(t())), venueLabel(t().market)].join(tl(', '))}</p>
+              <p class="jy-where num">
+                <span>{isLive(t()) ? moment(t().openedAt ?? t().startAt) : clock(when(t()))}</span>
+                <Venue market={t().market} />
+              </p>
               <dl class="jy-nums num">
                 <For each={named()}>
                   {([name, value]) => (
