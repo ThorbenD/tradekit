@@ -7,6 +7,7 @@
  * browser and shown at once, so nothing moves when the new one comes.
  */
 import { createSignal } from 'solid-js';
+import { atHome } from '../lib/home';
 import { authHeaders, session } from '../lib/owner';
 import { readPref, writePref } from '../lib/prefs';
 import { readSetup, type OauthSetup } from './bybit-oauth';
@@ -14,8 +15,8 @@ import { readSetup, type OauthSetup } from './bybit-oauth';
 const ASKED = ['bybit', 'bitget'] as const;
 type Asked = (typeof ASKED)[number];
 
-/** What was kept; before any answer, all of them, as tradoor's own site has. */
-export const readWays = (kept: string | null): readonly Asked[] => ASKED.filter((v) => kept === null || kept.split(',').includes(v));
+/** What was kept; before any answer, all of them on tradoor's own site, and none on a server run elsewhere (local mode), which has no partner's keys. */
+export const readWays = (kept: string | null, home = atHome()): readonly Asked[] => ASKED.filter((v) => (kept === null ? home : kept.split(',').includes(v)));
 
 /** Whether an answer offers it: null where the server did not say, which changes nothing. A guest is refused (403) what is set up. */
 export function offers(status: number | null, guest: boolean): boolean | null {

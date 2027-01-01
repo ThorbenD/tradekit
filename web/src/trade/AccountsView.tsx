@@ -344,10 +344,9 @@ export function AddAccount(props: { venue?: Venue; onNetwork?: (n: NetTag) => vo
 }
 
 /** Where each API-key exchange makes its keys, and what the key must be allowed. */
-const KEY_PAGE: Partial<Record<Venue, { url: string; /** Said where there are no steps. */ needs?: string; steps?: string[]; /** What to know of the key besides. */ note?: string }>> = {
+const KEY_PAGE: Partial<Record<Venue, { url: string; /** The first is for before the page is opened: empty where there is nothing to do. */ steps: string[]; /** What to know of the key besides. */ note?: string }>> = {
   bitget: {
     url: 'https://www.bitget.com/account/newapi',
-    needs: 'Make it on a unified trading account (UTA), with Futures orders, holdings and UTA management read-write (and Spot trade, to trade spot), and withdrawals off.',
     steps: [
       'Your Bitget account must be a unified trading account (UTA). Upgrade a classic one on Bitget first.',
       'Click Create API key and choose the system-generated key.',
@@ -414,7 +413,18 @@ const KEY_PAGE: Partial<Record<Venue, { url: string; /** Said where there are no
     ],
     note: 'Perpetuals only: Bitunix’s spot API lacks what tradoor needs. It takes no stop that opens a position either; stops that close one work.',
   },
-  gate: { url: 'https://www.gate.com/myaccount/apikeys', needs: 'Give it Perpetual Futures read and trade (and Spot read and trade, to trade spot), and nothing for withdrawals.' },
+  gate: {
+    url: 'https://www.gate.com/myaccount/apikeys',
+    steps: [
+      '',
+      'Click Create API Key, choose Trading Account and give the key any name.',
+      'Under IP Permissions choose Later: requests pass through tradoor’s server, so a key bound to your own address would be refused.',
+      'Turn on Perpetual Futures, and Spot Trading if you trade spot, both on Read And Write.',
+      'Keep Withdraw off, and everything else too: tradoor never needs them.',
+      'Press Submit and enter your 2FA code, then copy the API key and its secret into the fields below. The secret is shown only once.',
+    ],
+    note: 'Gate may switch off a key with no IP address after 90 days. If it does, make a new one and connect it.',
+  },
 };
 
 /** An account added with an exchange's own API key, its secret and (Bitget's, OKX's) passphrase; or, on Binance, by a key pair made here. */
@@ -516,7 +526,7 @@ function ApiKeyAccount(props: { venue: Venue; onNetwork?: (n: NetTag) => void; o
               <span>{tlf('How to make the key on {0}', info().name)}</span>
             </summary>
             <ol>
-              <li>{tl(steps()[0])}</li>
+              <Show when={steps()[0]}>{(first) => <li>{tl(first())}</li>}</Show>
               <li>
                 {rich(
                   'Open {0} (signed in).',
@@ -530,17 +540,6 @@ function ApiKeyAccount(props: { venue: Venue; onNetwork?: (n: NetTag) => void; o
             <Show when={page()!.note}>{(note) => <p class="om-note">{tl(note())}</p>}</Show>
           </details>
         )}
-      </Show>
-      <Show when={page() && !page()!.steps}>
-        <p class="dim om-note">
-          {rich(
-            'From {0}: {1}',
-            <a href={keyUrl()} target="_blank" rel="noopener">
-              {tlf("{0}'s API page", info().name)}
-            </a>,
-            tl(page()!.needs ?? ''),
-          )}
-        </p>
       </Show>
       <Show when={info().keyPair}>
         <Show

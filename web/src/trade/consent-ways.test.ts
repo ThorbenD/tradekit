@@ -26,8 +26,9 @@ async function asked(answer: (path: string) => Response): Promise<{ during: read
   }
 }
 
-Deno.test('the last answer is read back, and every way before any', () => {
-  assertEquals(readWays(null), ['bybit', 'bitget']);
+Deno.test('the last answer is read back; before any, every way on our own site and none on a server run elsewhere', () => {
+  assertEquals(readWays(null, true), ['bybit', 'bitget']);
+  assertEquals(readWays(null, false), []);
   assertEquals(readWays(''), []);
   assertEquals(readWays('bitget,bybit,other'), ['bybit', 'bitget']);
 });
@@ -41,7 +42,7 @@ Deno.test('a guest is refused what is set up; a server in trouble says nothing',
 Deno.test('the last answer shows while the next is on its way, and stays where the server does not say', async () => {
   localStorage.clear();
   const both = ['bybit', 'bitget'];
-  assertEquals(await asked(() => new Response('', { status: 403 })), { during: both, after: both, paths: ['/api/oauth/bybit', '/api/oauth/bitget'] });
+  assertEquals(await asked(() => new Response('', { status: 403 })), { during: [], after: both, paths: ['/api/oauth/bybit', '/api/oauth/bitget'] });
   // Set up for one alone: a server's own .env says which.
   assertEquals((await asked((path) => new Response('', { status: path.endsWith('bybit') ? 403 : 404 }))).after, ['bybit']);
   assertEquals((await asked(() => new Response('', { status: 404 }))).after, []);

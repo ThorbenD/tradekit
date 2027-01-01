@@ -4,7 +4,9 @@
 import { createSignal, For, onCleanup, Show } from 'solid-js';
 import { api, errorText, json, type AccountStatus, type Holdings, type Linked } from '../lib/api';
 import { Icon } from '../lib/icons';
-import { awaitDiscord, holdSession, startOver } from '../lib/owner';
+import { atHome } from '../lib/home';
+import { awaitDiscord, holdSession, session, startOver } from '../lib/owner';
+import { readJson, writePref } from '../lib/prefs';
 import { noteAccount, telegramNamed, username } from '../lib/username';
 import { UsernameClaim } from './Username';
 import SharedPictures from './SharedPictures';
@@ -36,8 +38,10 @@ export const clock = () => {
  * Signing in with Telegram: everything stays keyed by the browser id it was
  * made under, and signing in gives a browser a session of the account that
  * holds it — its own, ended by signing out of it or of every browser. The link is minted before it is
- * needed, so the button is a plain link — one opened after waiting on the
- * server is a popup, and a popup is blocked — and while it is out the sign-in
+ * needed, so the button is a plain link; pressed sooner, it opens its tab in
+ * the press itself, since one opened after waiting on the server is a popup,
+ * and a popup is blocked. The ways to sign in are kept from the last look and
+ * shown at once. While the link is out the sign-in
  * is asked after until the reader says yes in the chat. Settings shows it, and
  * the journal, which is kept for an account, before it opens.
  */
@@ -45,20 +49,30 @@ export const clock = () => {
 const [localServer, setLocalServer] = createSignal(false);
 export { localServer };
 
+/** The ways to sign in here, as the server last said to a browser not signed in; before any answer both on tradoor's own site, and nothing yet on a server run elsewhere. */
+const WAYS_KEY = 'signInWays';
+const lastWays = (): AccountStatus | null => {
+  if (session()) return null;
+  const kept = (readJson(WAYS_KEY) ?? (atHome() ? { telegram: true, bot: 'tradoor', discord: true } : null)) as Partial<AccountStatus> | null;
+  if (!kept) return null;
+  return { telegram: !!kept.telegram, bot: typeof kept.bot === 'string' ? kept.bot : null, discord: !!kept.discord, account: null };
+};
+
 export function AccountCard(props: { onSignedIn?: () => void }) {
-  const [status, setStatus] = createSignal<AccountStatus | null>(null);
+  const [status, setStatus] = createSignal<AccountStatus | null>(lastWays());
   const [error, setError] = createSignal<string | null>(null);
   const [invite, setInvite] = createSignal<{ url: string; code: string } | null>(null);
   const [waiting, setWaiting] = createSignal(false);
   const [note, setNote] = createSignal<string | null>(null);
 
-  const mint = async () => {
-    try {
-      setInvite(await api.signIn(clock()));
-    } catch {
-      setInvite(null); // The bot may not have answered yet; the card says so.
-    }
-  };
+  let minting: Promise<void> | null = null;
+  /** A link asked for, or the one on its way. None: the bot may not have answered yet, and the card says so. */
+  const mint = (): Promise<void> =>
+    (minting ??= api
+      .signIn(clock())
+      .then(setInvite, () => setInvite(null))
+      .then(() => void (minting = null)));
+  const wanted = (s: AccountStatus | null) => !!s && !s.account && s.telegram && !!s.bot && !invite();
   const load = async () => {
     try {
       const next = await api.account();
@@ -66,12 +80,30 @@ export function AccountCard(props: { onSignedIn?: () => void }) {
       setLocalServer(!!next.local);
       setError(null);
       noteAccount(next.account);
-      if (!next.account && next.telegram && next.bot && !invite()) void mint();
+      if (!next.account && !next.local) writePref(WAYS_KEY, JSON.stringify({ telegram: next.telegram, bot: next.bot, discord: next.discord }));
+      if (wanted(next)) void mint();
     } catch (e) {
       setError(errorText(e));
     }
   };
+  if (wanted(status())) void mint();
   void load();
+
+  /** Pressed before the link came: the tab opens now, and goes there once it does. */
+  const viaTelegram = async () => {
+    const tab = window.open('', '_blank');
+    await mint();
+    const link = invite();
+    if (!link) {
+      tab?.close();
+      return setNote('The bot has not answered yet.');
+    }
+    if (tab) {
+      tab.opener = null;
+      tab.location.href = link.url;
+    } else location.href = link.url;
+    setWaiting(true);
+  };
 
   const ask = async () => {
     const code = invite()?.code;
@@ -273,22 +305,22 @@ export function AccountCard(props: { onSignedIn?: () => void }) {
                 </div>
                 <Show when={s().telegram} fallback={<div class="dim">{tl('Signing in with Telegram is not set up on this server.')}</div>}>
                   <div class="set-actions">
-                    <Show when={invite()} fallback={<span class="dim">{s().bot ? tl('Making a link…') : tl('The bot has not answered yet.')}</span>}>
-                      {(link) => (
-                        <a
-                          class="btn primary big"
-                          href={link().url}
-                          target="_blank"
-                          rel="noopener"
-                          onClick={() => {
-                            setNote(null);
-                            setWaiting(true);
-                          }}
-                        >
-                          <Icon name="send" size={13} />
-                          <span>{tl('Sign in with Telegram')}</span>
-                        </a>
-                      )}
+                    <Show when={s().bot || invite()} fallback={<span class="dim">{tl('The bot has not answered yet.')}</span>}>
+                      <a
+                        class="btn primary big"
+                        href={invite()?.url ?? '#'}
+                        target="_blank"
+                        rel="noopener"
+                        onClick={(e) => {
+                          setNote(null);
+                          if (invite()) return setWaiting(true);
+                          e.preventDefault();
+                          void viaTelegram();
+                        }}
+                      >
+                        <Icon name="send" size={13} />
+                        <span>{tl('Sign in with Telegram')}</span>
+                      </a>
                     </Show>
                     <Show when={waiting()}>
                       <span class="warn">{tl('Waiting — press “Yes, sign in” in the Telegram chat.')}</span>
