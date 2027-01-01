@@ -18,7 +18,7 @@ import { EXCHANGES, ExchangeLogo } from '../lib/exchanges';
 import { VenueLogo } from '../trade/venue-logo';
 import { Icon } from '../lib/icons';
 import { setDraft, type DraftLine } from '../trade/chart-live';
-import { pickPrice, pricePick, setPricePick } from '../app/ui';
+import { pickPrice, pricePick, setOverlay, setPricePick, setSettingsSection } from '../app/ui';
 import { Amount } from '../trade/Amount';
 import { inFull, unread } from '../trade/price-text';
 import { OrderBoxes } from '../trade/OrderBoxes';
@@ -43,7 +43,7 @@ import { countdown, fundingNow, type FundingNow } from '../trade/funding-now';
 import { Slider } from '../trade/Slider';
 import { minimumCoins, ticketAmount, ticketSize, type TicketUnit } from '../trade/ticket-size';
 import { orderLiq } from '../trade/liq';
-import { baseOf, freeFor, isSpot, isUsdc, netName, PAPER_ID, spotOn, SPOT_QUOTE, VENUE_INFO, VENUE_NAME, type AccountRef, type Network, type Venue, type AlgoSpec, type Kind, type OrderRequest } from '../trade/protocol';
+import { baseOf, freeFor, isSpot, isUsdc, netName, PAPER_ID, PARTNER_VENUES, spotOn, SPOT_QUOTE, VENUE_INFO, VENUE_NAME, type AccountRef, type Network, type Venue, type AlgoSpec, type Kind, type OrderRequest } from '../trade/protocol';
 import { chartFor, elsewhere, pricesOf, productFor, tickerOf } from '../trade/names';
 import { Opening } from '../trade/Opening';
 import type { GuideKind } from '../trade/OrderGuide';
@@ -105,10 +105,20 @@ export default function TradePanel(props: { panel: TradePanelState }) {
           when={account()}
           fallback={
             <div class="om-start">
-              <p>{session() || import.meta.env.DEV ? tl('No trading account in this browser yet.') : tl('Sign in with Telegram to add a trading account.')}</p>
+              <div class="om-partners">
+                <span class="om-partner-marks" aria-hidden="true">
+                  <For each={PARTNER_VENUES}>{(v) => <VenueLogo venue={v} size={28} />}</For>
+                </span>
+                <b>{tlf('Trade on {0}, {1} and {2}', ...PARTNER_VENUES.map((v) => VENUE_NAME[v]))}</b>
+                <span>{tl('Trading partners of tradoor')}</span>
+              </div>
+              {/* Signed in, an account added on another device is not here: said, as its key is kept in that browser alone. */}
+              <Show when={session() || import.meta.env.DEV}>
+                <p>{tl('No trading account in this browser yet.')}</p>
+              </Show>
               <div class="om-start-acts">
-                <button class="dbtn primary" onClick={() => manageAccounts(true)}>
-                  <span>{session() || import.meta.env.DEV ? tl('Add an account') : tl('Sign in')}</span>
+                <button class="dbtn primary" onClick={() => (session() || import.meta.env.DEV ? manageAccounts(true) : (setSettingsSection('account'), setOverlay({ kind: 'settings' })))}>
+                  <span>{session() || import.meta.env.DEV ? tl('Add an account') : tl('Sign in with Telegram')}</span>
                 </button>
                 <TryTraining />
               </div>

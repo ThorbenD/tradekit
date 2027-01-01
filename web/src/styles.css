@@ -152,6 +152,21 @@ kbd { border: 1px solid var(--border); background: var(--surface-2); padding: 0 
 .statusbar .xc:hover, .statusbar .gh:hover { color: var(--text); }
 
 /* tradoor messenger: its button beside the GitHub mark, with how many are here, and its room above it. */
+.partners { display: flex; flex: none; align-items: center; gap: 10px; height: 18px; padding: 0 8px; border: 1px solid var(--border); color: var(--muted); font-size: .6875rem; }
+.partners:hover { color: var(--text); border-color: var(--primary); }
+.partners .tag { color: var(--primary); }
+/* One in the box at a time, which fits it; it fades in by opacity alone, which draws nothing again. */
+.partners .one { display: none; align-items: center; gap: 5px; }
+.partners .one.on { display: flex; animation: partner-in .4s ease-out; }
+@keyframes partner-in { from { opacity: 0; } }
+/* The names in the middle of their line, by their capitals. */
+.partners .tag, .partners .one > span { text-box: trim-both cap alphabetic; }
+.partners.still .turn { display: flex; gap: 10px; }
+.partners.still .one { animation: none; }
+.rangebar .partners { height: 100%; border: 0; font-size: .75rem; }
+/* At the end of a bar that scrolls, a width that changed would move the bar: room for the longest name. */
+.rangebar .partners .turn { min-width: calc(18px + 6ch); }
+@media (max-width: 1020px) { .statusbar .partners { display: none; } }
 .statusbar .msgr-btn { position: relative; display: flex; align-items: center; gap: 5px; padding: 0 6px; height: 18px; border: 1px solid var(--border); color: var(--muted); font-size: .6875rem; }
 .statusbar .msgr-btn:hover, .statusbar .msgr-btn.on { color: var(--text); border-color: var(--primary); }
 .msgr-btn .dot, .msgr .live .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--primary); box-shadow: 0 0 6px color-mix(in oklab, var(--primary) 70%, transparent); }
@@ -1303,7 +1318,7 @@ table.venues tr.off td { color: var(--dim); }
      The lists by name, never `*`: a newer browser applies it to every clipped box too, so a swipe begun on
      a cut-off name or a table's rows stopped there and moved nothing. */
   html, body, :where(.scroll, .scr-table, .om-table, .om-start, .om-connect, .om-dlg, .ec-list, .tpo-scroll, .flow-table, .msgr-list, .menu, .dialog .list, .form, .tpo-body, .set-body, .rail, .mdrawer, .mdesks, .dbody, .al-form, .jr-body, .tf-all, .fx-list, .fx-text, .announce-banner, .lbody, .bt-body, .og-body, .hk-body) { overscroll-behavior: none; }
-  .statusbar .hint-key { display: none; }
+  .statusbar .hint-key, .statusbar .partners { display: none; }
   /* A toolbar wider than a phone scrolls sideways instead of cutting its end off. */
   .toolbar { flex: 0 0 34px; height: 34px; overflow-x: auto; scrollbar-width: none; }
   .toolbar::-webkit-scrollbar { display: none; }

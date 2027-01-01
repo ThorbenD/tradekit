@@ -19,7 +19,7 @@ import { SOUND_NAMES } from '../lib/sounds';
 import { UNANSWERED } from './Opening';
 import { Group, Line } from './rows';
 import { Switch } from '../components/controls';
-import { addable, VENUE_LIST, VENUE_NAME, type Venue } from './protocol';
+import { addable, PARTNER_VENUES, VENUE_LIST, VENUE_NAME, type Venue } from './protocol';
 import { everyExchange, trying } from './present';
 import { session } from '../lib/owner';
 import { setSettingsSection } from '../app/ui';
@@ -120,12 +120,19 @@ export default function TradingSettings() {
               when={step() !== 'pick' && (step() as Venue)}
               fallback={
                 <div class="om-step">
-                  <h3>{tl('Which exchange?')}</h3>
+                  <h3>{tl('Connect an exchange')}</h3>
                   <div class="om-venues">
                     <For each={addable(everyExchange(), trying())}>
                       {(v) => (
                         <button class="om-venue" onClick={() => (session() || import.meta.env.DEV ? setAdding(v) : setSettingsSection('account'))}>
-                          <VenueLogo venue={v} size={30} />
+                          <span class="om-venue-top">
+                            <VenueLogo venue={v} size={30} />
+                            <Show when={PARTNER_VENUES.includes(v)}>
+                              <span class="om-partner">
+                                <span>{tl('Partner')}</span>
+                              </span>
+                            </Show>
+                          </span>
                           <span class="om-venue-name">{VENUE_NAME[v]}</span>
                           <span class="dim">{tl(ABOUT[v])}</span>
                         </button>

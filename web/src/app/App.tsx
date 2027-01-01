@@ -34,6 +34,7 @@ import { editing, loadFormulas, setEditing } from '../lib/formulas';
 import { noteAccount } from '../lib/username';
 import { watchAnnouncements } from '../lib/announcement';
 import { AnnouncementBar } from '../components/AnnouncementBar';
+import { PartnerTurn } from '../components/PartnerTurn';
 import { devUnread, online, tellPresence } from '../lib/presence';
 import { Layout, panelTitle } from '../workspace/Layout';
 import { ChartPanel } from '../panels/ChartPanel';
@@ -509,6 +510,9 @@ function StatusBar() {
       </For>
       <span class="spacer" />
       <span classList={{ warn: saveState() === 'local' || saveState() === 'conflict' }}>{tl(SAVE_TEXT[saveState()])}</span>
+      <Show when={!mobile()}>
+        <PartnerTurn />
+      </Show>
       <button
         class="msgr-btn"
         classList={{ on: messengerOpen() }}

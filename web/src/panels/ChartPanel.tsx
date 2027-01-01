@@ -10,6 +10,7 @@ import { batch, createEffect, createMemo, createSignal, For, type JSX, on, onCle
 import { lazy } from '../lib/lazy';
 import { watchPixels } from '../lib/pixel-size';
 import type { SnapAct } from '../lib/capture';
+import { PartnerTurn } from '../components/PartnerTurn';
 import { chartPrefs, setChartPrefs, setFillFocus, positionsPanels, fillOnChart, ladderPress, pricePick, armedTool, chartControllers, chartView, setChartView, controllersChanged, covered, drawingsChanged, layersOpen, liveShapes, setLiveShapes, magnet, mobile, ready, setArmedTool, setControllersChanged, setDrawingsChanged, setLayersOpen, setMobileMenu, setOverlay, setShownPattern, setShownTrades, setStudyEditing, sharedRail, shownPattern, type ShownPattern, shownTrades, type ShownTrades, smoothZoom, studyEditing, type ChartController } from '../app/ui';
 import { Brand } from '../components/Brand';
 import { DrawFavs, DrawingRail, favsOnChart, hintOf, pickTool } from './RailFrame';
@@ -3570,6 +3571,11 @@ function ChartPanelMount(props: ChartPanelProps & { lost: () => void }) {
         <button class="tb" data-tip="Reset view — the last bars, every axis autoscaling" onClick={() => send({ t: 'resetView', id: sid })}>
           <Icon name="reset" size={11} />
         </button>
+        {/* A phone's status bar has no room for them: here, at the far end of the bar that scrolls. */}
+        <Show when={mobile() && !props.training}>
+          <span class="sep" />
+          <PartnerTurn />
+        </Show>
       </div>
       <Show when={tester()?.open && !testerBeside()}>{testerView()}</Show>
     </div>

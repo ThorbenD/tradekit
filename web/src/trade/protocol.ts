@@ -68,6 +68,8 @@ export const VENUE_INFO: Record<Venue, VenueInfo> = {
 
 /** The exchanges open to every account, in the order they are offered; the others are the admin's alone for now (the server's `OPEN_EXCHANGES`). */
 export const OPEN_VENUES: readonly Venue[] = ['bybit', 'gate', 'bitget'];
+/** tradoor's trading partners, named as such where an account is added: orders there carry its partner code (trade/partner.ts). */
+export const PARTNER_VENUES: readonly Venue[] = ['bybit', 'gate', 'bitget'];
 /** The exchanges an account can be added for, the open ones first: training's is there for every signed-in browser on its own. */
 export const ADDABLE = [...new Set([...OPEN_VENUES, ...(Object.keys(VENUE_INFO) as Venue[])])].filter((v) => VENUE_INFO[v].connect !== 'none');
 /** Those still being tried out: the admin's on tradoor's own site, and nobody else's, a self-run server's owner included (the server's `TRIED_EXCHANGES`). */

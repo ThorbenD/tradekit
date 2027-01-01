@@ -623,12 +623,18 @@ a.om-wallet { text-decoration: none; }
 .om-venues { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 10px; }
 .om-venue { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding: 14px; border: 1px solid var(--border); border-radius: 8px; text-align: left; color: var(--text); }
 .om-venue:hover { border-color: var(--primary); background: var(--surface-2); }
+.om-venue-top { display: flex; align-items: flex-start; justify-content: space-between; width: 100%; }
+.om-partner { display: inline-flex; align-items: center; height: 20px; padding: 0 8px; border: 1px solid color-mix(in oklab, var(--primary) 40%, transparent); background: color-mix(in oklab, var(--primary) 10%, transparent); color: var(--primary); font-size: .6875rem; }
+.om-partner > span { text-box: trim-both cap alphabetic; }
 .om-venue-name { font-size: .875rem; font-weight: 700; }
 .om-venue .dim { font-size: .6875rem; line-height: 1.45; }
 
 /* Training offered beside adding an account: a small button under it. */
 .om-try { display: inline-flex; align-items: center; gap: 6px; color: var(--primary); }
-.om-start-acts .dbtn { display: inline-flex; align-items: center; justify-content: center; }
+.om-partners { display: grid; justify-items: center; gap: 8px; padding: 6px 0 4px; }
+.om-partner-marks { display: flex; gap: 8px; margin-bottom: 4px; }
+.om-partners b { color: var(--text); font-size: .875rem; font-weight: 600; }
+.om-start-acts .dbtn { display: inline-flex; align-items: center; justify-content: center; height: auto; min-height: 28px; padding-block: 6px; }
 .om-start-acts .dbtn > span { text-box: trim-both cap alphabetic; }
 .om-start-acts { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
 
