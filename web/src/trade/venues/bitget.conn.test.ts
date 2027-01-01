@@ -869,3 +869,11 @@ test('half a position closed is a fill of its own, and the position is the half 
   const [t] = tradesOf(REF, state(), () => 'bitget-perp:BTCUSDT');
   assertEquals([t!.closedAt, t!.fills.map((x) => [x.kind, x.price, x.qty])], [undefined, [['entry', 46_776.3, 0.0042], ['take', 49_600, 0.0021]]]);
 });
+
+test('a leverage Bitget does not take is refused with its reason, and the one before stays', async () => {
+  const { c, state } = conn();
+  const was = state().assetData.BTC?.leverage;
+  c.rest = async () => ({ error: 'The leverage is over the most allowed (40797)', data: null });
+  assertEquals(await c.leverage('BTC', 15, true), 'The leverage is over the most allowed (40797)');
+  assertEquals(state().assetData.BTC?.leverage, was);
+});

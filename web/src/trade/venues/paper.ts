@@ -180,7 +180,7 @@ export class PaperHub implements Hub {
   }
   private heldKey = '';
   /** The coins on a ticket now, and when the server was last asked to follow each. */
-  private tickets: string[] = [];
+  tickets: string[] = [];
   private watched = new Map<string, number>();
   private rewatch = 0;
 
@@ -491,14 +491,17 @@ export class PaperConn implements Conn {
     this.state.notional = positions.reduce((n, p) => n + p.value, 0);
     this.state.positions = positions;
     this.state.orders = orders;
-    for (const c of COINS) {
-      const held = s.positions.find((p) => p.symbol === c.symbol);
-      const lev = held?.leverage ?? s.leverage[c.symbol] ?? 20;
-      const at = this.mid(c.coin);
+    // The three always, and whatever coin a ticket is on.
+    for (const coin of new Set([...COINS.map((c) => c.coin), ...this.hub.tickets])) {
+      const symbol = SYMBOL.get(coin);
+      if (!symbol) continue;
+      const held = s.positions.find((p) => p.symbol === symbol);
+      const lev = held?.leverage ?? s.leverage[symbol] ?? 20;
+      const at = this.mid(coin);
       const max = at > 0 ? (free * lev) / at : 0;
       // The other way, the position closes first: as much again as it holds.
       const back = held ? held.qty : 0;
-      this.state.assetData[c.coin] = { leverage: lev, cross: held ? held.cross : (s.cross?.[c.symbol] ?? true), maxBuy: max + (held?.side === 'short' ? back : 0), maxSell: max + (held?.side === 'long' ? back : 0) };
+      this.state.assetData[coin] = { leverage: lev, cross: held ? held.cross : (s.cross?.[symbol] ?? true), maxBuy: max + (held?.side === 'short' ? back : 0), maxSell: max + (held?.side === 'long' ? back : 0) };
     }
     this.changed();
   }

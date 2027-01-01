@@ -14,12 +14,19 @@ export interface OrderBox {
   coin?: string;
   /** How far the stop is from the entry, in percent: under it for a long, over it for a short. */
   sl: number;
+  /** The margin mode and leverage its order goes out with, set on the exchange as it is sent; absent, the coin's own. */
+  lever?: { cross: boolean; x: number };
 }
 
-/** Where one is used: the account's worth, the leverage it has for the coin (0 while not known), the coin and its price. */
+/** Where one is used: the account's worth and what is free of it, the leverage and margin mode it has for the coin (0
+ *  while not known), the most the coin takes, whether a position is open in it, the coin and its price. */
 export interface BoxOn {
   account: number;
+  free: number;
   leverage: number;
+  cross: boolean;
+  most: number;
+  held: boolean;
   coin: string;
   price: number;
 }
@@ -27,7 +34,10 @@ export interface BoxOn {
 export const MAX_BOXES = 10;
 
 /** One that can be used: a size over 0, a coin's with its coin, a stop between 0 and 100%. */
-export const boxOk = (b: OrderBox): boolean => (b.by === 'value' || b.by === 'margin' || (b.by === 'coin' && typeof b.coin === 'string' && /^\S{1,40}$/.test(b.coin)) || (b.by === 'risk' && b.amount <= 100)) && Number.isFinite(b.amount) && b.amount > 0 && Number.isFinite(b.sl) && b.sl > 0 && b.sl < 100;
+export const boxOk = (b: OrderBox): boolean => (b.by === 'value' || b.by === 'margin' || (b.by === 'coin' && typeof b.coin === 'string' && /^\S{1,40}$/.test(b.coin)) || (b.by === 'risk' && b.amount <= 100)) && Number.isFinite(b.amount) && b.amount > 0 && Number.isFinite(b.sl) && b.sl > 0 && b.sl < 100 && (b.lever === undefined || leverOk(b.lever));
+
+/** A whole leverage from 1, and a margin mode. */
+export const leverOk = (l: unknown): boolean => typeof l === 'object' && l !== null && typeof (l as { cross?: unknown }).cross === 'boolean' && Number.isInteger((l as { x?: unknown }).x) && (l as { x: number }).x >= 1 && (l as { x: number }).x <= 1000;
 
 /** The boxes in a stored document, what does not read as one left out. */
 export function readBoxes(raw: unknown): OrderBox[] {
@@ -35,7 +45,7 @@ export function readBoxes(raw: unknown): OrderBox[] {
   const out: OrderBox[] = [];
   for (const b of raw) {
     if (typeof b !== 'object' || b === null) continue;
-    const box = { by: b.by, amount: b.amount, sl: b.sl, ...(b.by === 'coin' ? { coin: b.coin } : {}) } as OrderBox;
+    const box = { by: b.by, amount: b.amount, sl: b.sl, ...(b.by === 'coin' ? { coin: b.coin } : {}), ...(b.lever === undefined ? {} : { lever: b.lever }) } as OrderBox;
     if (typeof box.amount === 'number' && typeof box.sl === 'number' && boxOk(box)) out.push(box);
   }
   return out.slice(0, MAX_BOXES);
@@ -44,10 +54,16 @@ export function readBoxes(raw: unknown): OrderBox[] {
 /** Whether it can be used on a coin: one sized in BTC is no size for ETH. */
 export const boxFits = (b: OrderBox, coin: string): boolean => b.by !== 'coin' || b.coin === coin;
 
+/** The leverage its order is at there: its own, no more than the coin takes, or the coin's. */
+export const boxLeverage = (b: OrderBox, on: BoxOn): number => (b.lever ? Math.min(b.lever.x, on.most || b.lever.x) : on.leverage);
+
+/** Whether sending it changes what the coin is set to, and so a position open in it. */
+export const boxTurns = (b: OrderBox, on: BoxOn): boolean => !!b.lever && (boxLeverage(b, on) !== on.leverage || b.lever.cross !== on.cross);
+
 /** What its order is worth there, USD; 0 while what it is sized by is not known. */
 export function boxWorth(b: OrderBox, on: BoxOn): number {
   if (b.by === 'value') return b.amount;
-  const each = b.by === 'margin' ? on.leverage : b.by === 'coin' ? (boxFits(b, on.coin) ? on.price : 0) : on.account / b.sl;
+  const each = b.by === 'margin' ? boxLeverage(b, on) : b.by === 'coin' ? (boxFits(b, on.coin) ? on.price : 0) : on.account / b.sl;
   return each > 0 ? b.amount * each : 0;
 }
 

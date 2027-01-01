@@ -434,6 +434,14 @@ each('leverage is no more than the coin’s most, and shown once taken', async (
   assertEquals(r.state().assetData.BTC!.cross, true);
 });
 
+each('a leverage the exchange does not take is refused in words, and the one before stays', async (r) => {
+  const was = r.state().assetData.BTC?.leverage;
+  r.refuse(/lever/i, { binance: -4028, bybit: 110013, okx: 59102, bingx: 101414, bitunix: 20005 }[r.name], 'raw words', 9);
+  const no = await r.c.leverage('BTC', 15, true);
+  assertMatch(no!, /does not (allow|take) this leverage/);
+  assertEquals(r.state().assetData.BTC?.leverage, was);
+});
+
 each('held long and short, a close is of the side asked for alone', async (r) => {
   r.c.setHedge(true);
   r.position(0.02, { side: 'long' });

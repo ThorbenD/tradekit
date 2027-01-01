@@ -347,7 +347,17 @@ function Ticket(props: { panel: TradePanelState; account: AccountRef; market: st
     return mid();
   };
   /** The leverage margin is counted with: 0 till the exchange has said it, as a guess would size a real order. */
-  const lev = () => spot() || data()?.guess ? 0 : data()?.leverage ?? 0;
+  const coinLev = () => spot() || data()?.guess ? 0 : data()?.leverage ?? 0;
+  /** The saved order in the ticket (trade/OrderBoxes): its size filled in, its stop set by the side pressed. A size
+   *  put in by hand lets it go, its stop with it. */
+  const [box, setBox] = createSignal<OrderBox | null>(null);
+  /** The leverage and margin mode that order brings, set on the exchange as it is sent: not where the ticket only reduces. */
+  const levered = () => {
+    const l = algo() || spot() || reduce() || basket() || scaler() ? undefined : box()?.lever;
+    return l && { cross: l.cross, leverage: Math.min(l.x, info()?.maxLeverage || l.x) };
+  };
+  const lev = () => levered()?.leverage ?? coinLev();
+  const gear = () => levered() ?? data();
   const size = () => ticketSize(Number(amount()), unit(), refPrice(), lev());
   const minimum = () => info() ? minimumCoins(refPrice(), dec(), info()!.minUsd, reduce()) : 0;
   // A margin amount belongs to this account and contract. Never carry it to spot or another account.
@@ -377,10 +387,11 @@ function Ticket(props: { panel: TradePanelState; account: AccountRef; market: st
   /** A share of the margin available, as exchanges count it: 10% of $9,860 at 50× is an order
    *  worth $49,300 that takes $986 of margin; never more than the most a buy can be. */
   /** The most an order could be worth: the margin available times the leverage, or less where the exchange caps it. */
-  const topWorth = () => {
+  const topWorth = (own: { leverage: number } | null = levered() ?? null) => {
     const px = refPrice();
     // Spot: the USDT free, less what a market order or an algorithm holds back for the slippage it may take; with none, the coin free to sell.
     if (spot()) return free('USDT') > 0 ? free('USDT') / (kind() === 'market' || algo() ? (1 + Math.min(0.05, Math.max(0.001, trade.guards().slippage))) * Math.max(1, (book()?.ask ?? 0) / px || 1) : 1) : free(baseOf(coin()!)) * px;
+    if (own) return freeFor(state(), coin()) * own.leverage;
     return px > 0 ? Math.min(freeFor(state(), coin()) * (data()?.leverage || 1), data()?.maxBuy ? data()!.maxBuy * px : Infinity) : 0;
   };
   /** What is owned on spot and free to trade, of a coin. */
@@ -394,9 +405,9 @@ function Ticket(props: { panel: TradePanelState; account: AccountRef; market: st
   const shareNow = () => (topWorth() > 0 ? Math.min(1, worth() / topWorth()) : 0);
   /** Where the order would be liquidated, bought or sold: a price, "none" where its margin covers a fall to 0, or a dash. */
   const liqText = (long: boolean) => {
-    const lev = data()?.leverage ?? 0;
+    const lev = gear()?.leverage ?? 0;
     if (!(size() > 0) || !(lev > 0)) return '—';
-    const at = orderLiq({ entry: refPrice(), size: size(), long, leverage: lev, maxLeverage: info()?.maxLeverage ?? 0, cross: data()?.cross ?? true, free: freeFor(state(), coin()) });
+    const at = orderLiq({ entry: refPrice(), size: size(), long, leverage: lev, maxLeverage: info()?.maxLeverage ?? 0, cross: gear()?.cross ?? true, free: freeFor(state(), coin()) });
     // A short's on a big cross account can come out at 1000× the price (46,711,900): as out of reach as a long's
     // fall past 0, and as wide as the box, so past ten times the price it is "none" too.
     if (at !== null && !long && at > refPrice() * 10) return tl('none');
@@ -408,10 +419,7 @@ function Ticket(props: { panel: TradePanelState; account: AccountRef; market: st
     setAmount(value > 0 ? inFull(value) : '');
     setUnit(to);
   };
-  /** The saved order in the ticket (trade/OrderBoxes): its size filled in, its stop set by the side pressed. A size
-   *  put in by hand lets it go, its stop with it. */
-  const [box, setBox] = createSignal<OrderBox | null>(null);
-  const boxOn = (): BoxOn => ({ account: state()?.value ?? 0, leverage: lev(), coin: baseOf(coin() ?? ''), price: refPrice() });
+  const boxOn = (): BoxOn => ({ account: state()?.value ?? 0, free: freeFor(state(), coin()), leverage: coinLev(), cross: data()?.cross ?? true, most: info()?.maxLeverage ?? 0, held: !!state()?.positions.some((p) => p.coin === coin() && p.size !== 0), coin: baseOf(coin() ?? ''), price: refPrice() });
   const pickBox = (to: OrderBox | null) => {
     const b = to && boxFits(to, baseOf(coin() ?? '')) ? to : null;
     // In the unit it was saved in, which the ticket works out itself as the price or the leverage moves.
@@ -531,6 +539,8 @@ function Ticket(props: { panel: TradePanelState; account: AccountRef; market: st
   const send = async (buy: boolean) => {
     const c = coin();
     const sz = size();
+    // The account as it was pressed: a leverage set first leaves time to pick another.
+    const id = a().id;
     if (!c) return;
     const why = tl('Not a number: write it as 0.0002');
     if (unread(amount())) return setLast({ ok: false, text: `${tl('Size')}: ${why}` });
@@ -560,13 +570,23 @@ function Ticket(props: { panel: TradePanelState; account: AccountRef; market: st
     const wrapped = held({ coin: c, buy, size: sz, reduceOnly: reduce() }, { kind: 'order', req });
     if (typeof wrapped === 'string') return setLast({ ok: false, text: wrapped });
     setBusy(true);
-    const no = wrapped ? await runAlgo(wrapped) : await order(a().id, req);
+    // The saved order's own leverage first: refused, nothing is sent.
+    const g = levered();
+    if (g && (g.leverage !== coinLev() || g.cross !== data()?.cross)) {
+      const not = await leverage(id, c, g.leverage, g.cross);
+      if (not) {
+        setBusy(false);
+        setLast({ ok: false, text: not });
+        return toast({ title: 'Order refused', body: not, tone: 'warn' });
+      }
+    }
+    const no = wrapped ? await runAlgo(wrapped) : await order(id, req);
     if (wrapped && !no) {
       setBusy(false);
       return setLast({ ok: true, text: 'Held: it goes out once its conditions are met (Positions → Algos)' });
     }
     setBusy(false);
-    const done = trade.activity().find((x) => x.account === a().id);
+    const done = trade.activity().find((x) => x.account === id);
     setLast(no ? { ok: false, text: no } : { ok: true, text: done ? `${done.what}${done.detail ? ` · ${done.detail}` : ''} · ${done.ms} ms` : 'Sent' });
     if (no) toast({ title: 'Order refused', body: no, tone: 'warn' });
   };
@@ -775,7 +795,7 @@ function Ticket(props: { panel: TradePanelState; account: AccountRef; market: st
             >
             <div>
               <dt data-tip="What the order holds of your account: its value over the leverage">{tl('Margin')}</dt>
-              <dd>{size() > 0 && (data()?.leverage ?? 0) > 0 ? usd((sent() * refPrice()) / data()!.leverage) : '—'}</dd>
+              <dd>{size() > 0 && (gear()?.leverage ?? 0) > 0 ? usd((sent() * refPrice()) / gear()!.leverage) : '—'}</dd>
             </div>
             <div>
               <dt data-tip="Where this order would be liquidated, opened alone at its price, with the margin mode and leverage set here. Your other positions on the account move it, so it is an estimate">
@@ -792,7 +812,7 @@ function Ticket(props: { panel: TradePanelState; account: AccountRef; market: st
             </Show>
           </dl>
           <Show when={!algo() && !spot()}>
-            <OrderBoxes picked={box()} pick={pickBox} on={boxOn()} top={topWorth()} stopOff={!!box() && !boxed()} />
+            <OrderBoxes picked={box()} pick={pickBox} on={boxOn()} top={topWorth(null)} stopOff={!!box() && !boxed()} levered={!!levered()} />
           </Show>
         </div>
         <Show when={unit() === 'margin' && !(lev() > 0)}>

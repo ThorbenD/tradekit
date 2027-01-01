@@ -639,3 +639,19 @@ test('set while it is being read, the one set stands; not answered, it is asked 
   await settled(c);
   assertEquals(set(state()), [80, true]);
 });
+
+test('a leverage Gate does not take is refused with its reason, and the one before stays', async () => {
+  const { c } = conn({ lists: { '/accounts': ACCOUNT, '/positions': [POSITION] } });
+  await c.readAccount();
+  const was = c.state.assetData.BTC?.leverage;
+  delete c.rest;
+  const fetched = globalThis.fetch;
+  globalThis.fetch = (async () => new Response(JSON.stringify({ label: 'LEVERAGE_TOO_HIGH', message: 'leverage over the most' }), { status: 400 })) as typeof fetch;
+  try {
+    const no = await c.leverage('BTC', 15, true);
+    assert(no !== null && /LEVERAGE_TOO_HIGH|over the most/.test(no), String(no));
+  } finally {
+    globalThis.fetch = fetched;
+  }
+  assertEquals(c.state.assetData.BTC?.leverage, was);
+});

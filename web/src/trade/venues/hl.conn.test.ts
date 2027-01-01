@@ -87,3 +87,11 @@ test("an order's id is tradoor's own; a market order's says so, and no other ord
   assertEquals(limit!.filter((id) => !/^0x7d0a(?!4d)[0-9a-f]{28}$/.test(id)), []);
   assertEquals(new Set([...market!, ...limit!]).size, 600);
 });
+
+test('a leverage Hyperliquid does not take is refused with its reason, and the one before stays', async () => {
+  const { c, state } = hl((a) => (a.type === 'updateLeverage' ? ({ status: 'err', response: 'Invalid leverage value' } as any) : undefined));
+  const was = state().assetData.BTC?.leverage;
+  const no = await c.leverage('BTC', 15, true);
+  assertMatch(no!, /leverage/i);
+  assertEquals(state().assetData.BTC?.leverage, was);
+});
