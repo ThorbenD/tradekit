@@ -13,6 +13,7 @@ import { EXCHANGES, ExchangeLogo } from '../lib/exchanges';
 import { Icon } from '../lib/icons';
 import { dismissReferralCard } from '../lib/referral';
 import { SPONSORS } from '../lib/sponsors';
+import { BITGET_JOIN } from '../lib/join';
 import { tl, tlf } from '../lib/i18n';
 import kofiCup from '../assets/kofi-cup.png';
 import { Dialog } from './Dialog';
@@ -51,7 +52,7 @@ const exchangeLogo =
 
 const PARTNERS: readonly Partner[] = [
   { name: 'Bitunix', Logo: exchangeLogo('bitunix'), url: 'https://www.bitunix.com/register?vipCode=tradoor', lead: true },
-  { name: 'Bitget', Logo: exchangeLogo('bitget'), url: 'https://partner.bitget.com/bg/tradoorr' },
+  { name: 'Bitget', Logo: exchangeLogo('bitget'), url: BITGET_JOIN },
   { name: 'Gate', Logo: exchangeLogo('gate'), url: 'https://www.gate.com/signup?ref=SFNBQMGEFT&invite_uid=63950620' },
   { name: 'BingX', Logo: exchangeLogo('bingx'), url: 'https://bingxdao.com/partner/TRADOOR/' },
   { name: 'BloFin', Logo: exchangeLogo('blofin'), url: 'https://blofin.com/register?referral_code=4CYzt5' },

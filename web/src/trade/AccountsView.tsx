@@ -11,8 +11,9 @@
 import { createEffect, createSignal, For, type JSX, Show } from 'solid-js';
 import { addWatch, clearPassphrase, connectApiKey, connectBitgetOauth, connectBybitOauth, connectHyperliquid, connectLighter, importKey, isRead, KEY_DAYS, lock, makeKeyPair, remove, removeAll, rename, setGuards, setPassphrase, trade, unlock } from './client';
 import { walletChoices, type WalletChoice } from './wallet';
-import { bitgetConsent, bitgetOauthOpen } from './bitget-oauth';
-import { consent, oauthSetup } from './bybit-oauth';
+import { bitgetConsent } from './bitget-oauth';
+import { consent } from './bybit-oauth';
+import { askConsentWays, askingWays, bybitSetup, consentWays } from './consent-ways';
 import { short } from './format';
 import { EXCHANGES, ExchangeLogo } from '../lib/exchanges';
 import { VenueLogo } from './venue-logo';
@@ -24,6 +25,7 @@ import { everyExchange, trying } from './present';
 import { closeOverlay, setJournalOpen, setTrainingOpen } from '../app/ui';
 import { Icon } from '../lib/icons';
 import { Group, Line } from './rows';
+import { BITGET_BACK, BITGET_JOIN } from '../lib/join';
 
 const isAddress = (v: string) => /^0x[0-9a-fA-F]{40}$/.test(v.trim());
 
@@ -38,6 +40,7 @@ const WALLET_APPS: { name: string; link: (hostPath: string) => string }[] = [
 ];
 
 export function AccountsView(props: { onPick?: (id: string) => void }) {
+  void askConsentWays();
   return (
     <div class="om-connect">
       <Show when={trade.accounts().length}>
@@ -206,6 +209,12 @@ export function AddAccount(props: { venue?: Venue; onNetwork?: (n: NetTag) => vo
         <a class="om-guide" href={`/doc.html#${venue()}`} target="_blank" rel="noopener">
           <span>{tlf('The full guide to connecting {0}', VENUE_NAME[venue()])}</span>
           <span aria-hidden="true">↗</span>
+        </a>
+      </Show>
+      <Show when={venue() === 'bitget'}>
+        <a class="om-join" href={BITGET_JOIN} target="_blank" rel="sponsored noopener">
+          <span>{tlf('New to {0}? Get {1}% of your trading fees back', VENUE_NAME[venue()], BITGET_BACK)}</span>
+          <b>{tl('Sign up')} ↗</b>
         </a>
       </Show>
       <Show when={VENUE_INFO[venue()].connect === 'wallet'} fallback={<ApiKeyAccount venue={venue()} onNetwork={props.onNetwork} onDone={props.onDone} />}>
@@ -424,13 +433,14 @@ function ApiKeyAccount(props: { venue: Venue; onNetwork?: (n: NetTag) => void; o
   const [done, setDone] = createSignal('');
   const name = () => label().trim() || `${info().name} ${trade.accounts().filter((a) => a.venue === props.venue).length + 1}`;
   const page = () => KEY_PAGE[props.venue];
-  /** Connect with Bybit or Bitget, where this server has it set up for this account: what a press does, and why it failed. */
-  const [oauth, setOauth] = createSignal<(() => Promise<string | null>) | null>(null);
+  /** Connect with Bybit or Bitget, where this server has it set up for this account: Bybit's needs the server's word first. */
+  const ready = () => props.venue !== 'bybit' || !!bybitSetup();
+  const oauth = () => consentWays().includes(props.venue) && (ready() || askingWays());
   const why = (e: Error) => e.message;
-  if (props.venue === 'bybit') void oauthSetup().then((s) => s && setOauth(() => () => consent(s).then((code) => connectBybitOauth(name(), code), why)));
-  if (props.venue === 'bitget') void bitgetOauthOpen().then((open) => open && setOauth(() => () => bitgetConsent().then((serial) => connectBitgetOauth(name(), serial), why)));
+  const press = (): Promise<string | null> =>
+    props.venue === 'bybit' ? consent(bybitSetup()!).then((code) => connectBybitOauth(name(), code), why) : bitgetConsent().then((serial) => connectBitgetOauth(name(), serial), why);
   const [waiting, setWaiting] = createSignal(false);
-  const viaOauth = async (press: () => Promise<string | null>) => {
+  const viaOauth = async () => {
     setError('');
     setDone('');
     setWaiting(true);
@@ -478,15 +488,11 @@ function ApiKeyAccount(props: { venue: Venue; onNetwork?: (n: NetTag) => void; o
         <input class="om-input" placeholder={name()} maxlength="40" value={label()} onInput={(e) => setLabel(e.currentTarget.value)} />
       </label>
       <Show when={network() === 'mainnet' && oauth()}>
-        {(press) => (
-          <>
-            <button class="om-primary om-oauth" disabled={waiting() || busy()} onClick={() => void viaOauth(press())}>
-              <span>{waiting() ? tlf('Waiting for {0}…', info().name) : tlf('Connect with {0}', info().name)}</span>
-            </button>
-            <p class="dim om-note">{tl(props.venue === 'bitget' ? "Bitget asks you to agree, then makes a key for tradoor that trades and cannot withdraw. Bitget hands it to tradoor's server once, which passes it sealed to this browser and keeps nothing; its requests go through tradoor's server." : "Bybit asks you to agree, then makes a key for tradoor. It is kept only if it trades and cannot withdraw. Bybit hands it to tradoor's server once, which passes it sealed to this browser and keeps nothing; its requests go through tradoor's server.")}</p>
-            <p class="dim om-note">{tlf('Or paste a key you made on {0}:', info().name)}</p>
-          </>
-        )}
+        <button class="om-primary om-oauth" disabled={waiting() || busy() || !ready()} onClick={() => void viaOauth()}>
+          <span>{waiting() ? tlf('Waiting for {0}…', info().name) : tlf('Connect with {0}', info().name)}</span>
+        </button>
+        <p class="dim om-note">{tl(props.venue === 'bitget' ? "Bitget makes a key that trades and cannot withdraw. tradoor's server passes it sealed to this browser and keeps nothing." : "Bybit asks you to agree, then makes a key for tradoor. It is kept only if it trades and cannot withdraw. Bybit hands it to tradoor's server once, which passes it sealed to this browser and keeps nothing; its requests go through tradoor's server.")}</p>
+        <p class="dim om-note">{tlf('Or paste a key you made on {0}:', info().name)}</p>
       </Show>
       <Show when={page()?.steps}>
         {(steps) => (

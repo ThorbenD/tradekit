@@ -11,12 +11,6 @@
  */
 import { authHeaders } from '../lib/owner';
 
-/** Whether this server offers it to this account. */
-export async function bitgetOauthOpen(): Promise<boolean> {
-  const res = await fetch('/api/oauth/bitget', { headers: authHeaders() }).catch(() => null);
-  return !!res?.ok;
-}
-
 /**
  * Opens Bitget's consent page and resolves with the try's serial number, or rejects with why not. Call it from the
  * press itself: a window opened later is blocked. The link is made at the press too, as Bitget takes it for five minutes.

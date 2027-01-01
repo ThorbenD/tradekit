@@ -6,13 +6,12 @@
  * exchange's mark, adding one in two steps (the exchange, then how its key is
  * made), how the keys are kept, and the guards every order passes.
  */
-import { createEffect, createSignal, For, on, onMount, Show } from 'solid-js';
+import { createSignal, For, onMount, Show } from 'solid-js';
 import { EXCHANGES, ExchangeLogo } from '../lib/exchanges';
 import { VenueLogo } from './venue-logo';
 import { AccountRow, AddAccount, GuardsBox, Vault, type NetTag } from './AccountsView';
 import { addAccountAsked, askAddAccount, chartPrefs, closePrefs, DEFAULT_PARTS, DEFAULT_PROTECT, openAccounts, protectPrefs, setChartPrefs, setClosePrefs, setJournalSync, setProtectPrefs, journalSync, trade, type FillMarks, type ProtectPrefs } from './client';
-import { bitgetOauthOpen } from './bitget-oauth';
-import { bybitOauthOffered } from './bybit-oauth';
+import { askConsentWays, consentWays } from './consent-ways';
 import { WheelNum } from './WheelNum';
 import { FILL_KINDS, KIND_HINTS, KIND_NAMES, NOTIFY_DEFAULTS, type KindPrefs } from './fill-events';
 import { notifyPrefs, playTone, setNotifyPrefs } from './fill-notify';
@@ -54,16 +53,7 @@ const ABOUT: Record<Venue, string> = {
 };
 
 export default function TradingSettings() {
-  /** The exchanges whose own page connects them here, for this account: no key to paste. Asked again when someone signs in. */
-  const [byConsent, setByConsent] = createSignal<readonly Venue[]>([]);
-  createEffect(
-    on(session, (s) => {
-      setByConsent([]);
-      const add = (v: Venue) => (yes: boolean) => yes && session() === s && setByConsent((l) => [...l, v]);
-      void bybitOauthOffered(!s).then(add('bybit'));
-      if (s) void bitgetOauthOpen().then(add('bitget'));
-    }),
-  );
+  void askConsentWays();
   onMount(openAccounts);
   const [tab, setTab] = createSignal<(typeof TABS)[number]['id']>('accounts');
   /** Adding one: null shows the list, 'pick' the exchanges, an exchange its details. */
@@ -148,11 +138,11 @@ export default function TradingSettings() {
                           </span>
                           <span class="om-venue-name">{VENUE_NAME[v]}</span>
                           <span class="dim">
-                            {byConsent().includes(v) ? tlf("Agree on {0}'s own page, with no key to paste. An API key works too.", VENUE_NAME[v]) : PARTNER_VENUES.includes(v) ? tlf('Paste an API key you made on {0}, with withdrawals off.', VENUE_NAME[v]) : tl(ABOUT[v])}
+                            {consentWays().includes(v) ? tlf("Agree on {0}'s own page, with no key to paste. An API key works too.", VENUE_NAME[v]) : PARTNER_VENUES.includes(v) ? tlf('Paste an API key you made on {0}, with withdrawals off.', VENUE_NAME[v]) : tl(ABOUT[v])}
                           </span>
                           <Show when={PARTNER_VENUES.includes(v)}>
                             <span class="om-ways">
-                              <Show when={byConsent().includes(v)}>
+                              <Show when={consentWays().includes(v)}>
                                 <span class="om-way">
                                   <span>OAuth</span>
                                 </span>

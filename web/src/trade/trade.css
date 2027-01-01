@@ -40,6 +40,11 @@
 .om-guide:hover { color: var(--primary); }
 .om-guide > span { text-box: trim-both cap alphabetic; }
 .om-guide > span:first-child { text-decoration: underline; text-underline-offset: 3px; }
+/* Opening an account at the exchange: a strip of its own, so it is not taken for the guide's link above it. */
+.om-join { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 36px; padding: 8px 12px; border: 1px solid color-mix(in oklab, var(--primary) 40%, transparent); background: color-mix(in oklab, var(--primary) 8%, transparent); color: var(--text); font-size: .75rem; line-height: 1.4; text-decoration: none; }
+.om-join:hover { border-color: var(--primary); }
+.om-join > * { text-box: trim-both cap alphabetic; }
+.om-join > b { flex: none; color: var(--primary); font-weight: 600; }
 details.om-howto { display: block; border: 1px solid var(--border); padding: 0; background: var(--surface-2); }
 details.om-howto > summary { display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 10px; cursor: pointer; list-style: none; color: var(--text); font-size: .75rem; user-select: none; }
 details.om-howto > summary::-webkit-details-marker { display: none; }
