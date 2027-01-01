@@ -29,6 +29,12 @@ export async function oauthSetup(): Promise<OauthSetup | null> {
   return typeof j?.authorize === 'string' && typeof j?.client_id === 'string' && typeof j?.back === 'string' ? j : null;
 }
 
+/** Whether an account can be added this way here, by this one or, for a guest, once signed in: the server answers 403 where it is set up but not open to who asks. */
+export async function bybitOauthOffered(guest: boolean): Promise<boolean> {
+  const res = await fetch('/api/oauth/bybit', { headers: authHeaders() }).catch(() => null);
+  return !!res && (res.ok || (guest && res.status === 403));
+}
+
 /** Bybit's consent page for this site. */
 export function consentUrl(s: OauthSetup, origin: string, state: string): string {
   const q = new URLSearchParams({ client_id: s.client_id, response_type: 'code', redirect_uri: `${origin}${s.back}`, scope: 'openapi', state });
