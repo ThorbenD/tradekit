@@ -139,6 +139,10 @@ input lvl60 = 60 min 20 max 95 "Second zone lines"
 input lvl45 = 45 min 10 max 90 "Solid lines"
 input lvl98 = 98 min 70 max 120 "Rails" hint "The longer timeframes' dots move with them."
 
+// Keep new inputs after the existing ones: saved study settings are positional.
+section("Divergence markers")
+input divProvisional = false "Vorläufige Divergenz" hint "Eine hohle Raute zeigt einen möglichen Pivot. Sie verschwindet, wenn der Pivot ungültig wird."
+
 // Worked out over the newest candles the two settings say (6000, and 2000 of
 // each other timeframe), so that everything switched on stays within what a
 // script may take.
@@ -332,7 +336,8 @@ fn flipPrice(wt, esa, d) {
 
 // A timeframe's panel row: where the wave stands, its flip price, the side of
 // the last close beyond the latest swing, the newest signals and their age, and
-// whether a divergence is forming (-1 bearish, 1 bullish).
+// whether a divergence is forming (-1 bearish, 1 bullish). The rail previews
+// also distinguish a candidate (1) from a pivot on its second right bar (2).
 fn panelOn() {
   state hi = na
   state lo = na
@@ -397,7 +402,9 @@ fn panelOn() {
     bullB = formsDiv(false, bullBack, w, p, 53, lbt, lbw, lbp)
   }
   kind = bearA or bearB ? -1 : bullA or bullB ? 1 : 0
-  return wt - sig, flip, timing, lastDot, bar - dotBar, lastDiv, bar - divBar, kind
+  earlyBear = bc > 0 ? 2 : bearA or bearB ? 1 : 0
+  earlyBull = lc > 0 ? 2 : bullA or bullB ? 1 : 0
+  return wt - sig, flip, timing, lastDot, bar - dotBar, lastDiv, bar - divBar, kind, earlyBear, earlyBull, time
 }
 
 // The latest divergence of each kind on a longer (or shorter) timeframe: its code
@@ -498,8 +505,12 @@ fn drawDiv(code, t1, w1, p1, e1, w2, p2, e2, ink, name, bearish) {
   state inPane = list()
   state onChart = list()
   state names = list()
+  state pivotMarks = list()
   onPrice = divOnPrice and divChart
   if code > 0 and showDiv and islast {
+    if divProvisional {
+      label(bar - 2, w2, "◇", textcolor = ink, place = center, size = normal, box = false)
+    }
     if divOnWave and divPreview {
       line(barat(t1), w1, bar - 2, w2, color = ink, width = divWidth, style = dotted)
     }
@@ -517,6 +528,12 @@ fn drawDiv(code, t1, w1, p1, e1, w2, p2, e2, ink, name, bearish) {
     most = divKeep ? 30 : 1
     faded = alpha(ink, (100 - divOpacity) / 100)
     stars = code - 1 >= 5 ? " ★" : code - 1 >= 3 ? " ☆" : ""
+    if divProvisional {
+      pivotMarks.push(label(x2, w2, "●", textcolor = faded, place = center, size = normal, box = false))
+      if pivotMarks.size() > most {
+        delete(pivotMarks.shift())
+      }
+    }
     if divOnWave {
       inPane.push(line(x1, w1, x2, w2, color = faded, width = divWidth, style = divStyle, on_price = false))
       if inPane.size() > most {
@@ -602,7 +619,8 @@ fn htfDiv(code, a, b, pa, pb, at, length, colour, name, bearish) {
 // The preview on the forming bar: dotted, from a zone's latest pivot to the one
 // forming, its signal `w2`, its price `p2` at `e2`.
 fn drawForming(bear, back, w2, p2, e2, zone, lastT, lastW, lastP, lastE, ink) {
-  if formsDiv(bear, back, w2, p2, zone, lastT, lastW, lastP) {
+  found = formsDiv(bear, back, w2, p2, zone, lastT, lastW, lastP)
+  if found {
     if divOnWave and divPreview {
       line(barat(lastT), lastW, bar - back, w2, color = ink, width = divWidth, style = dotted)
     }
@@ -610,6 +628,7 @@ fn drawForming(bear, back, w2, p2, e2, zone, lastT, lastW, lastP, lastE, ink) {
       line(barat(lastE), lastP, barat(e2), p2, color = ink, width = divWidth, style = dotted, on_price = true)
     }
   }
+  return found
 }
 
 // Our definition: the next longer timeframe whose wave counts towards a turn.
@@ -645,15 +664,21 @@ if islast and showDiv {
     w = bearBack == 0 ? sig : sigBefore
     p = bearBack == 0 ? topTip : topBefore
     at = bearBack == 0 ? (high == p ? time : high1 == p ? time1 : high2 == p ? time2 : time3) : (high1 == p ? time1 : high2 == p ? time2 : high3 == p ? time3 : time4)
-    drawForming(true, bearBack, w, p, at, 45, rat, raw, rap, rae, colBearDiv)
-    drawForming(true, bearBack, w, p, at, 53, rbt, rbw, rbp, rbe, colBearDiv)
+    foundA = drawForming(true, bearBack, w, p, at, 45, rat, raw, rap, rae, colBearDiv)
+    foundB = drawForming(true, bearBack, w, p, at, 53, rbt, rbw, rbp, rbe, colBearDiv)
+    if divProvisional and (foundA or foundB) {
+      label(bar - bearBack, w, "◇", textcolor = colBearDiv, place = center, size = normal, box = false)
+    }
   }
   if bullBack >= 0 {
     w = bullBack == 0 ? sig : sigBefore
     p = bullBack == 0 ? bottomTip : bottomBefore
     at = bullBack == 0 ? (low == p ? time : low1 == p ? time1 : low2 == p ? time2 : time3) : (low1 == p ? time1 : low2 == p ? time2 : low3 == p ? time3 : time4)
-    drawForming(false, bullBack, w, p, at, 65, gat, gaw, gap, gae, colBullDiv)
-    drawForming(false, bullBack, w, p, at, 53, gbt, gbw, gbp, gbe, colBullDiv)
+    foundA = drawForming(false, bullBack, w, p, at, 65, gat, gaw, gap, gae, colBullDiv)
+    foundB = drawForming(false, bullBack, w, p, at, 53, gbt, gbw, gbp, gbe, colBullDiv)
+    if divProvisional and (foundA or foundB) {
+      label(bar - bullBack, w, "◇", textcolor = colBullDiv, place = center, size = normal, box = false)
+    }
   }
 }
 
@@ -687,14 +712,43 @@ bulls = bulls + (divChart and bullNear <= 12 and bullScore >= multiScore ? 1 : 0
 // ---------- the panel ----------
 table(panelCorner, on_price = panelPlace == "Chart", size = panelSize)
 
-s1w, f1w, t1w, d1w, da1w, v1w, va1w, vf1w = timeframe(showPanel ? "1w" : "", panelOn(), forming = true)
-s1d, f1d, t1d, d1d, da1d, v1d, va1d, vf1d = timeframe(showPanel ? "1d" : "", panelOn(), forming = true)
-s4h, f4h, t4h, d4h, da4h, v4h, va4h, vf4h = timeframe(showPanel ? "4h" : "", panelOn(), forming = true)
-s1h, f1h, t1h, d1h, da1h, v1h, va1h, vf1h = timeframe(showPanel ? "1h" : "", panelOn(), forming = true)
-s15, f15, t15, d15, da15, v15, va15, vf15 = timeframe(showPanel and row15m ? "15m" : "", panelOn(), forming = true)
-s5, f5, t5, d5, da5, v5, va5, vf5 = timeframe(showPanel and row5m ? "5m" : "", panelOn(), forming = true)
-sA, fA, tA, dA, daA, vA, vaA, vfA = timeframe(showPanel and rowA ? tfA : "", panelOn(), forming = true)
-sB, fB, tB, dB, daB, vB, vaB, vfB = timeframe(showPanel and rowB ? tfB : "", panelOn(), forming = true)
+earlyRails = showDiv and divProvisional and htfLines and (htfEnds or htfTag)
+s1w, f1w, t1w, d1w, da1w, v1w, va1w, vf1w, eb1w, el1w, et1w = timeframe(showPanel or (showDiv and divProvisional and htfLines and line1w) ? "1w" : "", panelOn(), forming = true)
+s1d, f1d, t1d, d1d, da1d, v1d, va1d, vf1d, eb1d, el1d, et1d = timeframe(showPanel or (showDiv and divProvisional and htfLines and line1d) ? "1d" : "", panelOn(), forming = true)
+s4h, f4h, t4h, d4h, da4h, v4h, va4h, vf4h, eb4h, el4h, et4h = timeframe(showPanel or (showDiv and divProvisional and htfLines and line4h) ? "4h" : "", panelOn(), forming = true)
+s1h, f1h, t1h, d1h, da1h, v1h, va1h, vf1h, eb1h, el1h, et1h = timeframe(showPanel or (showDiv and divProvisional and htfLines and line1h) ? "1h" : "", panelOn(), forming = true)
+s15, f15, t15, d15, da15, v15, va15, vf15, eb15, el15, et15 = timeframe((showPanel and row15m) or (showDiv and divProvisional and htfLines and line15m) ? "15m" : "", panelOn(), forming = true)
+s5, f5, t5, d5, da5, v5, va5, vf5, eb5, el5, et5 = timeframe((showPanel and row5m) or (showDiv and divProvisional and htfLines and div5m) ? "5m" : "", panelOn(), forming = true)
+sA, fA, tA, dA, daA, vA, vaA, vfA, ebA, elA, etA = timeframe(showPanel and rowA ? tfA : "", panelOn(), forming = true)
+sB, fB, tB, dB, daB, vB, vaB, vfB, ebB, elB, etB = timeframe(showPanel and rowB ? tfB : "", panelOn(), forming = true)
+
+// Use the forming feed only on the latest chart bar. The closed feed still owns
+// all filled rail markers, lines and alerts, including a confirmation at the
+// close of the newest chart bar.
+fn earlyRail(shown, length, bear, bull, at, bearClosed, bullClosed, name, colour, bearGap, bullGap) {
+  nextBear = bearGap
+  nextBull = bullGap
+  if shown and interval < length {
+    if bear == 1 or (bear == 2 and at != nz(bearClosed, 0)) {
+      label(bar, lvl98, bearGap + "◇ " + name, textcolor = htfByColour ? colour : colBearDiv, place = below, size = tiny, box = false)
+      nextBear = bearGap + "\n"
+    }
+    if bull == 1 or (bull == 2 and at != nz(bullClosed, 0)) {
+      label(bar, -lvl98, "◇ " + name + bullGap, textcolor = htfByColour ? colour : colBullDiv, place = above, size = tiny, box = false)
+      nextBull = bullGap + "\n"
+    }
+  }
+  return nextBear, nextBull
+}
+if islast and earlyRails {
+  // Stack previews sharing the newest chart bar.
+  bearGap, bullGap = earlyRail(div5m, 300000, eb5, el5, et5, bat5, lat5, "5m", col5m, "", "")
+  bearGap, bullGap = earlyRail(line15m, 900000, eb15, el15, et15, bat15, lat15, "15m", col15m, bearGap, bullGap)
+  bearGap, bullGap = earlyRail(line1h, 3600000, eb1h, el1h, et1h, bat1h, lat1h, "1h", col1h, bearGap, bullGap)
+  bearGap, bullGap = earlyRail(line4h, 14400000, eb4h, el4h, et4h, bat4h, lat4h, "4h", col4h, bearGap, bullGap)
+  bearGap, bullGap = earlyRail(line1d, 86400000, eb1d, el1d, et1d, bat1d, lat1d, "1d", col1d, bearGap, bullGap)
+  earlyRail(line1w, 604800000, eb1w, el1w, et1w, bat1w, lat1w, "1w", col1w, bearGap, bullGap)
+}
 
 fn arrow(side) {
   return isna(side) or side == 0 ? "—" : side > 0 ? "▲" : "▼"

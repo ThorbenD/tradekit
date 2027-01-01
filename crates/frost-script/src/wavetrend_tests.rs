@@ -305,6 +305,56 @@ fn divergences_do_not_repaint() {
     }
 }
 
+const PROVISIONAL: (&str, f64) = ("divProvisional", 1.0);
+
+fn pivot_marker(out: &Output, pivot: usize, glyph: &str) -> bool {
+    out.labels.iter().any(|l| !l.on_price && l.x == pivot as f64 && l.text == glyph)
+}
+
+#[test]
+fn a_provisional_divergence_becomes_filled_only_after_both_right_bars_close() {
+    let made = fixture();
+    let before = ran(&[], &[]);
+    let divergences = expected_divergences(&before, &made);
+    for bear in [true, false] {
+        let pivot = divergences.iter().find(|d| d.bear == bear).expect("a divergence for each side").pivots.1;
+        for last in pivot..=pivot + 3 {
+            let settled = last == pivot + 3;
+            let live = run_on(&made.first(last + 1), "1h", &[PROVISIONAL], &[], made.time[last] + HOUR / 2.0);
+            assert_eq!(pivot_marker(&live, pivot, "◇"), !settled, "candidate at {pivot}, last {last}");
+            assert_eq!(pivot_marker(&live, pivot, "●"), settled, "confirmation at {pivot}, last {last}");
+        }
+    }
+
+    let mut after = ran(&[PROVISIONAL], &[]);
+    after.labels.retain(|l| l.text != "◇" && l.text != "●");
+    assert_eq!(format!("{after:?}"), format!("{before:?}"), "the markers leave existing output intact");
+}
+
+#[test]
+fn an_intrabar_invalidation_clears_the_candidate_in_a_live_session_and_after_reload() {
+    let made = fixture();
+    let pivot = expected_divergences(&ran(&[], &[]), &made).iter().find(|d| d.bear).unwrap().pivots.1;
+    let last = pivot + 2;
+    let at = made.time[last] + HOUR / 2.0;
+    let frames = Frames { chart: "1h", now: at, forming: true, series: &[] };
+    let inputs = settings(&[PROVISIONAL]);
+    let mut live = Session::new(SOURCE, &inputs).unwrap();
+    let mut chart = made.first(last + 1);
+    let before = live.run(&chart.bars(), &frames, 1).unwrap();
+    assert!(pivot_marker(&before, pivot, "◇"));
+
+    // Buyers push the signal past the candidate on the still-forming second right bar.
+    chart.high[last] *= 2.0;
+    chart.close[last] = chart.high[last];
+    let changed = live.run(&chart.bars(), &frames, 1).unwrap();
+    let reload = run_on(&chart, "1h", &[PROVISIONAL], &[], at);
+    assert!(live.resumed(), "the intrabar update reused the closed bars");
+    assert!(!pivot_marker(&changed, pivot, "◇") && !pivot_marker(&changed, pivot, "●"));
+    assert_eq!(changed.labels, reload.labels);
+    assert_eq!(drawn(&changed, false), drawn(&before, false), "already confirmed pivots stayed fixed");
+}
+
 #[test]
 fn without_history_only_the_latest_of_each_kind_stays() {
     let out = ran(&[("divKeep", 0.0), ("divPreview", 0.0)], &[]);
@@ -984,6 +1034,39 @@ fn a_forming_longer_divergence_only_has_a_preview_in_its_panel_row() {
     assert!(!shown.lines.iter().any(|l| !l.on_price && l.color == FOUR && l.style == 2), "the 4h wave is absent from the 1h pane");
     assert!(forming(&shown), "the preview has a home in the 4h row");
     assert!(!forming(&run(0.0)), "the panel preview can be switched off");
+}
+
+#[test]
+fn a_higher_timeframe_candidate_uses_the_forming_feed_and_then_the_closed_rail() {
+    let (made, four) = diverging();
+    let own = run_on(&four, "4h", &[], &[], f64::INFINITY);
+    let pivot = expected_divergences(&own, &four)[0].pivots.1;
+    let open = four.time[pivot];
+    let confirms = open + 12.0 * HOUR;
+    let inputs = settings(&[PROVISIONAL, BY_COLOUR]);
+    let mut live = Session::new(SOURCE, &inputs).unwrap();
+    // Include a running 4h candle, with only the hours available at each step.
+    for at in [open + 3.0 * HOUR, confirms - HOUR, confirms] {
+        let last = made.at(at);
+        let chart = made.first(last + 1);
+        let start = four.time[four.time.partition_point(|&t| t <= at) - 1];
+        let mut frame = four.first(four.at(start));
+        let from = made.at(start);
+        let high = chart.high[from..].iter().copied().fold(f64::MIN, f64::max);
+        let low = chart.low[from..].iter().copied().fold(f64::MAX, f64::min);
+        frame.push([start, chart.open[from], high, low, chart.close[last], chart.volume[from..].iter().sum(), chart.buy[from..].iter().sum()]);
+        let series = [frame.frame("4h")];
+        let now = at + HOUR - 1.0;
+        let frames = Frames { chart: "1h", now, forming: true, series: &series };
+        let out = live.run(&chart.bars(), &frames, 1).unwrap();
+        let reloaded = run_on(&chart, "1h", &[PROVISIONAL, BY_COLOUR], &series, now);
+        assert_eq!(out.labels, reloaded.labels);
+        assert_eq!(labelled(&out, "◇ 4h"), usize::from(at < confirms), "at {at}");
+        assert_eq!(labelled(&out, "◆ 4h"), usize::from(at == confirms), "at {at}");
+        if at < confirms {
+            assert_eq!(labelled(&run_on(&chart, "1h", &[BY_COLOUR], &series, now), "◇ 4h"), 0);
+        }
+    }
 }
 
 #[test]
