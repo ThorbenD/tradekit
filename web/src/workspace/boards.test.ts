@@ -7,7 +7,7 @@ import { addDesktop, freshLayout } from './desktop-edits.ts';
 import { unpack } from './desktops.ts';
 import { defaultWorkspace, MAX_DESKTOPS, validate, type ChartPanelState, type LayoutNode, type WorkspaceDoc } from './model.ts';
 import { BOARD_LINK, BOARDS, openBoard, VELO8_OI } from './boards.ts';
-import { CHART_VIEWS } from './views.ts';
+import { CHART_VIEWS, viewPatch } from './views.ts';
 
 const board = (id: string) => BOARDS.find((b) => b.id === id)!;
 const placed = (node: LayoutNode): string[] => (node.kind === 'tabs' ? node.panels : node.children.flatMap(placed));
@@ -91,6 +91,8 @@ Deno.test('Flow-Check opens a new linked 15m, 1h and 4h desktop and its view reu
   assertEquals(studies(four), ['ema:200', 'fx-tradoor.htflevels:0:1:0:1:1', 'fx-tradoor.orderblocks:0:0:1:1']);
   const view = CHART_VIEWS.find((v) => v.label === 'Flow-Check')!;
   assert(view.confirm);
+  assertEquals(viewPatch(view).phoneFold, 'fx1,fx2,fx3,fx4');
+  assertEquals(viewPatch(view).phoneFold, main.phoneFold);
   assertEquals([view.layout.studies, view.layout.paneWeights], [main.studies, main.paneWeights]);
 });
 

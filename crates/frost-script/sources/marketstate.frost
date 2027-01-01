@@ -129,18 +129,27 @@ perpVolume = volume("cvd-volume" + perps)
 spotVolume = volume("cvd-volume" + spots)
 perpKept = not isna(perpDelta) and perpVolume > 0
 paired = perpKept and not isna(spotDelta) and spotVolume > 0
+// A window must span the expected time and cover at least 75% of its bars.
+windowReady = time - time[windowBars] == windowBars * interval
+perpCovered = windowReady and sum(perpKept ? 1 : 0, windowBars) * 4 >= windowBars * 3
+pairedCovered = windowReady and sum(paired ? 1 : 0, windowBars) * 4 >= windowBars * 3
 perpBalance = sum(paired ? perpDelta : 0, windowBars) / sum(paired ? perpVolume : 0, windowBars)
 spotBalance = sum(paired ? spotDelta : 0, windowBars) / sum(paired ? spotVolume : 0, windowBars)
-flowKept = not isna(perpBalance) and not isna(spotBalance)
-perpPressure = sum(perpKept ? perpDelta : 0, windowBars)
+squeezeBalance = sum(perpKept ? perpDelta : 0, windowBars) / sum(perpKept ? perpVolume : 0, windowBars)
+// Scale the minimum move to the window length and ignore imbalances below 2% of turnover.
 dPrice = close - close[windowBars]
-oiRose = not isna(oiMove) and oiMove >= oiRise
+moveLarge = dPrice != 0 and abs(dPrice) >= 0.75 * atr(14) * sqrt(windowBars)
+moveSide = dPrice > 0 ? 1 : -1
+spotAligned = spotBalance * moveSide
+perpAligned = perpBalance * moveSide
+oiRose = oiMove >= oiRise
 oiFell = oi[windowBars] > 0 and oi / oi[windowBars] <= 1 - oiFall / 100
-driverSqueeze = oiFell and perpPressure * dPrice > 0
-spotAgainst = flowKept and spotBalance * dPrice < 0
-spotLed = flowKept and spotBalance * dPrice > 0 and (spotBalance - perpBalance) * dPrice >= 0
-leverageLed = oiRose and (not flowKept or ((perpBalance - spotBalance) * dPrice > 0 and perpBalance * dPrice > 0))
-driver = driverSqueeze ? 3 : spotAgainst ? 4 : spotLed ? 1 : leverageLed ? 2 : isna(oiMove) and not flowKept ? na : 0
+driverSqueeze = perpCovered and moveLarge and oiFell and squeezeBalance * moveSide >= 0.02
+spotAgainst = pairedCovered and moveLarge and spotAligned <= -0.02
+opposingBuild = oiRose and perpAligned <= -0.02
+spotLed = pairedCovered and moveLarge and spotAligned >= 0.02 and spotAligned >= perpAligned and not opposingBuild
+leverageLed = pairedCovered and moveLarge and oiRose and perpAligned >= 0.02 and perpAligned > spotAligned
+driver = driverSqueeze ? 3 : spotAgainst ? 4 : spotLed ? 1 : leverageLed ? 2 : isna(oiMove) and not pairedCovered ? na : 0
 
 // ---- The words, once a bar.
 regimeWord = (isna(regime) ? "—" : (regime > 0 ? "Trend ↑" : regime < 0 ? "Trend ↓" : "Range") + (squeeze ? " · Squeeze" : "")) + (volUp ? " · Vol ↑" : "")
@@ -150,7 +159,7 @@ zoneInk = isna(zone) ? quiet : zone > 0 ? ok : zone < 0 ? bad : quiet
 fresh = not isna(dotAge) and dotAge <= wtFresh
 timingWord = fresh ? (dotSide > 0 ? "WT long " : "WT short ") + str(dotAge) + (dotAge == 1 ? " bar" : " bars") : "—"
 timingInk = fresh ? (dotSide > 0 ? ok : bad) : quiet
-driverWord = isna(driver) ? "—" : (driver == 3 ? "Squeeze" : driver == 4 ? "Spot against move" : driver == 1 ? "Spot-led" : driver == 2 ? "Leverage-led" : "Mixed") + (crowdLong ? " · Crowded long" : crowdShort ? " · Crowded short" : "")
+driverWord = isna(driver) ? "—" : (driver == 3 ? (dPrice > 0 ? "Short squeeze" : "Long squeeze") : driver == 4 ? "Spot against move" : driver == 1 ? "Spot-led" : driver == 2 ? "Leverage-led" : "Mixed") + (crowdLong ? " · Crowded long" : crowdShort ? " · Crowded short" : "")
 driverInk = isna(driver) ? quiet : crowdLong ? bad : crowdShort ? ok : quiet
 
 atrPct = atr(14) / close * 100

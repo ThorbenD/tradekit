@@ -6,7 +6,7 @@ import { FakeTime } from 'jsr:@std/testing@1/time';
 import { toasts } from '../lib/toasts.ts';
 import { addDesktop, freshLayout } from './desktop-edits.ts';
 import { activeDesktop, doc, patchPanel, switchDesktop, update } from './store.ts';
-import { phoneFold, setPhoneFold } from './phone-fold.ts';
+import { foldedOnPhone, phoneFold, setPhoneFold } from './phone-fold.ts';
 import { applyChartView } from './view-actions.ts';
 import { CHART_VIEWS } from './views.ts';
 
@@ -43,14 +43,18 @@ Deno.test('the Apply notice restores the original chart layout even after switch
   assertEquals(phoneFold(desk, id), null);
 });
 
-Deno.test('undoing Flow-Check restores the selected chart on its desktop', () => {
+Deno.test('applying Flow-Check folds its phone panes and Undo restores the previous layout', () => {
   const view = CHART_VIEWS.find((v) => v.label === 'Flow-Check')!;
   const chart = Object.values(doc.panels).find((p) => p.type === 'chart')!;
   const before = chart.studies;
+  const desk = activeDesktop();
+  setPhoneFold(desk, chart.id, 'oi');
   applyChartView(chart.id, view, 'Flow-Check applied');
   assertEquals(chart.studies, view.layout.studies);
+  assertEquals(foldedOnPhone(phoneFold(desk, chart.id), chart), 'fx1,fx2,fx3,fx4');
   const undo = toasts().at(-1)?.action;
   assert(undo);
   undo();
   assertEquals(chart.studies, before);
+  assertEquals(phoneFold(desk, chart.id), 'oi');
 });

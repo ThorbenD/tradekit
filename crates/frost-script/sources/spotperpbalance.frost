@@ -2,7 +2,7 @@
 // Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
 
 pane own
-input hours = 4 min 1 max 48 "Window, hours" hint "Uses whole chart bars. Empty when a bar is longer than the window."
+input hours = 4 min 1 max 48 "Window, hours" hint "Uses whole chart bars. Each line needs recorded trades on at least 75% of the bars."
 
 title("Spot/Perp-Balance · " + str(hours) + "h")
 perps = "@,binance-usdt,bybit-usdt,okx-usdt,deribit-usd,hyperliquid-usd"
@@ -19,11 +19,13 @@ barsBack = max(1, min(5000, barsInWindow))
 ready = barsInWindow == barsBack and time - time[barsBack - 1] == (barsBack - 1) * interval
 fn balance(tradeDelta, turnover) {
   kept = not isna(tradeDelta) and turnover > 0
+  count = cum(kept ? 1 : 0)
+  covered = count - nz(count[barsBack])
   deltaSum = cum(kept ? tradeDelta : 0)
   volumeSum = cum(kept ? turnover : 0)
   net = deltaSum - nz(deltaSum[barsBack])
   total = volumeSum - nz(volumeSum[barsBack])
-  return ready and total > 0 ? 100 * net / total : na
+  return ready and covered * 4 >= barsBack * 3 and total > 0 ? 100 * net / total : na
 }
 
 spot = balance(spotDelta, spotVolume)

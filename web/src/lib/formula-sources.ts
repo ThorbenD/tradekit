@@ -136,13 +136,13 @@ export const BUILT_IN: Record<string, { name: string; about: string; keywords: s
   'tradoor.marketstate': {
     name: 'Market State',
     where: 'on price',
-    about: 'Trend and volatility compression, price against the last value area, the last WaveTrend dot, and the flow driver. Driver compares each side’s taker delta as a share of its own volume. Squeeze marks falling open interest with perpetual takers moving with price. Spot against move marks spot takers trading against the price change. Funding and premium flag crowded positioning.',
+    about: 'Trend and volatility compression, price against the last value area, the last WaveTrend dot, and the flow driver. Driver compares each side’s taker delta as a share of its own volume. Short squeeze and Long squeeze mark falling open interest with perpetual takers moving with price. The driver requires at least 75% coverage and ignores small moves and imbalances. Spot against move marks spot takers trading against the price change. Funding and premium flag crowded positioning.',
     keywords: 'market state regime trend range squeeze zone value area timing wavetrend driver leverage crowded funding premium open interest board frost script',
   },
   'tradoor.spotperpbalance': {
     name: 'Spot/Perp-Balance',
     where: 'own pane',
-    about: 'Each line shows taker delta as a percentage of that side’s recorded dollar volume over four hours by default. The columns show spot minus perpetual balance in percentage points. Positive lines mean net buying. In Flow-Check, first check if falling OI and liquidations show a squeeze still running. Once price forms a range, look for rising OI with spot selling into it. For a short after a rise, wait for a 15m close below the range low. WaveTrend is a timing aid.',
+    about: 'Each line shows taker delta as a percentage of that side’s recorded dollar volume over four hours by default. The columns show spot minus perpetual balance in percentage points. Positive lines mean net buying. Each line needs trades on at least 75% of the bars. In Flow-Check, first check if falling OI and liquidations show a squeeze still running. Once price forms a range, look for rising OI with spot selling into it. For a short after a rise, wait for a 15m close below the range low. WaveTrend is a timing aid.',
     keywords: 'spot perpetual perp balance imbalance taker buying selling delta normalized volume cvd flow check',
   },
   'tradoor.volbasis': {

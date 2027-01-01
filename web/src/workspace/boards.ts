@@ -81,6 +81,7 @@ export const FLOW_CHECK_MAIN = {
     'fx-tradoor.coinbasepremium', WAVE_PROVISIONAL, HTF_DAY, 'fx-tradoor.orderblocks:1:0:1:0', STATE_DAY,
   ].join(','),
   paneWeights: 'price:5,fx0:1,fx1:1,oi:1,fx2:0.9,fx3:0.7,fx4:0.8',
+  phoneFold: FLOW_CHECK_PHONE,
 };
 
 const split = (dir: 'row' | 'column', sizes: number[], children: LayoutNode[]): LayoutNode => ({ kind: 'split', id: uid('split'), dir, sizes, children });
@@ -123,7 +124,7 @@ export const BOARDS: readonly Board[] = [
     name: 'Flow-Check',
     note: 'Spot and perpetual flow on 15m, funding and premium on 1h, and price structure on 4h',
     build: () => {
-      const main = chart('15m', [], { ...FLOW_CHECK_MAIN, phoneFold: FLOW_CHECK_PHONE });
+      const main = chart('15m', [], FLOW_CHECK_MAIN);
       const hour = chart('1h', [PREMIUM, FUNDING_8H_AVG], { paneWeights: 'price:3,fx0:1,fx1:1' });
       const four = chart('4h', [EMA200, HTF_SWING, 'fx-tradoor.orderblocks:0:0:1:1']);
       return { root: split('row', [0.65, 0.35], [cell(main), split('column', [0.5, 0.5], [cell(hour), cell(four)])]), panels: byId(main, hour, four) };

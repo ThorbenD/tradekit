@@ -11,7 +11,7 @@ type ChartView = {
   label: string;
   description: string;
   confirm?: boolean;
-  layout: Pick<ChartPanelState, 'studies' | 'paneWeights' | 'studyStyles' | 'hidden' | 'removed'>;
+  layout: Pick<ChartPanelState, 'studies' | 'paneWeights' | 'studyStyles' | 'hidden' | 'removed'> & Pick<Partial<ChartPanelState>, 'phoneFold'>;
 };
 
 /** Full study and pane configurations, in the order offered in the picker. */
@@ -59,7 +59,7 @@ export function viewPatch(view: ChartView) {
     studyPanes: undefined,
     paneShut: undefined,
     paneMax: undefined,
-    phoneFold: '',
+    phoneFold: view.layout.phoneFold ?? '',
     legendShut: false,
     pctApart: false,
     footprint: false,
