@@ -13,6 +13,12 @@
   const code = q.get('code');
   const error = q.get('error_description') || q.get('error');
   const said = document.querySelector('.said');
+  // A window tradoor opened is closed; a tab of its own goes to tradoor.
+  document.querySelector('a').addEventListener('click', (e) => {
+    e.preventDefault();
+    window.close();
+    setTimeout(() => location.assign('/'), 200);
+  });
   // The code leaves the address bar and the history at once.
   history.replaceState(null, '', location.pathname);
   if (!code && !error) {

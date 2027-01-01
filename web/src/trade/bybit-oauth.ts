@@ -9,8 +9,6 @@
  * worker, which has tradoor's server trade it for a key
  * (bins/server/src/bybit_oauth.rs); the key never comes to this page.
  */
-import { authHeaders } from '../lib/owner';
-
 export interface OauthSetup {
   authorize: string;
   client_id: string;
@@ -22,11 +20,9 @@ export const BACK_KEY = 'tradoor.bybit-oauth';
 /** A consent left open longer than this is let go. */
 const WAIT_MS = 10 * 60_000;
 
-/** What this server offers for it: null where Connect with Bybit is not set up, or not open to this account. */
-export async function oauthSetup(): Promise<OauthSetup | null> {
-  const res = await fetch('/api/oauth/bybit', { headers: authHeaders() }).catch(() => null);
-  const j = res?.ok ? await res.json().catch(() => null) : null;
-  return typeof j?.authorize === 'string' && typeof j?.client_id === 'string' && typeof j?.back === 'string' ? j : null;
+/** What the server sends for it (consent-ways.ts asks): null where that is not whole. */
+export function readSetup(j: Partial<OauthSetup> | null): OauthSetup | null {
+  return typeof j?.authorize === 'string' && typeof j.client_id === 'string' && typeof j.back === 'string' ? { authorize: j.authorize, client_id: j.client_id, back: j.back } : null;
 }
 
 /** Bybit's consent page for this site. */

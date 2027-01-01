@@ -13,16 +13,16 @@
  * adding one, naming, removing, and how their keys are kept.
  */
 import { chartPrefs, setChartPrefs } from '../app/ui';
-import { session } from '../lib/owner';
+import { authHeaders, session } from '../lib/owner';
 import { EXCHANGES, ExchangeLogo } from '../lib/exchanges';
 import { VenueLogo } from '../trade/venue-logo';
 import { Icon } from '../lib/icons';
 import { setDraft, type DraftLine } from '../trade/chart-live';
-import { pickPrice, pricePick, setPricePick } from '../app/ui';
+import { pickPrice, pricePick, setOverlay, setPricePick, setSettingsSection } from '../app/ui';
 import { Amount } from '../trade/Amount';
 import { inFull, unread } from '../trade/price-text';
 import { OrderBoxes } from '../trade/OrderBoxes';
-import { boxStop, boxWorth, limitFill, type OrderBox } from '../trade/order-boxes';
+import { boxFits, boxStop, boxWorth, limitFill, type BoxOn, type OrderBox } from '../trade/order-boxes';
 import { createEffect, createMemo, createSignal, For, lazy, on, onCleanup, onMount, Show, untrack } from 'solid-js';
 import { Portal } from 'solid-js/web';
 import { catalog } from '../lib/api';
@@ -41,9 +41,10 @@ import { coins, pct, price, short, usd } from '../trade/format';
 import { fillEstimate } from '../trade/fill-estimate';
 import { countdown, fundingNow, type FundingNow } from '../trade/funding-now';
 import { Slider } from '../trade/Slider';
+import { minimumCoins, ticketAmount, ticketSize, type TicketUnit } from '../trade/ticket-size';
 import { orderLiq } from '../trade/liq';
-import { baseOf, freeFor, isSpot, isUsdc, netName, PAPER_ID, spotOn, SPOT_QUOTE, VENUE_INFO, VENUE_NAME, type AccountRef, type Network, type Venue, type AlgoSpec, type Kind, type OrderRequest } from '../trade/protocol';
-import { chartFor, elsewhere, productFor, tickerOf } from '../trade/names';
+import { baseOf, freeFor, isSpot, isUsdc, netName, PAPER_ID, PARTNER_VENUES, spotOn, SPOT_QUOTE, VENUE_INFO, VENUE_NAME, type AccountRef, type Network, type Venue, type AlgoSpec, type Kind, type OrderRequest } from '../trade/protocol';
+import { chartFor, elsewhere, pricesOf, productFor, tickerOf } from '../trade/names';
 import { Opening } from '../trade/Opening';
 import type { GuideKind } from '../trade/OrderGuide';
 import '../trade/trade.css';
@@ -104,9 +105,19 @@ export default function TradePanel(props: { panel: TradePanelState }) {
           when={account()}
           fallback={
             <div class="om-start">
-              <p>{session() || import.meta.env.DEV ? tl('No trading account in this browser yet.') : tl('Sign in to add a trading account.')}</p>
+              <div class="om-partners">
+                <span class="om-partner-marks" aria-hidden="true">
+                  <For each={PARTNER_VENUES}>{(v) => <VenueLogo venue={v} size={28} />}</For>
+                </span>
+                <b>{tlf('Trade on {0}, {1} and {2}', ...PARTNER_VENUES.map((v) => VENUE_NAME[v]))}</b>
+                <span>{tl('Trading partners of TradeKit')}</span>
+              </div>
+              {/* Signed in, an account added on another device is not here: said, as its key is kept in that browser alone. */}
+              <Show when={session() || import.meta.env.DEV}>
+                <p>{tl('No trading account in this browser yet.')}</p>
+              </Show>
               <div class="om-start-acts">
-                <button class="dbtn primary" onClick={() => manageAccounts(true)}>
+                <button class="dbtn primary" onClick={() => (session() || import.meta.env.DEV ? manageAccounts(true) : (setSettingsSection('account'), setOverlay({ kind: 'settings' })))}>
                   <span>{session() || import.meta.env.DEV ? tl('Add an account') : tl('Sign in')}</span>
                 </button>
                 <TryTraining />
@@ -215,8 +226,6 @@ export function Unlock() {
   );
 }
 
-type Unit = 'usd' | 'coin';
-
 const OrderGuide = lazy(() => import('../trade/OrderGuide'));
 const GuideCarousel = lazy(() => import('../trade/OrderGuide').then((m) => ({ default: m.GuideCarousel })));
 
@@ -295,8 +304,11 @@ function Ticket(props: { panel: TradePanelState; account: AccountRef; market: st
   const pickBasket = () => (setAlgo(null), setBasket(true), setScaler(false), writePref(algoKey, JSON.stringify('basket')));
   const pickScaler = () => (setAlgo(null), setBasket(false), setScaler(true), writePref(algoKey, JSON.stringify('scaler')));
   const info = () => (coin() ? known()?.get(coin()!) : undefined);
-  /** A price clicked on the chart, to the decimals the coin takes. */
-  const picked = (set: (v: string) => void) => pickPrice((p) => set(inFull(Number(p.toFixed(info()?.pxDecimals ?? 4)))));
+  const fixPx = (p: number) => inFull(Number(p.toFixed(info()?.pxDecimals ?? 4)));
+  /** An order book or a DOM of this coin's gives it prices as a chart does; testnet's book, a testnet account alone. */
+  const fits = (market: string, testnet = false) => !!coin() && (!testnet || a().network === 'testnet') && pricesOf(market, coin()!, known());
+  /** A price clicked on the chart, an order book or a DOM, to the decimals the coin takes. */
+  const picked = (set: (v: string) => void) => pickPrice((p) => set(fixPx(p)), fits);
   const dec = () => info()?.szDecimals ?? 4;
   /** Spot's ticks are finer than the six digits prices show in, and its best bid and ask read as one: to the tick here. */
   const quoted = (v: number | undefined) => (spot() && v ? formatPrice(v, info()?.pxDecimals) : price(v));
@@ -309,7 +321,7 @@ function Ticket(props: { panel: TradePanelState; account: AccountRef; market: st
   const data = () => (coin() ? state()?.assetData[coin()!] : undefined);
   const position = () => state()?.positions.find((p) => p.coin === coin() && p.size !== 0);
 
-  const [unit, setUnit] = createSignal<Unit>('usd');
+  const [unit, setUnit] = createSignal<TicketUnit>('usd');
   const [amount, setAmount] = createSignal('');
   const [limitPx, setLimitPx] = createSignal('');
   const [trigger, setTrigger] = createSignal('');
@@ -344,14 +356,32 @@ function Ticket(props: { panel: TradePanelState; account: AccountRef; market: st
     if (kind() === 'stop' && Number(trigger()) > 0) return stopLimit() && Number(limitPx()) > 0 ? Number(limitPx()) : Number(trigger());
     return mid();
   };
-  const size = () => {
-    const n = Number(amount());
-    if (!(n > 0)) return 0;
-    return unit() === 'coin' ? n : refPrice() > 0 ? n / refPrice() : 0;
+  /** The leverage margin is counted with: 0 till the exchange has said it, as a guess would size a real order. */
+  const coinLev = () => spot() || data()?.guess ? 0 : data()?.leverage ?? 0;
+  /** The saved order in the ticket (trade/OrderBoxes): its size filled in, its stop set by the side pressed. A size
+   *  put in by hand lets it go, its stop with it. */
+  const [box, setBox] = createSignal<OrderBox | null>(null);
+  /** The leverage and margin mode that order brings, set on the exchange as it is sent: not where the ticket only reduces. */
+  const levered = () => {
+    const l = algo() || spot() || reduce() || basket() || scaler() ? undefined : box()?.lever;
+    return l && { cross: l.cross, leverage: Math.min(l.x, info()?.maxLeverage || l.x) };
   };
+  const lev = () => levered()?.leverage ?? coinLev();
+  const gear = () => levered() ?? data();
+  const size = () => ticketSize(Number(amount()), unit(), refPrice(), lev());
+  const minimum = () => info() ? minimumCoins(refPrice(), dec(), info()!.minUsd, reduce()) : 0;
+  // A margin amount belongs to this account and contract. Never carry it to spot or another account.
+  const contract = createMemo(() => `${a().id}|${coin()}`);
+  createEffect(on(contract, () => {
+    if (unit() === 'margin') {
+      setAmount('');
+      setUnit('usd');
+    }
+  }, { defer: true }));
   const worth = () => size() * refPrice();
   /** The size as sent: down to the coin's decimals, as every venue rounds it. */
   const sent = () => Math.floor(size() * 10 ** dec() + 1e-9) / 10 ** dec();
+  const tooSmall = () => size() > 0 && sent() < minimum();
   const marketing = () => kind() === 'market' && !algo() && !basket() && !scaler();
   /** What a market order of this size would fill at, each way, from the book's top levels. */
   const estimate = createMemo(() => {
@@ -367,10 +397,11 @@ function Ticket(props: { panel: TradePanelState; account: AccountRef; market: st
   /** A share of the margin available, as exchanges count it: 10% of $9,860 at 50× is an order
    *  worth $49,300 that takes $986 of margin; never more than the most a buy can be. */
   /** The most an order could be worth: the margin available times the leverage, or less where the exchange caps it. */
-  const topWorth = () => {
+  const topWorth = (own: { leverage: number } | null = levered() ?? null) => {
     const px = refPrice();
     // Spot: the USDT free, less what a market order or an algorithm holds back for the slippage it may take; with none, the coin free to sell.
     if (spot()) return free('USDT') > 0 ? free('USDT') / (kind() === 'market' || algo() ? (1 + Math.min(0.05, Math.max(0.001, trade.guards().slippage))) * Math.max(1, (book()?.ask ?? 0) / px || 1) : 1) : free(baseOf(coin()!)) * px;
+    if (own) return freeFor(state(), coin()) * own.leverage;
     return px > 0 ? Math.min(freeFor(state(), coin()) * (data()?.leverage || 1), data()?.maxBuy ? data()!.maxBuy * px : Infinity) : 0;
   };
   /** What is owned on spot and free to trade, of a coin. */
@@ -384,30 +415,29 @@ function Ticket(props: { panel: TradePanelState; account: AccountRef; market: st
   const shareNow = () => (topWorth() > 0 ? Math.min(1, worth() / topWorth()) : 0);
   /** Where the order would be liquidated, bought or sold: a price, "none" where its margin covers a fall to 0, or a dash. */
   const liqText = (long: boolean) => {
-    const lev = data()?.leverage ?? 0;
+    const lev = gear()?.leverage ?? 0;
     if (!(size() > 0) || !(lev > 0)) return '—';
-    const at = orderLiq({ entry: refPrice(), size: size(), long, leverage: lev, maxLeverage: info()?.maxLeverage ?? 0, cross: data()?.cross ?? true, free: freeFor(state(), coin()) });
+    const at = orderLiq({ entry: refPrice(), size: size(), long, leverage: lev, maxLeverage: info()?.maxLeverage ?? 0, cross: gear()?.cross ?? true, free: freeFor(state(), coin()) });
     // A short's on a big cross account can come out at 1000× the price (46,711,900): as out of reach as a long's
     // fall past 0, and as wide as the box, so past ten times the price it is "none" too.
     if (at !== null && !long && at > refPrice() * 10) return tl('none');
     return at === null ? (long && (info()?.maxLeverage ?? 0) > 0 ? tl('none') : '—') : price(at);
   };
-  /** The other unit, the same order: 100 USD becomes its coins at the price, and back, rather than nothing. */
-  const switchUnit = (to: Unit) => {
-    const n = Number(amount());
-    const px = refPrice();
+  /** Convert the current value before switching, so choosing margin never multiplies an existing order. */
+  const switchUnit = (to: TicketUnit) => {
+    const value = ticketAmount(worth(), to, refPrice(), lev(), dec());
+    setAmount(value > 0 ? inFull(value) : '');
     setUnit(to);
-    if (!(n > 0) || !(px > 0)) return setAmount('');
-    setAmount(to === 'coin' ? inFull(Math.floor((n / px) * 10 ** dec() + 1e-9) / 10 ** dec()) : String(Math.round(n * px * 100) / 100));
   };
-  /** The saved order in the ticket (trade/OrderBoxes): its size filled in, its stop set by the side pressed. A size
-   *  put in by hand lets it go, its stop with it. */
-  const [box, setBox] = createSignal<OrderBox | null>(null);
-  const pickBox = (b: OrderBox | null) => {
-    const worth = b ? boxWorth(b, state()?.value ?? 0) : 0;
+  const boxOn = (): BoxOn => ({ account: state()?.value ?? 0, free: freeFor(state(), coin()), leverage: coinLev(), cross: data()?.cross ?? true, most: info()?.maxLeverage ?? 0, held: !!state()?.positions.some((p) => p.coin === coin() && p.size !== 0), coin: baseOf(coin() ?? ''), price: refPrice() });
+  const pickBox = (to: OrderBox | null) => {
+    const b = to && boxFits(to, baseOf(coin() ?? '')) ? to : null;
+    // In the unit it was saved in, which the ticket works out itself as the price or the leverage moves.
+    const own = b?.by === 'margin' || b?.by === 'coin' ? b.by : null;
+    const worth = b && !own ? boxWorth(b, boxOn()) : 0;
     setBox(b);
-    setUnit('usd');
-    setAmount(worth > 0 ? String(Math.floor(worth * 100) / 100) : '');
+    setUnit(own ?? 'usd');
+    setAmount(own ? inFull(b!.amount) : worth > 0 ? String(Math.floor(worth * 100) / 100) : '');
     // The stop is the box's from here; one typed after it is the ticket's own again.
     if (b) setSl('');
   };
@@ -437,6 +467,7 @@ function Ticket(props: { panel: TradePanelState; account: AccountRef; market: st
     const top = topWorth();
     if (!(top > 0) || !(px > 0)) return;
     const worth = top * f;
+    if (unit() === 'margin') return setAmount(lev() > 0 ? inFull(Math.floor((worth / lev()) * 100) / 100) : '');
     setAmount(unit() === 'coin' ? inFull(Number((worth / px).toFixed(dec()))) : String(Math.floor(worth * 100) / 100));
   };
 
@@ -454,7 +485,6 @@ function Ticket(props: { panel: TradePanelState; account: AccountRef; market: st
 
   // What the ticket would place, previewed on the coin's chart while it is filled in: its entry,
   // and its take profit and stop with what each makes or loses. A line dragged moves its field.
-  const fixPx = (p: number) => inFull(Number(p.toFixed(info()?.pxDecimals ?? 4)));
   createEffect(() => {
     const c = coin();
     const lines: DraftLine[] = [];
@@ -494,7 +524,7 @@ function Ticket(props: { panel: TradePanelState; account: AccountRef; market: st
   });
   onCleanup(() => setDraft(`ticket:${props.panel.id}`, null));
 
-  // On the Limit and Stop tabs a click on a chart sets the price (a drag still pans): no field to
+  // On the Limit and Stop tabs a click on a chart, an order book or a DOM sets the price (a drag still pans): no field to
   // focus first. A TP or SL field focused takes the next click instead, then this comes back.
   const chartPick = { set: (p: number) => (kind() === 'stop' ? setTrigger : setLimitPx)(fixPx(p)), clear: () => {
       const [value, set] = kind() === 'stop' ? [trigger(), setTrigger] : [limitPx(), setLimitPx];
@@ -502,6 +532,7 @@ function Ticket(props: { panel: TradePanelState; account: AccountRef; market: st
       set('');
       return true;
     },
+    fits,
     sticky: true,
   };
   createEffect(() => {
@@ -511,10 +542,15 @@ function Ticket(props: { panel: TradePanelState; account: AccountRef; market: st
     else if (!wants && now === chartPick) setPricePick(null);
   });
   onCleanup(() => pricePick() === chartPick && setPricePick(null));
+  // Another tab, or TP / SL off: the field chosen before takes no more clicks. Safari moves no focus to a button or a tick
+  // pressed, which is what lets go of it elsewhere.
+  createEffect(on([kind, algo, basket, scaler, exitsOn], () => pricePick()?.at && setPricePick(null), { defer: true }));
 
   const send = async (buy: boolean) => {
     const c = coin();
     const sz = size();
+    // The account as it was pressed: a leverage set first leaves time to pick another.
+    const id = a().id;
     if (!c) return;
     const why = tl('Not a number: write it as 0.0002');
     if (unread(amount())) return setLast({ ok: false, text: `${tl('Size')}: ${why}` });
@@ -544,13 +580,23 @@ function Ticket(props: { panel: TradePanelState; account: AccountRef; market: st
     const wrapped = held({ coin: c, buy, size: sz, reduceOnly: reduce() }, { kind: 'order', req });
     if (typeof wrapped === 'string') return setLast({ ok: false, text: wrapped });
     setBusy(true);
-    const no = wrapped ? await runAlgo(wrapped) : await order(a().id, req);
+    // The saved order's own leverage first: refused, nothing is sent.
+    const g = levered();
+    if (g && (g.leverage !== coinLev() || g.cross !== data()?.cross)) {
+      const not = await leverage(id, c, g.leverage, g.cross);
+      if (not) {
+        setBusy(false);
+        setLast({ ok: false, text: not });
+        return toast({ title: 'Order refused', body: not, tone: 'warn' });
+      }
+    }
+    const no = wrapped ? await runAlgo(wrapped) : await order(id, req);
     if (wrapped && !no) {
       setBusy(false);
       return setLast({ ok: true, text: 'Held: it goes out once its conditions are met (Positions → Algos)' });
     }
     setBusy(false);
-    const done = trade.activity().find((x) => x.account === a().id);
+    const done = trade.activity().find((x) => x.account === id);
     setLast(no ? { ok: false, text: no } : { ok: true, text: done ? `${done.what}${done.detail ? ` · ${done.detail}` : ''} · ${done.ms} ms` : 'Sent' });
     if (no) toast({ title: 'Order refused', body: no, tone: 'warn' });
   };
@@ -692,11 +738,11 @@ function Ticket(props: { panel: TradePanelState; account: AccountRef; market: st
             </Portal>
           )}
         </Show>
-        <Show when={!basket() && !scaler()} fallback={scaler() ? <Scaler account={a()} coin={coin()!} info={info()} book={book} watching={watching()} locked={locked()} /> : <Basket account={a()} coin={coin()!} />}>
+        <Show when={!basket() && !scaler()} fallback={scaler() ? <Scaler account={a()} coin={coin()!} info={info()} book={book} fits={fits} watching={watching()} locked={locked()} /> : <Basket account={a()} coin={coin()!} />}>
         <Show when={!algo() && kind() === 'stop'}>
           <label class="om-field">
             <span>{tlx('order', 'Trigger')}</span>
-            <input class="om-input num" inputmode="decimal" placeholder={price(mid())} value={trigger()} onInput={(e) => setTrigger(e.currentTarget.value)} {...picked(setTrigger)} data-tip="Type it, or click the chart for a price" />
+            <input class="om-input num" inputmode="decimal" placeholder={price(mid())} value={trigger()} onInput={(e) => setTrigger(e.currentTarget.value)} {...picked(setTrigger)} data-tip="Type it, or click a price on the chart or the order book" />
           </label>
           <label class="om-check">
             <input type="checkbox" checked={stopLimit()} onChange={(e) => setStopLimit(e.currentTarget.checked)} /> {tl('A limit once triggered')}
@@ -705,17 +751,20 @@ function Ticket(props: { panel: TradePanelState; account: AccountRef; market: st
         <Show when={!algo() && (kind() === 'limit' || (kind() === 'stop' && stopLimit()))}>
           <label class="om-field">
             <span>{tl('Price')}</span>
-            <input class="om-input num" inputmode="decimal" placeholder={tl('Price')} value={limitPx()} onInput={(e) => setLimitPx(e.currentTarget.value)} {...picked(setLimitPx)} data-tip="Type it, or click the chart for a price" />
+            <input class="om-input num" inputmode="decimal" placeholder={tl('Price')} value={limitPx()} onInput={(e) => setLimitPx(e.currentTarget.value)} {...picked(setLimitPx)} data-tip="Type it, or click a price on the chart or the order book" />
             <button class="tb" data-tip="The middle of the book" onClick={() => mid() > 0 && setLimitPx(inFull(Number(mid().toPrecision(6))))}>
               {tl('Mid')}
             </button>
           </label>
         </Show>
         <label class="om-field">
-          <span>{unit() === 'usd' ? tl('Order value') : tl('Qty')}</span>
+          <span>{unit() === 'margin' ? tl('Margin') : unit() === 'usd' ? tl('Order value') : tl('Qty')}</span>
           <input class="om-input num" inputmode="decimal" placeholder="0" value={amount()} onInput={(e) => (setBox(null), setAmount(e.currentTarget.value))} />
-          <select value={unit()} onChange={(e) => switchUnit(e.currentTarget.value as Unit)}>
+          <select aria-label={tl('Size')} value={unit()} onChange={(e) => switchUnit(e.currentTarget.value as TicketUnit)}>
             <option value="usd">USD</option>
+            <Show when={!spot()}>
+              <option value="margin" disabled={!(lev() > 0)}>{tl('Margin')} · {isUsdc(coin()!) ? 'USDC' : a().venue === 'binance' ? 'USDT' : 'USD'}</option>
+            </Show>
             <option value="coin">{baseOf(coin()!)}</option>
           </select>
         </label>
@@ -756,7 +805,7 @@ function Ticket(props: { panel: TradePanelState; account: AccountRef; market: st
             >
             <div>
               <dt data-tip="What the order holds of your account: its value over the leverage">{tl('Margin')}</dt>
-              <dd>{size() > 0 && (data()?.leverage ?? 0) > 0 ? usd((sent() * refPrice()) / data()!.leverage) : '—'}</dd>
+              <dd>{size() > 0 && (gear()?.leverage ?? 0) > 0 ? usd((sent() * refPrice()) / gear()!.leverage) : '—'}</dd>
             </div>
             <div>
               <dt data-tip="Where this order would be liquidated, opened alone at its price, with the margin mode and leverage set here. Your other positions on the account move it, so it is an estimate">
@@ -773,9 +822,19 @@ function Ticket(props: { panel: TradePanelState; account: AccountRef; market: st
             </Show>
           </dl>
           <Show when={!algo() && !spot()}>
-            <OrderBoxes picked={box()} pick={pickBox} account={state()?.value ?? 0} top={topWorth()} stopOff={!!box() && !boxed()} />
+            <OrderBoxes picked={box()} pick={pickBox} on={boxOn()} top={topWorth(null)} stopOff={!!box() && !boxed()} levered={!!levered()} />
           </Show>
         </div>
+        <Show when={unit() === 'margin' && !(lev() > 0)}>
+          <p class="om-note warn">{tl('Waiting for account leverage')}</p>
+        </Show>
+        <Show when={minimum() > 0 && !algo() && (tooSmall() || unit() === 'margin')}>
+          <p class="om-note num" classList={{ warn: tooSmall(), dim: !tooSmall() }}
+            data-tip="Estimated from the reference price, quantity precision and minimum order value. The exchange checks the final size.">
+            {tl('Est. minimum')} · {coins(minimum(), dec())} {baseOf(coin()!)} · {usd(minimum() * refPrice())}
+            <Show when={unit() === 'margin' && lev() > 0}> · {tl('Margin')} {usd(minimum() * refPrice() / lev())}</Show>
+          </p>
+        </Show>
         <Show when={estimate()}>
           {(e) => (
             <div class="om-est num" data-tip={tlf(a().network === 'testnet' ? "Walked down {0}'s testnet book, level by level, for this size. Past your {1} slippage guard the rest is cancelled." : "Walked down {0}'s book, level by level, for this size. Past your {1} slippage guard the rest is cancelled.", VENUE_NAME[a().venue], pct(e().guard, false))}>
@@ -835,11 +894,11 @@ function Ticket(props: { panel: TradePanelState; account: AccountRef; market: st
         </Show>
         <Show when={!algo() && exitsOn() && !reduce()}>
           <div class="om-exits">
-            <label class="om-field">
+            <label class="om-field" data-tip="Type it, or click a price on the chart or the order book">
               <span class="bull">TP</span>
               <input class="om-input num" inputmode="decimal" placeholder={tl('Take profit')} value={tp()} onInput={(e) => setTp(e.currentTarget.value)} {...picked(setTp)} />
             </label>
-            <label class="om-field">
+            <label class="om-field" data-tip="Type it, or click a price on the chart or the order book">
               <span class="bear">SL</span>
               <input class="om-input num" inputmode="decimal" placeholder={tl('Stop loss')} value={sl()} onInput={(e) => setSl(e.currentTarget.value)} {...picked(setSl)} />
             </label>
@@ -860,7 +919,7 @@ function Ticket(props: { panel: TradePanelState; account: AccountRef; market: st
             </div>
           }
         >
-          {(k) => <AlgoForm kind={k()} account={a().id} coin={coin()!} size={size} reduce={reduce} book={book} watching={watching()} locked={locked()} szDecimals={dec()} wrap={(spec) => held({ coin: spec.coin, buy: spec.buy, size: spec.size, reduceOnly: spec.reduceOnly }, { kind: 'algo', spec: spec as Exclude<AlgoSpec, { kind: 'when' }> })} />}
+          {(k) => <AlgoForm kind={k()} account={a().id} coin={coin()!} pick={picked} size={size} reduce={reduce} book={book} watching={watching()} locked={locked()} szDecimals={dec()} wrap={(spec) => held({ coin: spec.coin, buy: spec.buy, size: spec.size, reduceOnly: spec.reduceOnly }, { kind: 'algo', spec: spec as Exclude<AlgoSpec, { kind: 'when' }> })} />}
         </Show>
         </Show>
         <Show when={watching()}>
@@ -880,7 +939,7 @@ function Ticket(props: { panel: TradePanelState; account: AccountRef; market: st
               <Show when={!watching()}>
                 <span class="spacer" />
                 <button class="tb" classList={{ on: hedge() }} data-tip="Cover it with the other side of another coin" onClick={() => setHedge(!hedge())}>
-                  {tl('Hedge')}
+                  <span>{tl('Hedge')}</span>
                 </button>
               </Show>
             </div>
@@ -946,7 +1005,7 @@ const PLAIN: PlainKind[] = ['market', 'limit', 'stop'];
 function Funding(props: { venue: Venue; network: Network; coin: string }) {
   const [funding, setFunding] = createSignal<FundingNow | null>(null);
   const [now, setNow] = createSignal(Date.now());
-  const read = () => void fundingNow(props.venue, props.network, props.coin).then(setFunding);
+  const read = () => void fundingNow(props.venue, props.network, props.coin, authHeaders).then(setFunding);
   createEffect(on(() => [props.venue, props.network, props.coin], () => (setFunding(null), read())));
   let minute = Math.floor(Date.now() / 60_000);
   const timer = setInterval(() => {

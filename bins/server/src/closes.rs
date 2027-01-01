@@ -56,6 +56,8 @@ const OLDER_EVERY: Duration = Duration::from_millis(300);
 const WAIT: Duration = Duration::from_secs(15);
 /// Not tried again sooner than this after a read that failed.
 const RETRY_MS: i64 = 10_000;
+/// How long the server's own drawing of a length waits for it to be read whole.
+const WHOLE: Duration = Duration::from_secs(60);
 const IDLE_MS: i64 = 3_600_000;
 
 /// A coin's closes, and whether the exchange has none older.
@@ -284,23 +286,59 @@ impl Keeper {
         k.digging.store(false, Ordering::Release);
     }
 
-    /// The file for `bars` bars, and what is still to come: 2, the rest of the coins; 1, older bars.
-    async fn file(self: &Arc<Self>, interval: Interval, bars: usize) -> Option<(Bytes, u8)> {
+    /// A length asked for: read on where a bar has closed since.
+    fn asked(self: &Arc<Self>, interval: Interval) -> Option<Arc<Kept>> {
         let k = self.kept(interval)?;
         let now = now_ms();
-        let mut read = k.read.subscribe();
         let stale = k.read_bar.load(Ordering::Relaxed) < now.div_euclid(k.ms);
         if stale && now - k.tried.load(Ordering::Relaxed) > RETRY_MS && !k.reading.swap(true, Ordering::AcqRel) {
             k.tried.store(now, Ordering::Relaxed);
             tokio::spawn(self.clone().refresh(k.clone()));
         }
-        if k.coins.read().expect("coins").is_empty() {
-            let _ = tokio::time::timeout(WAIT, read.changed()).await;
-        }
+        Some(k)
+    }
+
+    /// Whether older bars of it are still to come, now dug for: only where all that is kept is asked for.
+    fn short(self: &Arc<Self>, k: &Arc<Kept>, bars: usize) -> bool {
         let short = bars == BARS && k.coins.read().expect("coins").iter().any(|c| !c.whole && c.closes.ticks.len() < bars);
         if short && !k.digging.swap(true, Ordering::AcqRel) {
             tokio::spawn(self.clone().older(k.clone()));
         }
+        short
+    }
+
+    /// Every coin's closes, for the lines the server draws itself (`crate::spaghetti`): once all are read up to the bar
+    /// now running, and back `bars` of them at least. None where they are not yet; whoever asks again finds more of them read.
+    pub async fn whole(self: &Arc<Self>, interval: Interval, bars: usize) -> Option<Vec<Closes>> {
+        let until = tokio::time::Instant::now() + WHOLE;
+        loop {
+            let k = self.asked(interval)?;
+            let mut read = k.read.subscribe();
+            let late = tokio::time::Instant::now() >= until;
+            // One coin the exchange does not answer for keeps none of the others back for good.
+            if k.read_bar.load(Ordering::Relaxed) >= now_ms().div_euclid(k.ms) || (late && !k.reading.load(Ordering::Acquire)) {
+                let short = self.short(&k, if bars > PAGE - 9 { BARS } else { PAGE });
+                let coins = k.coins.read().expect("coins");
+                return (!short && !coins.is_empty()).then(|| coins.iter().map(|c| c.closes.clone()).collect());
+            }
+            if late {
+                return None;
+            }
+            let _ = tokio::time::timeout(Duration::from_secs(2), read.changed()).await;
+        }
+    }
+
+    /// The file for `bars` bars, and what is still to come: 2, the rest of the coins; 1, older bars.
+    async fn file(self: &Arc<Self>, interval: Interval, bars: usize) -> Option<(Bytes, u8)> {
+        let k = self.asked(interval)?;
+        if k.coins.read().expect("coins").is_empty() {
+            let mut read = k.read.subscribe();
+            // Read since it was looked at: no waiting for the next.
+            if k.coins.read().expect("coins").is_empty() {
+                let _ = tokio::time::timeout(WAIT, read.changed()).await;
+            }
+        }
+        let short = self.short(&k, bars);
         let part = k.read_bar.load(Ordering::Relaxed) == 0 && k.reading.load(Ordering::Acquire);
         let more = if part { 2 } else { u8::from(short) };
         let version = *k.read.borrow();

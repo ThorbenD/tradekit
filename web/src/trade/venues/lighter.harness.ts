@@ -74,7 +74,7 @@ export function lt(does?: (tx: Row, rig: Rig) => Came): Rig {
   /** One done as Lighter would, told of on the stream. */
   const carry = (t: Row, n: number) => () => {
     const came = does?.(t, rig);
-    if (came?.no) return hear('account_tx', { txs: [{ nonce: n, api_key_index: 128, status: 3, info: JSON.stringify(t), event_info: JSON.stringify({ ae: came.no }) }] });
+    if (came?.no) return hear('account_tx', { txs: [{ nonce: n, api_key_index: 128, status: 3, info: JSON.stringify(t.op === 'leverage' ? { ...t, InitialMarginFraction: 1 } : t), event_info: JSON.stringify({ ae: came.no }) }] });
     if (t.op === 'cancel') {
       const was = open.find(is(t.index)) ?? order(String(next++), { client_order_id: String(t.index) });
       return (open = open.filter((o) => o !== was)), say([{ ...was, status: 'canceled', remaining_base_amount: '0' }]);

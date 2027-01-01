@@ -124,6 +124,9 @@ export const FONT_BOLD = { name: 'fontBold', value: '0' };
 /** Whether the page is light or dark, for the browser's own controls and scrollbars: a theme's, not a swatch. */
 export const SCHEME = { name: 'ui.scheme', css: '--scheme' };
 
+/** What the stylesheet mixes from the colours above, for a theme with its own: labels, hints and break-even. A theme's, not swatches. */
+export const MIXED = [{ name: 'ui.muted', css: '--muted' }, { name: 'ui.dim', css: '--dim' }, { name: 'ui.even', css: '--even' }] as const;
+
 export const UI_THEME: readonly (ThemeKey & { css: string })[] = [
   { name: 'ui.primary', css: '--primary', label: 'Accent', value: '#aafd35' },
   { name: 'ui.bg', css: '--bg', label: 'Page', value: '#070907' },
@@ -132,4 +135,5 @@ export const UI_THEME: readonly (ThemeKey & { css: string })[] = [
   { name: 'ui.text', css: '--text', label: 'Text', value: '#dfe6e0' },
   { name: 'ui.bull', css: '--bull', label: 'Up', value: '#aafd35' },
   { name: 'ui.bear', css: '--bear', label: 'Down', value: '#ff4d5f' },
+  { name: 'ui.warn', css: '--warn', label: 'Warnings', value: '#ffc247' },
 ];

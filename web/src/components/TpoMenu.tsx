@@ -3,7 +3,8 @@
 
 import { For } from 'solid-js';
 import { tl } from '../lib/i18n';
-import { NAKED_TIP, TPO_PRESET_TIPS, TPO_PRESETS, tpoPreset, tpoValue, withTpoPreset, withTpoValue } from '../lib/tpo-settings';
+import { NAKED_TIP, TPO_PRESET_TIPS, TPO_PRESETS, tpoPreset, withTpoPreset, withTpoValue } from '../lib/tpo-looks';
+import { tpoValue } from '../lib/tpo-settings';
 import type { ChartPanelState } from '../workspace/model';
 
 type Settings = ChartPanelState['tpoSettings'];

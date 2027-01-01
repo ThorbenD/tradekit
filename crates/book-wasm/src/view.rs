@@ -687,7 +687,32 @@ impl View {
 
     /// The row under the pointer.
     fn hovered(&self, middle: f32) -> Option<usize> {
-        let (x, y) = self.pointer?;
+        self.row_at(self.pointer?, middle)
+    }
+
+    /// The price at a point, as its row says it; in the middle, the last one traded. Not a number where there is none:
+    /// the book from afar has a scale of its own.
+    pub fn price_at(&self, x: f32, y: f32) -> f64 {
+        if self.rows.is_empty() || self.col(Kind::Strip).is_some_and(|c| x >= c.x && x < c.x + c.w) {
+            return f64::NAN;
+        }
+        let middle = self.middle_y();
+        let from = if self.cfg.facing { 0.0 } else { middle };
+        if y >= from && y < from + self.middle() {
+            return self.last;
+        }
+        let Some(r) = self.row_at((x, y), middle).map(|i| &self.rows[i]) else { return f64::NAN };
+        // Written over by the last price, it is that one.
+        if self.cfg.middle == Middle::Tag && self.last_row() == (r.ask, r.bucket) { self.last } else { r.bucket as f64 * self.info[2] }
+    }
+
+    /// The row the last trade was in: what was sold rests with the bids, what was bought with the asks.
+    fn last_row(&self) -> (bool, i64) {
+        let ask = self.last > self.mid;
+        (ask, if ask { up(self.last, self.info[2]) } else { down(self.last, self.info[2]) })
+    }
+
+    fn row_at(&self, (x, y): (f32, f32), middle: f32) -> Option<usize> {
         if self.cfg.facing && y < self.middle() {
             return None;
         }
@@ -1158,10 +1183,7 @@ impl View {
             }
             Middle::Tag => {
                 p.rect(book.x, middle, book.w, px, c.border);
-                // The row the last trade was in: what was sold rests with the bids, what was bought with the asks.
-                let step = self.info[2];
-                let ask = self.last > self.mid;
-                let bucket = if ask { up(self.last, step) } else { down(self.last, step) };
+                let (ask, bucket) = self.last_row();
                 let col = self.cols.iter().find(|c| c.kind == Kind::Price && c.of(ask));
                 if let (Some(col), Some(r)) = (col, self.rows.iter().find(|r| r.ask == ask && r.bucket == bucket)) {
                     let y = self.y(r, rows);
@@ -1418,6 +1440,30 @@ mod tests {
 
     fn placed(v: &View) -> Vec<(i64, bool, f32)> {
         v.rows.iter().map(|r| (r.bucket, r.ask, v.y(r, v.middle_y()))).collect()
+    }
+
+    #[test]
+    fn a_click_is_the_price_of_its_row() {
+        // The middle a row of its own: the last price there, a row's own on it, and none past the last one.
+        let (mut books, view) = (vec![flat(1.0)], |c: Cfg| view(c, &[0]));
+        let mut v = view(cfg(|c| c[4] = 2.0));
+        v.read(&mut books, 0.0);
+        let middle = v.middle_y();
+        for r in &v.rows {
+            assert_eq!(v.price_at(10.0, v.y(r, middle) + 1.0), r.bucket as f64);
+        }
+        assert_eq!(v.price_at(10.0, middle + 1.0), v.last);
+        assert!(v.price_at(10.0, 5_000.0).is_nan());
+        // The last price written over its row: that one there, and the rows beside it their own.
+        let mut v = view(cfg(|c| c[4] = 4.0));
+        v.read(&mut books, 0.0);
+        v.last = 299.6;
+        let at = |bucket: i64| v.rows.iter().find(|r| !r.ask && r.bucket == bucket).map(|r| v.price_at(10.0, v.y(r, v.middle_y()) + 1.0));
+        assert_eq!([at(300), at(299), at(298)], [Some(300.0), Some(299.6), Some(298.0)]);
+        // The sides facing each other: bids on the left, asks on the right of the same height.
+        let mut v = facing(|_| {});
+        v.read(&mut books, 0.0);
+        assert_eq!([(50.0, 45.0), (250.0, 45.0), (50.0, 5.0)].map(|(x, y)| v.price_at(x, y)), [299.0, 302.0, v.last]);
     }
 
     #[test]

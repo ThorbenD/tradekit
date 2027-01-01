@@ -10,6 +10,7 @@
  * key, or none when it is only watched. They are named by an id of tradoor's
  * own, never by their key.
  */
+import type { BybitSite } from './bybit-sites';
 import type { Guarded, ProtectNotice, ProtectRules } from './protector';
 
 export type Venue = 'hyperliquid' | 'lighter' | 'bitget' | 'gate' | 'binance' | 'bybit' | 'okx' | 'bingx' | 'bitunix' | 'paper';
@@ -68,6 +69,8 @@ export const VENUE_INFO: Record<Venue, VenueInfo> = {
 
 /** The exchanges open to every account, in the order they are offered; the others are the admin's alone for now (the server's `OPEN_EXCHANGES`). */
 export const OPEN_VENUES: readonly Venue[] = ['bybit', 'gate', 'bitget'];
+/** tradoor's trading partners, named as such where an account is added: orders there carry its partner code (trade/partner.ts). */
+export const PARTNER_VENUES: readonly Venue[] = ['bybit', 'gate', 'bitget'];
 /** The exchanges an account can be added for, the open ones first: training's is there for every signed-in browser on its own. */
 export const ADDABLE = [...new Set([...OPEN_VENUES, ...(Object.keys(VENUE_INFO) as Venue[])])].filter((v) => VENUE_INFO[v].connect !== 'none');
 /** Those still being tried out: the admin's on tradoor's own site, and nobody else's, a self-run server's owner included (the server's `TRIED_EXCHANGES`). */
@@ -105,6 +108,8 @@ export interface AccountRef {
   validUntil: number;
   /** Bybit, Bitget: a key the exchange made for tradoor by Connect with Bybit or Bitget, bound to tradoor's server, so every request of it goes through there. */
   bound?: boolean;
+  /** Bybit: the country's site the account is on, where that is not bybit.com: what is asked for it goes there. */
+  site?: BybitSite;
   created: number;
   /** The tradoor account it is kept for (the server's one-way name of it): shown and opened only while that account is signed in. */
   holder?: string;
@@ -245,8 +250,9 @@ export interface AccountState {
   positions: Position[];
   orders: OpenOrder[];
   fills: Fill[];
-  /** For the tickets' coins: the leverage set, and the most a buy or a sell can be, in coins. */
-  assetData: Record<string, { leverage: number; cross: boolean; maxBuy: number; maxSell: number }>;
+  /** For the tickets' coins: the leverage set (`guess`: the exchange has not said it yet), and the most a buy or a
+   *  sell can be, in coins. */
+  assetData: Record<string, { leverage: number; guess?: boolean; cross: boolean; maxBuy: number; maxSell: number }>;
   /** What it owns on spot, where tradoor trades the exchange's spot; absent until read. */
   holdings?: Holding[];
   /** A long and a short of one coin held apart (Bitget's hedge mode); else one position a coin, each order netted into it. */
@@ -455,7 +461,7 @@ export type ToWorker =
   /** An exchange's own API key, its secret and passphrase: kept once the exchange takes a login signed with it. */
   /** A key pair made and its private half held for the `apiKey` that follows with no secret; the answer is the public half. */
   | { t: 'keyPair'; id: number }
-  | { t: 'apiKey'; id: number; venue: Venue; network: Network; label: string; apiKey: string; secret: string; passphrase: string }
+  | { t: 'apiKey'; id: number; venue: Venue; network: Network; label: string; apiKey: string; secret: string; passphrase: string; site?: BybitSite }
   /** Bybit's code from its consent page: tradoor's server trades it for a key, which comes to the worker alone. */
   | { t: 'bybitOauth'; id: number; label: string; code: string }
   | { t: 'bitgetOauth'; id: number; label: string; serial: string }

@@ -194,3 +194,10 @@ test('an answer from before does not bring back an order that is off', async () 
   assertEquals(await c.cancel(state().orders), null);
   assertEquals(state().orders, []);
 });
+
+test('a leverage Lighter does not take is refused with its reason, and the one before stays', async () => {
+  const { c, state } = lt(() => ({ no: '{"code":21601,"message":"invalid initial margin fraction"}' }));
+  assertMatch(await c.leverage('BTC', 15, true), /invalid initial margin fraction/);
+  // Read again from Lighter: the 20× it still has, not the 15× asked for.
+  assertEquals(state().assetData.BTC?.leverage, 20);
+});

@@ -14,7 +14,7 @@ use super::moves::by;
 use super::spot::Wallet;
 use super::words::{margin_mode, GONE, MODE, TAKEN};
 use super::{demo, Bingx};
-use crate::account::{Account, Desk};
+use crate::account::{Account, Desk, JUST_UP_MS};
 use crate::figures::{fixed, least, most, or, print, round_to, some};
 use crate::hub::Markets;
 use crate::json::{at, num, Json, Query};
@@ -58,6 +58,8 @@ pub struct Half {
     /// When its stream last told of an order; and whether it is being waited for.
     pub heard: Cell<f64>,
     due: Cell<bool>,
+    /// Until then its stream was only just asked for, and may not tell of what is done meanwhile.
+    new_to: Cell<f64>,
 }
 
 /// Something read again in a moment, once however often it is asked for by then.
@@ -345,9 +347,9 @@ impl BingxDesk {
         });
     }
 
-    /// With its stream down, the lists say what came of what was asked.
+    /// With its stream down, or only just up, the lists say what came of what was asked.
     pub fn see(&self, a: &Account, spot: bool) {
-        if a.line(usize::from(spot)) {
+        if a.line(usize::from(spot)) && a.now() >= self.0.halves[usize::from(spot)].new_to.get() {
             return;
         }
         if spot { self.read_spot(a) } else { a.snapshot() }
@@ -947,6 +949,7 @@ impl Desk for BingxDesk {
     }
 
     fn up(&self, a: &Account, line: usize) {
+        self.0.halves[line].new_to.set(a.now() + JUST_UP_MS);
         if line == SPOT { self.up_spot(a) } else { a.snapshot() }
     }
 

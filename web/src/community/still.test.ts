@@ -4,7 +4,7 @@
 /// <reference lib="deno.ns" />
 /// <reference lib="dom" />
 import { assertEquals } from 'jsr:@std/assert@1';
-import { boxOf, paint, sizeOf, type Still } from './still.ts';
+import { boxOf, NO_COINS, paint, pointsOf, sizeOf, type Lines, type Still } from './still.ts';
 
 const text = (align: CanvasTextAlign, baseline: CanvasTextBaseline): Still['texts'][number] => [-1, 100, 50, '1.00', '#ffffff', align, baseline, 20, 0, '#000000', 0];
 
@@ -42,4 +42,38 @@ Deno.test('words behind the candles are drawn before them, the others after', ()
   } finally {
     page.Path2D = had;
   }
+});
+
+Deno.test("a line's points are a bar apart, the last where the newest bar stands", () => {
+  assertEquals(pointsOf(['#fff', 2, 0, [1000, -15, 5]], [-3, 12, 19, 2]), [[-3, 100], [9, 98.5], [19, 99]]);
+  assertEquals(pointsOf(['#fff', 2, 1, [70, 0]], [0, 10, 14, 2]), [[10, 7], [14, 7]], 'listed since');
+});
+
+Deno.test('compared coins go over the chart: their pane covered, lines, names and per cents on the scale', () => {
+  const drawn: string[] = [];
+  const ctx = new Proxy({} as Record<string, unknown>, {
+    get: (o, k: string) =>
+      k === 'fillRect' ? (x: number, y: number, w: number, h: number) => drawn.push(`box ${[x, y, w, h].join(' ')}`)
+      : k === 'fillText' ? (t: string, x: number, y: number) => drawn.push(`${t} ${x} ${y}`)
+      : k === 'stroke' ? () => drawn.push(`line ${o.strokeStyle} ${o.lineWidth}`)
+      : k in o ? o[k] : () => ({ width: 20, actualBoundingBoxAscent: 8 }),
+    set: (o, k: string, v) => ((o[k] = v), true),
+  });
+  const canvas = { getContext: () => ctx } as unknown as HTMLCanvasElement;
+  const lines: Lines = { top: 100, bottom: 300, plot: 340, apart: true, grid: '#232823', text: '#777777', decimals: 0, x: [0, 10, 30, 3], paths: [['#ff0000', 2, 0, [2000, 10, 10, 10]]], ticks: [[150, 0.02], [250, -0.02]], names: [[152, 0.018, 'ETH', 0x8a9bf0], [200, 0, 'BTC', 0xf7931a]] };
+  const card: Still = { w: 800, h: 640, dpr: 2, ground: '#0f0f0f', clips: [], shapes: [], texts: [], lines };
+  paint(canvas, card);
+  assertEquals(drawn.splice(0), [
+    'box 0 0 800 640',
+    'box 0 101 400 199', 'box 0 150 340 0.5', 'box 0 250 340 0.5',
+    'line #ff0000 2',
+    '−2% 370 254',
+    'box 312 145.5 26 13', 'ETH 335 156', 'box 342 145.5 56 13', '+1.8% 370 156',
+    'box 312 193.5 26 13', 'BTC 335 204', 'box 342 193.5 56 13', '0.0% 370 204',
+  ], 'the figure at 2% makes way for the tag on it');
+  // Over the candles: nothing covered, and the scale is theirs.
+  paint(canvas, { ...card, lines: { ...lines, apart: false, names: lines.names.slice(0, 1) } });
+  assertEquals(drawn.splice(0).slice(1), ['line #ff0000 2', 'box 312 145.5 26 13', 'ETH +1.8% 335 156']);
+  paint(canvas, { ...card, lines: { ...lines, paths: [], ticks: [], names: [] } });
+  assertEquals(drawn.at(-1), `${NO_COINS} 170 200`);
 });

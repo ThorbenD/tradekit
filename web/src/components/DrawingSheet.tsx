@@ -12,7 +12,9 @@ import { createSignal, For, Show } from 'solid-js';
 import { armedTool, chartView, cycleMagnet, magnet, setArmedTool, setChartView, setLayersOpen, type ChartController, type ChartView } from '../app/ui';
 import { tl, tlf } from '../lib/i18n';
 import { Icon } from '../lib/icons';
-import { drawFavs, favsOnChart, GROUPS, HIDE_MENU, LOCK_MENU, showFavsOnChart, toggleDrawFav, toolName, TOOLS, type ViewMenu } from '../panels/DrawingRail';
+import { ToolIcon } from '../lib/tool-icons';
+import { GROUPS, HIDE_MENU, LOCK_MENU, showFavsOnChart, toggleDrawFav, toolName, TOOLS, type ViewMenu } from '../panels/DrawingRail';
+import { drawFavs, favsOnChart, pickTool } from '../panels/RailFrame';
 import './drawing-sheet.css';
 
 
@@ -32,16 +34,17 @@ export function DrawingSheet(props: { target: () => ChartController | undefined;
     </button>
   );
   const pick = (kind: string) => {
-    setArmedTool(kind);
+    if (armedTool() !== kind) kind ? pickTool(kind, props.target()) : setArmedTool('');
     props.onClose();
   };
   const tile = (kind: string) => {
-    const t = TOOLS.find((x) => x.kind === kind)!;
+    const t = TOOLS.find((x) => x.kind === kind);
+    if (!t) return null;
     const fav = () => drawFavs().includes(kind);
     return (
       <div class="ds-tile" classList={{ on: armedTool() === kind }}>
         <button class="ds-pick" disabled={offline() !== null} onClick={() => pick(kind)}>
-          <Icon name={t.icon} size={24} />
+          <ToolIcon name={t.icon} size={24} />
           <span>{tl(toolName(kind))}</span>
         </button>
         <button class="ds-star" classList={{ on: fav() }} aria-pressed={fav()} aria-label={tlf('Favourite: {0}', tl(toolName(kind)))} onClick={() => toggleDrawFav(kind)}>
@@ -64,7 +67,7 @@ export function DrawingSheet(props: { target: () => ChartController | undefined;
         <div class="ds-body">
           <Show when={offline()}>{(why) => <p class="ds-note warn">{tlf('Drawings are saved on the TradeKit server, which is not reachable ({0}).', why())}</p>}</Show>
           <button class="ds-pan" classList={{ on: armedTool() === '' }} onClick={() => pick('')}>
-            <Icon name="pointer" size={16} />
+            <ToolIcon name="pointer" size={16} />
             {tl('Select and pan')}
           </button>
           <Show when={drawFavs().length > 0}>
@@ -76,9 +79,18 @@ export function DrawingSheet(props: { target: () => ChartController | undefined;
           <For each={GROUPS}>
             {(g) => (
               <>
-                <h3>{tl(g.name)}</h3>
+                <Show when={!g.heads}>
+                  <h3>{tl(g.name)}</h3>
+                </Show>
                 <div class="ds-grid">
-                  <For each={g.kinds}>{(k) => tile(k)}</For>
+                  <For each={g.kinds}>
+                    {(k) => (
+                      <>
+                        <Show when={g.heads?.[k]}>{(head) => <h3>{tl(head())}</h3>}</Show>
+                        {tile(k)}
+                      </>
+                    )}
+                  </For>
                 </div>
               </>
             )}
@@ -114,6 +126,12 @@ export function DrawingSheet(props: { target: () => ChartController | undefined;
           </button>
           {viewButton(LOCK_MENU, 'Lock')}
           {viewButton(HIDE_MENU, 'Hide')}
+          <Show when={(props.target()?.zoomed() ?? 0) > 0}>
+            <button onClick={() => props.target()?.zoomOut()}>
+              <ToolIcon name="zoomOut" size={18} />
+              <span>{tl('Zoom out')}</span>
+            </button>
+          </Show>
           <button disabled={!props.target()?.canUndo()} onClick={() => props.target()?.undo()}>
             <Icon name="undo" size={18} />
             <span>{tl('Undo')}</span>

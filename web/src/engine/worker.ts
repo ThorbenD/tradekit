@@ -12,6 +12,8 @@ import secondsUrl from './seconds.ts?worker&url';
 import keptUrl from './kept.ts?worker&url';
 import ratioUrl from './ratio.ts?worker&url';
 import treeUrl from './start-tree.ts?worker&url';
+import drawnUrl from './drawn.ts?worker&url';
+import pictureUrl from './picture.ts?worker&url';
 import { decimalsOf, mostDecimals } from '../lib/format';
 import { demoHit } from '../lib/demo';
 import { same } from '../lib/same';
@@ -24,7 +26,7 @@ import type { RatioSeries } from './ratio';
 import type { TradeSeries } from './seconds';
 import { lacksUtcOf, marketInterval } from './intervals';
 import { nativeOf } from '../lib/native';
-import type { CallName, Calls, ChartEvent, ChartStatus, DailyBars, FormulaRun, FromWorker, IndicatorValues, Legend, PointerKind, StrategyDrawing, StudyDefinition, ToWorker } from './protocol';
+import type { CallName, Calls, ChartEvent, ChartStatus, DailyBars, DrawingShape, FormulaRun, FromWorker, IndicatorValues, Legend, PointerKind, StrategyDrawing, StudyDefinition, ToWorker } from './protocol';
 import type { ViewKind } from '../lib/chart-view';
 import { followLiquidations } from '../lib/liquidation-feed';
 import { serverTicker } from '../lib/liquidation-venues';
@@ -145,7 +147,7 @@ interface ProfileSpec {
   from: string;
 }
 
-const scope = self as unknown as { postMessage(msg: FromWorker, transfer?: Transferable[]): void; onmessage: ((e: MessageEvent<ToWorker>) => void) | null; tradoorMini?: typeof import('./mini').mini; tradoorTree?: typeof import('./start-tree').stamp };
+const scope = self as unknown as { postMessage(msg: FromWorker, transfer?: Transferable[]): void; onmessage: ((e: MessageEvent<ToWorker>) => void) | null; tradoorMini?: typeof import('./mini').mini; tradoorTree?: typeof import('./start-tree').stamp; tradoorFigure: (kind: number, v: Float64Array) => ArrayLike<number>; tradoorStickers?: typeof import('./stickers').paintStickers; tradoorPicture?: typeof import('./picture').take };
 const post = (msg: FromWorker): void => scope.postMessage(msg);
 /**
  * When a load that failed is tried again by itself: a throttled exchange once
@@ -403,6 +405,8 @@ class Slot {
   /** The shapes' GPU context: taken by the browser and not back yet, and whether that has been said. */
   /** The market and timeframe last asked for, for `?debug`. */
   asked: string | null = null;
+  /** The drawings it was last given. */
+  drawn: DrawingShape[] = [];
   private gpuLost = false;
   private gpuGone = false;
   private gpuTimer: ReturnType<typeof setTimeout> | undefined;
@@ -1729,6 +1733,7 @@ class Slot {
       if (drawn > 1) {
         this.noteView();
         this.tree();
+        scope.tradoorStickers?.(this, theme);
         const e = this.engine;
         this.heat?.postMessage([...this.where(legend.plotX), e.price_at(0), e.price_at(500), e.price_at(1000), legend.axisX, legend.panes[legend.panes.findIndex((p: { group: string }) => p.group === 'price') + 1]?.top, legend.plotX]);
         scope.tradoorMini?.tell(this);
@@ -1827,7 +1832,10 @@ const calls: Handlers = {
   },
   values: valuesCall,
   daily: dailyCall,
-  capture: captureCall,
+  capture: async ({ id, wide }) => {
+    await import(/* @vite-ignore */ pictureUrl);
+    return scope.tradoorPicture!(slots.get(id), wide, theme);
+  },
   prefetch: prefetchCall,
   lowerBars: async ({ market, interval, barMs, times }) => {
     const out = [];
@@ -1863,35 +1871,6 @@ async function prefetchCall({ market, timeframe }: Calls['prefetch']['args']): P
     // The chart will say what went wrong when it is really asked for.
   }
   return null;
-}
-
-/** The most a picture is blown up: past this it is pixels, not detail. */
-const MAX_CAPTURE_SCALE = 6;
-
-/**
- * The chart as it stands, drawn again into canvases of its own at `wide`
- * pixels across. Nothing on screen changes: the engine goes back to the size it
- * was at the moment it is done.
- */
-async function captureCall({ id, wide }: Calls['capture']['args']): Promise<Calls['capture']['result']> {
-  const slot = slots.get(id);
-  if (!slot) throw new Error('that chart is not open');
-  const { width, height, dpr } = slot.size();
-  if (!(width > 0 && height > 0)) throw new Error('that chart has no size yet');
-  const scale = Math.min(MAX_CAPTURE_SCALE, Math.max(1, wide / (width * dpr)));
-  const [w, h] = [Math.round(width * dpr * scale), Math.round(height * dpr * scale)];
-  const shapes = new OffscreenCanvas(w, h);
-  const labels = new OffscreenCanvas(w, h);
-  slot.flushLive();
-  slot.engine.draw_into(shapes, labels, scale, Date.now());
-  slot.tree(labels.getContext('2d'), dpr * scale);
-  const out = new OffscreenCanvas(w, h);
-  const ctx = out.getContext('2d');
-  if (!ctx) throw new Error('this browser will not draw the picture');
-  ctx.drawImage(shapes, 0, 0);
-  ctx.drawImage(labels, 0, 0);
-  // Made a PNG on the page, once its title is on.
-  return { picture: out.transferToImageBitmap(), px: dpr * scale };
 }
 
 async function answer(req: number, name: CallName, args: unknown): Promise<void> {
@@ -1941,6 +1920,15 @@ function tick(): void {
 let miniIn: Promise<unknown> | undefined;
 /** The start tree's file, asked for once: a chart does without it where it will not load. */
 let treeIn: Promise<unknown> | undefined;
+/** The file that makes some drawings' lines and draws others (drawn.ts), asked for by the first of them; it takes this one's place. */
+let drawnIn: unknown;
+scope.tradoorFigure = () => {
+  drawnIn ??= import(/* @vite-ignore */ drawnUrl).then(
+    () => slots.forEach((s) => s.engine.set_drawings(s.drawn)),
+    () => setTimeout(() => (drawnIn = undefined), 5000),
+  );
+  return [];
+};
 
 /** What the layout keeps in step across its charts, as the page's switches say. */
 let syncCrosshair = false;
@@ -2143,7 +2131,11 @@ function handle(msg: ToWorker): void {
       slot.engine.set_magnet(msg.value);
       break;
     case 'drawings':
-      slot.engine.set_drawings(msg.list);
+      slot.engine.set_drawings((slot.drawn = msg.list));
+      break;
+    case 'zoomBox':
+      slot.engine.zoom_box(...(msg.box ?? ([Number.NaN, 0, 0, 0] as const)));
+      slot.afterInput();
       break;
     case 'alerts':
       slot.engine.set_alerts(msg.flat);

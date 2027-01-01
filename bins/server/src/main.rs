@@ -31,11 +31,16 @@ mod footprint;
 mod heatmap;
 mod heatmap_archive;
 mod heatmap_history;
+mod footprint_gaps;
+mod footprint_gate;
 mod footprint_history;
 mod footprint_lighter;
+mod footprint_lighter_files;
+mod sealed;
 mod seconds;
 mod screener;
 mod settled;
+mod sizes;
 mod tape;
 mod ihsg;
 mod rates;
@@ -52,6 +57,7 @@ mod notify;
 mod liquidations;
 mod long_short;
 mod open_interest;
+mod pictures;
 mod archive;
 mod funding;
 mod funding_check;
@@ -73,6 +79,7 @@ mod rule_watch;
 mod research;
 mod session;
 mod showcase;
+mod spaghetti;
 mod signals;
 mod snapshots;
 mod span;
@@ -115,7 +122,7 @@ struct Cli {
     binance_spot_rest: String,
     /// Tickers whose liquidations are kept for 24 hours, gathered from every
     /// perpetual exchange. An empty list turns the collection off.
-    #[arg(long, env = "TRADOOR_LIQUIDATIONS", default_value = "BTCUSDT,ETHUSDT,SOLUSDT,XAUUSDT", value_delimiter = ',')]
+    #[arg(long, env = "TRADOOR_LIQUIDATIONS", default_value = "BTCUSDT,ETHUSDT,SOLUSDT,HYPEUSDT,XAUUSDT", value_delimiter = ',')]
     liquidations: Vec<String>,
     /// Coins whose open interest is recorded from the start; a chart asking for
     /// another adds it. An empty list turns the recording off.
@@ -153,11 +160,19 @@ struct Cli {
     /// message that opens its chart. Without it the messages carry none.
     #[arg(long, env = "TRADOOR_SITE_URL", default_value = "")]
     site_url: String,
-    /// Footprint history to read from Binance's archive of every trade, as
-    /// market@first-day — binance-perp:BTCUSDT@2026-01-01 — a month at a time.
+    /// Footprint history to read from the files Binance, Bitget, Gate and Lighter
+    /// publish of every trade, as market@first-day — binance-perp:BTCUSDT@2026-01-01.
     /// Empty reads none: the history is then what the server recorded itself.
     #[arg(long, env = "TRADOOR_FOOTPRINT_HISTORY", default_value = "", value_delimiter = ',')]
     footprint_history: Vec<String>,
+
+    /// Days of trades told apart by size to read from Binance's archive of every
+    /// trade, for those this server did not record whole: at most a month, some two
+    /// gigabytes of downloads the first time. The footprint's minutes of those days
+    /// are put right from the same files, and on Bybit and Bitget from theirs: some
+    /// five gigabytes more the first time, 180 MB a day after. 0 for none.
+    #[arg(long, env = "TRADOOR_TRADE_SIZE_DAYS", default_value_t = 0)]
+    trade_size_days: i64,
     /// A key of 32 characters or more opens the owner's status page
     /// (/online.html): readers on screen, Telegram accounts, the server's state.
     /// Without one the page has nothing to read.
@@ -319,12 +334,12 @@ async fn main() -> anyhow::Result<()> {
             // Background work has connections of its own, so a burst of readers and a
             // recorder's writes never wait on each other; its queries may run long.
             let work = self::pool(&database_url, WORK_CONNECTIONS, None)?;
-            let open_interest = if coins.is_empty() { None } else { Some(open_interest::Recorder::start(work.clone(), coins.clone(), &doh).await?) };
+            let archive = Arc::new(archive::Archive::new(&cli.data_dir));
+            let open_interest = if coins.is_empty() { None } else { Some(open_interest::Recorder::start(work.clone(), coins.clone(), archive.clone(), &doh).await?) };
             let funding = match &open_interest {
                 Some(oi) => Some(funding::Recorder::start(work.clone(), oi.clone(), &doh)?),
                 None => None,
             };
-            let archive = Arc::new(archive::Archive::new(&cli.data_dir));
             // The fork's tables (spec §5.7b), before the archive first closes days in them.
             archive::create_fork_tables(&work).await?;
             // Volume and perp metrics keep the configured coins only (not those a chart
@@ -388,8 +403,9 @@ async fn main() -> anyhow::Result<()> {
             rule_watch::start(work.clone(), &doh, catalog.clone(), notify.clone());
             let flow = Some(flow::Flow::start(work.clone(), doh.clone(), catalog.clone(), notify.clone()));
             tape::start(&cli.data_dir);
-            footprint::Footprint::start(work.clone(), doh.clone(), catalog.clone());
             settled::start(work.clone(), &cli.data_dir);
+            sizes::start(work.clone(), &cli.data_dir, &doh, cli.trade_size_days)?;
+            let footprint = footprint::Footprint::start(work.clone(), doh.clone(), catalog.clone());
             let heat_archive = cli.heatmap_dir.as_deref().map(|dir| -> anyhow::Result<_> {
                 std::fs::create_dir_all(dir).context("creating the heatmap archive directory")?;
                 let dir = dir.canonicalize().context("resolving the heatmap archive directory")?;
@@ -405,9 +421,10 @@ async fn main() -> anyhow::Result<()> {
             let heatmap = heatmap::Heatmap::start(work.clone(), doh.clone(), heat_archive);
             snapshots::start(work.clone(), &cli.data_dir);
             depth::Recorder::start(work.clone(), heatmap.clone(), &doh)?;
+            pictures::start(work.clone(), &cli.data_dir);
             heatmap_history::start(work.clone(), doh.clone());
             let history: Vec<String> = cli.footprint_history.iter().map(|h| h.trim().to_string()).filter(|h| !h.is_empty()).collect();
-            footprint_history::start(work.clone(), &doh, cli.data_dir.join("footprint-archive"), history)?;
+            footprint_history::start(work.clone(), &doh, cli.data_dir.join("footprint-archive"), history, cli.trade_size_days)?;
             journal::start(work.clone(), &doh, catalog.clone());
             let site = Some(cli.site_url.trim().to_string()).filter(|s| !s.is_empty());
             signals::start(work.clone(), &doh, catalog.clone(), notify.clone(), site);
@@ -480,6 +497,8 @@ async fn main() -> anyhow::Result<()> {
                 } => {}
             }
             heatmap.finish().await;
+            // As late as can be, so that the least is missed; the database may be going down as well.
+            let _ = tokio::time::timeout(std::time::Duration::from_secs(4), footprint.stop()).await;
             screener_history.write().await;
             Ok(())
         }

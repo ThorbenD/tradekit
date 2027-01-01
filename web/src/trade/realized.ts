@@ -19,6 +19,8 @@ export interface Realized {
   funding: number;
   /** The fill that opened the position was among those read. */
   whole: boolean;
+  /** When that was; null where it was not. */
+  opened: number | null;
 }
 
 const EPS = 1e-9;
@@ -26,7 +28,7 @@ const EPS = 1e-9;
 /** `size` is the position now, signed; `funding` taken above zero, paid below. */
 export function realizedOf(fills: Fill[], coin: string, size: number, funding: number): Realized {
   const newest = fills.filter((f) => f.coin === coin).sort((a, b) => b.time - a.time || b.tid - a.tid);
-  let pos = size, closes = 0, fees = 0, whole = false;
+  let pos = size, closes = 0, fees = 0, whole = false, opened: number | null = null;
   for (const f of newest) {
     const before = pos - (f.buy ? f.size : -f.size);
     if (Math.abs(before) < EPS || Math.sign(before) !== Math.sign(size)) {
@@ -35,13 +37,14 @@ export function realizedOf(fills: Fill[], coin: string, size: number, funding: n
       const opening = Math.abs(before) < EPS ? 1 : Math.abs(pos) / f.size;
       fees += f.fee * Math.min(1, opening);
       whole = true;
+      opened = f.time;
       break;
     }
     closes += f.pnl;
     fees += f.fee;
     pos = before;
   }
-  return { total: closes - fees + funding, closes, fees, funding, whole };
+  return { total: closes - fees + funding, closes, fees, funding, whole, opened };
 }
 
 /** What a trade paid or took in funding while it was open: its coin's payments from its opening to its closing. */

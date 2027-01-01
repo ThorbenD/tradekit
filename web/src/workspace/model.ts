@@ -12,6 +12,7 @@
 import { DEFAULT_MARKET, isChartMarket, isMarket, VENUES, type Venue } from '../lib/markets';
 import { readStudyPanes, readStyles, type StudyStyles } from '../lib/study-style';
 import { parseView } from '../lib/chart-view';
+import { lastSet } from '../lib/prefs';
 import { FLAGS, isSection, readCols, SECTION_NAME_MAX, sectionName, type WlCol } from '../lib/watchlist';
 
 const isSectionItem = (v: unknown): v is string => typeof v === 'string' && isSection(v) && v.length > 1 && v.length <= SECTION_NAME_MAX + 1;
@@ -29,13 +30,7 @@ export const FOOTPRINT_MODES: readonly { value: string; label: string }[] = [
   { value: 'cluster', label: 'Cluster' },
   { value: 'ladder', label: 'Ladder' },
   { value: 'sides', label: 'Two-sided' },
-];
-
-/** What a footprint column carries besides its cells. */
-export const FOOTPRINT_EXTRAS: readonly { key: 'footprintValueArea' | 'footprintStats' | 'footprintProfile'; label: string; tip: string }[] = [
-  { key: 'footprintValueArea', label: 'Value area', tip: 'Outline the rows holding 70% of a bar’s volume' },
-  { key: 'footprintStats', label: 'Stats', tip: 'A table under the bars: each one’s volume, delta, delta %, and the most and least its delta reached, read at each minute’s close. Drag its top edge to make it taller or shorter' },
-  { key: 'footprintProfile', label: 'Profile', tip: 'Every visible bar summed by price, against the right edge' },
+  { value: 'deltavolume', label: 'Delta × Volume' },
 ];
 
 /** A footprint's own settings (components/FootprintMenu), each left out while it is at its default. */
@@ -57,8 +52,10 @@ export interface FootprintMore {
   pocOff?: boolean;
   /** What is written under each candle: a bit for each of `FOOTPRINT_STATS`. */
   under?: number;
+  /** Only the orders worth this many dollars or more are counted. */
+  orders?: number;
 }
-export const FOOTPRINT_LIMITS = { ratio: [1, 100], minUsd: [0, 1e12], minCoins: [0, 1e12], stack: [1, 20], under: [1, 127] } as const;
+export const FOOTPRINT_LIMITS = { ratio: [1, 100], minUsd: [0, 1e12], minCoins: [0, 1e12], stack: [1, 20], under: [1, 127], orders: [1, 1e9] } as const;
 
 function readFootprintMore(raw: unknown): FootprintMore | undefined {
   if (!isObj(raw)) return undefined;
@@ -213,6 +210,8 @@ export interface ChartPanelState extends PanelBase {
   phoneFold?: string;
   /** A line through the closes in place of the candles. */
   line?: boolean;
+  /** The line as steps or with the ground under it shaded, or candles as wide as they traded. */
+  look?: 'step' | 'area' | 'volume';
   /** The order book heatmap under the candles, and its settings, `key=value;…` (lib/heatmap). */
   heat?: boolean;
   heatSettings?: string;
@@ -509,7 +508,7 @@ export function newPanel(type: PanelType, from?: Partial<Pick<PanelBase, 'link' 
     case 'liquidations':
       return { ...base, type, minUsd: 0 };
     case 'liqmap':
-      return { ...base, type, window: '1d', span: 10, lev: 63, off: [] };
+      return { window: '1d', span: 10, lev: 63, off: [], ...lastSet(type), ...base, type };
     case 'screener':
       return { ...base, type, sort: 'vol', asc: false, abs: false, off: [] };
     case 'flow':
@@ -519,7 +518,7 @@ export function newPanel(type: PanelType, from?: Partial<Pick<PanelBase, 'link' 
     case 'alerts':
       return { ...base, type, tab: 'alerts', sort: 'newest' };
     case 'book':
-      return { ...base, type, view: 'basic', sets: {} };
+      return { view: 'advanced', sets: {}, ...lastSet(type), ...base, type };
     case 'dom':
       return { ...base, type, ticks: 0, minUsd: 0, unit: 'usd', hidden: '', resetTrades: 0, resetProfile: 0 };
     case 'tape':
@@ -635,6 +634,7 @@ export function readPanel(id: string, raw: unknown): Panel | null {
     p.paneMax = typeof raw.paneMax === 'string' && raw.paneMax.length < 40 ? raw.paneMax : undefined;
     p.phoneFold = typeof raw.phoneFold === 'string' && raw.phoneFold.length < 200 ? raw.phoneFold : undefined;
     p.line = raw.line === true;
+    p.look = raw.look === 'volume' ? (p.line ? undefined : raw.look) : p.line && (raw.look === 'step' || raw.look === 'area') ? raw.look : undefined;
     p.heat = raw.heat === true;
     // Every setting and every exchange of Aggregate: some 300 characters, with room.
     if (typeof raw.heatSettings === 'string' && raw.heatSettings.length <= 2_000) p.heatSettings = raw.heatSettings;
@@ -652,9 +652,9 @@ export function readPanel(id: string, raw: unknown): Panel | null {
       if (raw.footprintUnit === 'usd' || raw.footprintUnit === 'coins') p.footprintUnit = raw.footprintUnit;
       const ticks = Number(raw.footprintTicks);
       if (Number.isFinite(ticks) && ticks >= 0 && ticks <= 1_000) p.footprintTicks = Math.round(ticks);
-      for (const extra of FOOTPRINT_EXTRAS) {
-        const on = raw[extra.key];
-        if (typeof on === 'boolean') p[extra.key] = on;
+      for (const extra of ['footprintValueArea', 'footprintStats', 'footprintProfile'] as const) {
+        const on = raw[extra];
+        if (typeof on === 'boolean') p[extra] = on;
       }
       const row = Number(raw.footprintStatsRow);
       if (Number.isFinite(row) && row >= 10 && row <= 40) p.footprintStatsRow = row;

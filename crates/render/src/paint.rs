@@ -42,6 +42,9 @@ pub struct Batch {
 /// The height of a point that is none: a line breaks there.
 pub const GAP: f32 = 1e9;
 
+/// How strong the shade under a line is, of 255: at its foot, and as far from there as the plot is tall.
+const AREA: (f32, f32) = (13.0, 80.0);
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Align {
     Left,
@@ -273,11 +276,6 @@ impl Frame {
         }
     }
 
-    fn vertex(&mut self, x: f32, y: f32, c: Color) {
-        self.positions.extend_from_slice(&[x, y]);
-        self.ink(c);
-    }
-
     pub fn triangle(&mut self, a: (f32, f32), b: (f32, f32), c: (f32, f32), color: Color) {
         if color.a > 0 {
             self.positions.extend_from_slice(&[a.0, a.1, b.0, b.1, c.0, c.1]);
@@ -304,6 +302,14 @@ impl Frame {
         self.colors.resize(n, [c.r, c.g, c.b, c.a]);
     }
 
+    /// `four`, fading from `near` along `a` and `b` to `far` along the other two.
+    fn fade(&mut self, a: (f32, f32), b: (f32, f32), c: (f32, f32), d: (f32, f32), near: Color, far: Color) {
+        self.four(a, b, c, d);
+        let [near, far] = [near, far].map(|c| [c.r, c.g, c.b, c.a]);
+        self.colors.extend_from_slice(&[near, near, far, near, far, far]);
+        self.batches.last_mut().unwrap().count += 6;
+    }
+
     pub fn rect(&mut self, x: f32, y: f32, w: f32, h: f32, color: Color) {
         if w <= 0.0 || h <= 0.0 {
             return;
@@ -316,16 +322,17 @@ impl Frame {
         if w <= 0.0 || h <= 0.0 {
             return;
         }
-        for (a, b, c) in [((x, y, top), (x + w, y, top), (x, y + h, bottom)), ((x + w, y, top), (x + w, y + h, bottom), (x, y + h, bottom))] {
-            self.vertex(a.0, a.1, a.2);
-            self.vertex(b.0, b.1, b.2);
-            self.vertex(c.0, c.1, c.2);
-        }
+        self.fade((x, y), (x + w, y), (x, y + h), (x + w, y + h), top, bottom);
     }
 
     pub fn snap(&self, v: f32) -> f32 {
         // A half goes up, as `round` has it for all that shows, which costs the wasm a call.
         (v * self.dpr + 0.5).floor() / self.dpr
+    }
+
+    /// Where the middle of a level or upright stroke lies for its edges to fall on device pixels.
+    pub fn level(&self, v: f32, width: f32) -> f32 {
+        self.snap(v - width / 2.0) + width / 2.0
     }
 
     /// Edges snapped to device pixels, so a one-pixel line is one device row
@@ -393,12 +400,7 @@ impl Frame {
             let (ox, oy) = (ux * (core + fade) * side, uy * (core + fade) * side);
             let (a, b) = ((x0 + ix, y0 + iy), (x1 + ix, y1 + iy));
             let (c, d) = ((x0 + ox, y0 + oy), (x1 + ox, y1 + oy));
-            self.vertex(a.0, a.1, solid);
-            self.vertex(b.0, b.1, solid);
-            self.vertex(c.0, c.1, clear);
-            self.vertex(b.0, b.1, solid);
-            self.vertex(d.0, d.1, clear);
-            self.vertex(c.0, c.1, clear);
+            self.fade(a, b, c, d, solid, clear);
         }
     }
 
@@ -607,6 +609,31 @@ impl Frame {
             j = i;
         }
         self.ink(color);
+    }
+
+    /// The ground between a line through `points` and the level `base`, fading towards it: as strong as it gets
+    /// `reach` away. A 2D canvas fills a triangle in one colour, so there it is one shade throughout.
+    pub fn area(&mut self, points: &[(f32, f32)], base: f32, reach: f32, color: Color) {
+        for w in points.windows(2) {
+            let (a, b) = (w[0], w[1]);
+            if a.0 >= b.0 || a.1.max(b.1) >= GAP {
+                continue;
+            }
+            // Cut where it crosses the level, or the two sides of it would be one twisted shape.
+            let share = (a.1 - base) / (a.1 - b.1);
+            let mut from = a;
+            if share > 0.0 && share < 1.0 {
+                from = (a.0 + (b.0 - a.0) * share, base);
+                self.four(a, (a.0, base), from, from);
+            }
+            self.four(from, (from.0, base), b, (b.0, base));
+        }
+        let (least, each) = if self.smooth { (AREA.0, (AREA.1 - AREA.0) / reach) } else { ((AREA.0 + AREA.1) / 2.0, 0.0) };
+        let first = self.colors.len();
+        self.ink(color);
+        for (c, p) in self.colors[first..].iter_mut().zip(self.positions[first * 2..].chunks_exact(2)) {
+            c[3] = (f32::from(color.a) / 255.0 * (least + (p[1] - base).abs() * each)) as u8;
+        }
     }
 
     pub fn circle(&mut self, cx: f32, cy: f32, r: f32, color: Color) {
@@ -836,6 +863,25 @@ mod tests {
         f.begin(100.0, 100.0, 1.0, Color::hex(0));
         f.smooth_line(10.0, 50.0, 90.0, 50.0, 2.0, white);
         assert_eq!(f.vertex_count(), 6, "a level line is crisp already");
+    }
+
+    #[test]
+    fn the_shade_under_a_line_is_cut_at_its_level_and_broken_where_the_line_is() {
+        let mut f = Frame { smooth: true, ..Frame::default() };
+        f.begin(100.0, 100.0, 1.0, Color::hex(0));
+        let red = Color::hex(0xff0000);
+        f.area(&[(0.0, 10.0), (10.0, 30.0), (10.0, 20.0), (20.0, 20.0)], 50.0, 100.0, red);
+        assert_eq!(f.vertex_count(), 12, "a stretch up or down has no ground of its own");
+        assert_eq!(f.batches.last().unwrap().count, 12);
+        // Strongest furthest from the level.
+        assert!(f.colors[0][3] > f.colors[2][3] && f.colors[2][3] > f.colors[1][3]);
+        f.begin(100.0, 100.0, 1.0, Color::hex(0));
+        f.area(&[(0.0, 40.0), (10.0, 60.0)], 50.0, 100.0, red);
+        assert_eq!(f.vertex_count(), 12, "two, one a side");
+        assert!(f.positions.chunks_exact(2).any(|p| p == [5.0, 50.0]));
+        f.begin(100.0, 100.0, 1.0, Color::hex(0));
+        f.area(&[(0.0, 40.0), (-9.0, GAP), (10.0, 60.0)], 50.0, 100.0, red);
+        assert_eq!(f.vertex_count(), 0, "none across a break");
     }
 
     #[test]

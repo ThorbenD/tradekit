@@ -1,6 +1,6 @@
 [package]
 name = "tradoor-rules-wasm"
-description = "Alert rules on the built-in indicators weighed over a market's closed bars, for the page's rule alerts: no imports."
+description = "Alert rules on indicators' and scripts' lines weighed over a market's closed bars, for the page's rule alerts: no imports."
 version.workspace = true
 license.workspace = true
 edition.workspace = true

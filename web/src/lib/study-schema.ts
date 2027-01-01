@@ -7,7 +7,7 @@
  * picker and the settings dialog; the engine's own list (tradoor-core studies)
  * holds only what it computes with.
  */
-import { OI_EXPLICIT, OI_VENUES } from '../engine/open-interest';
+import { oiBits, OI_EXPLICIT, OI_VENUES } from '../engine/open-interest';
 import type { StudyDefinition, StudyLine, StudyParam } from '../engine/protocol';
 import { readStyles, type StudyStyles } from './study-style';
 
@@ -44,7 +44,7 @@ const STUDIES: Record<string, Described> = {
   volumedelta: { name: 'Volume Delta', category: 'Flow and positioning', keywords: 'cvd cumulative taker buyers sellers orderflow', about: 'What market buyers took less what market sellers did, in coins, bar by bar or added up. Exact where the exchange reports its buyers, as Binance does. Any other bar is estimated from where it closed in its range, and the legend says how many are.' },
   cvd: { name: 'Cumulative Volume Delta', category: 'Flow and positioning', keywords: 'cvd delta cumulative taker buyers sellers orderflow divergence', about: 'What market buyers took less what market sellers did, added up bar by bar in a pane of its own, as a line or as candles of each bar’s move. It can start again from zero each session, week, month, quarter or year, and carry an EMA of itself. Exact where the exchange reports its buyers, as Binance does; elsewhere, and on the forming bar until it closes, each bar is estimated from where it closed in its range, and the legend says which.' },
   liqmap: { name: 'Liquidation Levels', category: 'Flow and positioning', keywords: 'liquidation map heatmap levels liq clusters leverage longs shorts', about: 'Where the positions opened over the last day, week or month would be liquidated, estimated by the TradeKit server from each rise in open interest on every exchange it records, spread over a mix of leverage from 5× to 100×. A level goes once price trades through it. Longs below the price, shorts above, against the edge of the pane; the Liquidation Map panel shows each exchange’s share.' },
-  oi: { name: 'Aggregated Open Interest', category: 'Flow and positioning', keywords: 'oi positioning derivatives perpetuals', about: 'Open interest summed across Binance, Bybit, OKX, Deribit and Hyperliquid perpetuals, stablecoin- and coin-margined. Recorded by the TradeKit server.' },
+  oi: { name: 'Aggregated Open Interest', category: 'Flow and positioning', keywords: 'oi positioning derivatives perpetuals', about: 'Open interest summed across Binance, Bybit, OKX, Gate, Bitget and Hyperliquid perpetuals, stablecoin- and coin-margined. Recorded by the TradeKit server.' },
   sessions: { name: 'Trading Sessions', category: 'Time and cycles', keywords: 'asia london new york ny killzone range', about: 'Each day’s Asia, London and New York sessions boxed from high to low, with London and New York following their summer time. Needs bars of an hour or less.' },
   moon: { name: 'Moon Phases', category: 'Time and cycles', keywords: 'full new lunar', about: 'A disc over the bar a full moon falls in, a ring under the bar a new moon does.' },
 };
@@ -93,8 +93,10 @@ export interface StylePlot {
   indent?: boolean;
   /** Has a width but no choice of pattern: drawn one way only. */
   noPattern?: boolean;
-  /** Its pattern unless changed: `0` solid, `1` dashed, `2` dotted. */
+  /** Its pattern unless changed: `0` solid, `1` dashed, `2` dotted, `3` steps, `5` shaded under. */
   pattern?: string;
+  /** Level all the way: neither steps nor an area. */
+  level?: boolean;
 }
 
 export interface LayerDef extends Described {
@@ -266,6 +268,8 @@ export interface ParamUi {
   bits?: readonly string[];
   /** OR'ed into the value whenever the bits are changed (the OI study's explicit-choice flag). */
   flag?: number;
+  /** What a saved value of those bits stands for now. */
+  read?: (bits: number) => number;
   /** A box to tick: 1 on, 0 off. */
   toggle?: boolean;
 }
@@ -286,6 +290,9 @@ const OI_LABELS: Record<(typeof OI_VENUES)[number], string> = {
   'kraken-usd': 'Kraken USD Perp',
   'htx-usdt': 'HTX USDT Perp',
   'htx-usd': 'HTX USD Perp',
+  'gate-usdt': 'Gate USDT Perp',
+  'bitget-usdt': 'Bitget USDT Perp',
+  'bitget-usdc': 'Bitget USDC Perp',
 };
 
 const PARAMS: Record<string, Record<string, ParamUi>> = {
@@ -347,7 +354,7 @@ const PARAMS: Record<string, Record<string, ParamUi>> = {
     band: { label: 'Value area', hint: 'Standard deviations of price around the VWAP to its VAH and VAL. One holds about two thirds of the volume' },
   },
   oi: {
-    venues: { label: 'Venues', bits: OI_VENUES.map((v) => OI_LABELS[v]), flag: OI_EXPLICIT },
+    venues: { label: 'Venues', bits: OI_VENUES.map((v) => OI_LABELS[v]), flag: OI_EXPLICIT, read: oiBits },
     measure: { label: 'Measure', options: ['Coins', 'USD'] },
     view: { label: 'View', options: ['Candles', 'Line'] },
   },
@@ -388,8 +395,9 @@ const KEY_LEVEL_NUMBERS: readonly NumberInput[] = [
 ];
 
 /** The Flow marks' own: read by the page (ChartPanel, lib/flow), bar `numbers`, which the engine reads. */
-const FLOW_LEAST = { default: NaN, min: 1e-9, max: 1e12, size: true, hint: 'The least a minute must run one way to be marked, as 750K or 5M. Empty: the size set for the market in the Flow panel' } as const;
+const FLOW_LEAST = { default: NaN, min: 1e-9, max: 1e12, size: true, hint: 'The least to be marked, as 750K or 5M. Empty: for minutes, the size set for the market in the Flow panel; for single orders, the 200 largest' } as const;
 const FLOW_NUMBERS: readonly NumberInput[] = [
+  { key: 'orders', label: 'Marks', default: 0, min: 0, max: 1, options: ['Net flow by minute', 'Single orders'], hint: 'A minute’s buying less its selling, or each large market order at the price it traded: BTC, ETH, SOL and XAU, on Binance, Bybit and Bitget' },
   { key: 'coins', label: 'Counted in', default: 0, min: 0, max: 1, options: ['USD', 'Coins'] },
   { key: 'minUsd', label: 'Smallest size, USD', ...FLOW_LEAST, when: ['coins', 0, 0] },
   { key: 'minCoins', label: 'Smallest size, coins', ...FLOW_LEAST, when: ['coins', 1, 0] },
@@ -474,7 +482,7 @@ export function studyPlots(id: string, lines: readonly StudyLine[], group?: stri
   if (kind === 'cvd') {
     // As candles, the candles are drawn: the CVD line only carries their closes, unstroked.
     if (id.split(':')[2] === '1') out.push({ key: 'up', label: 'Rising', theme: 'bull', noToggle: true, noWidth: true }, { key: 'down', label: 'Falling', theme: 'bear', noToggle: true, noWidth: true });
-    out.push({ key: 'zero', label: 'Zero line', theme: 'text', alpha: '66', width: 1, pattern: '1' });
+    out.push({ key: 'zero', label: 'Zero line', theme: 'text', alpha: '66', width: 1, pattern: '1', level: true });
   }
   if (kind === 'oi' && id.split(':')[3] !== '1') out.push({ key: 'up', label: 'Rising', theme: 'bull', noToggle: true, noWidth: true }, { key: 'down', label: 'Falling', theme: 'bear', noToggle: true, noWidth: true });
   return [...out, ...guideRows(kind, group)];
@@ -494,7 +502,7 @@ export interface StudyDefault {
   styles: StudyStyles;
 }
 
-const KIND = /^[a-z][a-z0-9-]{0,60}$/;
+const KIND = /^[a-z][a-z0-9.-]{0,60}$/;
 const ownerOf = (key: string): string => key.slice(0, key.indexOf('/'));
 /** The one saved for `kind` in a workspace's `studyDefaults`, where it reads as one. */
 export function savedDefault(all: Record<string, unknown> | undefined, kind: string): StudyDefault | null {
@@ -503,6 +511,12 @@ export function savedDefault(all: Record<string, unknown> | undefined, kind: str
   const { params, styles } = raw as { params?: unknown; styles?: unknown };
   if (!Array.isArray(params) || params.length > 200 || !params.every((v) => typeof v === 'number' && Number.isFinite(v))) return null;
   return { params, styles: readStyles(styles) };
+}
+
+/** A named preset of an indicator's as stored: a number that did not keep (JSON has no NaN) is left to the study's own default. */
+export function readStudyPreset(raw: Record<string, unknown>): StudyDefault | null {
+  if (!Array.isArray(raw.params) || raw.params.length > 64) return null;
+  return { params: raw.params.map((v: unknown) => (typeof v === 'number' ? v : NaN)), styles: readStyles(raw.styles) };
 }
 
 /** The workspace's `studyDefaults` with `saved` for `kind`, or with it forgotten at null. */

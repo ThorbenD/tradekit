@@ -95,14 +95,14 @@ export interface BookSettings {
   mark: string;
 }
 
-export const MAJORS = 'binance-perp@USDT,okx-perp@USDT,bybit-perp@USDT,hyperliquid-perp@USD,binance-perp@USDC,bybit-perp@USDC';
+export const MAJORS = 'binance-perp@USDT,okx-perp@USDT,bybit-perp@USDT,hyperliquid-perp@USD,coinbase-spot@USD,binance-spot@USDT';
 
 const SHARED = { commas: true, digits: -1, row: 20, barsFrom: 'left', bars: 'behind', slim: false, heat: false, ghost: false, wing: false, sums: false, split: false, fit: true, colormap: 'viridis', delta: 'book', window: 60, within: 0, matrix: false, cells: 'line', shade: 'own', strip: 0, with: '', hover: true, spark: false, gauges: false, every: 100, ease: 70, bid: '', ask: '', bought: '', sold: '', mark: '', unit: 'coins', group: 0, text: 0 } as const;
 
 export const BOOK_VIEWS: Record<BookView, BookSettings> = {
   basic: { ...SHARED, shape: 'list', cols: 'price,size,total', empty: 'show', middle: 'band', follow: 'always', barsFrom: 'right', cum: 'fill', big: 3, spark: true, gauges: true },
   standard: { ...SHARED, shape: 'wings', cols: 'size,price,traded', empty: 'show', middle: 'tag', follow: 'drift', cum: 'off', big: 3, wing: true },
-  advanced: { ...SHARED, shape: 'list', cols: 'price,size,value,total', empty: 'show', middle: 'row', follow: 'drift', bars: 'column', slim: true, sums: true, cum: 'fill', big: 0, within: 0.5, matrix: true, strip: 5, with: MAJORS, spark: true, gauges: true },
+  advanced: { ...SHARED, unit: 'usd', shape: 'list', cols: 'price,size,value,total', empty: 'show', middle: 'row', follow: 'drift', bars: 'column', slim: true, sums: true, cum: 'fill', big: 0, within: 0.5, matrix: true, strip: 5, with: MAJORS, spark: true, gauges: true },
 };
 export const VIEWS: readonly BookView[] = ['basic', 'standard', 'advanced'];
 

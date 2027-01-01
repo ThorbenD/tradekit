@@ -1242,6 +1242,11 @@ impl Machine<'_> {
                     let v = self.tx(t)?;
                     self.texts[*slot] = v;
                 }
+                Run::Title(slot, t) => {
+                    if self.i + 1 == self.n {
+                        self.texts[*slot] = self.tx(t)?;
+                    }
+                }
                 Run::Start(slot, e) => {
                     if !self.started[*slot] {
                         self.started[*slot] = true;

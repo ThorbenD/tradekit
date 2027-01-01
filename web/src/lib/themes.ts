@@ -7,7 +7,7 @@
  * traders share, whose chart colours they keep — background, grid, axis text, crosshair, candles — with a page around
  * the chart to match, light or dark.
  */
-import { CHART_THEME, SCHEME, UI_THEME } from './theme';
+import { CHART_THEME, MIXED, SCHEME, UI_THEME } from './theme';
 import { BYBIT, COBALT_DUSK } from './black-moves';
 import { NIGHT_KEPT } from './old-black';
 
@@ -30,7 +30,7 @@ const EXTRAS: Record<string, string> = {
 };
 
 /** Every key a theme sets: picking one clears what another set and it does not. */
-export const THEME_KEYS: readonly string[] = [...CHART_THEME.map((t) => t.name), ...UI_THEME.map((t) => t.name), SCHEME.name, ...Object.keys(EXTRAS)];
+export const THEME_KEYS: readonly string[] = [...CHART_THEME.map((t) => t.name), ...UI_THEME.map((t) => t.name), SCHEME.name, ...MIXED.map((t) => t.name), ...Object.keys(EXTRAS)];
 
 /** Classic study colours, for the themes that come with them. */
 const CLASSIC_STUDIES = { study0: '#2962FF', study1: '#9C27B0', study2: '#FF9800', study3: '#00BCD4', study4: '#E91E63', study5: '#4CAF50' };
@@ -60,6 +60,25 @@ export const THEMES: readonly ThemePreset[] = [
       tpo: '#8396B1', tpoOutside: '#55585F', tpoPoc: '#F7F7F7',
       drawing: '#A9BCD9', drawingSelected: '#D6E0EE', ...PASTEL_STUDIES,
       'ui.primary': '#F7F7F7', 'ui.bg': '#080808', 'ui.surface': '#0F0F0F', 'ui.border': '#242424', 'ui.text': '#E6E6E6', 'ui.bull': '#F7F7F7', 'ui.bear': '#8396B1',
+    },
+  },
+  {
+    id: 'boomer',
+    name: 'Boomer',
+    note: 'Black, amber labels, white figures, green and red candles',
+    // Labels amber, figures white, greys with no tint, what is chosen amber under black words, royal blue behind the
+    // crosshair's figures and in the profiles. Labels are a shade under the accent, so a hover shows. Warnings are
+    // yellow, as the usual amber is lost among the labels, and break-even grey. The chart is a hair off pure black,
+    // which glows on a backlit screen.
+    colors: {
+      background: '#050505', border: '#323232', text: '#BEBEBE', crosshair: '#9E9E9E', labelBackground: '#0051BA',
+      bull: '#41BE56', bear: '#FF1E3E', line: '#3F8CFF', ribbonFast: '#41BE56', ribbonSlow: '#FF1E3E', ema200: '#FFA028',
+      tpo: '#2A70DE', tpoOutside: '#414141', tpoPoc: '#FFA028',
+      drawing: '#ECECEC', drawingSelected: '#FFFFFF',
+      study0: '#3F8CFF', study1: '#BAADEB', study2: '#FFF062', study3: '#4FDDF5', study4: '#D63FB8', study5: '#EBADAD',
+      grid: '1', gridColor: '#1E1E1E',
+      'ui.primary': '#FFA028', 'ui.bg': '#000000', 'ui.surface': '#0C0C0C', 'ui.border': '#323232', 'ui.text': '#ECECEC', 'ui.bull': '#49D761', 'ui.bear': '#FF1E3E',
+      'ui.warn': '#FFF062', 'ui.muted': '#E8942B', 'ui.dim': '#8C8C8C', 'ui.even': '#BEBEBE',
     },
   },
   {

@@ -94,6 +94,9 @@ pub struct Ledger {
     set_up_asked: Set,
     /// Those may be asked for now.
     pub asks_set_up: bool,
+    /// Nothing else says one with no position open: none is shown till the exchange has, and it is asked again as a
+    /// position closes. Left unread, 10 was shown for a coin that opens at 200 (Gate, 2026-12-30).
+    pub set_up_unsaid: bool,
     /// The equity less the positions' PnL when last read: as each position is priced again, equity moves with it.
     base: Option<f64>,
     owned: Map<Holding>,
@@ -313,12 +316,12 @@ impl Ledger {
         let was = whole.filter(|asked| *asked <= self.held_seen).map(|_| self.sizes_now());
         if let Some(asked) = whole {
             (self.held_at, self.held_seen) = (asked, self.pushes);
-            let gone: Vec<Name> = self.positions.iter().map(|(k, _)| k).filter(|k| !list.iter().any(|(there, _)| there == *k)).cloned().collect();
-            for key in gone {
+            let gone: Vec<(Name, Name)> = self.positions.iter().filter(|(k, _)| !list.iter().any(|(there, _)| there == *k)).map(|(k, p)| (k.clone(), p.coin.clone())).collect();
+            for (key, coin) in gone {
                 if self.newer(&key, asked) {
                     self.wants.push(Want::Behind);
                 } else {
-                    self.positions.take(&key);
+                    self.shut(&key, &coin);
                     self.heard(&key, whole, true);
                 }
             }
@@ -337,7 +340,7 @@ impl Ledger {
                 self.heard(&key, whole, true);
             }
             if !some(p.size) {
-                self.positions.take(&key);
+                self.shut(&key, &p.coin);
                 continue;
             }
             // A push does not say its maintenance: as last listed, until the next list.
@@ -345,7 +348,7 @@ impl Ledger {
             let prev = self.rooms.get(&p.coin).copied();
             if prev.is_some() || !self.rooms_told {
                 let prev = prev.unwrap_or_default();
-                self.rooms.set(&p.coin, Room { leverage: if some(p.leverage) { p.leverage } else { prev.leverage }, cross: p.cross, ..prev });
+                self.rooms.set(&p.coin, Room { leverage: if some(p.leverage) { p.leverage } else { prev.leverage }, guess: prev.guess && !some(p.leverage), cross: p.cross, ..prev });
             }
             self.positions.set(&key, p);
         }
@@ -354,6 +357,26 @@ impl Ledger {
         }
         self.room(ms, false);
         self.changed();
+    }
+
+    /// A position is no more, or an empty one was told of: what its coin is set to is asked for again.
+    fn shut(&mut self, key: &str, coin: &str) {
+        self.positions.take(key);
+        if !self.positions.values().any(|p| *p.coin == *coin) {
+            self.ask_set_up(coin);
+        }
+    }
+
+    /// A coin's leverage is to be asked for again, or every one's (``), where only an answer says it.
+    pub fn ask_set_up(&mut self, coin: &str) {
+        if !self.set_up_unsaid {
+            return;
+        }
+        if coin.is_empty() {
+            self.set_up_asked.clear();
+        } else {
+            self.set_up_asked.take(coin);
+        }
     }
 
     fn sizes_now(&self) -> Vec<String> {
@@ -398,6 +421,10 @@ impl Ledger {
     }
 
     pub fn set_hedge(&mut self, on: bool) {
+        if self.hedge != on {
+            // It is read another way there.
+            self.ask_set_up("");
+        }
         self.hedge = on;
         self.two_sided = Some(on);
     }
@@ -630,24 +657,21 @@ impl Ledger {
             let spot = is_spot(coin);
             let prev = self.rooms.get(coin).copied();
             let set = self.set_up.get(&m.symbol).copied();
-            if !spot && set.is_none() && self.asks_set_up && !self.set_up_asked.has(coin) {
+            if !spot && (set.is_none() || self.set_up_unsaid) && self.asks_set_up && !self.set_up_asked.has(coin) {
                 self.set_up_asked.set(coin, ());
                 self.wants.push(Want::SetUp(m.clone()));
             }
-            let leverage = if spot {
-                1.0
-            } else {
-                let either = [prev.map_or(0.0, |r| r.leverage), set.map_or(0.0, |s| s.0)];
-                either.into_iter().find(|l| some(*l)).unwrap_or(least(10.0, m.max_leverage.get()))
-            };
+            let said = [prev.filter(|r| !r.guess).map_or(0.0, |r| r.leverage), set.map_or(0.0, |s| s.0)].into_iter().find(|l| some(*l));
+            let guess = !spot && said.is_none() && !self.set_up_unsaid;
+            let leverage = if spot { 1.0 } else { said.unwrap_or(if guess { least(10.0, m.max_leverage.get()) } else { 0.0 }) };
             let free = if spot { owns(SPOT_QUOTE) } else { self.free_for(coin) };
             let buy = free * leverage / mid;
             let sell = if spot { owns(base_of(coin)) } else { buy };
-            if !force && prev.is_some_and(|p| (p.buy - buy).abs() <= buy * 1e-4 && (!spot || p.sell == sell)) {
+            if !force && prev.is_some_and(|p| p.guess == guess && (p.buy - buy).abs() <= buy * 1e-4 && (!spot || p.sell == sell)) {
                 continue;
             }
             let cross = !spot && prev.map(|p| p.cross).or(set.map(|s| s.1)).unwrap_or(true);
-            self.rooms.set(coin, Room { leverage, cross, buy, sell });
+            self.rooms.set(coin, Room { leverage, guess, cross, buy, sell });
             any = true;
         }
         any
@@ -670,7 +694,7 @@ impl Ledger {
         // A position's own, where one is open, is the one it is at.
         if !self.positions.values().any(|p| p.coin == m.coin) {
             let prev = self.rooms.get(&m.coin).copied().unwrap_or_default();
-            self.rooms.set(&m.coin, Room { leverage, cross, ..prev });
+            self.rooms.set(&m.coin, Room { leverage, guess: false, cross, ..prev });
         }
     }
 
@@ -778,7 +802,10 @@ impl Ledger {
         if seen != self.fills_at {
             row = row.raw("fills", &rows(self.fills.iter().map(Fill::row)));
         }
-        let room = |r: &Room| Row::default().num("leverage", r.leverage).yes("cross", r.cross).num("maxBuy", r.buy).num("maxSell", r.sell).end();
+        let room = |r: &Room| {
+            let row = Row::default().num("leverage", r.leverage).yes("cross", r.cross).num("maxBuy", r.buy).num("maxSell", r.sell);
+            if r.guess { row.yes("guess", true) } else { row }.end()
+        };
         row = row.num("fillsAt", self.fills_at.into()).raw("assetData", &self.rooms.iter().fold(Row::default(), |row, (c, r)| row.raw(c, &room(r))).end());
         if let Some(list) = &self.holdings {
             let one = |(h, coin): &(Holding, Option<Name>)| Row::default().text("asset", &h.asset).maybe("coin", coin.as_deref()).num("amount", h.amount).num("available", h.available).num("value", h.value);
@@ -1003,6 +1030,33 @@ mod tests {
         assert_eq!(left(0.3, 0.1, 3), 0.2);
         assert_eq!(left(0.1, 0.3, 3), 0.0);
         assert_eq!([dir_of("BTC", true, Some(true)), dir_of("BTC", false, Some(false)), dir_of("BTC/USDT", true, Some(true)), dir_of("BTC", false, None)], ["Close Short", "Open Short", "Buy", "Sell"]);
+    }
+
+    #[test]
+    fn a_guessed_leverage_says_so_till_the_exchange_tells_it() {
+        let mut ms = Markets::default();
+        let coin: Name = "BTC".into();
+        let grid = crate::grid::Grid { step: 0.001, lot: 1.0, digits: 3, sz_decimals: 3, tick: 0.1, px_decimals: 1, figures: 0, min_qty: 0.0, min_usd: 5.0 };
+        let m = Rc::new(Market { coin: coin.clone(), symbol: "BTCUSDT".into(), number: 0, grid, max_leverage: crate::cell::Cell::new(100.0), band: 0.0 });
+        ms.by_coin.set(&coin, m.clone());
+        ms.books.set(&coin, crate::price::Best { bid: 100.0, ask: 100.0 });
+        for name in ["Bybit", "Bitget", "Gate"] {
+            let mut l = Ledger::new(name);
+            l.withdrawable = 50.0;
+            let room = |l: &Ledger| l.rooms.get("BTC").map(|r| (r.leverage, r.guess, r.buy));
+            l.set_up_unsaid = name == "Gate";
+            l.room(&ms, false);
+            assert_eq!(room(&l), Some(if name == "Gate" { (0.0, false, 0.0) } else { (10.0, true, 5.0) }), "{name}");
+            assert_eq!(l.json(0).contains("\"guess\":true"), name != "Gate", "{name}");
+            // Said another way than through set_to, and the same as the guess: a guess no more.
+            l.set_up.set(&m.symbol, (10.0, true));
+            l.room(&ms, false);
+            assert_eq!(room(&l), Some((10.0, false, 5.0)), "{name}");
+            l.set_to(&m, 5.0, true);
+            l.room(&ms, false);
+            assert_eq!(room(&l), Some((5.0, false, 2.5)), "{name}");
+            assert!(!l.json(0).contains("guess"), "{name}");
+        }
     }
 
     #[test]

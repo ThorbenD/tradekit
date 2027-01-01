@@ -61,7 +61,14 @@ impl TimeScale {
 
     /// The column at a bar edge.
     pub fn edge_column(&self, edge: f64) -> f64 {
-        through(&self.warp, edge, |k| k.0, |k| k.1)
+        if self.warp.is_empty() {
+            return edge;
+        }
+        // With a knot a bar, as volume candles have, a bar's is the one of its own number: a frame asks for thousands.
+        match self.warp.get(edge as usize..).and_then(|k| k.first_chunk()) {
+            Some([a, b]) if a.0 <= edge && edge < b.0 && b.0 - a.0 == 1.0 => a.1 + (edge - a.0) * (b.1 - a.1),
+            _ => through(&self.warp, edge, |k| k.0, |k| k.1),
+        }
     }
 
     /// The bar edge at a column.
@@ -182,9 +189,14 @@ impl TimeScale {
         let right = self.logical(self.width);
         self.warp = warp;
         if self.width > 0.0 && self.bar_spacing > 0.0 && right.is_finite() {
-            self.right_offset = self.column(right) - 0.5 - self.column(self.bars as f64 - 1.0);
+            self.right_offset = self.offset_at(right);
             self.clamp();
         }
+    }
+
+    /// The right offset that has the bar `right`, or a place between two, at the plot's right edge.
+    pub fn offset_at(&self, right: f64) -> f64 {
+        self.column(right) - 0.5 - self.column(self.bars as f64 - 1.0)
     }
 }
 
@@ -281,6 +293,14 @@ impl PriceScale {
         if shift.is_finite() {
             self.range = (lo + shift, hi + shift);
         }
+    }
+
+    /// What stands between two heights fills the axis, its margins too.
+    pub fn fill(&mut self, top: f64, bottom: f64) {
+        let (a, b) = (self.transform(self.price(top)), self.transform(self.price(bottom)));
+        let (mt, mb) = self.margins;
+        let (a, b) = (a - (a - b) * mt, b + (a - b) * mb);
+        self.range = (a.min(b), a.max(b));
     }
 
     /// Stretch or squeeze the range around its centre, or the price at height `at`,

@@ -125,6 +125,10 @@ export type ChartEvent =
   | { type: 'selection'; id: number | null }
   | { type: 'delete'; id: number }
   | { type: 'drawingChanged'; id: number; points: DrawingPoint[] }
+  /** A table, an emoji or a picture pulled to another width on screen. */
+  | { type: 'drawingSized'; id: number; size: number }
+  /** A canvas over the chart's own is asked for, for what stands on a layer of its own (stickers.ts): `layer` hands it over. */
+  | { type: 'layer' }
   | { type: 'editRequested'; id: number }
   | { type: 'toolFinished' }
   | { type: 'needHistory'; before: number }
@@ -398,6 +402,10 @@ export type ToWorker =
   | { t: 'tool'; id: string; value: string; style: Record<string, string | number | boolean> }
   | { t: 'magnet'; id: string; value: MagnetMode }
   | { t: 'drawings'; id: string; list: DrawingShape[] }
+  /** `auth`: what the reader's own pictures are asked for with. */
+  | { t: 'layer'; id: string; canvas: OffscreenCanvas; auth: Record<string, string> }
+  /** A box drawn on a pane's plot, its top left corner and the one across, to zoom in on; none for back from the last one. */
+  | { t: 'zoomBox'; id: string; box?: readonly [x0: number, y0: number, x1: number, y1: number] }
   /** The best bid and ask now, NaN for none. */
   | { t: 'quote'; id: string; bid: number; ask: number }
   /** The market's active price alerts, as `alertLines` lays them out. */

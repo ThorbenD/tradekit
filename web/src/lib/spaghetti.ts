@@ -197,8 +197,6 @@ export function hsl(h: number, s: number, l: number): number {
 }
 
 export const cssOf = (rgb: number): string => `#${rgb.toString(16).padStart(6, '0')}`;
-/** Whether dark letters read better on it. */
-export const pale = (rgb: number): boolean => ((rgb >> 16) & 255) * 0.299 + ((rgb >> 8) & 255) * 0.587 + (rgb & 255) * 0.114 > 140;
 
 // ---------------------------------------------------------------- bars by number
 
@@ -239,9 +237,3 @@ export function starts(n: Numbering, now: number): [number, number, number] {
 export const viewAfter = (was: number[] | null, said: number[]): number[] | null => (said.length > 4 ? said : was && [...said, ...was.slice(4)]);
 /** What of it moves these lines: the bars on screen and the plot's width, not the candles' prices. */
 export const viewKey = (v: readonly number[]): string => [...v.slice(0, 4), v[7]].join();
-
-/** `+3.2%`, with a proper minus. */
-export const percent = (v: number, decimals: number): string => {
-  const p = (Math.abs(v) * 100).toFixed(decimals);
-  return `${Number(p) === 0 ? '' : v < 0 ? '−' : '+'}${p}%`;
-};

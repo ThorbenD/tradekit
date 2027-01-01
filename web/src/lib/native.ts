@@ -13,6 +13,10 @@ import { parseMarket, type Venue } from './markets';
 
 const SAME: ReadonlySet<Venue> = new Set(['binance-spot', 'binance-perp', 'bybit-spot', 'bybit-perp', 'bitget-spot', 'bitget-perp', 'index']);
 
+/** Markets listed as NANO until 2027-01-01, so what was saved under that symbol still finds its
+ *  prices; the server keeps the same names (once_listed in crates/venues/src/kraken.rs). */
+const ONCE: Record<string, string> = { 'kraken-spot:NANOUSD': 'NANO/USD', 'kraken-spot:NANOEUR': 'NANO/EUR' };
+
 let table: Promise<Map<string, string>> | null = null;
 
 function load(): Promise<Map<string, string>> {
@@ -30,5 +34,5 @@ export async function nativeOf(market: string): Promise<string> {
   const ref = parseMarket(market);
   if (!ref) return '';
   if (SAME.has(ref.venue)) return ref.symbol;
-  return (await load()).get(market) ?? ref.symbol;
+  return (await load()).get(market) ?? ONCE[market] ?? ref.symbol;
 }

@@ -3,7 +3,7 @@
 
 /** Which market a chart stands for, and which chart a coin is shown on: USDT and USDC never mixed. */
 import { assertEquals } from 'jsr:@std/assert';
-import { chartFor, coinOfMarket, coinsOf, elsewhere, inUsdc, productFor, spotOfMarket, standIns, tickerOf } from './names.ts';
+import { chartFor, coinOfMarket, coinsOf, elsewhere, inUsdc, pricesOf, productFor, spotOfMarket, standIns, tickerOf } from './names.ts';
 
 const known = (...coins: string[]) => new Map(coins.map((c) => [c, {} as never]));
 const both = known('BTC', 'BTC-USDC', 'ETH', 'BTC/USDT', '1000PEPE', '1000PEPE-USDC');
@@ -35,6 +35,14 @@ Deno.test('a thousand of a coin is Hyperliquid’s k, there and back', () => {
   assertEquals(coinOfMarket('binance-perp:1000PEPEUSDT', known('kPEPE')), 'kPEPE');
   assertEquals(productFor(LIST.filter((x) => x.venue === 'hyperliquid-perp'), 'kPEPE')?.market, 'hyperliquid-perp:1000PEPEUSD');
   assertEquals(coinsOf(LIST[5]!), ['1000PEPE', 'kPEPE']);
+});
+
+Deno.test('an order book gives a price field its own coin’s prices, in either dollar and in the same units', () => {
+  for (const m of ['binance-perp:BTCUSDT', 'binance-perp:BTCUSDC', 'hyperliquid-perp:BTCUSD', 'coinbase-spot:BTCUSD']) for (const coin of ['BTC', 'BTC-USDC', 'BTC/USDT']) assertEquals([m, coin, pricesOf(m, coin, both)], [m, coin, true]);
+  assertEquals(pricesOf('binance-perp:1000PEPEUSDT', 'kPEPE', known('kPEPE')), true);
+  // Another coin, one a thousandth of it, one in won, an index; and before the exchange's coins are read, none.
+  for (const [m, coin] of [['binance-perp:ETHUSDT', 'BTC'], ['binance-spot:PEPEUSDT', '1000PEPE'], ['upbit-spot:BTCKRW', 'BTC'], ['index:BTCUSDT', 'BTC']] as const) assertEquals([m, pricesOf(m, coin, both)], [m, false]);
+  assertEquals(pricesOf('binance-perp:BTCUSDT', 'BTC', undefined), false);
 });
 
 Deno.test('a coin’s chart is its own exchange’s, never the other dollar’s for coming first', () => {

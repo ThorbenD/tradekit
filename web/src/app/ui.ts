@@ -2,7 +2,7 @@
 // Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
 
 /** Page-wide UI state that is not part of the saved workspace. */
-import { createSignal } from 'solid-js';
+import { createEffect, createRoot, createSignal, type JSX } from 'solid-js';
 import type { DrawingPoint, MagnetMode } from '../engine/protocol';
 import type { ChartKind, Drawing } from '../lib/api';
 import type { SnapAct } from '../lib/capture';
@@ -17,7 +17,9 @@ export type Overlay =
   | { kind: 'settings' }
   | { kind: 'help' }
   | { kind: 'referrals' }
-  | { kind: 'note'; initial?: string; save(label: string): void };
+  | { kind: 'note'; of: string; save(label: string): void }
+  /** One drawn by a file fetched for it. */
+  | { kind: 'view'; view(): JSX.Element };
 
 export const [overlay, setOverlay] = createSignal<Overlay | null>(null);
 
@@ -72,6 +74,11 @@ export interface ChartController {
   /** Ctrl+C on the selected drawing, Ctrl+V of the one copied: false when there was none. */
   copySelected(): boolean;
   paste(): boolean;
+  /** A picture pasted or chosen, put where the pointer is, or in the middle. */
+  addPicture(file: Blob): void;
+  /** How many boxes the view was zoomed in on, and back out of the last. */
+  zoomed(): number;
+  zoomOut(): void;
 }
 
 /**
@@ -79,8 +86,12 @@ export interface ChartController {
  * another field takes it), a click on a chart fills it with the price there
  * instead of panning. `pickPrice` wires a field to it. A sticky one (the
  * Scaler's chart clicks) stays until it is turned off or Esc is pressed.
+ * An order book and the DOM give their prices too, of a market the field says
+ * it is for (`fits`): another coin's are never a price for this one, nor
+ * testnet's for a mainnet account. `at`: the field, marked while it waits
+ * (`data-pick="on"`): the click takes the cursor out of it.
  */
-export const [pricePick, setPricePick] = createSignal<{ set(price: number): void; sticky?: boolean; ladder?: boolean; hover?(price: number | null): void; clear?(): boolean } | null>(null);
+export const [pricePick, setPricePick] = createSignal<{ set(price: number): void; fits?(market: string, testnet?: boolean): boolean; at?: HTMLElement; sticky?: boolean; ladder?: boolean; hover?(price: number | null): void; clear?(): boolean } | null>(null);
 
 /** The press on a chart lays out a ladder (the Scale tab's drag), or drags a preview's line, which the page moves
  *  and not the engine: the order system's lines keep going to the chart under it, so what is drawn follows the
@@ -88,9 +99,9 @@ export const [pricePick, setPricePick] = createSignal<{ set(price: number): void
 export const ladderPress = { on: false };
 
 /** Props for an <input> whose price a chart click can fill: `{...pickPrice(setX)}`. */
-export const pickPrice = (set: (price: number) => void) => ({
+export const pickPrice = (set: (price: number) => void, fits?: (market: string, testnet?: boolean) => boolean) => ({
   'data-pick': '',
-  onFocus: () => setPricePick({ set }),
+  onFocus: (e: FocusEvent) => setPricePick({ set, fits, at: e.currentTarget as HTMLElement }),
 });
 
 // Another field taken leaves the chart to its own clicks again; a click on a chart takes no focus.
@@ -99,6 +110,11 @@ if (typeof document !== 'undefined') {
     if (pricePick() && !pricePick()!.sticky && !(e.target instanceof HTMLElement && e.target.hasAttribute('data-pick'))) setPricePick(null);
   });
   document.addEventListener('keydown', (e) => e.key === 'Escape' && pricePick() && setPricePick(null));
+  createRoot(() => createEffect<HTMLElement | undefined>((was) => {
+    const now = pricePick()?.at;
+    if (now !== was) was?.setAttribute('data-pick', ''), now?.setAttribute('data-pick', 'on');
+    return now;
+  }));
 }
 
 /** The section Settings opens on: the last one, or the one asked for (a Trade panel asks for trading). */
@@ -286,3 +302,6 @@ export const [positionsPanels, setPositionsPanels] = createSignal(0);
  *  `tids`, a trade's: all its fills drawn, however old, `tid` (its entry) the one in the middle. Each account numbers
  *  its fills from one, so a number alone is another account's fill too. */
 export const [fillOnChart, setFillOnChart] = createSignal<{ chart: string; market: string; time: number; account: string; tid: string; tids?: string[] } | null>(null);
+
+/** Whether the page was opened by a link to a chart, a signal or a script (lib/deeplink). */
+export const linked = (): boolean => /[?&](signal|market|script|indicator|bt)=/.test(location.search);

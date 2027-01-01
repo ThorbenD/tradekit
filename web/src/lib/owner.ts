@@ -151,6 +151,8 @@ export function startOver(notice?: string): void {
   writePref(SESSION_KEY, '');
   writePref(OWNER_KEY, freshOwnerId());
   if (notice) writePref(NOTICE_KEY, notice);
+  // The price lines of the account's trades, kept by journal/trace-store.ts.
+  indexedDB?.deleteDatabase('tradoor-journal');
   location.reload();
 }
 

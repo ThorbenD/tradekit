@@ -13,6 +13,7 @@
 .dsheet .ds-pan { display: flex; align-items: center; gap: 8px; width: 100%; height: 40px; padding: 0 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface-2); font-size: .8125rem; color: var(--text); }
 .dsheet .ds-pan.on { border-color: var(--primary); color: var(--primary); }
 .dsheet .ds-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.dsheet .ds-grid > h3 { grid-column: 1 / -1; margin: 6px 2px 0; }
 .dsheet .ds-tile { position: relative; border: 1px solid transparent; border-radius: 10px; background: var(--surface-2); }
 .dsheet .ds-tile.on { border-color: var(--primary); background: color-mix(in oklab, var(--primary) 12%, var(--surface-2)); }
 .dsheet .ds-pick { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; width: 100%; min-height: 78px; padding: 12px 6px 10px; color: var(--text); }
@@ -21,7 +22,7 @@
 .dsheet .ds-pick span { display: -webkit-box; max-width: 100%; overflow: hidden; font-size: .6875rem; line-height: 1.25; text-align: center; -webkit-line-clamp: 2; -webkit-box-orient: vertical; text-box: normal; }
 .dsheet .ds-star { position: absolute; top: 2px; right: 2px; display: flex; align-items: center; justify-content: center; width: 30px; height: 30px; color: var(--dim); }
 .dsheet .ds-star.on { color: #f5b301; }
-.dsheet .ds-actions { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); flex: none; border-top: 1px solid var(--border); }
+.dsheet .ds-actions { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); flex: none; border-top: 1px solid var(--border); }
 .dsheet .ds-actions button { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; min-height: 56px; padding: 6px 2px; color: var(--muted); font-size: .625rem; }
 .dsheet .ds-actions button span { display: -webkit-box; max-width: 100%; overflow: hidden; line-height: 1.2; text-align: center; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
 .dsheet .ds-actions button.on { color: var(--primary); }

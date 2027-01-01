@@ -6,7 +6,7 @@ import { PARTNER } from '../partner';
 import { num } from '../venues/common';
 import { HOSTS, login, NO_SUCH_KEY, ping, signedHeaders } from '../venues/bitget-api';
 import { Feed, Line, loggedIn } from '../venues/reach';
-import type { CoreConn, Exchange } from './hub';
+import { MAY_WITHDRAW, unsaid, type CoreConn, type Exchange } from './hub';
 
 /** News of a topic goes to the core as it came; an answer to a ping, a login or a subscription is read here. */
 const news = (to: (raw: string) => void) => (raw: string) => raw.includes('"arg"') && raw.includes('"data"') && (to(raw), true);
@@ -68,7 +68,7 @@ export const BITGET: Exchange = {
     return { query: plain, headers: await signedHeaders(c, conn.hub.reach.now(), `${method}${path}${plain && '?'}${plain}${body}`) };
   },
 
-  /** Taken once a login signed with it goes through and shows its unified account: a key of a classic one logs in and has none to show. */
+  /** Taken once a login signed with it goes through and shows its unified account, and it may not withdraw: a key of a classic one logs in and has none to show. */
   async tries(conn) {
     const ws = await open(conn);
     const no = await new Promise<string | null>((done) => {
@@ -82,6 +82,10 @@ export const BITGET: Exchange = {
     });
     ws.close();
     if (no) throw new Error(no);
+    const may = await conn.once('GET', '/api/v3/account/info');
+    const list = may.got?.data?.permissions;
+    if (!Array.isArray(list) || !list.length) throw unsaid('Bitget', may.no);
+    if (list.some((p) => /withdraw/i.test(String(p)))) throw new Error(MAY_WITHDRAW);
     return {};
   },
 

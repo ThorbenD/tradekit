@@ -4,7 +4,7 @@
 /** A phone's workspace: one chart, or two halves one over the other, each a chart or any panel, and the menu the rest waits behind. Loaded on a phone alone. */
 import { createEffect, createMemo, createSignal, For, on, onCleanup, Show } from 'solid-js';
 import { Portal } from 'solid-js/web';
-import { openChartPicker, setJournalOpen, setMobileMenu, setOverlay, setTrainingOpen, mobileMenu } from '../app/ui';
+import { linked, openChartPicker, setJournalOpen, setMobileMenu, setOverlay, setTrainingOpen, mobileMenu } from '../app/ui';
 import { unread } from '../lib/alerts';
 import { Icon } from '../lib/icons';
 import { tl } from '../lib/i18n';
@@ -12,10 +12,11 @@ import { Brand } from '../components/Brand';
 import { follows, halvesOf, keptShare, pickHalf, shareAt, type Halves } from './halves';
 import { createSheet, SIDE_QUERY } from './sheet';
 import { readPref, writePref } from '../lib/prefs';
+import { ofMinutes } from '../lib/timeframes';
 import { ChartPanel } from '../panels/ChartPanel';
 import { PanelView, panelTitle } from './Layout';
 import { addPanel, bareChart, newPanel, PANEL_TITLE, PANEL_TYPES, tabsOf, type ChartPanelState, type Panel, type PanelType } from './model';
-import { activeDesktop, doc, focusPanel, marketOf, setPanelLink, setPanelMarket, setSync, targetChart, timeframeOf, update } from './store';
+import { activeDesktop, doc, focusPanel, marketOf, newcomer, setPanelLink, setPanelMarket, setSync, targetChart, timeframeOf, update } from './store';
 import { SYNCS } from '../components/LayoutPicker';
 
 /** The panels a phone docks under its chart, not over it. */
@@ -27,7 +28,7 @@ const HALF_PANELS = PANEL_TYPES.filter((t) => t !== 'chart' && t !== 'tpo');
 const ROWED: PanelType[] = ['alerts', 'econ'];
 
 /** What kind of panel it is: a footprint is a chart, and nobody calls it one. */
-const kindOf = (p: Panel): string => tl(p.type !== 'chart' ? PANEL_TITLE[p.type] : p.tpo ? 'TPO' : p.footprint ? 'Footprint' : 'Chart');
+const kindOf = (p: Panel): string => tl(p.type !== 'chart' ? PANEL_TITLE[p.type] : p.tpo ? 'TPO' : p.footprint && ofMinutes(timeframeOf(p)) ? 'Footprint' : 'Chart');
 
 /**
  * A phone shows one chart and nothing else. The panels a wide screen keeps
@@ -212,7 +213,11 @@ export function MobileShell() {
 
   // Trading on a phone: the chart stays on screen, the ticket and the positions in a sheet under it,
   // so a tap on the chart still gives a price (a limit's, a stop's, the Scale tab's ends). Kept in this browser.
-  const [dock, setDockSignal] = createSignal<Dock | null>(DOCKS.includes(readPref('phoneDock') as Dock) ? (readPref('phoneDock') as Dock) : null);
+  // A newcomer meets the ticket once, open under the chart, to see that tradoor trades; not one sent to a chart by a link.
+  const keptDock = readPref('phoneDock');
+  const greeted = keptDock === null && newcomer && !linked();
+  if (greeted) writePref('phoneDock', '');
+  const [dock, setDockSignal] = createSignal<Dock | null>(greeted ? 'trade' : DOCKS.includes(keptDock as Dock) ? (keptDock as Dock) : null);
   const setDock = (d: Dock | null) => (setDockSignal(d), writePref('phoneDock', d ?? ''));
   const docked = (): Panel | undefined => {
     const d = dock();
@@ -226,7 +231,7 @@ export function MobileShell() {
   const turned = () => setSide(sideMedia.matches);
   sideMedia.addEventListener('change', turned);
   onCleanup(() => sideMedia.removeEventListener('change', turned));
-  const { share, folded, sliding, held, toggle, grip, pullable, shell, shellStyle, sheetStyle } = createSheet({ key: 'phoneDockShare', sideKey: 'phoneDockSide', side });
+  const { share, folded, sliding, held, toggle, grip, shell, shellStyle, sheetStyle } = createSheet({ key: 'phoneDockShare', sideKey: 'phoneDockSide', side });
   // The order system loads with the sheet, not with the phone's page.
   const [client, setClient] = createSignal<typeof import('../trade/client') | null>(null);
   createEffect(() => docked() && !client() && void import('../trade/client').then((m) => setClient(() => m)));
@@ -272,7 +277,7 @@ export function MobileShell() {
   /** What a half shows, for the menu: a chart by its ticker and timeframe, a panel by its name. */
   const halfName = (id: string): string => {
     const p = doc.panels[id];
-    return !p ? '' : p.type !== 'chart' ? kindOf(p) : p.footprint && !p.tpo ? `${kindOf(p)} · ${panelTitle(p)}` : panelTitle(p);
+    return !p ? '' : p.type !== 'chart' ? kindOf(p) : panelTitle(p);
   };
   /** The menu button and the logo stand at the start of the top panel's toolbar, which leaves them that much room. */
   const measure = (el: HTMLElement) => {
@@ -343,16 +348,18 @@ export function MobileShell() {
             class="mdock"
             classList={{ folded: folded(), held: held() }}
             style={sheetStyle()}
+            // Touched, it is theirs: open on the next load too (signing in loads the page again), until it is closed.
+            onPointerDown={() => writePref('phoneDock', dock() ?? '')}
           >
-            {/* On its side the grip is the sheet's left edge, and the tabs are tapped, not dragged. */}
+            {/* On its side the grip is at the sheet's left edge. */}
             <Show when={side()}>
               <button class="mdock-grip" aria-label={tl(folded() ? 'Open' : 'Fold')} data-tip="Drag to resize, tap to fold or open" onPointerDown={grip} onClick={toggle}>
                 <i />
               </button>
             </Show>
-            <div class="mdock-head" onPointerDown={(e) => !side() && grip(e)}>
+            <div class="mdock-head">
               <Show when={!side()}>
-                <button class="mdock-grip" aria-label={tl(folded() ? 'Open' : 'Fold')} data-tip="Drag to resize, tap to fold or open" onClick={toggle}>
+                <button class="mdock-grip" aria-label={tl(folded() ? 'Open' : 'Fold')} data-tip="Drag to resize, tap to fold or open" onPointerDown={grip} onClick={toggle}>
                   <i />
                 </button>
               </Show>
@@ -377,7 +384,7 @@ export function MobileShell() {
             </div>
             <Show when={panel().id} keyed>
               {(id) => (
-                <div class="panelbody" ref={pullable}>
+                <div class="panelbody">
                   <PanelView panel={doc.panels[id]!} />
                 </div>
               )}
@@ -426,7 +433,7 @@ export function MobileShell() {
               <div class="mscrim" onClick={() => setPicking(null)} />
               <section class="mdesks mpick" role="dialog" aria-label={tl(at() === 0 ? 'Top half' : 'Bottom half')}>
                 <div class="cap">{tl(at() === 0 ? 'Top half' : 'Bottom half')}</div>
-                <For each={charts()}>{(c) => <Pick id={c.id} label={panelTitle({ ...c, tpo: '' } as Panel)} kind={kindOf(c)} onPick={() => put(at(), c.id)} />}</For>
+                <For each={charts()}>{(c) => <Pick id={c.id} label={panelTitle({ ...c, tpo: '', footprint: false } as Panel)} kind={kindOf(c)} onPick={() => put(at(), c.id)} />}</For>
                 <button onClick={() => put(at(), freshChart())}>
                   <span class="grow">+ {tl('New chart')}</span>
                 </button>

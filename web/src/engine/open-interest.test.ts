@@ -3,13 +3,18 @@
 
 /// <reference lib="deno.ns" />
 import { assertEquals } from 'jsr:@std/assert@1';
-import { coinOf, oiVenues, OI_ALL, OI_EXPLICIT } from './open-interest.ts';
+import { coinOf, oiBits, OI_VENUES, oiVenues, OI_ALL, OI_EXPLICIT } from './open-interest.ts';
 import { OpenInterestFeed, stepFor } from './served.ts';
 
 Deno.test('the study, its venues, the coin and the step', () => {
   assertEquals(oiVenues('ema:50,oi:5:1:0'), 5);
   assertEquals(oiVenues('oi'), OI_ALL);
   assertEquals([oiVenues('oi:255:1'), oiVenues('oi:511'), oiVenues('oi:4095'), oiVenues('oi:3')], [OI_ALL, OI_ALL, OI_ALL, 3], 'all of them when saved is all of them now');
+  assertEquals([oiVenues('oi:32767'), oiVenues('oi:65535'), oiVenues('oi:262143')], [OI_ALL, 32767, 262143], 'one that is in no total is asked for when it is ticked');
+  assertEquals([...new Set(OI_VENUES.filter((_, i) => OI_ALL & (1 << i)).map((v) => v.split('-')[0]))], ['binance', 'bybit', 'okx', 'hyperliquid', 'gate', 'bitget'], 'a total is the six big exchanges');
+  assertEquals([...new Set(OI_VENUES.filter((_, i) => !(OI_ALL & (1 << i))).map((v) => v.split('-')[0]))], ['deribit', 'blofin', 'bitfinex', 'kraken', 'htx'], 'and every market of theirs');
+  assertEquals([oiBits(32767), oiBits(3), oiBits(0)], [OI_ALL, 3, 0], 'the boxes ticked are those asked for');
+  assertEquals([oiBits(33023), oiBits(OI_EXPLICIT | 32768), oiBits(OI_EXPLICIT | 65535)], [255, 32768, 65535]);
   assertEquals(oiVenues('ema:50'), null);
   assertEquals([oiVenues(`oi:${OI_EXPLICIT | 255}:0:0`), oiVenues(`oi:${OI_EXPLICIT | 3}`), oiVenues(`oi:${OI_EXPLICIT}`)], [255, 3, OI_ALL], 'an explicit choice is exactly that choice');
   assertEquals([coinOf('BTCUSDT'), coinOf('1000PEPEUSDT'), coinOf('ETHUSDC'), coinOf('BTCUSD')], ['BTC', '1000PEPE', 'ETH', 'BTC']);

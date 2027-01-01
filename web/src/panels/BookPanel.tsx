@@ -14,13 +14,15 @@ import { createEffect, createMemo, createSignal, For, lazy, onCleanup, onMount, 
 import type { BookIn, BookOut, BookSaid } from '../engine/book-worker';
 import { catalog, type Product } from '../lib/api';
 import { bookLayout, fitted, placeNumbers, type Kind, type Place } from '../lib/book-layout';
-import { bookKind, bookMarkets, DOLLARS, type BookMarket } from '../lib/book-markets';
+import { bookChoices, bookMarkets, DOLLARS, type BookChoice, type BookMarket } from '../lib/book-markets';
 import { BOOK_TICKS, bookNumbers, bookSettings, bookStep, bookText, bookView, stepDecimals, VIEWS, withBook, type BookChanges, type BookSets, type BookView } from '../lib/book-settings';
 import { ExchangeLogo, exchangeOfVenue } from '../lib/exchanges';
 import { formatPrice } from '../lib/format';
 import { colormap } from '../lib/heatmap';
+import { pricePick } from '../app/ui';
 import { tl, tlf } from '../lib/i18n';
 import { Icon } from '../lib/icons';
+import { keepLast } from '../lib/keep-last';
 import { parseMarket } from '../lib/markets';
 import { watchPixels, type PixelSize } from '../lib/pixel-size';
 import type { BookPanelState } from '../workspace/model';
@@ -45,12 +47,15 @@ const VIEW_TIP: Record<BookView, string> = {
 
 let worker: Worker | null = null;
 const listeners = new Map<string, (said: BookSaid | null) => void>();
+/** Who asked for the price of a row, by panel. */
+const priced = new Map<string, (press: number, price: number) => void>();
 
 function post(m: BookIn, transfer: Transferable[] = []): void {
   if (!worker) {
     worker = new Worker(new URL('../engine/book-worker.ts', import.meta.url), { type: 'module', name: 'tradoor-order-book' });
     worker.onmessage = (e: MessageEvent<BookOut>) => {
       if (e.data.t === 'said') listeners.get(e.data.id)?.(e.data.said);
+      else if (e.data.t === 'price') priced.get(e.data.id)?.(e.data.press, e.data.price);
       else for (const tell of listeners.values()) tell(null);
     };
   }
@@ -93,6 +98,7 @@ export function BookPanel(props: { panel: BookPanelState }) {
   const settings = createMemo(() => bookSettings(view(), sets()[view()]));
   const change = (patch: BookChanges) => patchPanel(id, { sets: { ...sets(), [view()]: withBook(view(), sets()[view()] ?? {}, patch) } });
   const reset = () => patchPanel(id, { sets: { ...sets(), [view()]: undefined } });
+  keepLast('book', () => ({ view: view(), sets: sets() }), { view: 'advanced', sets: {} });
 
   const [size, setSize] = createSignal<PixelSize>({ width: 0, height: 0, dpr: 1 });
   const [said, setSaid] = createSignal<BookSaid | null>(null);
@@ -106,7 +112,10 @@ export function BookPanel(props: { panel: BookPanelState }) {
   createEffect(() => {
     if ((settings().with !== '' || open()) && untrack(products).length === 0) void catalog().then((c) => setProducts(c.products), () => undefined);
   });
-  const books = createMemo<BookMarket[]>(() => bookMarkets(market(), settings().with, products()), [], { equals: (a, b) => JSON.stringify(a) === JSON.stringify(b) });
+  /** The coin's markets, looked up in the whole catalogue: once for a market, and all below and the settings read from it. */
+  const choices = createMemo<readonly BookChoice[]>(() => bookChoices(market(), products()));
+  const quoteOf = (m: string): string => choices().find((c) => c.market === m)?.quote ?? '';
+  const books = createMemo<BookMarket[]>(() => bookMarkets(market(), settings().with, choices()), [], { equals: (a, b) => JSON.stringify(a) === JSON.stringify(b) });
   const venue = () => parseMarket(market())?.venue ?? 'binance-perp';
   /** Why there is nothing to show, where there never will be. */
   const none = () => (failed() ? tl('The order book could not load. Reload the page to try again.') : venue() === 'index' ? tl('An index has no order book.') : /^(nado|woofi)-/.test(venue()) && said()?.states[0] === 'none' ? tlf('{0} streams no order book.', exchangeOfVenue(venue()).name) : null);
@@ -114,7 +123,7 @@ export function BookPanel(props: { panel: BookPanelState }) {
   /** What a sum of money is written with, over a column. */
   const money = () => {
     // From the symbol itself until the catalogue is read, which one market alone does not need.
-    const quote = bookKind(market(), products()).quote || (/(KRW|EUR|GBP|TRY|BRL|JPY|BTC|ETH)$/.exec(market())?.[1] ?? '');
+    const quote = quoteOf(market()) || (/(KRW|EUR|GBP|TRY|BRL|JPY|BTC|ETH)$/.exec(market())?.[1] ?? '');
     return !quote || DOLLARS.test(quote) ? '$' : quote;
   };
 
@@ -181,9 +190,15 @@ export function BookPanel(props: { panel: BookPanelState }) {
       post({ t: 'set', id, numbers: bookNumbers(s, step(), money() === '$'), places: placeNumbers(shown), colors: look().colors, font: { family: look().family, px: text() }, every: s.every, aging });
     });
     createEffect(() => post({ t: 'focus', id, market: pinned() }));
+    priced.set(id, (n, price) => {
+      if (press?.n !== n) return;
+      press.price = price;
+      fill();
+    });
     onCleanup(() => {
       unwatch();
       listeners.delete(id);
+      priced.delete(id);
       post({ t: 'drop', id });
     });
   });
@@ -213,9 +228,33 @@ export function BookPanel(props: { panel: BookPanelState }) {
     const at = BOOK_TICKS.findIndex((m) => m >= ticks);
     change({ group: BOOK_TICKS[Math.max(0, Math.min(BOOK_TICKS.length - 1, (at < 0 ? BOOK_TICKS.length - 1 : at) + by))] });
   };
+  /** The price field a click here fills, as one on a chart does (app/ui `pricePick`): only one for this coin, in these units. */
+  const takes = () => {
+    const pick = pricePick();
+    return pick?.fits?.(market()) ? pick : null;
+  };
+  /** A row pressed for its price: the one it had then, as the rows may have moved before the button is let go. */
+  let press: { n: number; id: number; x: number; y: number; pick: NonNullable<ReturnType<typeof takes>>; price?: number; up?: boolean } | null = null;
+  let presses = 0;
+  const fill = () => {
+    if (!press?.up || press.price === undefined) return;
+    const { pick, price } = press;
+    press = null;
+    if (price > 0 && pricePick() === pick) pick.set(price);
+  };
+  const pressed = (e: PointerEvent) => {
+    press = null;
+    const pick = takes();
+    if (!pick || !e.isPrimary || e.button !== 0) return;
+    const r = host.getBoundingClientRect();
+    press = { n: ++presses, id: e.pointerId, x: e.clientX, y: e.clientY, pick };
+    post({ t: 'price', id, x: e.clientX - r.left, y: e.clientY - r.top, press: press.n });
+  };
   /** A finger moves the rows; sideways it is the page's, to go to the next panel. */
   let finger: { id: number; y: number } | null = null;
   const point = (e: PointerEvent) => {
+    // Dragged, it is no click: a finger's is never as still as a mouse's.
+    if (press && e.pointerId === press.id && Math.hypot(e.clientX - press.x, e.clientY - press.y) > (e.pointerType === 'touch' ? 10 : 4)) press = null;
     if (finger && e.pointerId === finger.id) {
       post({ t: 'scroll', id, rows: (e.clientY - finger.y) / settings().row });
       finger.y = e.clientY;
@@ -313,7 +352,7 @@ export function BookPanel(props: { panel: BookPanelState }) {
                 </Show>
               }
             >
-              <CellHead place={p} market={books()[p.market]?.market ?? market()} products={products()} on={pinned() === p.market} ready={states()[p.market] === 'live'} point={(on) => pinned() < 0 && post({ t: 'focus', id, market: on ? p.market : -1 })} pin={() => setPinned((v) => (v === p.market ? -1 : p.market))} />
+              <CellHead place={p} market={books()[p.market]?.market ?? market()} quote={quoteOf(books()[p.market]?.market ?? market())} on={pinned() === p.market} ready={states()[p.market] === 'live'} point={(on) => pinned() < 0 && post({ t: 'focus', id, market: on ? p.market : -1 })} pin={() => setPinned((v) => (v === p.market ? -1 : p.market))} />
             </Show>
           )}
         </For>
@@ -327,18 +366,25 @@ export function BookPanel(props: { panel: BookPanelState }) {
       </div>
       <div
         class="flowcanvas"
+        classList={{ picking: !!takes(), 'price-picking': !!takes() && !takes()!.sticky }}
         ref={(el) => {
           host = el;
           // Heard as one that may be refused: the wheel is the rows', not the page's.
           el.addEventListener('wheel', wheel, { passive: false });
         }}
         onPointerDown={(e) => {
+          pressed(e);
           if (e.pointerType !== 'touch' || !e.isPrimary) return;
           finger = { id: e.pointerId, y: e.clientY };
         }}
+        // The field keeps the cursor: the price there, it can be typed over.
+        onMouseDown={(e) => takes() && e.preventDefault()}
         onPointerMove={point}
-        onPointerUp={() => (finger = null)}
-        onPointerCancel={() => (finger = null)}
+        onPointerUp={(e) => {
+          finger = null;
+          if (press?.id === e.pointerId) (press.up = true), fill();
+        }}
+        onPointerCancel={() => (finger = press = null)}
         onPointerLeave={leave}
         onDblClick={centre}
       >
@@ -351,7 +397,7 @@ export function BookPanel(props: { panel: BookPanelState }) {
           )}
         </Show>
         <Show when={!none() && poorly().length > 0}>
-          <div class="book-note" data-tip={poorly().map((b) => marketTitle(b.market, bookKind(b.market, products()).quote)).join(', ')}>
+          <div class="book-note" data-tip={poorly().map((b) => marketTitle(b.market, quoteOf(b.market))).join(', ')}>
             <span>{poorly().length === 1 ? tlf('Connecting to {0}…', exchangeOfVenue(parseMarket(poorly()[0]!.market)?.venue ?? '').name) : tlf('Connecting to {0} exchanges…', poorly().length)}</span>
           </div>
         </Show>
@@ -363,7 +409,7 @@ export function BookPanel(props: { panel: BookPanelState }) {
       </Show>
       <Show when={open()}>
         <Suspense>
-          <BookSettingsMenu anchor={() => host.parentElement!} view={view()} settings={settings()} changed={Object.keys(sets()[view()] ?? {}).length > 0} market={market()} products={products()} tick={said()?.tick ?? 0} change={change} reset={reset} pick={(v) => patchPanel(id, { view: v })} close={() => setOpen(false)} />
+          <BookSettingsMenu anchor={() => host.parentElement!} view={view()} settings={settings()} changed={Object.keys(sets()[view()] ?? {}).length > 0} market={market()} choices={choices()} books={books()} listed={products().length > 0} tick={said()?.tick ?? 0} change={change} reset={reset} pick={(v) => patchPanel(id, { view: v })} close={() => setOpen(false)} />
         </Suspense>
       </Show>
     </div>
@@ -371,21 +417,21 @@ export function BookPanel(props: { panel: BookPanelState }) {
 }
 
 /** An exchange over its column: pointed at, its part of the book stands out; pressed, it stays so. */
-function CellHead(props: { place: Place; market: string; products: readonly Product[]; on: boolean; ready: boolean; point(on: boolean): void; pin(): void }) {
-  const kind = () => bookKind(props.market, props.products);
+function CellHead(props: { place: Place; market: string; quote: string; on: boolean; ready: boolean; point(on: boolean): void; pin(): void }) {
+  const venue = () => parseMarket(props.market)?.venue ?? '';
   return (
     <button
       class="book-title book-cell"
       classList={{ on: props.on, off: !props.ready }}
       style={{ left: `${props.place.x}px`, width: `${props.place.w}px` }}
       aria-pressed={props.on}
-      data-tip={`${marketTitle(props.market, kind().quote)} — ${tl('point here to see its part of the book, click to keep it')}`}
+      data-tip={`${marketTitle(props.market, props.quote)} — ${tl('point here to see its part of the book, click to keep it')}`}
       onPointerEnter={(e) => e.pointerType !== 'touch' && props.point(true)}
       onPointerLeave={(e) => e.pointerType !== 'touch' && props.point(false)}
       onClick={() => props.pin()}
     >
-      <ExchangeLogo exchange={exchangeOfVenue(parseMarket(props.market)?.venue ?? '')} size={11} />
-      <span>{kind().perp ? kind().quote : tl('Spot')}</span>
+      <ExchangeLogo exchange={exchangeOfVenue(venue())} size={11} />
+      <span>{venue().endsWith('perp') ? props.quote : tl('Spot')}</span>
     </button>
   );
 }

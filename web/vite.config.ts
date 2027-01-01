@@ -10,6 +10,7 @@ import { preload } from './preload.ts';
 import { releaseVersionDefines } from './release-version.ts';
 import { scriptVersions } from './script-versions.ts';
 import { LEARN, site } from './site.ts';
+import { themesFile } from './theme-list.ts';
 
 declare const process: { env: Record<string, string | undefined> };
 
@@ -18,7 +19,7 @@ declare const process: { env: Record<string, string | undefined> };
 const server = process.env.TRADOOR_API ?? 'http://127.0.0.1:8080';
 
 export default defineConfig({
-  plugins: [solid(), site(), loadedAlready(), preload(), scriptVersions(), compress(), releaseVersionDefines()],
+  plugins: [solid(), site(), themesFile(), loadedAlready(), preload(), scriptVersions(), compress(), releaseVersionDefines()],
   // Typed by hand in hover-only.ts (postcss is Vite's, not ours): the same plugin shape PostCSS takes.
   css: { postcss: { plugins: [hoverOnly() as never] } },
   server: {

@@ -295,6 +295,9 @@ pub fn is_inverse(venue: OiVenue) -> bool {
     matches!(venue, OiVenue::Deribit | OiVenue::BinanceUsd | OiVenue::BybitUsd | OiVenue::OkxUsd | OiVenue::HtxUsd)
 }
 
+/// The exchanges the map is made of: those its model was scored with, before Gate was recorded.
+const VENUES: &[OiVenue] = OiVenue::ALL.split_at(15).0;
+
 // ---------------------------------------------------------------- the service
 
 #[derive(Default)]
@@ -511,7 +514,7 @@ impl LiqMap {
         let Inputs { minutes, price, grid, mut by_venue, tiers, mmr, .. } = self.inputs(state, coin, from, tiers_bits).await?;
         let grid_c = grid;
         let venues = tokio::task::spawn_blocking(move || {
-            OiVenue::ALL
+            VENUES
                 .iter()
                 .map(|&v| {
                     let oi = by_venue.remove(v.id()).unwrap_or_default();
@@ -548,7 +551,7 @@ impl LiqMap {
         let grid = Grid::around(price, min_low, max_high).ok_or_else(|| ApiError::not_found("no prices in the window yet"))?;
 
         let client = state.pool.get().await?;
-        let ids: Vec<&str> = OiVenue::ALL.iter().map(|v| v.id()).collect();
+        let ids: Vec<&str> = VENUES.iter().map(|v| v.id()).collect();
         let rows = client
             .query("SELECT venue, time, oi FROM open_interest WHERE coin = $1 AND venue = ANY($2) AND time >= $3 ORDER BY venue, time", &[&coin.name, &ids, &(from - 5 * MINUTE)])
             .await?;
@@ -564,7 +567,7 @@ impl LiqMap {
     }
 
     async fn heat(&self, state: &AppState, coin: &Coin, window: usize, span: u32, tiers_bits: u32, wanted: Vec<OiVenue>) -> ApiResult<Bytes> {
-        let venues_bits = OiVenue::ALL.iter().enumerate().filter(|(_, v)| wanted.contains(v)).fold(0u32, |bits, (i, _)| bits | 1 << i);
+        let venues_bits = VENUES.iter().enumerate().filter(|(_, v)| wanted.contains(v)).fold(0u32, |bits, (i, _)| bits | 1 << i);
         let key: HeatKey = (coin.name.clone(), window, span, tiers_bits, venues_bits);
         let cached = || {
             let now = now_ms();
@@ -590,7 +593,7 @@ impl LiqMap {
             let ends: Vec<i64> = (1..=cols as i64).map(|i| start + i * every).collect();
             let mut cells = vec![0.0f64; cols * rows.n];
             let mut venues = Vec::new();
-            for v in OiVenue::ALL {
+            for &v in VENUES {
                 let oi = by_venue.get(v.id()).map_or(&[][..], |r| r);
                 venues.push(json!({ "id": v.id(), "label": v.label(), "since": oi.iter().find(|r| r.0 >= start).map(|r| r.0) }));
                 if wanted.contains(&v) {
@@ -706,8 +709,8 @@ async fn asked(state: &AppState, p: &Params) -> ApiResult<Asked> {
         return Err(ApiError::bad_request("lev names at least one leverage"));
     }
     let mut wanted: Vec<OiVenue> = match &p.venues {
-        Some(list) => list.split(',').filter(|s| !s.is_empty()).map(|s| OiVenue::parse(s).ok_or_else(|| ApiError::bad_request(format!("unknown venue: {s}")))).collect::<Result<_, _>>()?,
-        None => OiVenue::ALL.to_vec(),
+        Some(list) => list.split(',').filter(|s| !s.is_empty()).map(|s| OiVenue::parse(s).filter(|v| VENUES.contains(v)).ok_or_else(|| ApiError::bad_request(format!("unknown venue: {s}")))).collect::<Result<_, _>>()?,
+        None => VENUES.to_vec(),
     };
     if let Some(list) = &p.without {
         wanted.retain(|v| !list.split(',').any(|e| v.id().split('-').next() == Some(e)));
@@ -994,7 +997,7 @@ mod measure {
         let http = reqwest::Client::new();
         let minutes = minutes_between(&http, start - window - HOUR, end + HOUR).await;
         let mut oi: Vec<(OiVenue, Vec<(i64, f64)>)> = Vec::new();
-        for v in OiVenue::ALL {
+        for &v in VENUES {
             let rows = client.query("SELECT time, oi FROM open_interest WHERE coin = 'BTC' AND venue = $1 AND time >= $2 ORDER BY time", &[&v.id(), &(start - window - HOUR)]).await.unwrap();
             oi.push((v, rows.iter().map(|r| (r.get(0), r.get(1))).collect()));
         }

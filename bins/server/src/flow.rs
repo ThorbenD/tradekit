@@ -256,6 +256,8 @@ pub struct Flow {
     said: Mutex<HashMap<(String, String, bool), ()>>,
     /// The coins in one contract, where a size is counted in contracts.
     contracts: Mutex<HashMap<String, f64>>,
+    /// Held by the market reading OKX's list of contracts.
+    okx_list: tokio::sync::Mutex<()>,
     /// The coins recorded besides BTC, as last read from `flow_follow`.
     coins: Mutex<Vec<Followed>>,
     /// The stream reading each market followed, to close when it is not.
@@ -278,6 +280,7 @@ impl Flow {
             watches: Mutex::new(Vec::new()),
             said: Mutex::new(HashMap::new()),
             contracts: Mutex::new(HashMap::new()),
+            okx_list: tokio::sync::Mutex::new(()),
             coins: Mutex::new(Vec::new()),
             streams: Mutex::new(HashMap::new()),
             typical: Mutex::new(HashMap::new()),
@@ -454,7 +457,15 @@ impl Flow {
         let get = |url: String| async move { serde_json::from_str::<Value>(&self.http.get(url).send_limited().await.ok()?.text().await.ok()?).ok() };
         let size = match venue {
             Venue::OkxPerp => {
+                // One list holds every contract, and all its markets start together: the first to ask reads it for the rest.
+                let _reading = self.okx_list.lock().await;
+                if let Some(size) = self.contracts.lock().ok().and_then(|c| c.get(&key).copied()) {
+                    return Some(size);
+                }
                 let sizes = tradoor_venues::okx::contract_sizes(&get("https://www.okx.com/api/v5/public/instruments?instType=SWAP".into()).await?);
+                if let Ok(mut held) = self.contracts.lock() {
+                    held.extend(sizes.iter().filter(|(_, s)| s.is_finite() && **s > 0.0).map(|(name, s)| (format!("{}:{name}", venue.id()), *s)));
+                }
                 sizes.get(native).copied()
             }
             Venue::GatePerp => contract_of(&get(format!("https://api.gateio.ws/api/v4/futures/usdt/contracts/{native}")).await?, venue),
@@ -1155,6 +1166,7 @@ mod tests {
             watches: Mutex::new(Vec::new()),
             said: Mutex::new(HashMap::new()),
             contracts: Mutex::new(HashMap::new()),
+            okx_list: tokio::sync::Mutex::new(()),
             coins: Mutex::new(Vec::new()),
             streams: Mutex::new(HashMap::new()),
             typical: Mutex::new(HashMap::new()),

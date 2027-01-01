@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
 
-//! Alert rules on the built-in indicators: `rsi:14/rsi crossing_down 30`.
+//! Alert rules on a chart's indicators: `rsi:14/rsi crossing_down 30`.
 //!
 //! A rule is one to four rows joined by `&` (all of them) or `|` (any of them).
 //! A row weighs one line — a study's, by its id and line key, or a bar field —
@@ -10,6 +10,11 @@
 //! very lines the chart draws (`compute_study_with`), so an alert cannot
 //! disagree with the line it was set on, and the page and the server weigh it
 //! with this one implementation.
+//!
+//! A line a Frost Script draws is read as a study's: `fx-k3j9a2:14:2/p0` is the
+//! first line of that script with its settings at 14 and 2, as the chart ids it.
+//! The script is not run here: whoever weighs the rule runs it on the same bars
+//! and hands its lines over (`scripts`, `script_study`).
 //!
 //! The text is the wire format AND the key: `to_text` writes it normalised —
 //! studies by their full id, numbers plainly, rows in order — so two readers'
@@ -23,6 +28,7 @@
 //! macd:12:26:9/histogram rising 3          higher on each of the last 3 bars
 //! rsi:14/rsi bull_div 5:5:60               pivots 5 left, 5 right, at most 60 bars apart
 //! rsi:14/rsi less 30 & volume greater 2x20
+//! fx-k3j9a2:14:2/p0 crossing_up fx-k3j9a2:14:2/p1
 //! ```
 //!
 //! A row is weighed on every bar: `greater` holds on each bar the line is above,
@@ -31,10 +37,14 @@
 use crate::format::{parse_number, plain};
 use crate::indicators::{cross_over, cross_under, pivot_highs, pivot_lows, sma, Pivot, Series};
 use crate::sort::insertion_sort_by;
-use crate::studies::{compute_study_with, parse_studies, ComputedStudy, StudyInputs, StudyKind, StudySpec};
+use crate::studies::{compute_study_with, parse_studies, ComputedStudy, Group, StudyInputs, StudyKind, StudyLine, StudySpec, FORMULA_LINES};
 use crate::Candle;
 
 pub const MAX_ROWS: usize = 4;
+/// Scripts one rule reads lines of, one with other settings counted again: each is run at every close.
+pub const MAX_SCRIPTS: usize = 4;
+/// Settings a script's id carries at most, as Frost Script allows.
+const MAX_SETTINGS: usize = 40;
 /// Bars a window may reach back: an average, a move, a rise, the span between two pivots.
 pub const MAX_BARS: usize = 500;
 /// Bars either side of a pivot.
@@ -59,7 +69,12 @@ pub enum Source {
     Field(Field),
     /// A study's line: `ema:50/ema`, `macd:12:26:9/signal`.
     Line(StudySpec, String),
+    /// A line a Frost Script draws: the script with its settings, as the chart ids it, and the line's key there (`p0`).
+    Script(String, &'static str),
 }
+
+/// What a script's line is called, by the script's id and the line's key: a rule does not carry it.
+pub type Names<'a> = &'a dyn Fn(&str, &str) -> Option<String>;
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Level {
@@ -149,6 +164,47 @@ fn number(s: &str) -> Option<f64> {
     parse_number(s).filter(|v| v.is_finite())
 }
 
+/// Whether `id` is a script with its settings as a chart ids it: `fx-k3j9a2`, then a number each.
+fn is_script(id: &str) -> bool {
+    let mut parts = id.split(':');
+    let kind = parts.next().and_then(|k| k.strip_prefix("fx-")).unwrap_or("");
+    let mut settings = 0;
+    !kind.is_empty() && kind.len() <= 48 && kind.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.')) && parts.all(|v| {
+        settings += 1;
+        settings <= MAX_SETTINGS && number(v).is_some()
+    })
+}
+
+/// A script's settings, off its id: `fx-k3j9a2:14:2` has 14 and 2.
+pub fn script_settings(id: &str) -> Vec<f64> {
+    id.split(':').skip(1).filter_map(number).collect()
+}
+
+/// A script's lines as a study's, for `evaluate`: `id` as the rule names it, and what each line
+/// holds a bar, NaN for nothing, in the order the script draws them. Each comes with the bars the
+/// chart moves it by, to the right above 0, so a rule reads at a bar what is drawn there.
+pub fn script_study(id: &str, lines: &[(&[f64], i32)]) -> ComputedStudy {
+    let lines = FORMULA_LINES.iter().zip(lines).map(|(key, (values, offset))| {
+        let at = |i: usize| i.checked_add_signed(-(*offset as isize)).and_then(|i| values.get(i)).copied().filter(|v| v.is_finite());
+        StudyLine::line(key, "", (0..values.len()).map(at).collect())
+    });
+    ComputedStudy {
+        id: id.to_string(),
+        kind: StudyKind::Formula,
+        label: String::new(),
+        group: Group::Price,
+        params: Vec::new(),
+        lines: lines.collect(),
+        fills: Vec::new(),
+        boxes: Vec::new(),
+        segments: Vec::new(),
+        markers: Vec::new(),
+        stats: Vec::new(),
+        candles: Vec::new(),
+        art: None,
+    }
+}
+
 impl Source {
     fn parse(s: &str) -> Result<Self, RuleError> {
         if let Some((f, _)) = FIELDS.iter().find(|(_, name)| *name == s) {
@@ -157,6 +213,12 @@ impl Source {
         let Some((id, key)) = s.split_once('/') else { return fail("not a field or a study's line", s) };
         if id.contains(',') || key.is_empty() {
             return fail("not a study's line", s);
+        }
+        if id.starts_with("fx-") {
+            return match FORMULA_LINES.iter().find(|k| **k == key) {
+                Some(key) if is_script(id) => Ok(Self::Script(id.to_string(), key)),
+                _ => fail("not a script's line", s),
+            };
         }
         let Some(spec) = parse_studies(id, 1).pop() else { return fail("not a study, or its inputs are out of range", s) };
         // Their lines are worked out elsewhere (the page's formulas, the bars on
@@ -172,12 +234,14 @@ impl Source {
         match self {
             Self::Field(f) => FIELDS.iter().find(|(g, _)| g == f).map_or("", |(_, name)| name).to_string(),
             Self::Line(spec, key) => format!("{}/{key}", spec.id()),
+            Self::Script(id, key) => format!("{id}/{key}"),
         }
     }
 
-    /// `RSI 14`, `MACD 12 26 9 Signal`, `Close`.
-    fn name(&self) -> String {
+    /// `RSI 14`, `MACD 12 26 9 Signal`, `Close`; a script's line as `names` has it.
+    fn name(&self, names: Names) -> String {
         match self {
+            Self::Script(id, key) => names(id, key).unwrap_or_else(|| self.text()),
             Self::Field(Field::Quote) => "Quote Volume".into(),
             Self::Field(f) => title_case(FIELDS.iter().find(|(g, _)| g == f).map_or("", |(_, name)| name)),
             // A study of one line is named by the study alone.
@@ -193,7 +257,7 @@ impl Source {
     fn spec(&self) -> Option<&StudySpec> {
         match self {
             Self::Line(spec, _) => Some(spec),
-            Self::Field(_) => None,
+            Self::Field(_) | Self::Script(..) => None,
         }
     }
 }
@@ -204,10 +268,10 @@ fn title_case(s: &str) -> String {
 }
 
 impl Level {
-    fn name(&self) -> String {
+    fn name(&self, names: Names) -> String {
         match self {
             Self::Value(v) => plain(*v),
-            Self::Source(s) => s.name(),
+            Self::Source(s) => s.name(names),
         }
     }
 
@@ -333,12 +397,12 @@ impl Row {
     }
 
     /// `RSI 14 Crossing Down 30`, `Volume Greater Than 2× average of 20`.
-    fn describe(&self) -> String {
-        let s = self.source.name();
+    fn describe(&self, names: Names) -> String {
+        let s = self.source.name(names);
         let target = |t: &Option<Target>| match t {
-            Some(Target::Level(l)) => l.name(),
+            Some(Target::Level(l)) => l.name(names),
             Some(Target::Average(k, len)) => format!("{}× average of {len}", plain(*k)),
-            Some(Target::Channel(a, b)) => format!("{} – {}", a.name(), b.name()),
+            Some(Target::Channel(a, b)) => format!("{} – {}", a.name(names), b.name(names)),
             Some(Target::Percent(p)) => format!("{}%", plain(*p)),
             Some(Target::Bars(n)) => format!("{n} bar{}", if *n == 1 { "" } else { "s" }),
             None => String::new(),
@@ -386,7 +450,11 @@ impl Rule {
         if rows.len() > MAX_ROWS {
             return fail("at most 4 rows", text.trim());
         }
-        Ok(Self { any: any && rows.len() > 1, rows })
+        let rule = Self { any: any && rows.len() > 1, rows };
+        if rule.scripts().len() > MAX_SCRIPTS {
+            return fail("at most 4 scripts in one rule", text.trim());
+        }
+        Ok(rule)
     }
 
     /// The rule written the one way equal rules are: the key it is shared under.
@@ -400,7 +468,12 @@ impl Rule {
 
     /// What a reader is told it is: the alert's title on the page and in Telegram.
     pub fn describe(&self) -> String {
-        let rows: Vec<String> = self.rows.iter().map(Row::describe).collect();
+        self.describe_with(&|_, _| None)
+    }
+
+    /// As `describe`, its scripts' lines called what `names` calls them.
+    pub fn describe_with(&self, names: Names) -> String {
+        let rows: Vec<String> = self.rows.iter().map(|r| r.describe(names)).collect();
         rows.join(if self.any { " or " } else { " and " })
     }
 
@@ -410,6 +483,33 @@ impl Rule {
         for spec in self.rows.iter().flat_map(Row::sources).filter_map(Source::spec) {
             if !out.contains(spec) {
                 out.push(spec.clone());
+            }
+        }
+        out
+    }
+
+    /// The scripts' lines it reads, each once: the script with its settings, and the line's key.
+    pub fn script_lines(&self) -> Vec<(&str, &'static str)> {
+        let mut out: Vec<(&str, &'static str)> = Vec::new();
+        for source in self.rows.iter().flat_map(Row::sources) {
+            if let Source::Script(id, key) = source {
+                if !out.contains(&(id, key)) {
+                    out.push((id, key));
+                }
+            }
+        }
+        out
+    }
+
+    /// The scripts it reads, each once with its settings, in the order its text names them: to be
+    /// run on the bars, and given to `evaluate` as `script_study`s.
+    pub fn scripts(&self) -> Vec<&str> {
+        let mut out: Vec<&str> = Vec::new();
+        for source in self.rows.iter().flat_map(Row::sources) {
+            if let Source::Script(id, _) = source {
+                if !out.contains(&id.as_str()) {
+                    out.push(id);
+                }
             }
         }
         out
@@ -447,16 +547,18 @@ fn series(source: &Source, candles: &[Candle], studies: &[ComputedStudy]) -> Res
         Source::Field(Field::Close) => field(|c| c.close),
         Source::Field(Field::Volume) => field(|c| c.volume),
         Source::Field(Field::Quote) => field(|c| c.quote_volume.unwrap_or(c.volume * c.close)),
-        Source::Line(spec, key) => {
-            let id = spec.id();
-            let Some(study) = studies.iter().find(|s| s.id == id) else { return fail("its study is not worked out", &id) };
-            let Some(line) = study.lines.iter().find(|l| l.key == key.as_str()) else { return fail("the study has no such line", &source.text()) };
-            // Lines drawn ahead of the bars (the cloud's leading spans) run past the last one.
-            let mut values = line.values.to_vec();
-            values.resize(candles.len(), None);
-            values
-        }
+        Source::Line(spec, key) => line(&spec.id(), key, source, candles, studies)?,
+        Source::Script(id, key) => line(id, key, source, candles, studies)?,
     })
+}
+
+fn line(id: &str, key: &str, source: &Source, candles: &[Candle], studies: &[ComputedStudy]) -> Result<Series, RuleError> {
+    let Some(study) = studies.iter().find(|s| s.id == id) else { return fail("its study is not worked out", id) };
+    let Some(line) = study.lines.iter().find(|l| l.key == key) else { return fail("the study has no such line", &source.text()) };
+    // Lines drawn ahead of the bars (the cloud's leading spans) run past the last one.
+    let mut values = line.values.to_vec();
+    values.resize(candles.len(), None);
+    Ok(values)
 }
 
 fn level(l: &Level, candles: &[Candle], studies: &[ComputedStudy]) -> Result<Series, RuleError> {
@@ -640,6 +742,45 @@ mod tests {
         let rule = Rule::parse("rsi:14/nope less 30").unwrap();
         assert!(rule.evaluate(&candles, &rule.compute(&candles, &StudyInputs::default())).is_err());
         assert!(rule.evaluate(&candles, &[]).is_err());
+    }
+
+    /// The alert a reader could not make: "not a study, or its inputs are out of range: fx-443kxpwq6puv:14:14:20:35:1:1/p0".
+    #[test]
+    fn a_scripts_line_is_read_as_a_studys() {
+        let text = "fx-443kxpwq6puv:14:14:20:35:1:1/p0 crossing_up 25 & fx-443kxpwq6puv:14:14:20:35:1:1/p1 crossing_up 70 & fx-9zq2m1k4x7ab:10:20:1:5:31:1:7/p8 greater 75";
+        let rule = Rule::parse(text).unwrap();
+        assert_eq!(rule.scripts(), ["fx-443kxpwq6puv:14:14:20:35:1:1", "fx-9zq2m1k4x7ab:10:20:1:5:31:1:7"]);
+        assert_eq!(rule.script_lines().len(), 3);
+        assert_eq!(Rule::parse(&rule.to_text()).unwrap().to_text(), rule.to_text(), "what it writes reads back as itself");
+        assert_eq!(script_settings("fx-a:14:0.5:-3:4294967295:1767225600000"), [14.0, 0.5, -3.0, 4_294_967_295.0, 1_767_225_600_000.0]);
+        let names = |id: &str, key: &str| Some(format!("{} · {key}", if id.starts_with("fx-443") { "ADX + DI" } else { "Super TDI" }));
+        assert_eq!(Rule::parse("fx-443kxpwq6puv:14/p0 crossing_up 25 & fx-9:1/p8 greater fx-9:1/p7").unwrap().describe_with(&names), "ADX + DI · p0 Crossing Up 25 and Super TDI · p8 Greater Than Super TDI · p7");
+        // tradoor's own scripts have a dot in their id, and a channel's bounds two between them.
+        assert_eq!(Rule::parse("close entering fx-tradoor.obv:0/p0..fx-tradoor.obv:0/p1").unwrap().scripts(), ["fx-tradoor.obv:0"]);
+        for bad in ["fx-/p0 less 1", "fx-a/rsi less 1", "fx-a/p65 less 1", "fx-a:x/p0 less 1", "fx-a:/p0 less 1", "fx-a b/p0 less 1", "close entering fx-a..b/p0..fx-c/p0", "fx-é/p0 less 1"] {
+            assert!(Rule::parse(bad).is_err(), "{bad:?} was taken");
+        }
+        let many = |n: usize| (0..n).map(|i| format!("close greater fx-a:{i}/p0")).collect::<Vec<_>>().join(" & ");
+        assert!(Rule::parse(&many(4)).is_ok());
+        assert!(Rule::parse("close entering fx-a:1/p0..fx-a:2/p0 & close entering fx-a:3/p0..fx-a:4/p0 & close less fx-a:5/p0").is_err(), "five scripts to run at every close");
+    }
+
+    #[test]
+    fn a_scripts_line_is_weighed_where_the_chart_draws_it() {
+        let candles = bars_from(&[1.0, 2.0, 3.0, 4.0, 5.0]);
+        let nan = f64::NAN;
+        let weigh = |text: &str, values: &[f64], offset: i32| {
+            let rule = Rule::parse(text).unwrap();
+            rule.evaluate(&candles, &[script_study("fx-a:7", &[(&[0.0; 5], 0), (values, offset)])]).unwrap()
+        };
+        assert_eq!(weigh("fx-a:7/p1 crossing_up 25", &[nan, 20.0, 30.0, 24.0, 26.0], 0), [false, false, true, false, true]);
+        // Moved a bar to the right, it is met a bar later; to the left, the newest bar has none of it yet.
+        assert_eq!(weigh("fx-a:7/p1 greater 25", &[nan, 20.0, 30.0, 24.0, 26.0], 1), [false, false, false, true, false]);
+        assert_eq!(weigh("fx-a:7/p1 greater 25", &[nan, 20.0, 30.0, 24.0, 26.0], -1), [false, true, false, true, false]);
+        assert_eq!(weigh("close greater 3 & fx-a:7/p1 less 25", &[nan, 20.0, 30.0, 24.0, 26.0], 0), [false, false, false, true, false], "beside a bar field");
+        let rule = Rule::parse("fx-a:7/p2 less 1").unwrap();
+        assert!(rule.evaluate(&candles, &[]).is_err(), "not run");
+        assert!(rule.evaluate(&candles, &[script_study("fx-a:7", &[(&[0.0; 5], 0)])]).is_err(), "it draws no third line");
     }
 
     #[test]

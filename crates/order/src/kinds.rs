@@ -332,6 +332,8 @@ pub struct Paid {
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Room {
     pub leverage: f64,
+    /// The exchange has not said that leverage: good for a slider's length, never for an order's size.
+    pub guess: bool,
     pub cross: bool,
     pub buy: f64,
     pub sell: f64,

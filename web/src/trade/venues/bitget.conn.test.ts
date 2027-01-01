@@ -254,6 +254,17 @@ test('an order is cancelled and moved on the socket; a TP / SL over REST, as Bit
   ]);
 });
 
+test('a line dragged lets go between two steps: what is held of the order is the price that was sent', async () => {
+  const { c, rest } = conn();
+  c.onMessage(push('position', [{ symbol: 'BTCUSDT', posSide: 'short', size: '0.01', avgPrice: '49057.1', marginMode: 'crossed' }], 'snapshot'));
+  c.onMessage(push('strategy-order', [{ symbol: 'BTCUSDT', orderId: '888', posSide: 'short', status: 'live', tpslMode: 'full', takeProfit: '44000', stopLoss: '49000' }]));
+  const tp = () => c.state.orders.find((o: any) => o.kind === 'Take Profit Market');
+  await c.move(tp(), 43_871.656_432_270_51);
+  assertEquals([rest.filter((r) => r.method === 'POST').at(-1)!.params.takeProfit, tp().trigger], ['43871.7', 43_871.7]);
+  await c.exits('BTC', 43_543.512_345_6, null);
+  assertEquals([rest.filter((r) => r.method === 'POST').at(-1)!.params.takeProfit, tp().trigger], ['43543.5', 43_543.5]);
+});
+
 test("a position's TP / SL: the whole one placed, then changed where it is; a part of it beside", async () => {
   const { c, rest } = conn();
   c.onMessage(push('position', [{ symbol: 'BTCUSDT', posSide: 'long', size: '0.01', avgPrice: '45000', marginMode: 'crossed' }], 'snapshot'));
@@ -857,4 +868,12 @@ test('half a position closed is a fill of its own, and the position is the half 
   assertEquals(state().positions.map((p) => [p.size, p.margin]), [[0.0021, 0.655]]);
   const [t] = tradesOf(REF, state(), () => 'bitget-perp:BTCUSDT');
   assertEquals([t!.closedAt, t!.fills.map((x) => [x.kind, x.price, x.qty])], [undefined, [['entry', 46_776.3, 0.0042], ['take', 49_600, 0.0021]]]);
+});
+
+test('a leverage Bitget does not take is refused with its reason, and the one before stays', async () => {
+  const { c, state } = conn();
+  const was = state().assetData.BTC?.leverage;
+  c.rest = async () => ({ error: 'The leverage is over the most allowed (40797)', data: null });
+  assertEquals(await c.leverage('BTC', 15, true), 'The leverage is over the most allowed (40797)');
+  assertEquals(state().assetData.BTC?.leverage, was);
 });

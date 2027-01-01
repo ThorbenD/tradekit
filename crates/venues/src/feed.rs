@@ -124,6 +124,14 @@ pub const BULLET: &str = "bullet:";
 /// insists on: `deflate:wss://…`. The server's socket connector reads it.
 pub const DEFLATE: &str = "deflate:";
 
+/// An address to open asking for sizes with their fractions ([`DECIMAL_SIZES`]):
+/// `decimal:wss://…`. Gate's futures cut a part of a contract off otherwise, and
+/// a trade of less than one comes as none. The server's socket connector reads it.
+pub const DECIMAL: &str = "decimal:";
+
+/// The header that asks Gate for them, of its REST as well.
+pub const DECIMAL_SIZES: (&str, &str) = ("X-Gate-Size-Decimal", "1");
+
 /// Seconds since 1970, for the exchanges that want the time in a frame.
 pub fn now_secs() -> u64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or_default()
@@ -163,6 +171,17 @@ pub struct Prepare {
     pub read: fn(&Value, &mut Lookup),
 }
 
+/// An exchange's own list of its latest liquidations, for one whose stream leaves some out.
+#[derive(Clone, Copy)]
+pub struct LiquidationList {
+    /// The newest page of a coin's, or the one before a time; none where the coin is not listed.
+    pub url: fn(&str, Option<i64>, &Lookup) -> Option<String>,
+    pub read: fn(&Value, &Lookup) -> Vec<Hit>,
+    /// Rows in a full page.
+    pub page: usize,
+    pub every: Duration,
+}
+
 /// An exchange's public liquidation stream: where it is and how it speaks.
 /// One socket carries every followed ticker.
 #[derive(Clone, Copy)]
@@ -180,12 +199,123 @@ pub struct LiquidationFeed {
     pub prepare: Option<Prepare>,
     /// Frames arrive gzipped, as binary.
     pub gzip: bool,
+    /// Every liquidation arrives as two hits, one on each side (see `Pairs`).
+    pub twice: bool,
+    /// Read beside the stream, each liquidation counted once (see `Once`).
+    pub list: Option<LiquidationList>,
 }
 
 impl LiquidationFeed {
     /// A stream that needs nothing but asking: no ping, no lookup, ten quiet minutes.
     pub const fn new(id: &'static str, url: &'static str, subscribe: fn(&[String], &Lookup) -> Vec<String>, parse: fn(&str, &Lookup) -> Vec<Hit>) -> Self {
-        Self { id, url, subscribe, parse, reply: |_| None, ping: None, silence: secs(600), prepare: None, gzip: false }
+        Self { id, url, subscribe, parse, reply: |_| None, ping: None, silence: secs(600), prepare: None, gzip: false, twice: false, list: None }
+    }
+}
+
+/// Two hits of one liquidation are stamped at most this far apart: ten milliseconds, as recorded.
+const PAIR_MS: i64 = 100;
+/// How long a hit waits for its other half before it counts alone.
+const PAIR_WAIT_MS: i64 = 1_000;
+
+/// Makes one of the two hits HTX sends of every liquidation: the position closed
+/// out, and whoever took it over on the other side, the same size at the same
+/// price. The one stamped later is the liquidation, the only one in HTX's own
+/// record; either may arrive first.
+#[derive(Default)]
+pub struct Pairs {
+    held: Vec<(Hit, i64)>,
+}
+
+impl Pairs {
+    pub fn take(&mut self, hits: Vec<Hit>, now: i64) -> Vec<Hit> {
+        let mut out = Vec::new();
+        for h in hits {
+            let other = self.held.iter().position(|(o, _)| o.long != h.long && o.symbol == h.symbol && o.qty == h.qty && o.price == h.price && (o.time - h.time).abs() <= PAIR_MS);
+            match other.map(|i| self.held.remove(i).0) {
+                Some(o) => out.push(if o.time > h.time { o } else { h }),
+                None => self.held.push((h, now)),
+            }
+        }
+        out
+    }
+
+    /// Those whose other half never came.
+    pub fn due(&mut self, now: i64) -> Vec<Hit> {
+        self.held.extract_if(.., |(_, at)| now - *at >= PAIR_WAIT_MS).map(|(h, _)| h).collect()
+    }
+}
+
+/// How far back a list may still bring news.
+const NEWS_MS: i64 = 10 * 60_000;
+
+/// Counts each liquidation once where a stream and a list both tell of it. The two
+/// give the same stamp and price, and now and then a different size: what one has
+/// over what was counted is counted then.
+pub struct Once {
+    since: i64,
+    /// Coins counted, by symbol, stamp, price and side.
+    counted: HashMap<(String, i64, u64, bool), f64>,
+}
+
+impl Once {
+    /// Nothing from before `since`: that was counted by whoever ran then.
+    pub fn new(since: i64) -> Self {
+        Self { since, counted: HashMap::new() }
+    }
+
+    pub fn take(&mut self, hits: Vec<Hit>, now: i64) -> Vec<Hit> {
+        let from = self.since.max(now - NEWS_MS);
+        self.counted.retain(|k, _| k.1 >= from);
+        // Two of one stamp and price in one answer are two.
+        let mut whole: Vec<Hit> = Vec::new();
+        for h in hits.into_iter().filter(|h| h.time >= from) {
+            match whole.iter_mut().find(|w| w.time == h.time && w.price == h.price && w.long == h.long && w.symbol == h.symbol) {
+                Some(w) => w.qty += h.qty,
+                None => whole.push(h),
+            }
+        }
+        whole.retain_mut(|h| {
+            let counted = self.counted.entry((h.symbol.clone(), h.time, h.price.to_bits(), h.long)).or_default();
+            let more = h.qty - *counted;
+            // A sum of the same sizes in another order may differ in its last digit.
+            if more <= h.qty * 1e-9 {
+                return false;
+            }
+            *counted = h.qty;
+            h.qty = more;
+            true
+        });
+        whole
+    }
+}
+
+/// What an exchange's hits go through before they count: its doubles made one, and
+/// what its list repeats left out. Kept across reconnects.
+pub struct Sieve {
+    pairs: Option<Pairs>,
+    once: Option<Once>,
+}
+
+impl Sieve {
+    pub fn new(feed: &LiquidationFeed, since: i64) -> Self {
+        Self { pairs: feed.twice.then(Pairs::default), once: feed.list.map(|_| Once::new(since)) }
+    }
+
+    /// Hits as they came, in one message or one page of the list.
+    pub fn take(&mut self, hits: Vec<Hit>, now: i64) -> Vec<Hit> {
+        let hits = match &mut self.pairs {
+            Some(pairs) => pairs.take(hits, now),
+            None => hits,
+        };
+        match &mut self.once {
+            Some(once) => once.take(hits, now),
+            None => hits,
+        }
+    }
+
+    /// Those that waited for another half long enough.
+    pub fn due(&mut self, now: i64) -> Vec<Hit> {
+        self.pairs.as_mut().map(|p| p.due(now)).unwrap_or_default()
     }
 }
 
@@ -389,6 +519,53 @@ mod tests {
         // Shape from HTX's documentation.
         let hits = (htx::LIQUIDATIONS.parse)(r#"{"op":"notify","topic":"public.BTC-USDT.liquidation_orders","ts":1790141909985,"data":[{"contract_code":"BTC-USDT","symbol":"BTC","direction":"sell","offset":"close","volume":12,"amount":0.012,"trade_turnover":1041.6,"price":86800,"created_at":1790141909000}]}"#, &Lookup::default());
         assert_eq!(hits, [Hit { venue: "htx-perp", symbol: "BTC".into(), time: 1790141909000, price: 86800.0, qty: 0.012, long: true }]);
+    }
+
+    #[test]
+    fn htx_sends_each_one_twice_and_it_counts_once() {
+        let at = |time: i64, side: &str, amount: f64| (htx::LIQUIDATIONS.parse)(&format!(r#"{{"op":"notify","topic":"public.BTC-USDT.liquidation_orders","data":[{{"direction":"{side}","offset":"close","amount":{amount},"price":59849.4,"created_at":{time}}}]}}"#), &Lookup::default());
+        const { assert!(htx::LIQUIDATIONS.twice) };
+        let mut pairs = Pairs::default();
+        // As recorded 2026-12-01: 4 ms apart, the later one in HTX's own record.
+        assert!(pairs.take(at(1796091311562, "sell", 0.068), 0).is_empty());
+        let one = pairs.take(at(1796091311566, "buy", 0.068), 5);
+        assert_eq!((one.len(), one[0].time, one[0].long), (1, 1796091311566, false));
+        // The later one arriving first is still the one.
+        assert!(pairs.take(at(2_000_006, "buy", 1.0), 10).is_empty());
+        let one = pairs.take(at(2_000_000, "sell", 1.0), 12);
+        assert_eq!((one.len(), one[0].time, one[0].long), (1, 2_000_006, false));
+        // Another size, the same side, or a second later is another liquidation: alone, each counts after the wait.
+        for (t, side, n) in [(3_000_000, "sell", 1.0), (3_000_001, "buy", 2.0), (3_000_002, "sell", 1.0), (3_001_000, "buy", 1.0)] {
+            assert!(pairs.take(at(t, side, n), 20).is_empty());
+        }
+        assert!(pairs.due(1_019).is_empty());
+        assert_eq!(pairs.due(1_020).len(), 4);
+        assert!(pairs.due(9_999).is_empty());
+    }
+
+    #[test]
+    fn okx_stream_and_list_count_each_one_once() {
+        let lookup = Lookup { sizes: HashMap::from([("BTC-USDT-SWAP".to_string(), 0.01)]), ..Lookup::default() };
+        let rows = |rows: &[(i64, &str, &str)]| rows.iter().map(|(t, px, sz)| format!(r#"{{"bkLoss":"0","bkPx":"{px}","ccy":"","posSide":"long","side":"sell","sz":"{sz}","time":{t},"ts":"{t}"}}"#)).collect::<Vec<_>>().join(",");
+        let stream = |r: &[(i64, &str, &str)]| (okx::LIQUIDATIONS.parse)(&format!(r#"{{"arg":{{"channel":"liquidation-orders","instType":"SWAP"}},"data":[{{"details":[{}],"instId":"BTC-USDT-SWAP"}}]}}"#, rows(r)), &lookup);
+        let list = okx::LIQUIDATIONS.list.unwrap();
+        let listed = |r: &[(i64, &str, &str)]| (list.read)(&value(&format!(r#"{{"code":"0","data":[{{"details":[{}],"instFamily":"BTC-USDT","instId":"BTC-USDT-SWAP","instType":"SWAP","totalLoss":"0","uly":"BTC-USDT"}}],"msg":""}}"#, rows(r))), &lookup);
+        let mut once = Once::new(1_000_000);
+        let coins = |hits: Vec<Hit>| hits.iter().map(|h| (h.time, (h.qty * 1e6).round() / 1e6)).collect::<Vec<_>>();
+        assert_eq!(coins(once.take(stream(&[(1_000_500, "48185.7", "1.76")]), 1_001_000)), [(1_000_500, 0.0176)]);
+        // The list: that one again and larger, one the stream left out, one from before this ran.
+        let page = [(1_002_000, "48189.0", "1.27"), (1_000_500, "48185.7", "3.34"), (999_999, "48200", "50")];
+        assert_eq!(coins(once.take(listed(&page), 1_005_000)), [(1_002_000, 0.0127), (1_000_500, 0.0158)]);
+        assert!(once.take(listed(&page), 1_010_000).is_empty());
+        // The stream after the list, and two of one stamp and price in one answer.
+        assert!(once.take(stream(&[(1_002_000, "48189.0", "1.27")]), 1_011_000).is_empty());
+        assert_eq!(coins(once.take(listed(&[(1_020_000, "48000", "10"), (1_020_000, "48000", "10")]), 1_021_000)), [(1_020_000, 0.2)]);
+        // Long past, it is no news, nor kept in mind.
+        assert!(once.take(listed(&page), 5_000_000).is_empty());
+        assert!(once.counted.is_empty());
+        assert_eq!((list.url)("BTC", None, &lookup).as_deref(), Some("https://www.okx.com/api/v5/public/liquidation-orders?instType=SWAP&uly=BTC-USDT&state=filled&limit=100"));
+        assert!((list.url)("BTC", Some(5), &lookup).unwrap().ends_with("&limit=100&after=5"));
+        assert_eq!((list.url)("XYZ", None, &lookup), None);
     }
 
     #[test]

@@ -263,12 +263,11 @@ export function ValuesPanel(props: { panel: ValuesPanelState }) {
           <Show when={isPerp(market())}>
             <div class="subhead">
               <span class="caps">{tl('Derivatives')}</span>
-              <span class="dim">{tl('all exchanges')}</span>
             </div>
             <Show when={openInterest()}>
               {(oi) => (
                 <div class="vx-row">
-                  <span class="caps">{tl('Open interest')}</span>
+                  <span class="caps" data-tip="Binance, Bybit, OKX, Gate, Bitget, Hyperliquid">{tl('Open interest')}</span>
                   <span class="num">
                     {formatVolume(oi().coins)} {coinOf(symbolOf(market()))} · ${formatTurnover(oi().coins * price()!)}
                   </span>
@@ -310,7 +309,9 @@ function Liquidations(props: { stats: LiquidationStats | null }) {
           <table class="vx-table">
             <thead>
               <tr>
-                <th>{tl('Liquidated')}</th>
+                <th>
+                  {tl('Liquidated')} · {tl('all exchanges')}
+                </th>
                 <th>{tl('Longs')}</th>
                 <th>{tl('Shorts')}</th>
               </tr>
@@ -333,7 +334,7 @@ function Liquidations(props: { stats: LiquidationStats | null }) {
   );
 }
 
-/** The coin's open interest over every exchange the server records, now and 24 hours back. */
+/** The coin's open interest on the six big exchanges together, now and 24 hours back. */
 async function loadOpenInterest(coin: string): Promise<OpenInterest | null> {
   const hour = 3_600_000;
   const from = Date.now() - 25 * hour;

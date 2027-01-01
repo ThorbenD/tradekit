@@ -5,7 +5,7 @@
 /** Moving panels: onto a group, beside it, and among a strip's tabs. */
 import { assertEquals } from 'jsr:@std/assert@1';
 import { addDocked, dockPanel, undock } from './dock.ts';
-import { defaultWorkspace, FOOTPRINT_STATS, footprintMoreText, footprintStatOn, footprintUnder, inDock, movePanel, newPanel, panelTimeframe, removePanel, shares, tabsOf, toggleFootprintStat, toggleFootprintUnder, validate, type ChartPanelState, type FlowPanelState, type LayoutNode, type SplitNode, type WatchlistPanelState, type WorkspaceDoc } from './model.ts';
+import { defaultWorkspace, FOOTPRINT_STATS, footprintMoreText, footprintStatOn, footprintUnder, inDock, movePanel, newPanel, panelTimeframe, removePanel, shares, tabsOf, toggleFootprintStat, toggleFootprintUnder, validate, type BookPanelState, type ChartPanelState, type FlowPanelState, type LayoutNode, type LiqMapPanelState, type SplitNode, type WatchlistPanelState, type WorkspaceDoc } from './model.ts';
 
 const types = (doc: WorkspaceDoc, n: LayoutNode): string => (n.kind === 'tabs' ? `[${n.panels.map((p) => doc.panels[p]!.type).join(',')}]` : `${n.dir}(${n.children.map((c) => types(doc, c)).join(' ')})`);
 const idOf = (doc: WorkspaceDoc, type: string) => Object.values(doc.panels).find((p) => p.type === type)!.id;
@@ -146,6 +146,24 @@ Deno.test('a chart keeps what its price scale reads as and how it is fitted, one
   assertEquals(back({ scaleAs: 'square', barsOnly: 1, ratioLock: 'yes' }), [false, undefined, undefined, undefined]);
 });
 
+Deno.test('a chart keeps what its bars are drawn as, a line’s looks with a line alone', () => {
+  const back = (patch: Record<string, unknown>) => {
+    const doc = defaultWorkspace();
+    const chart = Object.values(doc.panels).find((p) => p.type === 'chart')!;
+    Object.assign(chart, patch);
+    const p = validate(JSON.parse(JSON.stringify(doc)))!.panels[chart.id] as ChartPanelState;
+    return [p.line, p.look];
+  };
+  assertEquals(back({}), [false, undefined]);
+  assertEquals(back({ line: true }), [true, undefined]);
+  assertEquals(back({ line: true, look: 'step' }), [true, 'step']);
+  assertEquals(back({ line: true, look: 'area' }), [true, 'area']);
+  assertEquals(back({ look: 'volume' }), [false, 'volume']);
+  assertEquals(back({ look: 'area' }), [false, undefined]);
+  assertEquals(back({ line: true, look: 'volume' }), [true, undefined]);
+  assertEquals(back({ line: true, look: 'bars' }), [true, undefined]);
+});
+
 Deno.test('a chart keeps its heatmap settings, every exchange of Aggregate with them', async () => {
   const { HEAT_DEFAULTS, writeHeat } = await import('../lib/heatmap.ts');
   const exchanges = ['bybit', 'okx', 'bitget', 'kraken', 'gate', 'aster', 'htx', 'bitfinex', 'bitstamp', 'bingx'].flatMap((e) => [`${e}-perp`, `${e}-spot`]).join(',');
@@ -239,4 +257,33 @@ Deno.test('what is written under each candle is picked figure by figure, none to
   assertEquals([footprintUnder(both, at('vol')), footprintUnder(both, at('delta')), footprintUnder(both, at('sell')), footprintUnder({}, 0)], [true, true, false, false]);
   assertEquals(footprintMoreText({ footprintUnit: 'usd', ...both }), ';4;;;0;3');
   assertEquals(toggleFootprintUnder(toggleFootprintUnder(both, at('vol')), at('delta')).footprintMore?.under, undefined, 'the last one off leaves nothing to keep');
+});
+
+Deno.test('a panel closed and added again starts as the last of its kind was set', () => {
+  const had = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  const kept = new Map<string, string>();
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: { getItem: (k: string) => kept.get(k) ?? null } });
+  try {
+    const book = () => newPanel('book', { market: 'okx-perp:ETHUSDT' }) as BookPanelState;
+    assertEquals([book().view, book().sets], ['advanced', {}]);
+    const sets = { standard: { with: 'okx-perp@USDT,bybit-perp@USDT' } };
+    kept.set('tradoor:last-book', JSON.stringify({ view: 'standard', sets, id: 'x', market: 'y', type: 'dom' }));
+    const next = book();
+    assertEquals([next.view, next.sets], ['standard', sets]);
+    assertEquals([next.type, next.market, next.id === 'x'], ['book', 'okx-perp:ETHUSDT', false], 'what it is and shows stays its own');
+    kept.set('tradoor:last-liqmap', JSON.stringify({ window: '7d', span: 5, lev: 3, off: ['okx'], heat: true, focus: 2 }));
+    const map = newPanel('liqmap') as LiqMapPanelState;
+    assertEquals([map.window, map.span, map.lev, map.off, map.heat, map.focus], ['7d', 5, 3, ['okx'], true, 2]);
+    kept.set('tradoor:last-liqmap', '{broken');
+    assertEquals((newPanel('liqmap') as LiqMapPanelState).window, '1d');
+    // One already in the layout is read as it was saved, whatever another was set to since.
+    const doc = defaultWorkspace();
+    const id = Object.keys(doc.panels)[0]!;
+    doc.panels[id] = { ...next, id, view: 'basic', sets: {} };
+    const back = validate(JSON.parse(JSON.stringify(doc)))!.panels[id] as BookPanelState;
+    assertEquals([back.view, back.sets], ['basic', {}]);
+  } finally {
+    if (had) Object.defineProperty(globalThis, 'localStorage', had);
+    else delete (globalThis as { localStorage?: unknown }).localStorage;
+  }
 });

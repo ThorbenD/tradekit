@@ -11,13 +11,14 @@ import { createMemo, createSignal, For, Show } from 'solid-js';
 import type { ChartController } from '../app/ui';
 import { KIND_NAMES } from '../lib/drawing-options';
 import { tl, tlf } from '../lib/i18n';
-import { Icon, type IconName } from '../lib/icons';
+import { Icon } from '../lib/icons';
+import { ToolIcon, type ToolIconName } from '../lib/tool-icons';
 import { toolName, TOOLS } from '../panels/DrawingRail';
 import './layers.css';
 
 type Row = ReturnType<ChartController['drawings']>[number];
 
-const iconOf = (d: Row): IconName => {
+const iconOf = (d: Row): ToolIconName => {
   const tool = typeof d.style.tool === 'string' ? d.style.tool : d.kind;
   return TOOLS.find((t) => t.kind === tool)?.icon ?? TOOLS.find((t) => t.kind === d.kind)?.icon ?? 'pencil';
 };
@@ -61,7 +62,7 @@ export function LayersPanel(props: { target: () => ChartController | undefined; 
     <div class="lrow" classList={{ sub: inGroup, off: d.style.hidden === true, on: ticked().includes(d.id) }}>
       <input type="checkbox" checked={ticked().includes(d.id)} aria-label={tlf('Pick {0}', nameOf(d))} onChange={() => tick(d.id)} />
       <button class="lname" onClick={() => t()?.selectDrawing(d.id)}>
-        <Icon name={iconOf(d)} size={15} />
+        <ToolIcon name={iconOf(d)} size={15} />
         <span>{nameOf(d)}</span>
       </button>
       <button class="lact" aria-label={d.style.hidden ? tl('Show') : tl('Hide')} data-tip={d.style.hidden ? 'Show' : 'Hide'} onClick={() => t()?.restyleDrawing(d.id, { hidden: !d.style.hidden })}>

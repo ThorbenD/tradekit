@@ -9,7 +9,7 @@
  */
 import type { MarketRef, Venue } from '../lib/markets';
 import { nativeOf } from '../lib/native';
-import { block, isBlocked, reached } from './reach';
+import { block, isBlocked, onWake, reached } from './reach';
 import { isBinance, quietUntil, throttled, throttledError } from '../lib/binance-quiet';
 import type { Rows } from '../venues/kit';
 import * as binance from '../venues/binance/candles';
@@ -100,6 +100,52 @@ const ANSWER_MS = 7_000;
  * hanging — begun before a phone slept, say — held up every refresh behind it.
  */
 const WHOLE_MS = 30_000;
+/**
+ * Back from a lock or on another network, what was on its way may never come,
+ * and a clock that stood still with the phone still gave it all of its time:
+ * a chart waited up to 37 seconds for its newest candles. Older than this it
+ * is dropped as the page wakes and asked for again. A file of the server's
+ * may take longer on a slow line.
+ */
+const STALE_MS = 4_000;
+const FILE_STALE_MS = 15_000;
+
+/** What is on its way, each with when it counts as stale. */
+const asking = new Map<AbortController, number>();
+let wakes = 0;
+onWake(() => {
+  wakes += 1;
+  for (const [abort, stale] of asking) setTimeout(() => abort.abort(), Math.max(0, stale - Date.now()));
+});
+
+function stoppable(stale: number): AbortController {
+  const abort = new AbortController();
+  asking.set(abort, Date.now() + stale);
+  return abort;
+}
+
+/** What `ask` brings, asked again where it failed with the page waking meanwhile. */
+async function acrossSleep<T>(ask: () => Promise<T>): Promise<T> {
+  for (;;) {
+    const was = wakes;
+    try {
+      return await ask();
+    } catch (e) {
+      if (wakes === was) throw e;
+    }
+  }
+}
+
+/** A file of the server's own, read whole. */
+export const ownFile = <T>(url: string, read: (res: Response) => Promise<T>, init?: RequestInit): Promise<T> =>
+  acrossSleep(async () => {
+    const abort = stoppable(FILE_STALE_MS);
+    try {
+      return await read(await fetch(url, { ...init, signal: abort.signal }));
+    } finally {
+      asking.delete(abort);
+    }
+  });
 
 /**
  * The least time between two requests to a host that counts them tightly: a
@@ -122,8 +168,9 @@ export async function fetchExchange(url: string): Promise<Response> {
     if (at > now) await sleep(at - now);
   }
   if (!RELAYED.has(host) && !isBlocked(host)) {
-    const abort = new AbortController();
+    const abort = stoppable(STALE_MS);
     const started = Date.now();
+    const was = wakes;
     const timer = setTimeout(() => abort.abort(), ANSWER_MS);
     try {
       const res = await fetch(url, { signal: abort.signal });
@@ -136,33 +183,42 @@ export async function fetchExchange(url: string): Promise<Response> {
       // the server's own smaller share (Bitget and OKX, 2026-12-11).
       if (res.status !== 418 && !(res.status === 429 && isBinance(host))) {
         // Begun: the body has what is left of the whole answer's time.
-        setTimeout(() => abort.abort(), WHOLE_MS - (Date.now() - started));
+        setTimeout(() => (abort.abort(), asking.delete(abort)), WHOLE_MS - (Date.now() - started));
         reached(host);
         return res;
       }
       void res.body?.cancel();
+      asking.delete(abort);
     } catch (e) {
       clearTimeout(timer);
+      asking.delete(abort);
+      if (wakes !== was) throw e;
       // A TypeError is the network refusing, an abort the network saying
       // nothing; neither is the exchange answering.
       if (!(e instanceof TypeError) && !(e instanceof DOMException && e.name === 'AbortError')) throw e;
     }
-    block(host);
+    // Far past its time, it was cut off by a sleep the page is not told of yet: no word on this network.
+    if (Date.now() - started < 2 * ANSWER_MS) block(host);
   }
-  const abort = new AbortController();
-  setTimeout(() => abort.abort(), WHOLE_MS);
+  const abort = stoppable(STALE_MS);
+  setTimeout(() => (abort.abort(), asking.delete(abort)), WHOLE_MS);
   return fetch(`/api/relay/rest?url=${encodeURIComponent(url)}`, { signal: abort.signal });
 }
 
 export async function getJson(url: string): Promise<unknown> {
   const host = new URL(url).host;
   for (let attempt = 0; ; attempt += 1) {
-    // Binance asked to be left alone: not asked again until its minute turns, or it bans the address.
-    const quiet = quietUntil(host);
-    if (quiet) throw throttledError(quiet);
-    const res = await fetchExchange(url);
-    if (res.ok) return res.json();
-    if ((res.status === 429 || res.status === 418) && isBinance(host)) throw throttledError(throttled(host, res.status));
+    const [res, body] = await acrossSleep(async () => {
+      // Binance asked to be left alone: not asked again until its minute turns, or it bans the address.
+      const quiet = quietUntil(host);
+      if (quiet) throw throttledError(quiet);
+      const res = await fetchExchange(url);
+      return [res, res.ok && ((await res.json()) as unknown)] as const;
+    });
+    if (res.ok) return body;
+    // From the server, a 429 is its own share of Binance spent for the moment, with room again in a
+    // second or two: asked again soon, not left for the minute, which kept a phone's newest candles away.
+    if ((res.status === 429 || res.status === 418) && isBinance(host) && !res.url.includes('/api/relay/')) throw throttledError(throttled(host, res.status));
     const retryable = res.status === 429 || res.status === 418 || res.status >= 500;
     if (!retryable || attempt >= 3) throw new Error(`${new URL(url).host} answered ${res.status}`);
     await sleep(1000 * 2 ** attempt);

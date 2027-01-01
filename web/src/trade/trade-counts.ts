@@ -5,12 +5,13 @@
  * The order system's use, sent to tradoor's server for the owner's status
  * page: the trading accounts connected, and the fills of orders tradoor
  * placed (not the account's other trades). The exchange's account is hashed
- * there; no key, price or coin is sent.
+ * there; no key, price or coin is sent. Nothing is sent while the journal's
+ * switch is off (`journalSync`): one switch for all that is told of trades.
  */
 import { createEffect, createRoot } from 'solid-js';
 import { json } from '../lib/api';
 import { accountRow, fillRows, takenOut, type AccountRow } from './counted';
-import { trade } from './client';
+import { journalSync, trade } from './client';
 
 let started = false;
 
@@ -29,11 +30,12 @@ export function startTradeCounts(): void {
     // Sent 10 s after the first change, not after 10 s without one: an open position changes the
     // account every few seconds, and a quiet spell never came while one was open.
     createEffect(() => {
-      void trade.states();
+      const on = (trade.states(), journalSync());
       // Another tradoor account's open: those before were its owner's, not taken out.
       if (!trade.ready()) return had.clear();
       const now = counted().map(accountRow);
       for (const r of now) had.set(JSON.stringify(r), r);
+      if (!on) return;
       // One taken out is said at once: the page may be closed next.
       const out = had.size > now.length;
       if (out && !hurried) pending = void clearTimeout(pending);
@@ -54,7 +56,7 @@ export function startTradeCounts(): void {
   }
 
   async function push(): Promise<void> {
-    if (Date.now() < restUntil || !trade.ready()) return;
+    if (Date.now() < restUntil || !trade.ready() || !journalSync()) return;
     const list = counted();
     const accounts = list.map(accountRow).slice(0, 50);
     const gone = takenOut(had.values(), list.map(accountRow)).slice(0, 50);
@@ -63,6 +65,7 @@ export function startTradeCounts(): void {
     if (!fills.length && !gone.length && shown === accountsSent) return;
     try {
       for (let i = 0; i < Math.max(fills.length, 1); i += 2000) {
+        if (!journalSync()) return;
         const part = fills.slice(i, i + 2000);
         await json('/api/trade/counts', { method: 'POST', body: i ? { fills: part } : { accounts, gone, fills: part } });
         for (const f of part) sent.add(`${f.venue}:${f.network}:${f.account}:${f.tid}`);

@@ -104,7 +104,7 @@ const loadProfiles = (): Profile[] => {
 type Side = 'buy' | 'sell';
 type Shown = Side | 'both' | null;
 
-export function Scaler(props: { account: AccountRef; coin: string; info: MarketInfo | undefined; book: Accessor<{ bid: number; ask: number } | undefined>; watching: boolean; locked: boolean }) {
+export function Scaler(props: { account: AccountRef; coin: string; info: MarketInfo | undefined; book: Accessor<{ bid: number; ask: number } | undefined>; fits: (market: string, testnet?: boolean) => boolean; watching: boolean; locked: boolean }) {
   const a = () => props.account;
   const [profiles, setProfiles] = createSignal<Profile[]>(loadProfiles());
   const [current, setCurrent] = createSignal(String(readJson(CURRENT) ?? DEFAULT.name));
@@ -234,6 +234,7 @@ export function Scaler(props: { account: AccountRef; coin: string; info: MarketI
   const addPick = {
     // A press and its let-go lay a ladder out (ChartPanel): the Scale tab's picks are a ladder's.
     ladder: true,
+    fits: (market: string, testnet?: boolean) => props.fits(market, testnet),
     set: (p: number) => (setRested(false), click(p)),
     hover: (p: number | null) => setGhost(p === null ? null : round().px(p)),
     clear: () => (picks().length > 0 || !!ends().buy || !!ends().sell || (follow() && !rested() && ghost() !== null)) && (clearChart(), setRested(true), true),

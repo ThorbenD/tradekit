@@ -15,6 +15,7 @@ import type { HeatHover, HeatIn, HeatLevels, HeatOut } from '../engine/heat-work
 import { decimalsOf, formatPrice } from '../lib/format';
 import { autoVenues, colormap, COLORMAPS, completeBooks, css, HEAT_DEFAULTS, HEAT_KINDS, heatArchive, heatKind, heatScale, heatStep, isLight, parseHeatBound, ramp as rampOf, readHeat, sample, SAMPLE_MS, short, sideStops, words, writeHeat, type HeatLayer, type HeatPriceRange, type HeatScale, type HeatSettings } from '../lib/heatmap';
 import { Icon } from '../lib/icons';
+import { keepLast } from '../lib/keep-last';
 import { bestAsk, bestBid, holdBook, releaseFlow } from '../lib/orderflow';
 import { catalog, type Product } from '../lib/api';
 import { useDismiss } from '../lib/dismiss';
@@ -206,6 +207,9 @@ export function Heatmap(own: HeatmapProps) {
       change({ sources: { ...sources, [layer]: { ...sources[layer], ...patch } } });
     }
   };
+  // For the next chart it is switched on in: all but the intensity range, which is of this market's book.
+  const kept = (s: HeatSettings) => ({ heatSettings: writeHeat({ ...s, min: 0, max: 0 }) });
+  keepLast('heat', () => kept(settings()), kept(HEAT_DEFAULTS));
   const [size, setSize] = createSignal({ width: 0, height: 0, dpr: devicePixelRatio });
   const [cell, setCell] = createSignal<{ layers: HeatHover[]; x: number; y: number; finger?: boolean } | null>(null);
   const open = () => props.menu;

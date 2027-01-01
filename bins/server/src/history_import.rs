@@ -135,6 +135,9 @@ pub fn venue_market<'a>(markets: &'a [Market], venue: OiVenue, coin: &Coin) -> O
         OiVenue::KrakenUsd => (&["kraken"], vec![format!("PF_{kraken}USD"), format!("pf_{}usd", kraken.to_lowercase())]),
         OiVenue::HtxUsdt => (&["huobi", "htx"], vec![format!("{bare}-USDT")]),
         OiVenue::HtxUsd => (&["huobi", "htx"], vec![format!("{bare}-USD")]),
+        // The recorder reads Gate's own history, and Bitget's and Hyperliquid's gold from now on
+        // only; whether this one counts one side or both of theirs is not known.
+        OiVenue::GateUsdt | OiVenue::BitgetUsdt | OiVenue::BitgetUsdc | OiVenue::HyperliquidGold => return None,
     };
     markets.iter().find(|m| m.perpetual && names.iter().any(|n| m.exchange.contains(n)) && symbols.iter().any(|s| m.on_exchange.eq_ignore_ascii_case(s)))
 }
@@ -238,7 +241,7 @@ pub async fn fetch(coins: &[String], out: &Path) -> anyhow::Result<()> {
             let mut sums: HashMap<i64, (f64, f64)> = HashMap::new();
             for (col, market, scale) in &fv {
                 for (t, rate) in points(fr.get(&market.symbol).map_or(&[][..], |h| h), "c") {
-                    if let Some(w) = oi_usd.get(&(*col, t)).filter(|w| **w > 0.0) {
+                    if let Some(w) = oi_usd.get(&(*col, t)).map(|w| w / OiVenue::ALL[*col].sides()).filter(|w| *w > 0.0) {
                         let s = sums.entry(t).or_default();
                         s.0 += rate * scale * w;
                         s.1 += w;

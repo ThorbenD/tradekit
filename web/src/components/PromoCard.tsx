@@ -37,7 +37,7 @@ export function PromoCard(props: { promo: Promo }) {
         <span class="eyebrow">
           {tl('Sponsored')} · {props.promo.sponsor}
         </span>
-        <button class="x" classList={{ wait: !canClose() }} disabled={!canClose()} aria-label={tl('Close')} onClick={() => closePromo()}>
+        <button class="x" classList={{ wait: !canClose() }} disabled={!canClose()} aria-label={tl('Close')} data-tip="Close for now. Connect an exchange to hide it for good" onClick={() => closePromo()}>
           <Show when={!canClose()}>
             <svg class="ring" viewBox="0 0 20 20" aria-hidden="true" style={{ 'animation-duration': `${wait}s` }}>
               <circle cx="10" cy="10" r="8.5" />
@@ -67,6 +67,10 @@ export function PromoCard(props: { promo: Promo }) {
         {props.promo.cta || props.promo.sponsor}
         <Icon name="external" size={11} />
       </a>
+      {/* Nothing pops up over trading (App's `trading`): said, with the way there. */}
+      <button class="stop" onClick={() => (closePromo(), void import('../trade/AccountSwitcher').then((m) => m.manageAccounts(true)))}>
+        {tl('Connect an exchange to hide this')}
+      </button>
     </aside>
   );
 }

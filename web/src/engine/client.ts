@@ -137,6 +137,8 @@ export interface HeldChart {
   readonly text: HTMLCanvasElement;
   /** The liquidation feed, over the other two: a hit moving redraws it alone. */
   readonly feed: HTMLCanvasElement;
+  /** Notes, tables, emoji and pictures, under the feed: made with the first one (engine/stickers.ts). */
+  layer?: HTMLCanvasElement;
   /** Whether the canvases have been handed to the engine yet. */
   created: boolean;
   /** What the panel last fed this chart's footprint, kept with it while it is parked. */
@@ -177,6 +179,7 @@ export function releaseChart(panelId: string, stillOpen: boolean, handlers?: Slo
   slots.delete(chart.id);
   chart.gl.remove();
   chart.text.remove();
+  chart.layer?.remove();
   chart.feed.remove();
   if (stillOpen) {
     if (chart.created) send({ t: 'visible', id: chart.id, value: false, parked: true });

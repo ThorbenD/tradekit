@@ -7,9 +7,10 @@
 //! Every minute the server reads each venue's rate for the period now running
 //! (the one it will settle next), puts it in eight hours' terms whatever the
 //! venue's own period, and weighs it by the venue's open interest as the open
-//! interest recorder last saw it. The month before recording began is filled an
-//! hour at a time from the rates the venues settled, weighed by the open
-//! interest recorded for that hour. The coins are the open interest recorder's.
+//! interest recorder last saw it, each position counted once. The month before
+//! recording began is filled an hour at a time from the rates the venues settled,
+//! weighed by the open interest recorded for that hour. The coins are the open
+//! interest recorder's.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
@@ -292,7 +293,7 @@ impl Recorder {
             .query("SELECT DISTINCT ON (venue) venue, oi FROM open_interest WHERE coin = $1 AND time >= $2 ORDER BY venue, time DESC", &[&coin, &(now - oi::STALE_MS)])
             .await
             .map_err(|e| e.to_string())?;
-        Ok(rows.iter().map(|r| (r.get(0), r.get(1))).collect())
+        Ok(rows.iter().map(|r| (r.get(0), oi::once(r.get(0), r.get(1)))).collect())
     }
 
     async fn write(&self, rows: &[(String, f64)], time: i64) -> Result<(), String> {
@@ -313,6 +314,7 @@ impl Recorder {
     /// The hours before recording began, or missed since, from the settled rates.
     async fn backfill(self: Arc<Self>, coin: Coin) {
         tokio::time::sleep(BACKFILL_WAIT).await;
+        let _turn = oi::FILLING.acquire().await;
         let name = &coin.name;
         let now = now_ms();
         let from = now - BACKFILL_MS;
@@ -342,7 +344,7 @@ impl Recorder {
                     &[name, &(from - oi::STALE_MS)],
                 )
                 .await
-                .map(|rows| rows.iter().map(|r| (r.get(0), r.get(1), r.get(2))).collect())
+                .map(|rows| rows.iter().map(|r| (r.get(0), r.get(1), oi::once(r.get(0), r.get(2)))).collect())
                 .unwrap_or_default(),
             Err(_) => return,
         };

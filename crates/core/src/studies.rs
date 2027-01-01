@@ -215,27 +215,29 @@ pub static STUDIES: [StudyDefinition; 24] = [
     StudyDefinition { kind: StudyKind::LiqLevels, short: "Liq Levels", group: Group::Price, params: &[p("window", 1, 0, 5), p("width", 25, 5, 90), p("side", 0, 0, 1), p("lev", 0, 0, 3)] },
     StudyDefinition { kind: StudyKind::Atr, short: "ATR", group: Group::Atr, params: &[p("length", 14, 2, 1000)] },
     // `venues` is a bit per venue in the server's order; `measure` 0 coins, 1 dollars; `view` 0 candles, 1 line.
-    StudyDefinition { kind: StudyKind::OpenInterest, short: "Aggregated OI", group: Group::Oi, params: &[p("venues", OI_ALL_VENUES, 1, OI_EXPLICIT | OI_ALL_VENUES), p("measure", 0, 0, 1), p("view", 0, 0, 1)] },
+    StudyDefinition { kind: StudyKind::OpenInterest, short: "Aggregated OI", group: Group::Oi, params: &[p("venues", OI_ALL_VENUES, 1, (OI_EXPLICIT << 1) - 1), p("measure", 0, 0, 1), p("view", 0, 0, 1)] },
 ];
 
 /// The liquidation map's windows, as the server names them.
 pub const LIQ_WINDOWS: [&str; 6] = ["12h", "1d", "3d", "7d", "14d", "30d"];
 
 /// One bit per open interest venue, as web/src/engine/open-interest lists them: new ones only ever added at the end.
-pub const OI_VENUES: [&str; 15] = ["binance-usdt", "bybit-usdt", "okx-usdt", "deribit-usd", "hyperliquid-usd", "binance-usd", "bybit-usd", "okx-usd", "blofin-usdt", "binance-usdc", "bybit-usdc", "bitfinex-usdt", "kraken-usd", "htx-usdt", "htx-usd"];
-pub const OI_ALL_VENUES: u32 = (1 << OI_VENUES.len()) - 1;
+pub const OI_VENUES: [&str; 18] = ["binance-usdt", "bybit-usdt", "okx-usdt", "deribit-usd", "hyperliquid-usd", "binance-usd", "bybit-usd", "okx-usd", "blofin-usdt", "binance-usdc", "bybit-usdc", "bitfinex-usdt", "kraken-usd", "htx-usdt", "htx-usd", "gate-usdt", "bitget-usdt", "bitget-usdc"];
+/// All that a total is made of, the server's `OiVenue::TOTAL`: Binance, Bybit, OKX,
+/// Hyperliquid, Gate and Bitget. The rest can be ticked.
+pub const OI_ALL_VENUES: u32 = 0x386f7;
 
-/// Set on venues chosen in the settings since it exists: the bits are then exactly
-/// the venues chosen, so Velo's eight (0xff) can be picked. Never a venue bit.
-pub const OI_EXPLICIT: u32 = 1 << 15;
+/// Explicit venue choices used bit 15 before Gate took its place. New choices
+/// set bit 18, including when only Gate is selected. Keep old Velo layouts exact.
+pub const OI_EXPLICIT: u32 = 1 << 18;
 
-/// Every venue there was when a study was saved with them all (the first 8, then 9, then 12) is every venue now;
-/// a choice flagged as explicit is that choice.
 pub fn oi_venues(bits: u32) -> u32 {
-    if bits & OI_EXPLICIT != 0 {
-        return match bits & OI_ALL_VENUES { 0 => OI_ALL_VENUES, chosen => chosen };
-    }
-    if bits == 0xff || bits == 0x1ff || bits == 0xfff { OI_ALL_VENUES } else { bits & OI_ALL_VENUES }
+    let chosen = match bits {
+        0xff | 0x1ff | 0xfff | 0x7fff => OI_ALL_VENUES,
+        0x8000..=0xffff => bits & 0x7fff,
+        _ => bits & (OI_EXPLICIT - 1),
+    };
+    if chosen == 0 { OI_ALL_VENUES } else { chosen }
 }
 
 pub fn definition(kind: &str) -> Option<&'static StudyDefinition> {
@@ -419,6 +421,10 @@ pub enum Pattern {
     Solid,
     Dashed,
     Dotted,
+    /// Each value level across the whole of its own bar.
+    Step,
+    /// Solid, with the ground from it to zero shaded, or to the plot's edge where zero is past it.
+    Area,
 }
 
 #[derive(Clone, Debug)]
@@ -443,7 +449,7 @@ pub struct StudyLine {
 }
 
 impl StudyLine {
-    fn line(key: &'static str, label: impl Into<String>, values: Series) -> Self {
+    pub(crate) fn line(key: &'static str, label: impl Into<String>, values: Series) -> Self {
         Self { key, label: label.into(), kind: LineType::Line, values: values.into(), style: LineStyle::Solid, pattern: Pattern::Solid, color: None, width: 1.0, badge: true, rgba: None, bar_rgba: None, dots: false }
     }
 
@@ -543,14 +549,15 @@ pub const FROM_EDGE: f64 = RIGHT_EDGE / 2.0;
 /// each kind's name, as the chart's own drawings are kept, and the points it
 /// takes (0: a path's, two to `MAX_DRAWING_POINTS`). The chart's
 /// `DrawingKind` is held to it by a test.
-pub const DRAWING_KINDS: [(&str, u8); 62] = [
+pub const DRAWING_KINDS: [(&str, u8); 72] = [
     ("path", 0), ("brush", 0), ("trendline", 2), ("horizontal", 1), ("vertical", 1), ("cross", 1), ("ray", 1), ("rect", 2), ("fib", 2), ("text", 1),
     ("measure", 2), ("long", 3), ("short", 3), ("channel", 3), ("circle", 1), ("disk", 2), ("ellipse", 2), ("triangle", 3), ("rotrect", 3), ("arc", 3),
     ("curve", 3), ("dcurve", 4), ("regression", 2), ("flat", 3), ("disjoint", 3), ("pitchfork", 3), ("schiff", 3), ("mschiff", 3), ("marker", 2), ("markup", 1),
     ("markdown", 1), ("pricelabel", 1), ("pricenote", 2), ("callout", 2), ("flag", 1), ("pin", 1), ("fibext", 3), ("fibtime", 2), ("fibcircles", 2), ("fibfan", 2),
     ("gannbox", 2), ("gannfan", 2), ("signpost", 1), ("comment", 1), ("avwap", 1), ("vprofile", 2), ("avprofile", 1), ("barspattern", 3), ("xabcd", 5), ("cypher", 5),
     ("headshoulders", 7), ("abcd", 4), ("tripattern", 4), ("threedrives", 7), ("elliott5", 6), ("elliott3", 4), ("elliotttri", 6), ("elliottwxy", 4), ("elliottwxyxz", 6), ("cyclic", 2),
-    ("timecycles", 2), ("sine", 2),
+    ("timecycles", 2), ("sine", 2), ("insidepitchfork", 3), ("pitchfan", 3), ("fibtimeext", 3), ("fibspiral", 2), ("fibarcs", 2), ("fibwedge", 3), ("gannsquare", 2), ("sector", 3),
+    ("ghostfeed", 0), ("polyline", 0),
 ];
 /// The most points a script's path or brush takes.
 pub const MAX_DRAWING_POINTS: usize = 10;
@@ -737,6 +744,8 @@ pub fn compute_study_with(spec: &StudySpec, candles: &[Candle], inputs: &StudyIn
         StudyKind::Supertrend => (study.lines, study.fills, study.markers) = supertrend(candles, spec),
         StudyKind::Ichimoku => (study.lines, study.fills) = ichimoku(candles, &close, [param(0), param(1), param(2)], param(3)),
         StudyKind::Sessions => (study.boxes, study.stats) = sessions(candles),
+        // Half a moon is some two weeks: every longer bar has both, and says nothing.
+        StudyKind::Moon if bar_length(candles) > Some(14 * DAY) => study.stats = vec![("Needs", "bars of two weeks or less".to_string())],
         StudyKind::Moon => study.markers = moon_marks(candles),
         StudyKind::VolumeDelta => (study.lines, study.stats) = volume_delta(candles, param(0) == 1),
         StudyKind::Cvd => (study.lines, study.candles, study.stats) = cvd(candles, spec),
@@ -784,16 +793,23 @@ pub fn compute_study_with(spec: &StudySpec, candles: &[Candle], inputs: &StudyIn
                 open_interest_usd(&mut bars, &closes);
             }
             let line = param(2) == 1;
-            let pick = |k: usize| -> Series { bars.iter().map(|b| b.map(|b| b[k])).collect() };
-            let hidden = |key: &'static str, label: &'static str, values: Series| StudyLine { style: LineStyle::None, badge: false, ..StudyLine::line(key, label, values) };
-            let close = StudyLine { style: if line { LineStyle::Solid } else { LineStyle::None }, color: Some(OI_COLOR), width: 1.5, ..StudyLine::line("close", if usd { "OI $" } else { "OI" }, pick(3)) };
-            study.lines = if line { vec![close] } else { vec![hidden("open", "O", pick(0)), hidden("high", "H", pick(1)), hidden("low", "L", pick(2)), close] };
+            let (mut corners, close) = corners(&bars, !line);
+            let close = StudyLine { style: if line { LineStyle::Solid } else { LineStyle::None }, color: Some(OI_COLOR), width: 1.5, ..StudyLine::line("close", if usd { "OI $" } else { "OI" }, close) };
+            corners.push(close);
+            study.lines = corners;
             if !line {
                 study.candles = bars;
             }
         }
     }
     study
+}
+
+/// A study's own candles read out bar by bar: their open, high and low as lines the legend alone shows, where it has them `shown`, and their close.
+fn corners(bars: &[Option<[f64; 4]>], shown: bool) -> (Vec<StudyLine>, Series) {
+    let pick = |k: usize| -> Series { bars.iter().map(|b| b.map(|b| b[k])).collect() };
+    let hidden = |key, label, k| StudyLine { style: LineStyle::None, badge: false, ..StudyLine::line(key, label, pick(k)) };
+    (if shown { vec![hidden("open", "O", 0), hidden("high", "H", 1), hidden("low", "L", 2)] } else { Vec::new() }, pick(3))
 }
 
 const OI_COLOR: &str = "#f0b90b";
@@ -1025,8 +1041,7 @@ fn cvd(candles: &[Candle], spec: &StudySpec) -> (Vec<StudyLine>, Vec<Option<[f64
     let silent = !candles.is_empty() && candles.iter().all(|c| !(c.volume > 0.0));
     let (bars, estimated, newest) = cvd_bars(candles, anchor);
     let bars: Vec<Option<[f64; 4]>> = bars.into_iter().map(|b| (!silent).then_some(b)).collect();
-    let pick = |k: usize| -> Series { bars.iter().map(|b| b.map(|b| b[k])).collect() };
-    let close = pick(3);
+    let (mut lines, close) = corners(&bars, as_candles);
     let n = candles.len();
     let stats = if silent {
         vec![("Volume", "none in this market".to_string())]
@@ -1039,12 +1054,8 @@ fn cvd(candles: &[Candle], spec: &StudySpec) -> (Vec<StudyLine>, Vec<Option<[f64
     } else {
         vec![("Estimated", format!("{estimated} of {n} bars"))]
     };
-    let mut lines = if as_candles {
-        let hidden = |key: &'static str, label: &'static str, values: Series| StudyLine { style: LineStyle::None, badge: false, ..StudyLine::line(key, label, values) };
-        vec![hidden("open", "O", pick(0)), hidden("high", "H", pick(1)), hidden("low", "L", pick(2)), StudyLine { style: LineStyle::None, color: Some(CVD_COLOR), ..StudyLine::line("cvd", "CVD", close.clone()) }]
-    } else {
-        vec![StudyLine { width: 1.5, ..StudyLine::inked("cvd", "CVD", close.clone(), CVD_COLOR) }]
-    };
+    let line = StudyLine::inked("cvd", "CVD", close.clone(), CVD_COLOR);
+    lines.push(if as_candles { StudyLine { style: LineStyle::None, ..line } } else { StudyLine { width: 1.5, ..line } });
     if smooth > 0 {
         lines.push(StudyLine { color: Some(CVD_EMA_COLOR), ..StudyLine::line("ema", format!("EMA {smooth}"), indicators::ema(&close, smooth)) });
     }
@@ -1148,93 +1159,66 @@ pub fn format_duration(ms: f64) -> String {
 /// Levels are read from `days` when the page has them, because a bar longer
 /// than a day opens before the week, month or year it belongs to: the week of
 /// 29 December opens in the old year, and its open is not the year's open.
+#[inline(never)]
 fn key_levels(candles: &[Candle], days: &[Candle]) -> (Vec<StudyLine>, Vec<StudySegment>) {
-    #[derive(Clone, Copy)]
-    struct Run {
-        price: f64,
-        from: i64,
-        to: i64,
-    }
-    #[derive(Clone, Copy)]
-    struct Monday {
-        high: f64,
-        low: f64,
-        week: i64,
-        from: i64,
-        to: i64,
-    }
-
+    const KINDS: [(&str, &str, &str); 5] = [("wo", "WO", WEEKLY), ("mo", "MO", MONTHLY), ("yo", "YO", YEARLY), ("monH", "Mon H", MONDAY), ("monL", "Mon L", MONDAY)];
     let source = if days.is_empty() { candles } else { days };
-    let (mut weeks, mut months, mut years) = (Vec::<Run>::new(), Vec::<Run>::new(), Vec::<Run>::new());
-    let mut mondays = Vec::<Monday>::new();
-    let (mut week, mut month, mut year): (Option<i64>, Option<i64>, Option<i64>) = (None, None, None);
-
+    let mut runs: [Vec<StudySegment>; 5] = Default::default();
+    let (mut today, mut period, mut monday, mut before) = (None, [0; 3], false, 0);
     for c in source {
-        let (w, m, y) = (week_index(c.open_time), month_index(c.open_time), year_of(c.open_time));
-        let start = Run { price: c.open, from: c.open_time, to: c.open_time };
-        for (runs, turned) in [(&mut weeks, week.is_some_and(|p| p != w)), (&mut months, month.is_some_and(|p| p != m)), (&mut years, year.is_some_and(|p| p != y))] {
-            if turned {
-                runs.push(start);
+        let t = c.open_time;
+        let day = t.div_euclid(DAY);
+        // A week, a month and a year only turn as a day does.
+        if today != Some(day) {
+            let now = [week_index(t), month_index(t), year_of(t)];
+            monday = weekday(t) == 1;
+            let turned = |k: usize| today.is_some() && now[k] != period[k];
+            let starts = [(turned(0), c.open), (turned(1), c.open), (turned(2), c.open), (monday, c.high), (monday, c.low)];
+            for (((key, label, color), runs), (starts, price)) in KINDS.into_iter().zip(&mut runs).zip(starts) {
+                if starts {
+                    if let Some(run) = runs.last_mut() {
+                        run.to = before;
+                    }
+                    runs.push(StudySegment { from: t, to: t, price, key, label, color });
+                }
             }
-            if let Some(run) = runs.last_mut() {
-                run.to = c.open_time;
+            (today, period) = (Some(day), now);
+        }
+        if monday {
+            let [.., highs, lows] = &mut runs;
+            if let (Some(high), Some(low)) = (highs.last_mut(), lows.last_mut()) {
+                (high.price, low.price) = (high.price.max(c.high), low.price.min(c.low));
             }
         }
-        (week, month, year) = (Some(w), Some(m), Some(y));
+        before = t;
+    }
 
-        if weekday(c.open_time) == 1 && mondays.last().is_none_or(|mon| mon.week != w) {
-            mondays.push(Monday { high: c.high, low: c.low, week: w, from: c.open_time, to: c.open_time });
-        }
-        if let Some(mon) = mondays.last_mut().filter(|mon| mon.week == w) {
-            if weekday(c.open_time) == 1 {
-                mon.high = mon.high.max(c.high);
-                mon.low = mon.low.min(c.low);
+    let upto = |t: i64| candles.partition_point(|c| c.open_time <= t);
+    let (mut lines, mut segments) = (Vec::new(), Vec::new());
+    for ((k, (key, label, color)), mut runs) in KINDS.into_iter().enumerate().zip(runs) {
+        // What each of the chart's own bars reads: the level in force as it closed,
+        // so a bar that straddles the turn already carries the new one.
+        let mut values = vec![None; candles.len()];
+        for (j, run) in runs.iter().enumerate() {
+            let first = |r: &StudySegment| upto(r.from).saturating_sub(1);
+            let (mut a, mut b) = (first(run), runs.get(j + 1).map_or(values.len(), first));
+            // A bar reads Monday's range only while it is in Monday's own week.
+            if k > 2 {
+                let start = run.from.div_euclid(DAY) * DAY - 1;
+                (a, b) = (a.max(upto(start)), b.min(upto(start + 7 * DAY)));
             }
-            mon.to = c.open_time;
+            if let Some(bars) = values.get_mut(a..b) {
+                bars.fill(Some(run.price));
+            }
         }
-    }
-
-    let mut segments = Vec::new();
-    for (runs, key, label, color) in [(&weeks, "wo", "WO", WEEKLY), (&months, "mo", "MO", MONTHLY), (&years, "yo", "YO", YEARLY)] {
-        segments.extend(runs.iter().map(|r| StudySegment { from: r.from, to: r.to, price: r.price, key, label, color }));
-    }
-    // Only the current week's Monday is still a reference.
-    let last_week = source.last().map(|c| week_index(c.open_time));
-    if let Some(mon) = mondays.last().filter(|mon| last_week == Some(mon.week)) {
-        segments.push(StudySegment { from: mon.from, to: mon.to, price: mon.high, key: "monH", label: "Mon H", color: MONDAY });
-        segments.push(StudySegment { from: mon.from, to: mon.to, price: mon.low, key: "monL", label: "Mon L", color: MONDAY });
-    }
-
-    // What each of the chart's own bars reads: the level in force as it closed,
-    // so a bar that straddles the turn already carries the new one.
-    let n = candles.len();
-    let (mut wo, mut mo, mut yo, mut mon_high, mut mon_low) = (vec![None; n], vec![None; n], vec![None; n], vec![None; n], vec![None; n]);
-    let (mut wi, mut mi, mut yi, mut di) = (0, 0, 0, 0);
-    let walk = |runs: &[Run], at: &mut usize, t: i64| -> Option<f64> {
-        while *at + 1 < runs.len() && runs[*at + 1].from <= t {
-            *at += 1;
+        lines.push(StudyLine { style: LineStyle::None, color: Some(color), ..StudyLine::line(key, label, values) });
+        if let Some(run) = runs.last_mut() {
+            run.to = before;
         }
-        runs.get(*at).filter(|r| r.from <= t).map(|r| r.price)
-    };
-    for (i, c) in candles.iter().enumerate() {
-        let end = candles.get(i + 1).map_or(i64::MAX, |next| next.open_time - 1);
-        wo[i] = walk(&weeks, &mut wi, end);
-        mo[i] = walk(&months, &mut mi, end);
-        yo[i] = walk(&years, &mut yi, end);
-        while di + 1 < mondays.len() && mondays[di + 1].from <= end {
-            di += 1;
-        }
-        // A bar reads Monday's range only while it is in Monday's own week.
-        if let Some(mon) = mondays.get(di).filter(|mon| mon.from <= end && mon.week == week_index(c.open_time)) {
-            (mon_high[i], mon_low[i]) = (Some(mon.high), Some(mon.low));
-        }
+        // Only the current week's Monday is still a reference.
+        segments.extend(runs.into_iter().filter(|r| k < 3 || week_index(r.from) == period[0]));
     }
-
-    let hidden = |key: &'static str, label: &'static str, values: Series, color: &'static str| StudyLine { style: LineStyle::None, color: Some(color), ..StudyLine::line(key, label, values) };
-    (
-        vec![hidden("wo", "WO", wo, WEEKLY), hidden("mo", "MO", mo, MONTHLY), hidden("yo", "YO", yo, YEARLY), hidden("monH", "Mon H", mon_high, MONDAY), hidden("monL", "Mon L", mon_low, MONDAY)],
-        segments,
-    )
+    (lines, segments)
 }
 
 /// Which session, week, month, year or quarter a time falls in.
@@ -1344,13 +1328,13 @@ fn moved(values: Series, by: isize) -> Series {
 /// VWAP"). The session line is empty unless bars are intraday — measured from
 /// the data, so it stays right for folded timeframes no label covers.
 fn anchored_vwap(candles: &[Candle]) -> Vec<StudyLine> {
-    let intraday = bar_length(candles).is_some_and(|bar| bar < DAY);
-    let colored = |key, label, anchor, color, width| StudyLine { color: Some(color), width, ..StudyLine::line(key, label, anchored(candles, anchor).0) };
-    let mut session = colored("session", "Session", 0, "#2962ff", 1.0);
-    if !intraday {
-        session.values.change(0).fill(None);
-    }
-    vec![session, colored("weekly", "Weekly", 1, "#ffa726", 2.0), colored("monthly", "Monthly", 2, "#e040fb", 2.0), colored("yearly", "Yearly", 3, "#e8e8e8", 2.0)]
+    let bar = bar_length(candles).unwrap_or(DAY);
+    // One of a period no longer than a bar is only each bar's own middle: none is drawn.
+    let colored = |key, label, anchor, period, color, width| {
+        let values = if bar < period * DAY { anchored(candles, anchor).0 } else { vec![None; candles.len()] };
+        StudyLine { color: Some(color), width, ..StudyLine::line(key, label, values) }
+    };
+    vec![colored("session", "Session", 0, 1, "#2962ff", 1.0), colored("weekly", "Weekly", 1, 7, "#ffa726", 2.0), colored("monthly", "Monthly", 2, 28, "#e040fb", 2.0), colored("yearly", "Yearly", 3, 365, "#e8e8e8", 2.0)]
 }
 
 /// The standard VWAP: dotted, with bands at standard deviations of price around
@@ -1605,8 +1589,13 @@ mod tests {
         assert_eq!(line(&study, "close"), &vec![Some(10.0), Some(10.0), Some(20.0), Some(30.0)]);
         assert!(study.label.starts_with("Aggregated OI Coins Candles"));
         let label = |raw: &str| parse_studies(raw, 12)[0].label();
+        // A total is the six big exchanges; the rest are ticked by hand.
+        let six: Vec<&str> = OI_VENUES.iter().enumerate().filter(|(i, _)| OI_ALL_VENUES & (1 << i) != 0).map(|(_, v)| *v).collect();
+        assert_eq!(six, ["binance-usdt", "bybit-usdt", "okx-usdt", "hyperliquid-usd", "binance-usd", "bybit-usd", "okx-usd", "binance-usdc", "bybit-usdc", "gate-usdt", "bitget-usdt", "bitget-usdc"]);
+        assert_eq!([label("oi"), label("oi:32767"), label(&format!("oi:{}", OI_EXPLICIT | 65535)), label("oi:262143")], ["Aggregated OI Coins Candles", "Aggregated OI Coins Candles", "Aggregated OI Coins Candles · 16 venues", "Aggregated OI Coins Candles · 18 venues"]);
         assert_eq!([label("oi:255:1"), label("oi:511"), label("oi:4095"), label("oi:3")], ["Aggregated OI USD Candles", "Aggregated OI Coins Candles", "Aggregated OI Coins Candles", "Aggregated OI Coins Candles · 2 venues"], "all of them when saved is all of them now");
         // A choice made since the flag exists says exactly which: Velo's eight stay eight.
+        assert_eq!([oi_venues(33023), oi_venues(65535), oi_venues(OI_EXPLICIT | 32768)], [255, 32767, 32768]);
         assert_eq!([oi_venues(OI_EXPLICIT | 0xff), oi_venues(OI_EXPLICIT | 3), oi_venues(0xff), oi_venues(OI_EXPLICIT)], [0xff, 3, OI_ALL_VENUES, OI_ALL_VENUES]);
         assert_eq!(label(&format!("oi:{}", OI_EXPLICIT | 0xff)), "Aggregated OI Coins Candles · 8 venues");
 
@@ -1701,6 +1690,7 @@ mod tests {
         let mon_h = line(&s, "monH");
         assert_eq!((mon_h[0], mon_h[1], mon_h[7]), (Some(spiky[0].high), Some(spiky[0].high), Some(spiky[7].high)));
     }
+
 
     #[test]
     fn weekly_bars_take_their_levels_from_the_daily_bars_under_them() {
@@ -2078,6 +2068,19 @@ mod tests {
         assert_eq!(full.time, parse_iso("2024-04-23").unwrap());
         assert!(full.above && !full.hollow);
         assert!(compute_study(&parse_studies("moon", 12)[0], &[]).markers.is_empty());
+    }
+
+    #[test]
+    fn bars_longer_than_what_a_study_marks_draw_none_of_it() {
+        let months: Vec<Candle> = (0..14).map(|m| Candle { open_time: parse_iso(&format!("{}-{:02}-01", 2025 + m / 12, m % 12 + 1)).unwrap(), open: 100.0, high: 110.0, low: 90.0, close: 105.0, volume: 1.0, quote_volume: None, taker_buy: None }).collect();
+        let moon = compute_study(&parse_studies("moon", 12)[0], &months);
+        assert!(moon.markers.is_empty(), "every month has a full moon and a new one");
+        assert_eq!(moon.stats[0].0, "Needs", "says why it draws nothing");
+        let vwap = compute_study(&parse_studies("avwap", 12)[0], &months);
+        for key in ["session", "weekly", "monthly"] {
+            assert!(line(&vwap, key).iter().all(Option::is_none), "{key} is no longer than a bar");
+        }
+        assert!(line(&vwap, "yearly").iter().all(Option::is_some));
     }
 
     #[test]

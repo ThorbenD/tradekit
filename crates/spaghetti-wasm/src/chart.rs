@@ -15,6 +15,10 @@ const MARGIN: f64 = 0.07;
 /// Between two figures on the scale, and between two names, in CSS pixels.
 const TICK_GAP: f64 = 38.0;
 pub const NAME_GAP: f64 = 15.0;
+/// How near a pane's edge 0% is still written; and the room lines that fit their pane leave on either side of it, for
+/// a name there.
+const NOUGHT: f64 = 5.5;
+const ASIDE: f64 = NAME_GAP * 1.5 + 0.5;
 /// How near the pointer comes to a line to pick it.
 const NEAR: f64 = 14.0;
 /// The whole pane's range when the scale is stretched by hand: a hundredth of a per cent at least, 10,000% at most.
@@ -71,15 +75,17 @@ pub struct View {
     pub bottom: f64,
     /// The first bars of today, this week and this month.
     pub starts: [i64; 3],
+    /// Whether the scale beside them is theirs: over the candles it is the price's.
+    pub apart: bool,
 }
 
 impl View {
     pub fn read(v: &[f64]) -> Option<Self> {
-        let &[from, room, back, bar, w, top, bottom, day, week, month] = v else { return None };
+        let &[from, room, back, bar, w, top, bottom, day, week, month, apart] = v else { return None };
         // The bar at x 0 is the whole one nearest `from`; the newest is `back` bars on.
         let newest = from.round().max(0.0) + back;
         let px = w / (newest + room + 0.5 - from);
-        (v.iter().all(|x| x.is_finite()) && px > 0.0 && px < 1e4 && w > 1.0 && bottom - top > 20.0).then_some(Self { from, newest, bar: bar as i64, px, w, top, bottom, starts: [day as i64, week as i64, month as i64] })
+        (v.iter().all(|x| x.is_finite()) && px > 0.0 && px < 1e4 && w > 1.0 && bottom - top > 20.0).then_some(Self { from, newest, bar: bar as i64, px, w, top, bottom, starts: [day as i64, week as i64, month as i64], apart: apart != 0.0 })
     }
 
     /// Where a bar's middle stands.
@@ -215,7 +221,13 @@ impl Chart {
         }
         let tall = v.bottom - v.top;
         let room = (hi - lo) * MARGIN / (1.0 - 2.0 * MARGIN);
-        let (foot, head) = self.range.unwrap_or((lo - room, hi + room));
+        let (mut foot, mut head) = (lo - room, hi + room);
+        if v.apart {
+            let share = (ASIDE / tall).min(0.25);
+            let least = share / (1.0 - share);
+            (foot, head) = (foot.min(-head * least), head.max(-foot * least));
+        }
+        let (foot, head) = self.range.unwrap_or((foot, head));
         self.shown = (foot, head);
         let per = tall / (head - foot);
         let zero = v.top + head * per;
@@ -247,9 +259,12 @@ impl Chart {
         // The ring's end may come between the two.
         let (one, two) = if a <= b { (&cells[a..=b], &cells[..0]) } else { (&cells[a..], &cells[..=b]) };
         let (mut low, mut high) = (f32::INFINITY, 0.0f32);
-        for c in one.iter().chain(two) {
-            low = low.min(if *c > 0.0 { *c } else { f32::INFINITY });
-            high = high.max(*c);
+        // One after the other, not chained: a frame spends most of its time here, and took 40% longer so.
+        for part in [one, two] {
+            for c in part {
+                low = if *c > 0.0 && *c < low { *c } else { low };
+                high = if *c > high { *c } else { high };
+            }
         }
         (low, high)
     }
@@ -309,51 +324,74 @@ impl Chart {
         for n in from..from + 60 {
             let value = n as f64 * step / 100.0;
             let at = y(value);
-            if at < v.top + 8.0 {
+            let edge = if n == 0 { NOUGHT } else { 8.0 };
+            if at < v.top + edge {
                 break;
             }
-            if at < v.bottom - 8.0 {
+            if at <= v.bottom - edge {
                 self.frame.ticks.extend([at, value]);
             }
         }
     }
 
     /// Which lines are named, and where: the strongest and the weakest that end on the pane, the bold and the picked
-    /// wherever they end, none over another.
+    /// wherever they end, none over another. On a scale of their own none is over its 0% either, which is always
+    /// written: those up stand above it and those down under it, as many as there is room for on each side.
     fn name(&mut self, seen: &[Seen], picked: Option<usize>, y: &impl Fn(f64) -> f64, v: &View) {
         let kept = |i: usize| picked == Some(i) || self.lines[i].bold;
         let (foot, head) = self.shown;
         let mut order: Vec<usize> = (0..seen.len()).filter(|i| { let last = seen[*i].last; last.is_finite() && (kept(*i) || (last >= foot && last <= head)) }).collect();
         heap_sort_by(&mut order, |a, b| (seen[*a].last, *b) > (seen[*b].last, *a));
-        let room = (((v.bottom - v.top) / NAME_GAP) as usize).max(1);
-        let certain = order.iter().filter(|i| kept(**i)).count();
-        let most = self.names.min(room.saturating_sub(certain));
-        // The strongest first where there is an odd one.
-        let plain: Vec<usize> = order.iter().copied().filter(|i| !kept(*i)).collect();
-        let (top, foot) = (most.div_ceil(2), most / 2);
-        let mut named: Vec<(usize, f64)> = Vec::with_capacity(most + certain);
-        for (n, i) in plain.iter().enumerate() {
-            if n < top || n + foot >= plain.len() {
-                named.push((*i, y(seen[*i].last)));
+        let (half, zero) = (NAME_GAP / 2.0, y(0.0));
+        let parted = v.apart && zero >= v.top + NOUGHT && zero <= v.bottom - NOUGHT;
+        // Where each side's first and last name may stand, and how many go between.
+        let sides = if parted { [(v.top + half, zero - NAME_GAP), (zero + NAME_GAP, v.bottom - half)] } else { [(v.top + half, v.bottom - half), (0.0, -NAME_GAP)] };
+        let mut room = sides.map(|(from, to)| ((to - from) / NAME_GAP + 1.0).max(0.0) as usize);
+        let side = |i: usize| usize::from(parted && seen[i].last < 0.0);
+        let mut named: [Vec<(usize, f64)>; 2] = [Vec::new(), Vec::new()];
+        // The bold and the picked first, from the ends in: with no room left on its side, one goes to the other.
+        let up = order.iter().filter(|i| side(**i) == 0);
+        let down = order.iter().rev().filter(|i| side(**i) == 1);
+        for i in up.chain(down).copied().filter(|i| kept(*i)) {
+            let at = if room[side(i)] > 0 { side(i) } else { 1 - side(i) };
+            if room[at] > 0 {
+                room[at] -= 1;
+                named[at].push((i, y(seen[i].last)));
             }
         }
-        named.extend(order.iter().filter(|i| kept(**i)).map(|i| (*i, y(seen[*i].last))));
-        insertion_sort_by(&mut named, |a, b| a.1 < b.1);
-        named.truncate(room);
-        // Down from the top, each clear of the one over it; then back up from the foot.
-        let half = NAME_GAP / 2.0;
-        let mut edge = v.top + half;
-        for n in named.iter_mut() {
-            n.1 = n.1.max(edge);
-            edge = n.1 + NAME_GAP;
+        // Then the strongest and the weakest by turns, until one end's side is full: the other end has the rest.
+        let plain: Vec<usize> = order.iter().copied().filter(|i| !kept(*i)).collect();
+        let (mut most, mut top, mut end) = (self.names, 0, plain.len());
+        let (mut open, mut turn) = ([true; 2], 0);
+        while most > 0 && top < end && (open[0] || open[1]) {
+            let from = if open[turn] { turn } else { 1 - turn };
+            turn = 1 - turn;
+            let i = plain[if from == 0 { top } else { end - 1 }];
+            let at = side(i);
+            if room[at] == 0 {
+                open[from] = false;
+                continue;
+            }
+            (top, end) = if from == 0 { (top + 1, end) } else { (top, end - 1) };
+            (room[at], most) = (room[at] - 1, most - 1);
+            named[at].push((i, y(seen[i].last)));
         }
-        let mut edge = v.bottom - half;
-        for n in named.iter_mut().rev() {
-            n.1 = n.1.min(edge);
-            edge = n.1 - NAME_GAP;
-        }
-        for (i, at) in named {
-            self.frame.names.extend([i as f64, at, seen[i].last]);
+        for (mut named, (from, to)) in named.into_iter().zip(sides) {
+            insertion_sort_by(&mut named, |a, b| a.1 < b.1);
+            // Down from the top, each clear of the one over it; then back up from the foot.
+            let mut edge = from;
+            for n in named.iter_mut() {
+                n.1 = n.1.max(edge);
+                edge = n.1 + NAME_GAP;
+            }
+            let mut edge = to;
+            for n in named.iter_mut().rev() {
+                n.1 = n.1.min(edge);
+                edge = n.1 - NAME_GAP;
+            }
+            for (i, at) in named {
+                self.frame.names.extend([i as f64, at, seen[i].last]);
+            }
         }
     }
 }
@@ -384,7 +422,7 @@ mod tests {
             f.put(row, (0..=100).map(|i| (1_000 + i, 50.0 * (1.0 + k as f64 / 100.0 * i as f64 / 100.0))));
             c.lines.push(line(row));
         }
-        c.view = View::read(&[0.0, 0.0, 100.0, 1_100.0, 500.0, 100.0, 400.0, 1_050.0, 1_000.0, 900.0]);
+        c.view = View::read(&[0.0, 0.0, 100.0, 1_100.0, 500.0, 100.0, 400.0, 1_050.0, 1_000.0, 900.0, 0.0]);
         (f, c)
     }
 
@@ -400,7 +438,7 @@ mod tests {
         let last: Vec<f64> = names(&c).iter().map(|n| (n.2 * 1e4).round()).collect();
         assert_eq!(last, [200.0, 100.0, 0.0], "strongest on top");
         // Scrolled on by half: what it rose by since then alone.
-        c.view = View::read(&[50.0, 0.0, 50.0, 1_100.0, 500.0, 100.0, 400.0, 1_050.0, 1_000.0, 900.0]);
+        c.view = View::read(&[50.0, 0.0, 50.0, 1_100.0, 500.0, 100.0, 400.0, 1_050.0, 1_000.0, 900.0, 0.0]);
         c.draw(&f, 1.0);
         assert!((names(&c)[0].2 - (51.0 / 50.5 - 1.0)).abs() < 1e-6);
     }
@@ -473,6 +511,52 @@ mod tests {
         assert_eq!(c.frame.info[9], 0.0);
     }
 
+    /// Lines that end at these per cents, on a pane of their own from 100 to `bottom`.
+    fn ended(at: &[f64], bottom: f64) -> (Field, Chart) {
+        let (_, mut c) = chart(at.len());
+        let mut f = Field::default();
+        for p in at {
+            let row = f.add_row();
+            f.put(row, (0..=100).map(|i| (1_000 + i, 50.0 * (1.0 + p / 100.0 * i as f64 / 100.0))));
+        }
+        c.view = View::read(&[0.0, 0.0, 100.0, 1_100.0, 500.0, 100.0, bottom, 1_050.0, 1_000.0, 900.0, 1.0]);
+        (f, c)
+    }
+
+    #[test]
+    fn nought_is_always_on_their_own_scale_and_the_names_part_round_it() {
+        let skewed: Vec<f64> = (0..60).map(|k| if k < 30 { 400.0 / (k + 1) as f64 } else { -2.0 * (k - 29) as f64 }).collect();
+        let fell: Vec<f64> = (0..60).map(|k| -f64::from(k) / 4.0).collect();
+        let level: Vec<f64> = (0..60).map(|k| f64::from(k - 30) / 1e3).collect();
+        let rose: Vec<f64> = fell.iter().map(|p| -p).collect();
+        for (at, bottom) in [(&skewed, 243.0), (&skewed, 400.0), (&fell, 243.0), (&rose, 243.0), (&level, 243.0), (&fell, 140.0), (&rose, 130.0)] {
+            let (f, mut c) = ended(at, bottom);
+            for bold in [None, Some(0), Some(31), Some(59)] {
+                c.lines.iter_mut().enumerate().for_each(|(i, l)| l.bold = bold == Some(i));
+                c.draw(&f, 2.0);
+                let zero = c.frame.info[6];
+                assert!(c.frame.ticks.chunks(2).any(|t| t[1] == 0.0 && (t[0] - zero).abs() < 1e-9), "{bottom}: {:?}", c.frame.ticks);
+                let all = names(&c);
+                assert!(all.iter().all(|n| (n.1 - zero).abs() >= NAME_GAP - 1e-6 && n.1 >= 107.0 && n.1 <= bottom - 7.0), "{zero} {all:?}");
+                assert!(all.windows(2).all(|w| w[1].1 - w[0].1 >= NAME_GAP - 1e-6), "{all:?}");
+                assert!(all.iter().all(|n| bold == Some(n.0) || (n.2 < 0.0) == (n.1 > zero)), "each on its own side: {zero} {all:?}");
+                assert!(bold.is_none_or(|b| all.iter().any(|n| n.0 == b)), "{bottom} {bold:?} {all:?}");
+                // The strongest and the weakest, whichever way the rest went.
+                let ends = [0, 1].map(|end| (0..60).filter(|i| if end == 0 { at[*i] >= 0.0 } else { at[*i] < 0.0 }).reduce(|a, b| if (at[a] >= at[b]) == (end == 0) { a } else { b }));
+                assert!(bottom < 200.0 || bold.is_some() || ends.iter().flatten().all(|i| all.iter().any(|n| n.0 == *i)), "{ends:?} {all:?}");
+            }
+        }
+        // As many as were asked for, where one side has no room for its half.
+        let (f, mut c) = ended(&skewed, 243.0);
+        c.draw(&f, 2.0);
+        assert!(names(&c).iter().filter(|n| n.2 >= 0.0).count() > 5 && names(&c).iter().any(|n| n.0 == 59), "{:?}", names(&c));
+        // Slid off the pane, 0% parts nothing.
+        c.stretch(0.5);
+        c.slide(400.0);
+        c.draw(&f, 2.0);
+        assert!(c.frame.ticks.chunks(2).all(|t| t[1] != 0.0));
+    }
+
     #[test]
     fn a_scale_stretched_by_hand_parts_the_lines_from_nought_and_names_those_on_it() {
         let (f, mut c) = chart(9);
@@ -531,7 +615,7 @@ mod tests {
         let mut c = Chart::new(0);
         c.lines.push(line(row));
         for back in [100.0, 1_999.0, 4_000.0] {
-            c.view = View::read(&[0.0, 0.0, back, 5_000.0, 500.0, 0.0, 300.0, 1.0, 1.0, 1.0]);
+            c.view = View::read(&[0.0, 0.0, back, 5_000.0, 500.0, 0.0, 300.0, 1.0, 1.0, 1.0, 1.0]);
             c.draw(&f, 1.0);
             let [column, segments, step, span, ..] = c.frame.info;
             assert!(segments * step >= span && (segments - 1.0) * step < span, "{:?}", c.frame.info);
@@ -543,7 +627,7 @@ mod tests {
     #[test]
     fn a_view_that_makes_no_sense_draws_nothing() {
         let (f, mut c) = chart(2);
-        for bad in [[f64::NAN; 10], [0.0; 10]] {
+        for bad in [[f64::NAN; 11], [0.0; 11]] {
             c.view = View::read(&bad);
             assert_eq!(c.draw(&f, 1.0), 0);
         }

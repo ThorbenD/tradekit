@@ -2,7 +2,9 @@
 // Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
 
 import { assert, assertEquals } from 'jsr:@std/assert@1';
-import { barNumber, coinName, drawnLines, hueOf, inCommon, lineNames, marketFor, MAX_COMPARED, numbering, percent, quoteName, readCompared, readOwn, starts, viewAfter, viewKey, writeOwn, type Compared, type Lists } from './spaghetti.ts';
+import { barNumber, coinName, drawnLines, hueOf, inCommon, lineNames, marketFor, MAX_COMPARED, numbering, quoteName, readCompared, readOwn, starts, viewAfter, viewKey, writeOwn, type Compared, type Lists } from './spaghetti.ts';
+import { percent } from './spaghetti-scale.ts';
+import cases from './spaghetti-cases.json' with { type: 'json' };
 
 const row = (coins: string, more: Partial<Compared> = {}): Compared => ({ coins, color: null, width: 1, from: 0, names: 10, bold: false, ...more });
 const lists = (more: Partial<Lists> = {}): Lists => ({ top: ['BTCUSDT', 'ETHUSDT', '1000PEPEUSDT', 'SOLUSDT'], watchlist: ['bybit-perp:HYPEUSDT'], chart: 'binance-perp:BTCUSDT', own: readOwn(''), ...more });
@@ -110,4 +112,20 @@ Deno.test('a view told before the frame is drawn moves the lines, and the same o
   assertEquals(viewKey(early), viewKey(after), 'only the prices differ');
   assertEquals(viewKey(whole) === viewKey(early), false, 'moved');
   assertEquals(viewKey(after) === viewKey(after.with(7, 880)), false, 'a wider scale');
+});
+
+Deno.test("the server's cards and this page draw the same lines: both are held to spaghetti-cases.json", () => {
+  for (const c of cases.lines) {
+    const top = c.many ? Array.from({ length: c.many }, (_, i) => `C${i}USDT`) : cases.top;
+    const rows = c.rows.map(([coins, color, width, from, names, bold]) => ({ coins, color, width, from, names, bold: bold === 1 }) as Compared);
+    const got = drawnLines(rows, lists({ top, watchlist: [], chart: c.chart }), false);
+    const said = got.lines.map((l) => [l.market, l.color, l.width, l.from, l.bold ? 1 : 0]);
+    assertEquals([got.names, said.length, said.slice(0, 12), said.at(-1)], [c.names, c.count, c.first, c.last] as unknown[]);
+  }
+  for (const m of cases.markets) assertEquals([m[0], coinName(m[0] as string), quoteName(m[0] as string), hueOf(m[0] as string, false)], m);
+  assertEquals(lineNames(cases.alike.map((m) => m[0]!)), cases.alike.map((m) => m[1]!));
+  for (const [tf, said] of cases.bars as [string, unknown[] | null][]) {
+    const n = numbering(tf);
+    assertEquals(n && [n.interval, n.by, n.shift, barNumber(n, cases.now), ...starts(n, cases.now)], said as never, tf);
+  }
 });

@@ -11,6 +11,7 @@ import { EXCHANGES, ExchangeLogo } from '../lib/exchanges';
 import { VenueLogo } from './venue-logo';
 import { AccountRow, AddAccount, GuardsBox, Vault, type NetTag } from './AccountsView';
 import { addAccountAsked, askAddAccount, chartPrefs, closePrefs, DEFAULT_PARTS, DEFAULT_PROTECT, openAccounts, protectPrefs, setChartPrefs, setClosePrefs, setJournalSync, setProtectPrefs, journalSync, trade, type FillMarks, type ProtectPrefs } from './client';
+import { askConsentWays, consentWays } from './consent-ways';
 import { WheelNum } from './WheelNum';
 import { FILL_KINDS, KIND_HINTS, KIND_NAMES, NOTIFY_DEFAULTS, type KindPrefs } from './fill-events';
 import { notifyPrefs, playTone, setNotifyPrefs } from './fill-notify';
@@ -19,7 +20,7 @@ import { SOUND_NAMES } from '../lib/sounds';
 import { UNANSWERED } from './Opening';
 import { Group, Line } from './rows';
 import { Switch } from '../components/controls';
-import { addable, VENUE_LIST, VENUE_NAME, type Venue } from './protocol';
+import { addable, PARTNER_VENUES, VENUE_LIST, VENUE_NAME, type Venue } from './protocol';
 import { everyExchange, trying } from './present';
 import { session } from '../lib/owner';
 import { setSettingsSection } from '../app/ui';
@@ -52,6 +53,7 @@ const ABOUT: Record<Venue, string> = {
 };
 
 export default function TradingSettings() {
+  void askConsentWays();
   onMount(openAccounts);
   const [tab, setTab] = createSignal<(typeof TABS)[number]['id']>('accounts');
   /** Adding one: null shows the list, 'pick' the exchanges, an exchange its details. */
@@ -120,14 +122,36 @@ export default function TradingSettings() {
               when={step() !== 'pick' && (step() as Venue)}
               fallback={
                 <div class="om-step">
-                  <h3>{tl('Which exchange?')}</h3>
+                  <h3>{tl('Connect an exchange')}</h3>
+                  <p class="dim om-venues-say">{tl('Your money stays on the exchange. TradeKit places your orders and never withdraws.')}</p>
                   <div class="om-venues">
                     <For each={addable(everyExchange(), trying())}>
                       {(v) => (
                         <button class="om-venue" onClick={() => (session() || import.meta.env.DEV ? setAdding(v) : setSettingsSection('account'))}>
-                          <VenueLogo venue={v} size={30} />
+                          <span class="om-venue-top">
+                            <VenueLogo venue={v} size={30} />
+                            <Show when={PARTNER_VENUES.includes(v)}>
+                              <span class="om-partner">
+                                <span>{tl('Partner')}</span>
+                              </span>
+                            </Show>
+                          </span>
                           <span class="om-venue-name">{VENUE_NAME[v]}</span>
-                          <span class="dim">{tl(ABOUT[v])}</span>
+                          <span class="dim">
+                            {consentWays().includes(v) ? tlf("Agree on {0}'s own page, with no key to paste. An API key works too.", VENUE_NAME[v]) : PARTNER_VENUES.includes(v) ? tlf('Paste an API key you made on {0}, with withdrawals off.', VENUE_NAME[v]) : tl(ABOUT[v])}
+                          </span>
+                          <Show when={PARTNER_VENUES.includes(v)}>
+                            <span class="om-ways">
+                              <Show when={consentWays().includes(v)}>
+                                <span class="om-way">
+                                  <span>OAuth</span>
+                                </span>
+                              </Show>
+                              <span class="om-way">
+                                <span>{tl('API key')}</span>
+                              </span>
+                            </span>
+                          </Show>
                         </button>
                       )}
                     </For>
@@ -389,6 +413,7 @@ function JournalBox() {
         <Line title="Keep my trades in the journal" desc="Each position from open to close becomes a journal trade, from the exchange fills. Needs a signed-in account. Off, nothing new is written; what is there stays. A trade deleted in the journal is not written again.">
           <Switch on={journalSync()} label={tl('Keep my trades in the journal')} onChange={setJournalSync} />
         </Line>
+        <Line title="What goes to TradeKit's server" desc="Your trades, for the journal, and the value, fee and time of each order placed through TradeKit, to count how much it is used. Off, this browser sends neither. Each device has its own switch. Turned on again, it also sends what the exchange still lists from the time it was off." />
         <Line title="Delete the exchange trades" desc="Every trade written from the exchange fills. Trades written by hand stay.">
           <button class="tb" classList={{ danger: sure() }} disabled={busy()} onClick={() => void wipe()} onPointerLeave={() => setSure(false)}>
             {sure() ? tl('Delete them all for good') : tl('Delete')}

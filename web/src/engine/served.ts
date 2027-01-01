@@ -43,16 +43,19 @@
  * - `basis~front|next`: quarterly futures basis in percent per year. Close
  *   is the last sample. Low identifies its source: 0 live USD-OI blend,
  *   1 Binance futures-close proxy, 2 OKX mark/index close.
+ * - `trades-100k-max`, `trades-usd-0-10k`: what market orders of that size, in
+ *   dollars, traded: its volume all of it, in coins or dollars, the buyers what was
+ *   bought. On every exchange kept, or those named after it, as depth's are.
  *
  * Bars a day or longer are read in days, which reach back as far as the
  * server keeps.
  */
-import { coinOf, OI_VENUES } from './open-interest';
+import { coinOf, OI_ALL, OI_VENUES } from './open-interest';
 
-export type ServedKind = 'oi' | 'funding' | 'liquidations' | 'liquidations-usd' | 'longshort' | 'longshort-binance' | 'longshort-bybit' | 'longshort-okx' | 'volume' | 'volume-usd' | 'premium' | 'premium-usd' | 'cvd' | 'cvd-volume' | 'dvol' | 'basis' | `depth-${string}`;
+export type ServedKind = 'oi' | 'funding' | 'liquidations' | 'liquidations-usd' | 'longshort' | 'longshort-binance' | 'longshort-bybit' | 'longshort-okx' | 'volume' | 'volume-usd' | 'premium' | 'premium-usd' | 'cvd' | 'cvd-volume' | 'dvol' | 'basis' | `trades-${string}` | `depth-${string}`;
 type Aggregation = 'avg' | 'oi' | 'front' | 'next';
 
-const NAME = /^(oi|funding|(?:liquidations|volume|premium)(?:-usd)?|longshort(?:-(?:binance|bybit|okx))?|cvd(?:-volume)?|dvol|basis|depth-[a-z0-9.+-]+)(?::([A-Z0-9]+))?(?:@([a-z,-]+))?(?:~(avg|oi|front|next))?$/;
+const NAME = /^(oi|funding|(?:liquidations|volume|premium)(?:-usd)?|longshort(?:-(?:binance|bybit|okx))?|cvd(?:-volume)?|dvol|basis|trades-[a-zA-Z0-9.+-]+|depth-[a-z0-9.+-]+)(?::([A-Z0-9]+))?(?:@([a-z,-]+))?(?:~(avg|oi|front|next))?$/;
 const MARKET_ID = /^[a-z]+-[a-z]+$/;
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
@@ -99,6 +102,8 @@ export function stepFor(barMs: number, kind?: ServedKind): number {
   return HOUR;
 }
 
+/** Kinds that are a bar's sums, bought and sold: nothing carries over a bar with none. */
+const summed = (kind: ServedKind) => /^(liq|tr)/.test(kind);
 /** Kinds whose volume is the bar's average rather than its sum. */
 const averaged = (kind: ServedKind) => kind === 'funding' || kind.startsWith('longshort');
 
@@ -114,9 +119,9 @@ interface Steps {
 /** One answer as columns. */
 export function stepsOf(kind: ServedKind, got: Record<string, (number | null)[] | number | null>): Steps {
   const time = got.time as number[];
-  const none = time.map(() => NaN);
-  const col = (k: string) => (got[k] as number[] | undefined) ?? none;
-  if (kind === 'liquidations' || kind === 'liquidations-usd') {
+  const col = (k: string) => (got[k] as number[] | undefined) ?? time.map(() => Number.NaN);
+  const none = time.map(() => Number.NaN);
+  if (summed(kind)) {
     const [long, short] = kind === 'liquidations' ? [col('long'), col('short')] : [col('longUsd'), col('shortUsd')];
     return { time, cols: [none, none, none, none, long.map((l, i) => l + short[i]!), short], since: (got.since as number | null) ?? Infinity };
   }
@@ -158,7 +163,7 @@ function merge(older: Steps, newer: Steps): Steps {
  */
 export function foldSteps(kind: ServedKind, steps: Steps, time: Float64Array, out: Float64Array, at: number, lastOpen = Infinity): void {
   const n = time.length;
-  const sums = kind.startsWith('liq');
+  const sums = summed(kind);
   const mean = averaged(kind);
   const totals = isVolume(kind);
   const { time: stamps, cols, counted, since } = steps;
@@ -307,7 +312,7 @@ export class Served {
     venues: string[] = [],
     private readonly agg?: Aggregation,
   ) {
-    this.venues = kind === 'oi' ? [...new Set(venues.length ? venues : OI_VENUES)].sort().join(',') : venues.join(',');
+    this.venues = kind === 'oi' ? [...new Set(venues.length ? venues : OI_VENUES.filter((_, i) => OI_ALL & (1 << i)))].sort().join(',').replace('hyperliquid-usd', '$&,hyperliquid-xyz') : venues.join(',');
   }
 
   get steps(): Steps {
@@ -339,7 +344,7 @@ export class Served {
         : kind.startsWith('longshort') ? 'long-short'
         : kind.startsWith('liq') ? 'liquidation-history'
         : kind.split('-')[0];
-      const markets = path === 'depth' ? `&of=${encodeURIComponent(kind)}` : (venues ? `&venues=${venues}` : '') + (agg ? `&${kind === 'basis' ? 'tenor' : 'agg'}=${agg}` : '') + (kind === 'premium-usd' ? '&measure=usd' : '');
+      const markets = path === 'depth' || path === 'trades' ? `&of=${encodeURIComponent(kind)}` : (venues ? `&venues=${venues}` : '') + (agg ? `&${kind === 'basis' ? 'tenor' : 'agg'}=${agg}` : '') + (kind === 'premium-usd' ? '&measure=usd' : '');
       const url = `/api/${path}?coin=${encodeURIComponent(coin)}&step=${step}${markets}`;
       const key = kind === 'oi' || path === 'cvd' ? url : '';
       let feed = sharedFeeds.get(key);

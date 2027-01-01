@@ -100,6 +100,8 @@ impl Account {
         if !self.trades() {
             return Some(crate::words::WATCHING.into());
         }
+        let [price, trigger, tp, sl] = [req.price, req.trigger, req.tp, req.sl].map(|p| m.grid.near(p));
+        let req = Request { price, trigger, tp, sl, ..req };
         match self.checked(&m, &req).await {
             Err(no) => return Some(no),
             Ok((what, work)) => {
@@ -349,6 +351,7 @@ impl Account {
 
     pub async fn move_to(&self, coin: &str, oid: u32, buy: bool, price: f64) -> No {
         let Some((r, o)) = self.ref_of(oid, coin).and_then(|r| r.order.clone().map(|o| (r, o))) else { return Some(format!("No such {coin} order")) };
+        let price = r.m.grid.near(price);
         if o.trigger.is_none() {
             let what = format!("Move {coin} {} to {}", if buy { "buy" } else { "sell" }, print(price));
             let amend = move |r: Ref| {
@@ -379,7 +382,7 @@ impl Account {
         self.keep(|book, ms| {
             book.set_up.set(&m.symbol, (l, cross));
             let prev = book.rooms.get(&m.coin).copied().unwrap_or_default();
-            book.rooms.set(&m.coin, crate::kinds::Room { leverage: l, cross, ..prev });
+            book.rooms.set(&m.coin, crate::kinds::Room { leverage: l, guess: false, cross, ..prev });
             book.room(ms, true);
         });
         self.changed();
@@ -428,6 +431,7 @@ impl Account {
         if held.len() > 1 && (!(now > 0.0) || (tp.is_some() && sl.is_some_and(|sl| (sl < now) != long))) {
             return Some(format!("{coin} is held long and short: set the take profit and the stop on either side of the price"));
         }
+        let (tp, sl) = (tp.map(|p| m.grid.near(p)), sl.map(|p| m.grid.near(p)));
         let no = if share < 1.0 {
             let at = tp.or(sl)?;
             let is_tp = tp.is_some();

@@ -121,8 +121,9 @@ impl TextLayer {
     /// The chart's own words. False: so few that the layer over the chart is to write them with its own, and this
     /// canvas is left blank: one of the whole screen more, wiped and shown with every frame, costs the browser far more.
     /// `tree`: the page may stamp its tree on it (start-tree.ts), so it is wiped all the same, or each frame's stays.
-    pub fn draw(&mut self, frame: &Frame, tree: bool) -> bool {
-        let few = frame.texts.len() <= FEW_WORDS && frame.icons.is_empty();
+    /// `covered`: a picture, a note or a table lies between the two, over the chart's words however few.
+    pub fn draw(&mut self, frame: &Frame, tree: bool, covered: bool) -> bool {
+        let few = frame.texts.len() <= if covered { 0 } else { FEW_WORDS } && frame.icons.is_empty();
         let blank = few && !tree;
         if !(blank && self.blank) {
             self.begin(frame, true);
@@ -222,7 +223,13 @@ impl TextLayer {
             // letter is three fifths of its size wide; round one with a box of its own there is the box's margin too.
             let (wide, room) = (t.text.len() as f32 * t.size * 0.61, if t.background.is_some() { 10.0 } else { 1.0 });
             let left = t.x - 0.5 * f32::from(t.align as u8) * wide;
-            let own = t.clip.filter(|c| !t.text.is_ascii() || left - room < c.x || left + wide + room > c.right() || t.y - t.size - room < c.y || t.y + t.size + room > c.bottom());
+            let (l, r, top, foot) = (left - room, left + wide + room, t.y - t.size - room, t.y + t.size + room);
+            // One whole outside it is not drawn: a drawing scrolled off the chart has its words still. Any other
+            // letter than a plain one is two bytes or more, so they are never wider than this.
+            if t.clip.is_some_and(|c| r < c.x || l > c.right() || foot < c.y || top > c.bottom()) {
+                continue;
+            }
+            let own = t.clip.filter(|c| !t.text.is_ascii() || l < c.x || r > c.right() || top < c.y || foot > c.bottom());
             if own != clip {
                 if clip.is_some() {
                     ctx.restore();

@@ -416,8 +416,9 @@ const CONTRACT: Partial<Record<Venue, ContractSize>> = {
 /** The coins in one contract, as an exchange's answer says: 1 if it does not. */
 export const coinsPerContract = (venue: Venue, body: unknown, native = ''): number => CONTRACT[venue]?.read(body, native) || 1;
 
-const contracts = new Map<string, Promise<number>>();
-/** The coins in one of a market's contracts, asked for once: 1 where sizes are in coins. */
+/** Known without asking, as the server knows them (bins/server/src/depth.rs): what a first visit shows waits on no request. */
+const contracts = new Map<string, Promise<number>>([['BTC', 0.01], ['ETH', 0.1], ['SOL', 1]].map(([coin, size]) => [`okx-perp:${coin}-USDT-SWAP`, Promise.resolve(size as number)]));
+/** The coins in one of a market's contracts, asked for once: 1 where sizes are in coins. Fails where the exchange cannot be asked. */
 export function contractSize(venue: Venue, native: string): Promise<number> {
   const contract = CONTRACT[venue];
   if (!contract) return Promise.resolve(1);
@@ -426,13 +427,28 @@ export function contractSize(venue: Venue, native: string): Promise<number> {
   if (!size) {
     size = rest(contract.url(native))
       .then((body) => coinsPerContract(venue, body, native))
-      .catch(() => {
+      .catch((e: unknown) => {
         contracts.delete(key);
-        return 1;
+        throw e;
       });
     contracts.set(key, size);
   }
   return size;
+}
+
+/**
+ * The same, asked for again until it is told, or `gone` says nobody waits: taken for coins meanwhile, OKX's bitcoin
+ * contracts would read a hundred times their size.
+ */
+export async function contractSizeSurely(venue: Venue, native: string, gone: () => boolean, first = 1_000): Promise<number> {
+  for (let wait = first; !gone(); wait = Math.min(wait * 2, 30_000)) {
+    try {
+      return await contractSize(venue, native);
+    } catch {
+      await new Promise((r) => setTimeout(r, wait));
+    }
+  }
+  return 1;
 }
 
 export class Flow {
@@ -489,7 +505,7 @@ export class Flow {
 
   private async open(venue: Venue): Promise<void> {
     this.native = await nativeOf(this.market);
-    this.size = await contractSize(venue, this.native);
+    this.size = await contractSizeSurely(venue, this.native, () => this.closed);
     if (this.closed || this.native === '') return;
     this.listening = true;
     if (this.bookOnly) this.state.prints = 'none';
@@ -650,7 +666,7 @@ export function listenPrints(market: string, listener: { print(time: number, pri
   let closed = false;
   void (async () => {
     const native = await nativeOf(market);
-    const size = await contractSize(venue, native);
+    const size = await contractSizeSurely(venue, native, () => closed);
     if (closed || native === '') return;
     off = hub.subscribe(venue, 'prints', native, {
       message: (msg) => {

@@ -8,7 +8,7 @@
 import { Brand } from '../components/Brand';
 import { actionAt, keyFor, keyLabel } from '../lib/keys';
 import { scaleAs } from '../lib/price-scale';
-import { drawFavs, FavBar, favsOnChart, hideRail, railHidden } from '../panels/DrawingRail';
+import { drawFavs, FavBar, favsOnChart, hideRail, railHidden } from '../panels/RailFrame';
 import { createEffect, createSignal, For, onCleanup, onMount, Show } from 'solid-js';
 import { onOldBlack } from '../lib/old-black';
 import { lazy } from '../lib/lazy';
@@ -19,7 +19,7 @@ import { deviceZone, formatClock, LOCAL_ZONE, offsetMinutes, timeZone, zoneLabel
 import { useDismiss } from '../lib/dismiss';
 import { Icon } from '../lib/icons';
 import { tabTitle } from '../lib/tab-title';
-import { CHART_THEME, FONT_BOLD, FONT_PX, readableOn, SCHEME, TEXT_SCALE, UI_THEME } from '../lib/theme';
+import { CHART_THEME, FONT_BOLD, FONT_PX, MIXED, readableOn, SCHEME, TEXT_SCALE, UI_THEME } from '../lib/theme';
 import { allTimeframes, stepTimeframe, tfLabel } from '../lib/timeframes';
 import { tfSay } from '../lib/timeframe-say';
 import { loadMarks } from '../lib/exchanges';
@@ -29,11 +29,13 @@ import { toast } from '../lib/toasts';
 import { session, takeNotice } from '../lib/owner';
 import { insertMarket, isSection, visible } from '../lib/watchlist';
 import { referralCard, startReferral } from '../lib/referral';
+import { readPref } from '../lib/prefs';
 import { promo, promoVisible, startPromos } from '../lib/promo';
 import { editing, loadFormulas, setEditing } from '../lib/formulas';
 import { noteAccount } from '../lib/username';
 import { watchAnnouncements } from '../lib/announcement';
 import { AnnouncementBar } from '../components/AnnouncementBar';
+import { PartnerTurn } from '../components/PartnerTurn';
 import { devUnread, online, tellPresence } from '../lib/presence';
 import { Layout, panelTitle } from '../workspace/Layout';
 import { ChartPanel } from '../panels/ChartPanel';
@@ -61,7 +63,7 @@ import {
   toggleMaximized,
   update,
 } from '../workspace/store';
-import { chartControllers, closeOverlay, covered, cycleMagnet, isTypingTarget, journalOpen, mobile, mobileMenu, openChartPicker, overlay, panelSteps, ready, setJournalOpen, setOverlay, setTrainingOpen, TRAINING_CHART, trainingOpen } from './ui';
+import { chartControllers, closeOverlay, covered, cycleMagnet, idle, isTypingTarget, journalOpen, linked, mobile, mobileMenu, openChartPicker, overlay, panelSteps, ready, setJournalOpen, setOverlay, setTrainingOpen, TRAINING_CHART, trainingOpen } from './ui';
 import { tl, tlf, tlx } from '../lib/i18n';
 
 // Dialogs opened now and then load when first opened: nobody needs them to see a chart.
@@ -71,7 +73,10 @@ const Help = lazy(() => import('../components/Help').then((m) => ({ default: m.H
 const CommandPalette = lazy(() => import('../components/CommandPalette').then((m) => ({ default: m.CommandPalette })));
 const IndicatorPicker = lazy(() => import('../components/IndicatorPicker'));
 const FormulaEditor = lazy(() => import('../components/FormulaEditor').then((m) => ({ default: m.FormulaEditor })));
-const Messenger = lazy(() => import('../components/Messenger').then((m) => ({ default: m.Messenger })));
+const messenger = () => import('../components/Messenger');
+const Messenger = lazy(() => messenger().then((m) => ({ default: m.Messenger })));
+/** Its code and its last messages, read before it is opened. */
+const warmMessenger = () => void (messengerOpen() || messenger().then((m) => m.warm(), () => undefined));
 const Settings = lazy(() => import('../components/Settings').then((m) => ({ default: m.Settings })));
 const LayoutPicker = lazy(() => import('../components/LayoutPicker').then((m) => ({ default: m.LayoutPicker })));
 const Desktops = lazy(() => import('../components/Desktops').then((m) => ({ default: m.Desktops })));
@@ -175,12 +180,32 @@ function stepWatchlist(panel: Panel, step: number): boolean {
   return true;
 }
 
+/** The chart keys act on: training's while it is open. */
+const inUse = (chart: ChartPanelState | null) => chartControllers.get(trainingOpen() ? TRAINING_CHART : (chart?.id ?? ''));
+
+/** Ctrl+V pressed over the charts, until the browser hands over what is on the clipboard: a picture there goes on
+ *  the chart in use, before the drawing copied last. One that hands over nothing leaves the drawing a moment later. */
+let pasting: ReturnType<typeof setTimeout> | undefined;
+function paste(file?: File): void {
+  clearTimeout(pasting);
+  pasting = undefined;
+  const focus = focusedPanel();
+  const control = inUse(focus?.type === 'chart' ? focus : targetChart());
+  if (file) control?.addPicture(file);
+  else control?.paste();
+}
+function onPaste(e: ClipboardEvent): void {
+  if (!pasting && (journalOpen() || overlay() || isTypingTarget(e.target))) return;
+  const file = [...(e.clipboardData?.files ?? [])].find((f) => f.type.startsWith('image/'));
+  // From a browser's own menu there is no drawing to paste, only what is on the clipboard.
+  if (file || pasting) paste(file);
+}
+
 function onKeyDown(e: KeyboardEvent): void {
   // The journal over the charts keeps the keys to itself.
   if (journalOpen()) return;
   // The training view's chart takes the drawing keys; the workspace's wait behind it.
   const training = trainingOpen();
-  const inUse = (chart: ChartPanelState | null) => chartControllers.get(training ? TRAINING_CHART : (chart?.id ?? ''));
   if (!training && (e.metaKey || e.ctrlKey) && !e.altKey && e.key.toLowerCase() === 'k') {
     e.preventDefault();
     setOverlay(overlay()?.kind === 'palette' ? null : { kind: 'palette' });
@@ -232,7 +257,8 @@ function onKeyDown(e: KeyboardEvent): void {
   if (mod && !e.altKey && !e.shiftKey && (k === 'c' || k === 'v') && !overlay() && !isTypingTarget(e.target) && !getSelection()?.toString()) {
     const focus = focusedPanel();
     const control = inUse(focus?.type === 'chart' ? focus : targetChart());
-    if (control && (k === 'c' ? control.copySelected() : control.paste())) e.preventDefault();
+    if (k === 'c') control?.copySelected() && e.preventDefault();
+    else pasting = setTimeout(paste, 200);
     return;
   }
   // Ctrl+S is the browser's "save this page", which is never what is meant
@@ -342,7 +368,7 @@ function applyTheme(): void {
     // A light page mixes its faint text darker (styles.css): grey on white read as nothing.
     root.toggleAttribute('data-light', doc.theme[SCHEME.name] === 'light');
   });
-  for (const t of [...UI_THEME, SCHEME]) {
+  for (const t of [...UI_THEME, SCHEME, ...MIXED]) {
     createEffect(() => {
       const value = doc.theme[t.name];
       if (value) document.documentElement.style.setProperty(t.css, value);
@@ -451,10 +477,17 @@ const SAVE_TEXT = {
   conflict: 'another tab changed this layout',
 } as const;
 
-/** tradoor messenger, open or not: its panel is loaded the first time it is opened. */
+/** tradoor messenger, open or not. */
 const [messengerOpen, setMessengerOpen] = createSignal(false);
 
+/** The messenger is read this long after the page opens, when the charts have had the line to themselves. */
+const MESSENGER_MS = 6000;
+
 function StatusBar() {
+  onMount(() => {
+    const later = setTimeout(() => idle(warmMessenger), MESSENGER_MS);
+    onCleanup(() => clearTimeout(later));
+  });
   return (
     <footer class="statusbar">
       <a class="ver" href={`https://github.com/ThorbenD/tradekit/releases/tag/${import.meta.env.VERSION}`} target="_blank" rel="noopener" data-tip="What's new in this release">
@@ -478,12 +511,16 @@ function StatusBar() {
       </For>
       <span class="spacer" />
       <span classList={{ warn: saveState() === 'local' || saveState() === 'conflict' }}>{tl(SAVE_TEXT[saveState()])}</span>
+      <Show when={!mobile()}>
+        <PartnerTurn />
+      </Show>
       <button
         class="msgr-btn"
         classList={{ on: messengerOpen() }}
         data-tip="TradeKit messenger — talk with everyone here"
         aria-label={tlf('TradeKit messenger, {0} online', online())}
         aria-expanded={messengerOpen()}
+        onPointerEnter={warmMessenger}
         onClick={() => setMessengerOpen((v) => !v)}
       >
         <Icon name="chat" size={13} />
@@ -547,7 +584,9 @@ function Overlays() {
           case 'referrals':
             return <ReferralDialog onClose={closeOverlay} />;
           case 'note':
-            return <NoteInput initial={o.initial} onClose={closeOverlay} onSave={o.save} />;
+            return <NoteInput kind={o.of} onClose={closeOverlay} onSave={o.save} />;
+          case 'view':
+            return o.view();
         }
       }}
     </Show>
@@ -571,8 +610,8 @@ const IS_CRAWLER = /bot\b|crawler|spider|slurp|facebookexternalhit|bingpreview|e
 
 export function App() {
   const [engineError, setEngineError] = createSignal<string | null>(null);
-  /** A Trade panel in the layout, a tab behind another included: nothing pops up over trading. */
-  const trading = () => Object.values(doc.panels).some((p) => p.type === 'trade');
+  /** Nothing pops up over trading: on a desktop with a Trade panel, a tab behind another included, and on every one once a real account is connected in this browser (trade/client keeps the count). */
+  const trading = () => Object.values(doc.panels).some((p) => p.type === 'trade') || Number(readPref('tradeLiveAccounts')) > 0;
   /** The top bar's two layout menus: the saved and recommended layouts, and the charts on screen. */
   const [topMenu, setTopMenu] = createSignal<'layouts' | 'grid' | null>(null);
   useDismiss(topMenu, () => setTopMenu(null));
@@ -595,7 +634,7 @@ export function App() {
     const chart = targetChart();
     if (chart) focusPanel(chart.id);
     // A link from Telegram opens its chart once the layout is in; new signals are told as they come.
-    void syncWithServer().then(() => /[?&](signal|market|script|indicator|bt)=/.test(location.search) && void import('../lib/deeplink').then((m) => m.followLink()));
+    void syncWithServer().then(() => linked() && void import('../lib/deeplink').then((m) => m.followLink()));
     startAlerts();
     // Signed out by the server or another browser: said once, with the way back.
     const notice = takeNotice();
@@ -611,6 +650,7 @@ export function App() {
       setTimeout(() => void import('../lib/signal-alerts').then((m) => m.watchSignals()), 4_000);
     }
     addEventListener('keydown', onKeyDown);
+    addEventListener('paste', onPaste);
     addEventListener('contextmenu', onContextMenu);
     // An error nobody caught is said, not swallowed: in an update it also ends
     // the rest of that update, and a phone has no console to read it in.
@@ -707,7 +747,7 @@ export function App() {
       </main>
       <StatusBar />
       {/* A phone has its starred tools in the chart's bottom bar instead. */}
-      <Show when={!mobile() && favsOnChart() && drawFavs().length > 0}>
+      <Show when={!mobile() && !journalOpen() && favsOnChart() && drawFavs().length > 0}>
         <FavBar />
       </Show>
       <Overlays />

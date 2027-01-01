@@ -46,6 +46,16 @@ Deno.test('liquidations add up, shorts as the buyers, 0 once kept and NaN before
   assertEquals(fold('liquidations-usd', got, [2 * M])[4], [700]);
 });
 
+Deno.test('orders of a size add up as liquidations do, what was bought as the buyers', () => {
+  assertEquals(readServed('trades-usd-0-10K+binance-perp+bybit-spot:ETH'), { kind: 'trades-usd-0-10K+binance-perp+bybit-spot', coin: 'ETH' });
+  assertEquals(readServed('trades-100k-max'), { kind: 'trades-100k-max', coin: null });
+  assertEquals(readServed('trades'), null);
+  const got = { since: M, time: [M, 2 * M], shortUsd: [5, 1], longUsd: [2, 0] };
+  const [, , , , volume, buy] = fold('trades-100k-max', got, [0, M, 3 * M]);
+  assertEquals(volume, [NaN_, 8, 0]);
+  assertEquals(buy, [NaN_, 6, 0]);
+});
+
 Deno.test('the long/short ratio averages the exchanges it has, one alone when named', () => {
   const got = { time: [0, 5 * M], binance: [60, 75], bybit: [80, null], okx: [70, 75] };
   const [o, , , c, v] = fold('longshort', got, [0, 5 * M]);

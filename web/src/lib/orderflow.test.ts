@@ -5,7 +5,7 @@
 /** The order book kept from snapshots and changes, and trades read for the DOM and tape. */
 import { assert, assertAlmostEquals, assertEquals } from 'jsr:@std/assert@1';
 import type { BookMsg } from '../engine/streams.ts';
-import { bestAsk, bestBid, Book, BookSync, coinsPerContract, Prints, recentGroups, Side, Tally, tickOf } from './orderflow.ts';
+import { bestAsk, bestBid, Book, BookSync, coinsPerContract, contractSize, contractSizeSurely, Prints, recentGroups, Side, Tally, tickOf } from './orderflow.ts';
 
 const change = (bids: [number, number][], asks: [number, number][], seq: Partial<BookMsg> = {}): BookMsg => ({ kind: 'book', reset: false, bids, asks, ...seq });
 
@@ -211,6 +211,26 @@ Deno.test('the coins in a contract, however each exchange says it', () => {
   assertEquals(coinsPerContract('htx-perp', { data: [{ amount: 0, vol: 0 }] }), 1, 'a bar nothing traded in says neither');
   assertEquals(coinsPerContract('gate-perp', {}), 1);
   assertEquals(coinsPerContract('binance-perp', { quanto_multiplier: '0.5' }), 1, 'coins already');
+});
+
+Deno.test('a contract no exchange would tell the size of is asked for again, never taken for a coin', async () => {
+  const real = globalThis.fetch;
+  let asked = 0;
+  globalThis.fetch = (() => Promise.resolve(++asked < 4 ? new Response('', { status: 429 }) : Response.json({ data: [{ ctVal: '0.01' }] }))) as typeof fetch;
+  try {
+    assertEquals(await contractSize('okx-perp', 'XRP-USDT-SWAP').catch(() => 'not told'), 'not told');
+    assertEquals(await contractSizeSurely('okx-perp', 'XRP-USDT-SWAP', () => false, 1), 0.01);
+    assertEquals(asked, 4, 'once and once again after each refusal');
+    assertEquals([await contractSize('okx-perp', 'XRP-USDT-SWAP'), asked], [0.01, 4], 'kept once told');
+    asked = 0;
+    let waited = 0;
+    await contractSizeSurely('okx-perp', 'DOGE-USDT-SWAP', () => ++waited > 2, 1);
+    assertEquals(asked, 2, 'no more once nobody waits');
+    assertEquals(await contractSize('binance-perp', 'BTCUSDT'), 1, 'coins already, nothing to ask');
+    assertEquals([await contractSize('okx-perp', 'BTC-USDT-SWAP'), await contractSize('okx-perp', 'ETH-USDT-SWAP'), asked], [0.01, 0.1, 2], 'nor for what a first visit shows');
+  } finally {
+    globalThis.fetch = real;
+  }
 });
 
 Deno.test('the best bid and ask are kept as levels change, and found again once the best goes', () => {

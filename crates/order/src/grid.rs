@@ -64,6 +64,12 @@ impl Grid {
         fixed(round(price / tick) * tick, self.px_decimals)
     }
 
+    /// The same as a number: what tradoor holds of an order is what the exchange was asked for, not where a drag let go.
+    pub fn near(&self, price: f64) -> f64 {
+        let tick = self.tick_at(price);
+        round_to(round(price / tick) * tick, self.px_decimals)
+    }
+
     /// A market order's worst price on the grid: rounded towards the book, never past the guard.
     pub fn px_within(&self, price: f64, buy: bool) -> f64 {
         let tick = self.tick_at(price);
@@ -110,6 +116,16 @@ mod tests {
         assert_eq!([g(1).tick_at(45_000.0), g(1).tick_at(9_999.0), g(4).tick_at(1.2), g(6).tick_at(0.001), g(2).tick_at(150_000.0)], [1.0, 0.1, 0.0001, 0.000_001, 1.0]);
         // Inside the guard still.
         assert_eq!((g(1).px_within(45_100.9, true), g(1).px_within(45_100.1, false)), (45_100.0, 45_101.0));
+    }
+
+    #[test]
+    fn a_price_held_is_the_one_sent() {
+        assert_eq!((BTC.near(43_871.656_432_270_5), BTC.near(0.0)), (43_871.7, 0.0));
+        let five = Grid { figures: 5, ..BTC };
+        let tiny = Grid { tick: 1e-13, px_decimals: 13, ..BTC };
+        for (g, p) in [(BTC, 100.15), (BTC, 49_547.749_9), (five, 45_123.46), (five, 99_999.6), (tiny, 6.151_234_567e-9)] {
+            assert_eq!((g.px(g.near(p)), crate::digits::read(&g.px(p))), (g.px(p), Some(g.near(p))), "{p}");
+        }
     }
 
     #[test]

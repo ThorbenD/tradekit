@@ -7,7 +7,7 @@ import { warmEngine } from './engine/client';
 import { loadOtherStreams } from './engine/streams';
 import './styles.css';
 import { installTooltips } from './lib/tooltip';
-import { startLang } from './lib/i18n';
+import { startLang } from './lib/i18n-start';
 import { collectDiscord, keepSessionInCookie, LOCAL_SIGN_IN } from './lib/owner';
 
 start();
@@ -21,6 +21,10 @@ function start(): void {
   const root = document.documentElement.classList;
   addEventListener('pointerdown', () => root.add('by-pointer'), true);
   addEventListener('keydown', (e: KeyboardEvent) => e.key === 'Tab' && root.remove('by-pointer'), true);
+  // An iPhone's own pinch, which it may zoom the page by whatever the styles say; and its page, pushed up for the
+  // keyboard, back in place once no field is typed in.
+  addEventListener('gesturestart', (e) => e.preventDefault(), { passive: false });
+  addEventListener('focusout', () => setTimeout(() => !document.activeElement?.matches('input, textarea, select') && scrollTo(0, 0), 100));
   // A server in local mode turned this browser away: its sign-in loads only then.
   addEventListener(LOCAL_SIGN_IN, () => void import('./components/LocalSignIn').then((m) => m.signInLocally()), { once: true });
   render(() => <App />, document.getElementById('root')!);

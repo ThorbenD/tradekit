@@ -113,7 +113,7 @@ export interface Carried {
 const CARRY_MS = 15_000;
 
 /** One request to an exchange's private REST API, through tradoor's server. `read`: how its answer is parsed. */
-export async function carry(env: Env, exchange: string, demo: boolean, req: { method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'; path: string; query?: string; body?: string; headers?: Record<string, string> }, read: (text: string) => any = JSON.parse): Promise<Carried> {
+export async function carry(env: Env, exchange: string, demo: boolean, req: { method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'; path: string; query?: string; body?: string; headers?: Record<string, string>; site?: string }, read: (text: string) => any = JSON.parse): Promise<Carried> {
   const abort = new AbortController();
   let late = false;
   const timer = setTimeout(() => ((late = true), abort.abort()), CARRY_MS);

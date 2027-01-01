@@ -855,14 +855,22 @@
   const NAMES = { hyperliquid: 'Hyperliquid', lighter: 'Lighter', bitget: 'Bitget', gate: 'Gate', binance: 'Binance', bybit: 'Bybit', okx: 'OKX', bingx: 'BingX', bitunix: 'Bitunix' };
   const usd = (v) => (typeof v !== 'number' ? '–' : v >= 1e6 ? `$${(v / 1e6).toFixed(2)}M` : `$${v.toLocaleString('en-US', { maximumFractionDigits: v < 100 ? 2 : 0, minimumFractionDigits: v > 0 && v < 100 ? 2 : 0 })}`);
   const live = (r) => r.network === 'mainnet';
+  /** Said of test money alone: what has no tag is real. */
   const tag = (r) => {
-    const t = el('span', `tag ${live(r) ? 'real' : 'test'}`);
-    t.append(el('span', '', live(r) ? 'live' : r.venue === 'bitget' ? 'demo' : 'test'));
+    const t = el('span', 'tag test');
+    t.append(el('span', '', r.venue === 'bitget' ? 'demo' : 'test'));
     return t;
   };
   const place = (r) => {
     const s = el('span', 'ex');
-    s.append(el('span', '', NAMES[r.venue] ?? r.venue), tag(r));
+    if (NAMES[r.venue]) {
+      const logo = el('img');
+      logo.alt = '';
+      logo.src = `/exchanges/${r.venue}.svg`;
+      s.append(logo);
+    }
+    s.append(el('span', '', NAMES[r.venue] ?? r.venue));
+    if (!live(r)) s.append(tag(r));
     return [s];
   };
   // The days counted: a preset (days back from today, 0 for all), or the two dates typed; UTC days, both ends counted.

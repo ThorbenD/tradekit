@@ -8,11 +8,13 @@
  * refuses (links in any spelling, floods, the muted), is in bins/server
  * messenger. Every message is put on the page as text, never as markup.
  *
- * Loaded the first time it is opened, on the newest few messages, the older
- * read as the list is scrolled up; while open and on screen it asks for what
- * is new every few seconds, and nothing while it is shut.
+ * Its newest few messages are read once in the background (`warm`), and those
+ * last shown are kept while it is shut: it opens on them at once, and the
+ * server's list takes their place as it answers. The older are read as the list
+ * is scrolled up; while open and on screen it asks for what is new every few
+ * seconds, and nothing while it is shut.
  */
-import { createResource, createSignal, For, onCleanup, onMount, Show } from 'solid-js';
+import { batch, createResource, createSignal, For, onCleanup, onMount, Show } from 'solid-js';
 import { createStore } from 'solid-js/store';
 import { api, catalog, errorText, type MessengerMessage, type Product } from '../lib/api';
 import { dayOf, watchDay } from '../lib/day-feed';
@@ -123,15 +125,50 @@ function Text(props: { text: string }) {
   );
 }
 
+// ---------------------------------------------------------------- what was said, kept while it is shut
+
+const [messages, setMessages] = createSignal<MessengerMessage[]>([]);
+const [loaded, setLoaded] = createSignal(false);
+/** The moderator's brake: only accounts with a username write while it is on. */
+const [accountsOnly, setAccountsOnly] = createSignal(false);
+let last = 0;
+/** Older messages held by the server than the oldest here: read when the list is scrolled to its top. */
+let more = false;
+let newestAt = 0;
+let newest: Promise<void> | null = null;
+
+/** The newest few as the server has them, in place of those kept: one taken down since is gone. The same message stays the same row. */
+function readNewest(): Promise<void> {
+  newest ??= api
+    .messenger(0)
+    .then((r) => {
+      const had = new Map(messages().map((m) => [m.id, m]));
+      const now = r.messages.map((m) => had.get(m.id) ?? m);
+      more = r.more === true;
+      last = Math.max(0, ...now.map((m) => m.id));
+      newestAt = Date.now();
+      batch(() => {
+        if (now.length !== had.size || now.some((m) => !had.has(m.id))) setMessages(now);
+        setAccountsOnly(r.accountsOnly === true);
+        setLoaded(true);
+      });
+      noteOnline(r.online);
+    })
+    .finally(() => (newest = null));
+  return newest;
+}
+
+/** Read before it is opened, for it to open at once; not again within this long. */
+const WARM_MS = 30_000;
+export function warm(): void {
+  if (document.visibilityState === 'visible' && Date.now() - newestAt > WARM_MS) void readNewest().catch(() => undefined);
+}
+
 export function Messenger(props: { onClose(): void }) {
-  const [messages, setMessages] = createSignal<MessengerMessage[]>([]);
-  const [loaded, setLoaded] = createSignal(false);
   const [text, setText] = createSignal('');
   const [error, setError] = createSignal<string | null>(null);
   const [sending, setSending] = createSignal(false);
   const [emoji, setEmoji] = createSignal(false);
-  /** The moderator's brake: only accounts with a username write while it is on. */
-  const [accountsOnly, setAccountsOnly] = createSignal(false);
   /** Messages this tab reported, so each says so. */
   const [reported, setReported] = createSignal<ReadonlySet<number>>(new Set());
   const report = async (id: number) => {
@@ -144,26 +181,28 @@ export function Messenger(props: { onClose(): void }) {
   };
   let list!: HTMLDivElement;
   let input!: HTMLTextAreaElement;
-  let last = 0;
   let timer: ReturnType<typeof setInterval> | undefined;
   let asking = false;
-  /** Older messages held by the server than the oldest here: read when the list is scrolled to its top. */
-  let more = false;
   let older = false;
+  /** The kept ones have been read against the server's since it was opened. */
+  let current = false;
 
   /** At the foot of the list, or near it: only then does a new message carry it down. */
   const atFoot = () => list.scrollHeight - list.scrollTop - list.clientHeight < 60;
   const toFoot = () => queueMicrotask(() => (list.scrollTop = list.scrollHeight));
 
+  /** The developer's among those here are seen. */
+  const seen = () => seeDev(Math.max(0, ...messages().filter(byDev).map((m) => m.at)));
+
   const take = (got: MessengerMessage[], gone: number[]) => {
-    const down = !loaded() || atFoot();
+    const down = atFoot();
     const have = new Set(messages().map((m) => m.id));
     const fresh = got.filter((m) => !have.has(m.id));
     const cut = new Set(gone);
     if (fresh.length === 0 && !messages().some((m) => cut.has(m.id))) return;
     setMessages((ms) => [...ms.filter((m) => !cut.has(m.id)), ...fresh].slice(-200));
     for (const m of fresh) last = Math.max(last, m.id);
-    seeDev(Math.max(0, ...fresh.filter(byDev).map((m) => m.at)));
+    seen();
     if (down) toFoot();
   };
 
@@ -193,13 +232,18 @@ export function Messenger(props: { onClose(): void }) {
     if (asking || document.visibilityState !== 'visible') return;
     asking = true;
     try {
-      const first = !loaded();
+      if (!current) {
+        const down = !loaded() || atFoot();
+        await readNewest();
+        current = true;
+        seen();
+        if (down) toFoot();
+        return;
+      }
       const r = await api.messenger(last);
-      if (first) more = r.more === true;
       take(r.messages, r.gone);
       noteOnline(r.online);
       setAccountsOnly(r.accountsOnly === true);
-      setLoaded(true);
     } catch {
       // Asked again on the next turn.
     } finally {
@@ -243,7 +287,8 @@ export function Messenger(props: { onClose(): void }) {
   };
 
   onMount(() => {
-    seeDev();
+    seen();
+    list.scrollTop = list.scrollHeight;
     void ask();
     timer = setInterval(() => void ask(), EVERY_MS);
     document.addEventListener('visibilitychange', ask);

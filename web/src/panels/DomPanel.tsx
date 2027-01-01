@@ -16,9 +16,12 @@
  * profile that starts on the clock starts there on a market the server records:
  * its minutes first, then the trades as they come; POC, VAH, VAL, VWAP and the
  * open are marked on it.
- * In Training it also trades, on paper (see DomTrade); elsewhere it only reads.
+ * It trades for a connected account and in Training (see DomTrade). A row
+ * clicked gives its price to the Trade panel's field that waits for one; with
+ * a field chosen, a click does that alone and never sends an order.
  */
 import { createEffect, createMemo, createRoot, createSignal, For, onCleanup, onMount, Show, untrack } from 'solid-js';
+import { pricePick } from '../app/ui';
 import { exchangeOfVenue } from '../lib/exchanges';
 import { useDismiss } from '../lib/dismiss';
 import { formatPrice } from '../lib/format';
@@ -326,6 +329,17 @@ export function DomPanel(props: { panel: DomPanelState; trade?: DomTrade; patch?
   let hover = -1;
   /** An order of yours being dragged to another row, and the row it left. */
   let drag: { order: Order; from: number } | null = null;
+  /** The column pressed: only a press that began on these rows trades, not one let go here (a menu's, text selected in a field beside it). */
+  let down: { col: Col | null } | null = null;
+  /** The price field a click here fills, as one on a chart does (app/ui `pricePick`): only one for this coin, on this network. */
+  const takes = () => {
+    const pick = pricePick();
+    return pick?.fits?.(market(), bound?.testnet === true) ? pick : null;
+  };
+  /** A field was chosen for its price: until it is let go, a click here fills it and sends nothing. */
+  const chosen = () => !!takes() && !takes()!.sticky;
+  /** A row pressed for its price: the one it had then, as the rows may have moved before the button is let go. */
+  let press: { x: number; y: number; pick: NonNullable<ReturnType<typeof takes>>; price: number; moved?: boolean } | null = null;
   /** The profile's levels, as rows, worked out twice a second: from every level traded, not those on screen. */
   let levels: { at: number; step: number; tally: Tally; area: Area | null } | null = null;
   const areaOf = (t: Tally, step: number, unit: 'usd' | 'coins'): Area | null => {
@@ -769,6 +783,8 @@ export function DomPanel(props: { panel: DomPanelState; trade?: DomTrade; patch?
     return layout.cols.find((col) => x >= col.x && x < col.x + col.w)?.key ?? null;
   };
   const priceAt = (r: number): number => ((top ?? 0) - r) * layout.step;
+  /** Whether a click in that column is an order. */
+  const ordersAt = (col: Col | null) => trade.live() && !chosen() && (col === 'bids' || col === 'asks');
   /** Your order shown in a row of the book's columns. */
   const orderAt = (r: number, col: Col | null): Order | undefined => {
     if (top === null || layout.step === 0) return undefined;
@@ -901,6 +917,7 @@ export function DomPanel(props: { panel: DomPanelState; trade?: DomTrade; patch?
       {acting()?.bar()}
       <div
         class="flowcanvas"
+        classList={{ 'price-picking': chosen() }}
         ref={host}
         onWheel={(e) => {
           if (top === null) return;
@@ -910,28 +927,43 @@ export function DomPanel(props: { panel: DomPanelState; trade?: DomTrade; patch?
           view.redraw();
         }}
         onPointerMove={(e) => {
+          // Dragged, it is no click: a finger's is never as still as a mouse's.
+          if (press && Math.hypot(e.clientX - press.x, e.clientY - press.y) > (e.pointerType === 'touch' ? 10 : 4)) press.moved = true;
           const r = rowAt(e);
-          const col = colAt(e);
-          host.style.cursor = trade.live() && (col === 'bids' || col === 'asks') ? 'pointer' : '';
+          host.style.cursor = (takes() && r >= 0) || ordersAt(colAt(e)) ? 'pointer' : '';
           if (r !== hover) {
             hover = r;
             view.redraw();
           }
         }}
         onPointerDown={(e) => {
-          if (e.button !== 0 || !trade.live()) return;
+          press = drag = down = null;
+          if (e.button !== 0) return;
           const r = rowAt(e);
-          const o = orderAt(r, colAt(e));
+          const col = colAt(e);
+          const pick = takes();
+          // The Limit and Stop tabs wait with no field chosen: there the book's columns still trade, and so do Shift and Ctrl.
+          if (pick && (chosen() || !(trade.live() && (ordersAt(col) || e.shiftKey || e.ctrlKey || e.metaKey)))) {
+            if (r >= 0 && top !== null && layout.step > 0) press = { x: e.clientX, y: e.clientY, pick, price: priceAt(r) };
+            return;
+          }
+          if (!trade.live()) return;
+          down = { col };
+          const o = orderAt(r, col);
           if (!o) return;
           drag = { order: o, from: r };
           host.setPointerCapture(e.pointerId);
         }}
         onPointerUp={(e) => {
-          if (e.button !== 0 || !trade.live() || top === null) return;
+          if (e.button !== 0) return;
+          const p = press;
+          const from = down;
+          const d = drag;
+          press = down = drag = null;
+          if (p && !p.moved && p.price > 0 && pricePick() === p.pick) p.pick.set(p.price);
+          if (p || !from || !trade.live() || top === null) return;
           const r = rowAt(e);
           const col = colAt(e);
-          const d = drag;
-          drag = null;
           if (d) {
             if (r === d.from) acting()?.cancel(d.order);
             else if (r >= 0) acting()?.move(d.order, priceAt(r));
@@ -941,17 +973,20 @@ export function DomPanel(props: { panel: DomPanelState; trade?: DomTrade; patch?
           if (r < 0) return;
           if (e.shiftKey) acting()?.exit('sl', priceAt(r));
           else if (e.ctrlKey || e.metaKey) acting()?.exit('tp', priceAt(r));
+          else if (col !== from.col) return;
           else if (col === 'bids') acting()?.limit(true, priceAt(r));
           else if (col === 'asks') acting()?.limit(false, priceAt(r));
         }}
+        onPointerCancel={() => (press = down = drag = null)}
+        // The field keeps the cursor: the price there, it can be typed over.
+        onMouseDown={(e) => takes() && e.preventDefault()}
         onPointerLeave={() => {
           hover = -1;
           view.redraw();
         }}
         onDblClick={(e) => {
-          // Twice on a bid or an ask is two orders, not a request to center.
-          const col = colAt(e);
-          if (!(trade.live() && (col === 'bids' || col === 'asks'))) center();
+          // Twice on a bid or an ask is two orders, not a request to center; nor is it with a field chosen.
+          if (!chosen() && !ordersAt(colAt(e))) center();
         }}
         onContextMenu={(e) => {
           const r = rowAt(e);

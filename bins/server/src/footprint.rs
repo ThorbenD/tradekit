@@ -14,6 +14,11 @@
 //! megabytes for the same thing. The layout is plain: the lowest level of the
 //! bar is the row's `base`, and the blob is, per level, the gap from the level
 //! before it and the two volumes, all as varints of thousandths of a coin.
+//!
+//! A minute the server stops in is written as far as it got, and the next run adds
+//! its part. What passed in between is read back where the exchange gives it
+//! (footprint_gaps.rs), and every trade of a day, as Binance, Bybit, Bitget, Gate and
+//! Lighter publish them, replaces the whole of it (`footprint_history::mend`).
 
 use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, Mutex};
@@ -42,15 +47,17 @@ use crate::trades::{self, Print};
 /// the finest a reader would ever want: a dollar on BTC is some forty levels a
 /// minute, a tenth on ETH about twenty. Coarser groupings are made by adding
 /// levels together, which cannot be undone — so the finest is what is kept.
-const MARKETS: [(&str, f64); 17] = [
+const MARKETS: [(&str, f64); 27] = [
     ("binance-spot:BTCUSDT", 1.0),
     ("binance-perp:BTCUSDT", 1.0),
     ("bybit-spot:BTCUSDT", 1.0),
     ("bybit-perp:BTCUSDT", 1.0),
     // Hyperliquid answers for its last ten trades only: what is not recorded as it trades is gone.
     ("hyperliquid-perp:BTCUSD", 1.0),
-    // Lighter pages back through its trades a hundred at a time: the day before is read once (footprint_lighter).
+    // Lighter's, read back a little as the server starts (footprint_lighter) and whole from its files (footprint_lighter_files).
     ("lighter-perp:BTCUSD", 1.0),
+    ("lighter-perp:ETHUSD", 0.1),
+    ("lighter-perp:SOLUSD", 0.01),
     ("binance-spot:ETHUSDT", 0.1),
     ("binance-perp:ETHUSDT", 0.1),
     ("bybit-spot:ETHUSDT", 0.1),
@@ -59,11 +66,21 @@ const MARKETS: [(&str, f64); 17] = [
     ("binance-perp:XAUUSDT", 0.1),
     ("hyperliquid-perp:GOLDUSD", 0.1),
     // HYPE on its own exchange, at about $60: a cent a row.
-    ("hyperliquid-perp:HYPEUSD", 0.01),    // Bitget, read back from its files of every trade (footprint_history).
+    ("hyperliquid-perp:HYPEUSD", 0.01),
+    // Bitget, read back from its files of every trade (footprint_history).
     ("bitget-spot:BTCUSDT", 1.0),
     ("bitget-perp:BTCUSDT", 1.0),
     ("bitget-spot:ETHUSDT", 0.1),
     ("bitget-perp:ETHUSDT", 0.1),
+    ("bitget-spot:SOLUSDT", 0.01),
+    ("bitget-perp:SOLUSDT", 0.01),
+    // Gate, from its files and its REST (footprint_gate).
+    ("gate-spot:BTCUSDT", 1.0),
+    ("gate-perp:BTCUSDT", 1.0),
+    ("gate-spot:ETHUSDT", 0.1),
+    ("gate-perp:ETHUSDT", 0.1),
+    ("gate-spot:SOLUSDT", 0.01),
+    ("gate-perp:SOLUSDT", 0.01),
 ];
 /// Minutes kept: a month, as the panel offers.
 pub(crate) const KEPT_MS: i64 = 30 * 24 * 3_600_000;
@@ -151,19 +168,24 @@ pub struct Footprint {
     open: Mutex<HashMap<String, BTreeMap<i64, Bar>>>,
     /// Markets whose past is being read back, once a run (footprint_lighter).
     filling: Mutex<std::collections::HashSet<String>>,
+    /// Markets some minutes of which were not heard whole (footprint_gaps).
+    pub(crate) cuts: Mutex<HashMap<String, crate::footprint_gaps::Cut>>,
+    /// Held while minutes are written, so that one read back is not crossed by what was heard of it.
+    pub(crate) writing: tokio::sync::Mutex<()>,
     /// The same prints as one-second bars (seconds.rs).
     seconds: crate::seconds::Seconds,
 }
 
 impl Footprint {
     pub fn start(pool: deadpool_postgres::Pool, doh: Arc<Doh>, catalog: Arc<Catalog>) -> Arc<Self> {
-        let it = Arc::new(Self { pool, doh, catalog, open: Mutex::new(HashMap::new()), filling: Mutex::new(std::collections::HashSet::new()), seconds: Default::default() });
+        let it = Arc::new(Self { pool, doh, catalog, open: Mutex::new(HashMap::new()), filling: Mutex::new(std::collections::HashSet::new()), cuts: Mutex::default(), writing: Default::default(), seconds: Default::default() });
         let mut followed = markets();
         followed.extend(crate::tape::MARKETS.iter().map(|m| m.to_string()).filter(|m| tick_of(m).is_none()));
         for market in followed {
             tokio::spawn(follow(market, it.clone()));
         }
         tokio::spawn(keep(it.clone()));
+        tokio::spawn(crate::footprint_gaps::fill(it.clone()));
         tracing::info!(markets = ?markets(), "recording footprint");
         it
     }
@@ -186,19 +208,63 @@ impl Footprint {
         if let Some(tape) = crate::tape::get() {
             tape.add(market, traded, print.price, print.qty, print.buy);
         }
+        if let Some(sizes) = crate::sizes::get() {
+            sizes.add(market, traded, print.price, print.qty, print.buy);
+        }
         // A market followed for its tape alone (SOL) has no footprint.
         if tick_of(market).is_none() {
             return;
         }
-        self.seconds.add(market, traded, print.price, print.qty, print.buy);
+        if crate::seconds::kept(market) {
+            self.seconds.add(market, traded, print.price, print.qty, print.buy);
+        }
         let Ok(mut open) = self.open.lock() else { return };
         let minute = at - at.rem_euclid(60_000);
         open.entry(market.to_string()).or_default().entry(minute).or_default().add((print.price / tick).floor() as i64, print.qty, print.buy);
     }
 
+    /// The server stops: the minutes under way are written down as far as they got, for the next run
+    /// to add its own part to. Lighter's is not, for that run reads the whole of it back.
+    pub async fn stop(&self) {
+        if let Err(e) = flush(self, i64::MAX).await {
+            tracing::warn!(error = %e, "writing the last footprint minutes");
+        }
+    }
+
+    /// What was heard of these minutes and not yet written down, let go of.
+    pub(crate) fn forget(&self, market: &str, from: i64, until: i64) {
+        if let Ok(mut open) = self.open.lock() {
+            if let Some(bars) = open.get_mut(market) {
+                bars.retain(|minute, _| !(from..until).contains(minute));
+            }
+        }
+    }
+
     /// Whether this run is to read `market`'s past back: true the first time it is asked.
     fn to_fill(&self, market: &str) -> bool {
         self.filling.lock().is_ok_and(|mut f| f.insert(market.to_string()))
+    }
+}
+
+#[cfg(test)]
+impl Footprint {
+    /// One that follows no market, for a test to tell it of trades.
+    pub(crate) fn idle(database: &str) -> Self {
+        let doh = crate::dns::Doh::new().unwrap();
+        Self {
+            pool: deadpool_postgres::Config { url: Some(database.into()), ..Default::default() }.create_pool(Some(deadpool_postgres::Runtime::Tokio1), tokio_postgres::NoTls).unwrap(),
+            catalog: Arc::new(crate::catalog::Catalog::new("https://api.binance.com".into(), &doh).unwrap()),
+            doh,
+            open: Mutex::default(),
+            filling: Mutex::default(),
+            cuts: Mutex::default(),
+            writing: Default::default(),
+            seconds: Default::default(),
+        }
+    }
+
+    pub(crate) fn told(&self, market: &str, minute: i64, level: i64, qty: f64, buy: bool) {
+        self.open.lock().unwrap().entry(market.to_string()).or_default().entry(minute).or_default().add(level, qty, buy);
     }
 }
 
@@ -210,9 +276,11 @@ async fn follow(market: String, it: Arc<Footprint>) {
         return;
     }
     let (mut attempt, mut at) = (0, 0);
+    // When a trade was last heard, across the sockets: the next one says how long none was.
+    let mut last = None;
     loop {
         let url = urls[at % urls.len()];
-        if let Err(e) = session(&market, venue, url, &it).await {
+        if let Err(e) = session(&market, venue, url, &it, &mut last).await {
             tracing::warn!(venue = venue.id(), url, error = %e, "footprint stream lost");
             sleep(Duration::from_secs(RETRY_SECS[attempt.min(RETRY_SECS.len() - 1)])).await;
             (attempt, at) = (attempt + 1, at + 1);
@@ -222,7 +290,7 @@ async fn follow(market: String, it: Arc<Footprint>) {
     }
 }
 
-async fn session(market: &str, venue: Venue, url: &str, it: &Arc<Footprint>) -> anyhow::Result<()> {
+async fn session(market: &str, venue: Venue, url: &str, it: &Arc<Footprint>, last: &mut Option<i64>) -> anyhow::Result<()> {
     let symbol = MarketRef::parse(market).map(|m| m.symbol).unwrap_or_default();
     let tick = tick_of(market).unwrap_or(1.0);
     let theirs = if trades::renames(venue) {
@@ -230,6 +298,8 @@ async fn session(market: &str, venue: Venue, url: &str, it: &Arc<Footprint>) -> 
     } else {
         symbol.clone()
     };
+    // Gate's futures count contracts.
+    let each = if crate::footprint_gate::is(venue) { crate::footprint_gate::coins_each(&crate::footprint_gaps::client(&it.doh)?, market).await? } else { 1.0 };
     let connect = it.doh.connect_ws(url);
     let mut ws = tokio::time::timeout(Duration::from_secs(15), connect).await.map_err(|_| anyhow::anyhow!("connecting timed out"))??;
     // Lighter's trades come on a channel of their own, with ids the fill starts from.
@@ -240,6 +310,7 @@ async fn session(market: &str, venue: Venue, url: &str, it: &Arc<Footprint>) -> 
     }
     tracing::info!(venue = venue.id(), symbol = %theirs, tick, "recording footprint");
     let (mut heard, mut traded) = (Instant::now(), Instant::now());
+    let mut first = true;
     let mut ping = tokio::time::interval(PING);
     loop {
         tokio::select! {
@@ -270,7 +341,11 @@ async fn session(market: &str, venue: Venue, url: &str, it: &Arc<Footprint>) -> 
                         continue;
                     }
                     traded = Instant::now();
-                    it.record(market, tick, print, now);
+                    if std::mem::take(&mut first) {
+                        crate::footprint_gaps::cut(it, market, venue, *last, now);
+                    }
+                    *last = Some(now);
+                    it.record(market, tick, &Print { qty: print.qty * each, ..*print }, now);
                 }
             }
             _ = ping.tick() => {
@@ -289,7 +364,8 @@ async fn keep(it: Arc<Footprint>) {
     let mut trimmed = Instant::now();
     loop {
         sleep(FLUSH).await;
-        if let Err(e) = flush(&it).await {
+        let now = now_ms();
+        if let Err(e) = flush(&it, now - now.rem_euclid(60_000)).await {
             tracing::warn!(error = %e, "writing footprint minutes");
         }
         let seconds = it.seconds.take(now_ms());
@@ -320,15 +396,17 @@ async fn keep(it: Arc<Footprint>) {
     }
 }
 
-/// Every minute but the one still filling, written down and let go of.
-async fn flush(it: &Footprint) -> anyhow::Result<()> {
-    let now = now_ms();
-    let filling = now - now.rem_euclid(60_000);
+/// Every minute before `until` written down and let go of: all but the one still filling, or
+/// that too as the server stops.
+async fn flush(it: &Footprint, until: i64) -> anyhow::Result<()> {
+    let _turn = it.writing.lock().await;
+    let stopping = until == i64::MAX;
+    let under_way = now_ms().div_euclid(60_000) * 60_000;
     let done: Vec<(String, i64, Bar)> = {
         let Ok(mut open) = it.open.lock() else { return Ok(()) };
         let mut out = Vec::new();
         for (market, bars) in open.iter_mut() {
-            let finished: Vec<i64> = bars.keys().copied().filter(|minute| *minute < filling).collect();
+            let finished: Vec<i64> = bars.keys().copied().filter(|minute| *minute < until && !(stopping && *minute >= under_way && market.starts_with("lighter-"))).collect();
             for minute in finished {
                 if let Some(bar) = bars.remove(&minute) {
                     out.push((market.clone(), minute, bar));
@@ -341,24 +419,48 @@ async fn flush(it: &Footprint) -> anyhow::Result<()> {
         return Ok(());
     }
     let client = it.pool.get().await?;
-    for (market, minute, bar) in &done {
+    for (market, minute, bar) in done {
         let (base, bytes) = bar.pack();
-        let tick = tick_of(market).unwrap_or(1.0);
-        client
+        let tick = tick_of(&market).unwrap_or(1.0);
+        let new = client
             .execute(
-                "INSERT INTO footprint_minute (market, minute, tick, base, levels, trades) VALUES ($1, $2, $3, $4, $5, $6)
-                 ON CONFLICT (market, minute) DO UPDATE SET tick = EXCLUDED.tick, base = EXCLUDED.base, levels = EXCLUDED.levels, trades = EXCLUDED.trades",
-                &[market, minute, &tick, &base, &bytes, &bar.trades],
+                "INSERT INTO footprint_minute (market, minute, tick, base, levels, trades) VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT (market, minute) DO NOTHING",
+                &[&market, &minute, &tick, &base, &bytes, &bar.trades],
             )
             .await?;
+        // The run before this one stopped in this minute, and wrote down its part of it.
+        if new == 0 {
+            join(&client, &market, tick, minute, bar).await?;
+        }
     }
+    Ok(())
+}
+
+/// One part of a minute added to the other part of it, kept already.
+pub(crate) async fn join(client: &tokio_postgres::Client, market: &str, tick: f64, minute: i64, mut bar: Bar) -> anyhow::Result<()> {
+    if let Some(row) = client.query_opt("SELECT base, levels, trades FROM footprint_minute WHERE market = $1 AND minute = $2", &[&market, &minute]).await? {
+        for (level, buy, sell) in unpack(row.get(0), row.get(1)) {
+            let at = bar.levels.entry(level).or_insert((0.0, 0.0));
+            (at.0, at.1) = (at.0 + buy, at.1 + sell);
+        }
+        bar.trades += row.get::<_, i64>(2);
+    }
+    let (base, bytes) = bar.pack();
+    client
+        .execute(
+            "INSERT INTO footprint_minute (market, minute, tick, base, levels, trades) VALUES ($1, $2, $3, $4, $5, $6)
+             ON CONFLICT (market, minute) DO UPDATE SET tick = EXCLUDED.tick, base = EXCLUDED.base, levels = EXCLUDED.levels, trades = EXCLUDED.trades",
+            &[&market, &minute, &tick, &base, &bytes, &bar.trades],
+        )
+        .await?;
     Ok(())
 }
 
 /// `GET /api/footprint/markets`: what this server records, and at what level.
 pub async fn recorded() -> Json<Value> {
     Json(json!({
-        "markets": MARKETS.iter().map(|(market, tick)| json!({ "market": market, "tick": tick })).collect::<Vec<_>>(),
+        "markets": MARKETS.iter().map(|(market, tick)| json!({ "market": market, "tick": tick, "sized": crate::sizes::level_of(market).is_some() })).collect::<Vec<_>>(),
+        "sizes": crate::sizes::footprint_sizes(),
         "keptDays": KEPT_MS / (24 * 3_600_000),
     }))
 }
@@ -368,6 +470,18 @@ pub struct Ask {
     market: String,
     from: i64,
     to: i64,
+    /// Only the orders worth this many dollars or more, one of the sizes `/api/footprint/markets` lists.
+    min: Option<f64>,
+}
+
+/// A size asked for, if one is, and it is one this market is kept by.
+pub(crate) fn sized(market: &str, min: Option<f64>) -> ApiResult<Option<f64>> {
+    match min {
+        Some(min) if crate::sizes::level_of(market).is_none() || !crate::sizes::footprint_sizes().contains(&min) => {
+            Err(ApiError::bad_request(format!("this market's orders are told apart by size on some exchanges only, from {:?} dollars", crate::sizes::footprint_sizes())))
+        }
+        min => Ok(min),
+    }
 }
 
 /// Bar lengths a day is added up into, in minutes: a chart takes the longest its own
@@ -384,13 +498,14 @@ pub struct DayAsk {
     market: String,
     bar: i64,
     day: String,
+    min: Option<f64>,
 }
 
 /// `GET /api/footprint/day?market=&bar=&day=`: a UTC day's minutes added up into bars of
 /// `bar` minutes, packed (crates/codec/src/footprint.rs) — a fifth of what the minutes
 /// take as JSON, at fifteen a bar. The day under way comes as far as it has got.
 pub async fn day(State(state): State<AppState>, headers: axum::http::HeaderMap, Query(ask): Query<DayAsk>) -> ApiResult<axum::response::Response> {
-    day_of(&state, &headers, ask.market, ask.bar, &ask.day).await
+    day_of(&state, &headers, ask.market, ask.bar, &ask.day, ask.min).await
 }
 
 /// `GET /data/footprint-bars/{venue}/{symbol}/{bar}m/{day}.tfb.gz`: the same, for a day settled,
@@ -399,7 +514,7 @@ pub async fn day_file(State(state): State<AppState>, headers: axum::http::Header
     let (Some(bar), Some(day)) = (bar.strip_suffix('m').and_then(|b| b.parse().ok()), file.strip_suffix(".tfb.gz")) else {
         return Err(ApiError(axum::http::StatusCode::NOT_FOUND, "no such file".into()));
     };
-    let mut res = day_of(&state, &headers, format!("{venue}:{symbol}"), bar, day).await.into_response();
+    let mut res = day_of(&state, &headers, format!("{venue}:{symbol}"), bar, day, None).await.into_response();
     // A refusal is of this moment, and no edge is to keep it as the day.
     if res.status().is_client_error() || res.status().is_server_error() {
         res.headers_mut().insert(axum::http::header::CACHE_CONTROL, axum::http::HeaderValue::from_static("no-store"));
@@ -407,7 +522,7 @@ pub async fn day_file(State(state): State<AppState>, headers: axum::http::Header
     Ok(res)
 }
 
-async fn day_of(state: &AppState, headers: &axum::http::HeaderMap, market: String, bar: i64, day: &str) -> ApiResult<axum::response::Response> {
+async fn day_of(state: &AppState, headers: &axum::http::HeaderMap, market: String, bar: i64, day: &str, min: Option<f64>) -> ApiResult<axum::response::Response> {
     use axum::http::header;
     let Some(tick) = tick_of(&market) else {
         return Err(ApiError::bad_request("this server does not record that market's footprint"));
@@ -415,6 +530,7 @@ async fn day_of(state: &AppState, headers: &axum::http::HeaderMap, market: Strin
     if !BARS.contains(&bar) {
         return Err(ApiError::bad_request(format!("a bar is one of {BARS:?} minutes")));
     }
+    let min = sized(&market, min)?;
     let now = now_ms();
     let Some(from) = crate::footprint_history::day_ms(day).filter(|d| *d <= now) else {
         return Err(ApiError::bad_request("a day is 2026-01-01, and has begun"));
@@ -422,19 +538,26 @@ async fn day_of(state: &AppState, headers: &axum::http::HeaderMap, market: Strin
     let busy = || ApiError(axum::http::StatusCode::SERVICE_UNAVAILABLE, "many days are being added up just now: ask again in a moment".into());
     let _turn = tokio::time::timeout(TURN, ADDING.acquire()).await.map_err(|_| busy())?.map_err(|_| busy())?;
     let to = from + DAY - MINUTE;
-    let client = state.pool.get().await?;
-    let rows = client.query("SELECT minute, base, levels FROM footprint_minute WHERE market = $1 AND minute >= $2 AND minute <= $3 ORDER BY minute", &[&market, &from, &to]).await?;
-    drop(client);
+    let rows = match min {
+        Some(_) => Vec::new(),
+        None => state.pool.get().await?.query("SELECT minute, base, levels FROM footprint_minute WHERE market = $1 AND minute >= $2 AND minute <= $3 ORDER BY minute", &[&market, &from, &to]).await?,
+    };
     let (body, settled) = aside(move || {
         use std::io::Write;
-        // The settled minutes from their file, the database's over them.
         let mut minutes: BTreeMap<i64, (i64, Vec<u8>)> = BTreeMap::new();
-        for (at, bytes) in crate::settled::get().map(|s| s.footprint_minutes.read(&market, from, to)).unwrap_or_default() {
-            if let Some((_, base, _, levels)) = crate::settled::unpack_minute(&bytes) {
-                minutes.insert(at, (base, levels.to_vec()));
+        let mut settled = false;
+        if let Some(least) = min {
+            // Of a size: a day read from the archive later replaces it, so no copy is kept as settled.
+            minutes = crate::sizes::get().map(|s| s.levels(&market, from, to, least)).unwrap_or_default();
+        } else {
+            // The settled minutes from their file, the database's over them.
+            for (at, bytes) in crate::settled::get().map(|s| s.footprint_minutes.read(&market, from, to)).unwrap_or_default() {
+                if let Some((_, base, _, levels)) = crate::settled::unpack_minute(&bytes) {
+                    minutes.insert(at, (base, levels.to_vec()));
+                }
             }
+            settled = stands(from, now, late(&market), !minutes.is_empty(), rows.len());
         }
-        let settled = stands(from, now, !minutes.is_empty(), rows.len());
         for r in &rows {
             minutes.insert(r.get(0), (r.get(1), r.get(2)));
         }
@@ -454,12 +577,18 @@ async fn day_of(state: &AppState, headers: &axum::http::HeaderMap, market: Strin
     Ok((kept, [(header::CONTENT_TYPE, "application/octet-stream"), (header::CONTENT_ENCODING, "gzip")], body).into_response())
 }
 
+/// How long after a day the last of it may still be put right: Bitget's file of its last eight hours
+/// comes out two days and three hours later, everyone else's by the next noon.
+fn late(market: &str) -> i64 {
+    if market.starts_with("bitget-") { 3 * DAY } else { 2 * DAY }
+}
+
 /// Whether a day will never change again, so a copy of it may be kept: long enough over that no
 /// read-back reaches it (footprint_lighter goes a day back from a restart, and takes hours), and
 /// every minute of it in its settled file, with none left in the database. A day whose file could
 /// not be read has none, and is asked for again.
-fn stands(from: i64, now: i64, filed: bool, in_database: usize) -> bool {
-    now - (from + DAY) >= 2 * DAY && filed && in_database == 0
+fn stands(from: i64, now: i64, late: i64, filed: bool, in_database: usize) -> bool {
+    now - (from + DAY) >= late && filed && in_database == 0
 }
 
 /// Minutes added up into bars of `length` ms, each with how far its delta went at their closes.
@@ -509,6 +638,14 @@ pub async fn bars(State(state): State<AppState>, Query(ask): Query<Ask>) -> ApiR
     let Some((from, to)) = crate::span::span(ask.from, ask.to, 60_000, MAX_MINUTES) else {
         return Err(ApiError::bad_request(format!("ask for at most {MAX_MINUTES} minutes at a time")));
     };
+    if let Some(least) = sized(&ask.market, ask.min)? {
+        let body = aside(move || {
+            let minutes = crate::sizes::get().map(|s| s.levels(&ask.market, from, to, least)).unwrap_or_default();
+            written(&ask.market, tick, minutes.into_iter().map(|(at, (base, levels))| (at, (base, levels, 0))).collect())
+        })
+        .await?;
+        return Ok(([(axum::http::header::CONTENT_TYPE, "application/json")], body).into_response());
+    }
     let client = state.pool.get().await?;
     let rows = client
         .query(
@@ -553,6 +690,11 @@ fn answer(market: &str, tick: f64, from: i64, to: i64, kept: Vec<(i64, i64, Vec<
     for (at, base, levels, trades) in kept {
         minutes.insert(at, (base, levels, trades));
     }
+    written(market, tick, minutes)
+}
+
+/// Packed minutes as the JSON answer.
+fn written(market: &str, tick: f64, minutes: BTreeMap<i64, (i64, Vec<u8>, i64)>) -> Vec<u8> {
     let bars = minutes
         .into_iter()
         .map(|(at, (base, bytes, trades))| WireBar { at, trades, levels: unpack(base, &bytes).into_iter().map(|(level, buy, sell)| [level as f64 * tick, buy, sell]).collect() })
@@ -601,25 +743,18 @@ mod tests {
 
     #[test]
     fn a_day_is_kept_only_once_nothing_more_can_be_written_into_it() {
-        assert!(!stands(0, DAY / 2, true, 0), "under way");
-        assert!(!stands(0, 3 * DAY - 1, true, 0), "a read-back may still reach it");
-        assert!(!stands(0, 3 * DAY, true, 1), "a minute not filed yet");
-        assert!(!stands(0, 3 * DAY, false, 0), "no file, or one that could not be read");
-        assert!(stands(0, 3 * DAY, true, 0));
+        assert!(!stands(0, DAY / 2, 2 * DAY, true, 0), "under way");
+        assert!(!stands(0, 3 * DAY - 1, 2 * DAY, true, 0), "a read-back may still reach it");
+        assert!(!stands(0, 3 * DAY, 2 * DAY, true, 1), "a minute not filed yet");
+        assert!(!stands(0, 3 * DAY, 2 * DAY, false, 0), "no file, or one that could not be read");
+        assert!(stands(0, 3 * DAY, late("bybit-perp:BTCUSDT"), true, 0));
+        assert!(!stands(0, 3 * DAY, late("bitget-perp:BTCUSDT"), true, 0), "its last hours are still to come");
+        assert!(stands(0, 4 * DAY, late("bitget-perp:BTCUSDT"), true, 0));
     }
 
     #[test]
     fn a_trade_lands_in_the_level_its_price_falls_in() {
-        let it = Footprint {
-            pool: deadpool_postgres::Config { url: Some("postgres://nobody@127.0.0.1:1/none".into()), ..Default::default() }
-                .create_pool(Some(deadpool_postgres::Runtime::Tokio1), tokio_postgres::NoTls)
-                .unwrap(),
-            doh: crate::dns::Doh::new().unwrap(),
-            catalog: Arc::new(crate::catalog::Catalog::new("https://api.binance.com".into(), &crate::dns::Doh::new().unwrap()).unwrap()),
-            open: Mutex::new(HashMap::new()),
-            filling: Mutex::new(std::collections::HashSet::new()),
-            seconds: Default::default(),
-        };
+        let it = Footprint::idle("postgres://nobody@127.0.0.1:1/none");
         let at = 1_800_000_000_000;
         it.record("binance-perp:BTCUSDT", 1.0, &print("BTCUSDT", 84_000.7, 0.5, true), at);
         it.record("binance-perp:BTCUSDT", 1.0, &print("BTCUSDT", 84_000.2, 0.25, false), at + 500);
@@ -645,13 +780,20 @@ mod tests {
 
     #[test]
     fn every_market_recorded_is_one_this_server_can_read() {
-        assert_eq!(markets().len(), 17);
+        assert_eq!(markets().len(), 27);
         assert!(markets().iter().all(|m| MarketRef::parse(m).is_some_and(|r| !trades::stream_urls(r.venue).is_empty())));
         assert_eq!(tick_of("binance-perp:BTCUSDT"), Some(1.0), "a dollar on BTC is some forty levels a minute");
         assert_eq!(tick_of("bybit-spot:ETHUSDT"), Some(0.1));
         assert_eq!(tick_of("hyperliquid-perp:BTCUSD"), Some(1.0));
         assert_eq!(tick_of("lighter-perp:BTCUSD"), Some(1.0));
         assert_eq!(tick_of("hyperliquid-perp:HYPEUSD"), Some(0.01));
+        for venue in ["bitget-spot", "bitget-perp", "gate-spot", "gate-perp"] {
+            assert_eq!(["BTC", "ETH", "SOL"].map(|c| tick_of(&format!("{venue}:{c}USDT"))), [Some(1.0), Some(0.1), Some(0.01)], "{venue}");
+        }
+        assert_eq!(["BTC", "ETH", "SOL"].map(|c| tick_of(&format!("lighter-perp:{c}USD"))), [Some(1.0), Some(0.1), Some(0.01)]);
         assert_eq!(tick_of("okx-perp:BTCUSDT"), None, "and what is not recorded says so");
+        // A month of seconds takes more than the footprint: kept of the markets that had them, and no more.
+        assert_eq!(markets().iter().filter(|m| crate::seconds::kept(m)).count(), 17);
+        assert!(crate::seconds::kept("bitget-perp:BTCUSDT") && !crate::seconds::kept("gate-perp:BTCUSDT") && !crate::seconds::kept("okx-perp:BTCUSDT"));
     }
 }

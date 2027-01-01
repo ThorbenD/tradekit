@@ -541,6 +541,12 @@ pub fn run(src: &str, inputs: &[f64], bars: &Bars, decimals: u8) -> Result<Outpu
 
 /// As `run`, with the bars of the timeframes it reads.
 pub fn run_frames(src: &str, inputs: &[f64], bars: &Bars, frames: &Frames, decimals: u8) -> Result<Output, Error> {
+    checked(bars)?;
+    run::run(&program(src, inputs)?, bars, frames, decimals.min(12), MAX_STEPS)
+}
+
+/// Bars a script can be run over: columns of one length, and not too many.
+fn checked(bars: &Bars) -> Result<(), Error> {
     let n = bars.len();
     if [bars.time.len(), bars.open.len(), bars.high.len(), bars.low.len(), bars.volume.len()].iter().any(|l| *l != n) {
         return Err(Error::whole("the bars' columns differ in length"));
@@ -548,20 +554,13 @@ pub fn run_frames(src: &str, inputs: &[f64], bars: &Bars, frames: &Frames, decim
     if n > MAX_BARS {
         return Err(Error::whole(format!("{MAX_BARS} bars at most")));
     }
-    run::run(&program(src, inputs)?, bars, frames, decimals.min(12), MAX_STEPS)
+    Ok(())
 }
 
 /// Run for its alerts, as the server weighs one at a close: as `run`, ending
 /// with an error past `steps`, and refused for a script that reads other
 /// markets, which are not given here.
 pub fn run_alerts(src: &str, inputs: &[f64], bars: &Bars, decimals: u8, steps: u64) -> Result<Output, Error> {
-    let n = bars.len();
-    if [bars.time.len(), bars.open.len(), bars.high.len(), bars.low.len(), bars.volume.len()].iter().any(|l| *l != n) {
-        return Err(Error::whole("the bars' columns differ in length"));
-    }
-    if n > MAX_BARS {
-        return Err(Error::whole(format!("{MAX_BARS} bars at most")));
-    }
     let p = program(src, inputs)?;
     if !p.frames.is_empty() {
         return Err(Error::whole("a script reading timeframe(…) runs in the page only: no timeframe's bars are given here"));
@@ -569,23 +568,45 @@ pub fn run_alerts(src: &str, inputs: &[f64], bars: &Bars, decimals: u8, steps: u
     if p.alerts.is_empty() {
         return Err(Error::whole("this script has no alert(condition, \"Text\")"));
     }
-    let out = run::run(&p, bars, &Frames::NONE, decimals.min(12), steps)?;
+    run_alone(&p, bars, decimals, steps)
+}
+
+/// Run for the lines it draws, for an alert on one of them: as `run_alerts`,
+/// with no `alert(…)` of its own needed.
+pub fn run_lines(src: &str, inputs: &[f64], bars: &Bars, decimals: u8, steps: u64) -> Result<Output, Error> {
+    run_alone(&program(src, inputs)?, bars, decimals, steps)
+}
+
+/// Run on its own market's bars alone.
+fn run_alone(p: &compile::Program, bars: &Bars, decimals: u8, steps: u64) -> Result<Output, Error> {
+    checked(bars)?;
+    if !p.frames.is_empty() {
+        return Err(Error::whole("a script reading timeframe(…) runs in the page only: no timeframe's bars are given here"));
+    }
+    let out = run::run(p, bars, &Frames::NONE, decimals.min(12), steps)?;
     if !out.wanted.is_empty() {
         return Err(Error::whole("an alert's script reads its own market alone"));
     }
     Ok(out)
 }
 
+/// The lines a script draws, by their titles in the order the chart keys them
+/// (`p0`, `p1`…): its plots, histograms and levels, then its candles' close.
+pub fn line_titles(src: &str, inputs: &[f64]) -> Result<Vec<String>, Error> {
+    let p = program(src, inputs)?;
+    Ok(p.plots.iter().map(|s| s.title.clone()).chain(p.candles.iter().map(|c| c.title.clone())).collect())
+}
+
+/// As `line_titles`, what each holds: its value a bar, NaN where it has none, and the bars the chart moves it by.
+pub fn lines_of(out: &Output) -> Vec<(Vec<f64>, i32)> {
+    let close = out.candles.iter().map(|c| (c.bars.iter().map(|b| b[3]).collect(), 0));
+    out.plots.iter().map(|p| (p.values.clone(), p.offset)).chain(close).collect()
+}
+
 /// Run as a strategy over `bars`: its orders filled as the settings say, a bar's order of high and
 /// low read from `inner` where it holds the bars inside it, a perpetual's `funding` paid as it settles.
 pub fn backtest<'a>(src: &str, inputs: &[f64], bars: &'a Bars<'a>, decimals: u8, settings: Settings, inner: Inner<'a>, funding: Funding<'a>) -> Result<(Output, Report), Error> {
-    let n = bars.len();
-    if [bars.time.len(), bars.open.len(), bars.high.len(), bars.low.len(), bars.volume.len()].iter().any(|l| *l != n) {
-        return Err(Error::whole("the bars' columns differ in length"));
-    }
-    if n > MAX_BARS {
-        return Err(Error::whole(format!("{MAX_BARS} bars at most")));
-    }
+    checked(bars)?;
     let p = program(src, inputs)?;
     if !p.orders.iter().any(|o| matches!(o, compile::Order::Long | compile::Order::Short)) {
         return Err(Error::whole("a strategy enters with long(condition) or short(condition)"));
@@ -593,7 +614,7 @@ pub fn backtest<'a>(src: &str, inputs: &[f64], bars: &'a Bars<'a>, decimals: u8,
     if !p.frames.is_empty() {
         return Err(Error::whole("the strategy tester does not run timeframe(…) yet"));
     }
-    let broker = strategy::Broker::new(settings, inner, funding, run::interval_of(bars), n);
+    let broker = strategy::Broker::new(settings, inner, funding, run::interval_of(bars), bars.len());
     let (out, report) = run::run_with(&p, bars, &Frames::NONE, decimals.min(12), Some(broker), MAX_STEPS)?;
     Ok((out, report.unwrap_or_default()))
 }

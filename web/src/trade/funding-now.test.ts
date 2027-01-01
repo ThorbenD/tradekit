@@ -28,6 +28,23 @@ Deno.test('the rate is the whole of what the next settlement pays, and the time 
   }
 });
 
+Deno.test('training shows the rate its server settles at, and Binance’s own until the server has one', async () => {
+  const real = globalThis.fetch;
+  const binance = { lastFundingRate: '0.0002', nextFundingTime: AT };
+  const answers = (server: unknown) => (globalThis.fetch = (async (u: string) => new Response(JSON.stringify(/premiumIndex/.test(u) ? binance : server))) as typeof fetch);
+  try {
+    answers({ BTCUSDT: { funding: -0.0001, nextFunding: AT } });
+    assertEquals(await fundingNow('paper', 'testnet', 'BTC'), { rate: -0.0001, next: AT });
+    // Its first price is in, its rate not yet; and a server that refuses.
+    answers({ ETHUSDT: { funding: 0, nextFunding: 0 } });
+    assertEquals(await fundingNow('paper', 'testnet', 'ETH'), { rate: 0.0002, next: AT });
+    answers({ error: 'no live price' });
+    assertEquals(await fundingNow('paper', 'testnet', 'SOL'), { rate: 0.0002, next: AT });
+  } finally {
+    globalThis.fetch = real;
+  }
+});
+
 Deno.test('a coin funded every so many hours settles on those of the UTC day', () => {
   const at = Date.UTC(2026, 11, 23, 15, 10, 8);
   assertEquals(new Date(nextFunding(at)).toISOString(), '2026-12-23T16:00:00.000Z');

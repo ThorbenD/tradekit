@@ -11,8 +11,10 @@
 import { createEffect, createSignal, For, type JSX, Show } from 'solid-js';
 import { addWatch, clearPassphrase, connectApiKey, connectBitgetOauth, connectBybitOauth, connectHyperliquid, connectLighter, importKey, isRead, KEY_DAYS, lock, makeKeyPair, remove, removeAll, rename, setGuards, setPassphrase, trade, unlock } from './client';
 import { walletChoices, type WalletChoice } from './wallet';
-import { bitgetConsent, bitgetOauthOpen } from './bitget-oauth';
-import { consent, oauthSetup } from './bybit-oauth';
+import { bitgetConsent } from './bitget-oauth';
+import { consent } from './bybit-oauth';
+import { askConsentWays, askingWays, bybitSetup, consentWays } from './consent-ways';
+import { BYBIT_SITES, keyPage, type BybitSite } from './bybit-sites';
 import { short } from './format';
 import { EXCHANGES, ExchangeLogo } from '../lib/exchanges';
 import { VenueLogo } from './venue-logo';
@@ -24,6 +26,7 @@ import { everyExchange, trying } from './present';
 import { closeOverlay, setJournalOpen, setTrainingOpen } from '../app/ui';
 import { Icon } from '../lib/icons';
 import { Group, Line } from './rows';
+import { BITGET_BACK, BITGET_JOIN } from '../lib/join';
 
 const isAddress = (v: string) => /^0x[0-9a-fA-F]{40}$/.test(v.trim());
 
@@ -38,6 +41,7 @@ const WALLET_APPS: { name: string; link: (hostPath: string) => string }[] = [
 ];
 
 export function AccountsView(props: { onPick?: (id: string) => void }) {
+  void askConsentWays();
   return (
     <div class="om-connect">
       <Show when={trade.accounts().length}>
@@ -208,6 +212,12 @@ export function AddAccount(props: { venue?: Venue; onNetwork?: (n: NetTag) => vo
           <span aria-hidden="true">↗</span>
         </a>
       </Show>
+      <Show when={venue() === 'bitget'}>
+        <a class="om-join" href={BITGET_JOIN} target="_blank" rel="sponsored noopener">
+          <span>{tlf('New to {0}? Get {1}% of your trading fees back', VENUE_NAME[venue()], BITGET_BACK)}</span>
+          <b>{tl('Sign up')} ↗</b>
+        </a>
+      </Show>
       <Show when={VENUE_INFO[venue()].connect === 'wallet'} fallback={<ApiKeyAccount venue={venue()} onNetwork={props.onNetwork} onDone={props.onDone} />}>
       <NetworkPick venue={venue()} network={network()} onPick={setNetwork} />
       <Show when={!props.onNetwork}>
@@ -334,16 +344,15 @@ export function AddAccount(props: { venue?: Venue; onNetwork?: (n: NetTag) => vo
 }
 
 /** Where each API-key exchange makes its keys, and what the key must be allowed. */
-const KEY_PAGE: Partial<Record<Venue, { url: string; /** Said where there are no steps. */ needs?: string; steps?: string[]; /** What to know of the key besides. */ note?: string }>> = {
+const KEY_PAGE: Partial<Record<Venue, { url: string; /** The first is for before the page is opened: empty where there is nothing to do. */ steps: string[]; /** What to know of the key besides. */ note?: string }>> = {
   bitget: {
     url: 'https://www.bitget.com/account/newapi',
-    needs: 'Make it on a unified trading account (UTA), with Futures orders, holdings and UTA management read-write (and Spot trade, to trade spot), and withdrawals off.',
     steps: [
       'Your Bitget account must be a unified trading account (UTA). Upgrade a classic one on Bitget first.',
       'Click Create API key and choose the system-generated key.',
       'Give it a note and a passphrase. Keep the passphrase: Bitget cannot show it again.',
       'Permissions: read-write. Tick Futures orders, Futures holdings and UTA management, and Spot trade if you trade spot.',
-      'Leave Withdrawals off. TradeKit never needs it.',
+      'Leave Withdrawal off. TradeKit never needs it, and refuses a key that has it.',
       'Confirm with your 2FA code, then copy the API key, secret key and passphrase into the fields below. The secret is shown only once.',
     ],
   },
@@ -404,7 +413,18 @@ const KEY_PAGE: Partial<Record<Venue, { url: string; /** Said where there are no
     ],
     note: 'Perpetuals only: Bitunix’s spot API lacks what TradeKit needs. It takes no stop that opens a position either; stops that close one work.',
   },
-  gate: { url: 'https://www.gate.com/myaccount/apikeys', needs: 'Give it Perpetual Futures read and trade (and Spot read and trade, to trade spot), and nothing for withdrawals.' },
+  gate: {
+    url: 'https://www.gate.com/myaccount/apikeys',
+    steps: [
+      '',
+      'Click Create API Key, choose Trading Account and give the key any name.',
+      'Under IP Permissions choose Later: requests pass through TradeKit’s server, so a key bound to your own address would be refused.',
+      'Turn on Perpetual Futures, and Spot Trading if you trade spot, both on Read And Write.',
+      'Keep Withdraw off, and everything else too: TradeKit never needs them.',
+      'Press Submit and enter your 2FA code, then copy the API key and its secret into the fields below. The secret is shown only once.',
+    ],
+    note: 'Gate may switch off a key with no IP address after 90 days. If it does, make a new one and connect it.',
+  },
 };
 
 /** An account added with an exchange's own API key, its secret and (Bitget's, OKX's) passphrase; or, on Binance, by a key pair made here. */
@@ -424,13 +444,18 @@ function ApiKeyAccount(props: { venue: Venue; onNetwork?: (n: NetTag) => void; o
   const [done, setDone] = createSignal('');
   const name = () => label().trim() || `${info().name} ${trade.accounts().filter((a) => a.venue === props.venue).length + 1}`;
   const page = () => KEY_PAGE[props.venue];
-  /** Connect with Bybit or Bitget, where this server has it set up for this account: what a press does, and why it failed. */
-  const [oauth, setOauth] = createSignal<(() => Promise<string | null>) | null>(null);
+  /** Bybit: the country's site the key is made on; none is bybit.com. */
+  const [site, setSite] = createSignal<BybitSite | undefined>();
+  const sites = () => props.venue === 'bybit' && network() === 'mainnet';
+  const keyUrl = () => (sites() ? keyPage(site()) : page()!.url);
+  /** Connect with Bybit or Bitget, where this server has it set up for this account: Bybit's needs the server's word first. */
+  const ready = () => props.venue !== 'bybit' || !!bybitSetup();
+  const oauth = () => consentWays().includes(props.venue) && (ready() || askingWays());
   const why = (e: Error) => e.message;
-  if (props.venue === 'bybit') void oauthSetup().then((s) => s && setOauth(() => () => consent(s).then((code) => connectBybitOauth(name(), code), why)));
-  if (props.venue === 'bitget') void bitgetOauthOpen().then((open) => open && setOauth(() => () => bitgetConsent().then((serial) => connectBitgetOauth(name(), serial), why)));
+  const press = (): Promise<string | null> =>
+    props.venue === 'bybit' ? consent(bybitSetup()!).then((code) => connectBybitOauth(name(), code), why) : bitgetConsent().then((serial) => connectBitgetOauth(name(), serial), why);
   const [waiting, setWaiting] = createSignal(false);
-  const viaOauth = async (press: () => Promise<string | null>) => {
+  const viaOauth = async () => {
     setError('');
     setDone('');
     setWaiting(true);
@@ -455,7 +480,7 @@ function ApiKeyAccount(props: { venue: Venue; onNetwork?: (n: NetTag) => void; o
     setBusy(true);
     setError('');
     setDone('');
-    const no = await connectApiKey({ venue: props.venue, network: network(), label: name(), apiKey: apiKey(), secret: secret(), passphrase: passphrase() });
+    const no = await connectApiKey({ venue: props.venue, network: network(), label: name(), apiKey: apiKey(), secret: secret(), passphrase: passphrase(), ...(sites() && site() ? { site: site() } : {}) });
     setBusy(false);
     if (no) return setError(no);
     setDone('Key connected');
@@ -478,15 +503,21 @@ function ApiKeyAccount(props: { venue: Venue; onNetwork?: (n: NetTag) => void; o
         <input class="om-input" placeholder={name()} maxlength="40" value={label()} onInput={(e) => setLabel(e.currentTarget.value)} />
       </label>
       <Show when={network() === 'mainnet' && oauth()}>
-        {(press) => (
-          <>
-            <button class="om-primary om-oauth" disabled={waiting() || busy()} onClick={() => void viaOauth(press())}>
-              <span>{waiting() ? tlf('Waiting for {0}…', info().name) : tlf('Connect with {0}', info().name)}</span>
-            </button>
-            <p class="dim om-note">{tl(props.venue === 'bitget' ? "Bitget asks you to agree, then makes a key for TradeKit that trades and cannot withdraw. Bitget hands it to TradeKit's server once, which passes it to this browser and keeps nothing; its requests go through TradeKit's server." : "Bybit asks you to agree, then makes a key for TradeKit. It is kept only if it trades and cannot withdraw. Bybit hands it to TradeKit's server once, which passes it to this browser and keeps nothing; its requests go through TradeKit's server.")}</p>
-            <p class="dim om-note">{tlf('Or paste a key you made on {0}:', info().name)}</p>
-          </>
-        )}
+        <button class="om-primary om-oauth" disabled={waiting() || busy() || !ready()} onClick={() => void viaOauth()}>
+          <span>{waiting() ? tlf('Waiting for {0}…', info().name) : tlf('Connect with {0}', info().name)}</span>
+        </button>
+        <p class="dim om-note">{tl(props.venue === 'bitget' ? "Bitget makes a key that trades and cannot withdraw. TradeKit's server passes it sealed to this browser and keeps nothing." : "Bybit asks you to agree, then makes a key for TradeKit. It is kept only if it trades and cannot withdraw. Bybit hands it to TradeKit's server once, which passes it sealed to this browser and keeps nothing; its requests go through TradeKit's server.")}</p>
+        <p class="dim om-note">{tlf('Or paste a key you made on {0}:', info().name)}</p>
+      </Show>
+      <Show when={sites()}>
+        <label class="om-field om-site">
+          <span>{tl('Bybit site')}</span>
+          <select value={site() ?? ''} onChange={(e) => setSite((e.currentTarget.value || undefined) as BybitSite | undefined)}>
+            <option value="">Global (bybit.com)</option>
+            <For each={Object.entries(BYBIT_SITES)}>{([id, s]) => <option value={id}>{s.name}</option>}</For>
+          </select>
+        </label>
+        <p class="dim om-note">{tl('The site you make the key on. Accounts of Brazil and Argentina use Global.')}</p>
       </Show>
       <Show when={page()?.steps}>
         {(steps) => (
@@ -495,11 +526,11 @@ function ApiKeyAccount(props: { venue: Venue; onNetwork?: (n: NetTag) => void; o
               <span>{tlf('How to make the key on {0}', info().name)}</span>
             </summary>
             <ol>
-              <li>{tl(steps()[0])}</li>
+              <Show when={steps()[0]}>{(first) => <li>{tl(first())}</li>}</Show>
               <li>
                 {rich(
                   'Open {0} (signed in).',
-                  <a href={page()!.url} target="_blank" rel="noopener">
+                  <a href={keyUrl()} target="_blank" rel="noopener">
                     {tlf("{0}'s API page", info().name)}
                   </a>,
                 )}
@@ -509,17 +540,6 @@ function ApiKeyAccount(props: { venue: Venue; onNetwork?: (n: NetTag) => void; o
             <Show when={page()!.note}>{(note) => <p class="om-note">{tl(note())}</p>}</Show>
           </details>
         )}
-      </Show>
-      <Show when={page() && !page()!.steps}>
-        <p class="dim om-note">
-          {rich(
-            'From {0}: {1}',
-            <a href={page()!.url} target="_blank" rel="noopener">
-              {tlf("{0}'s API page", info().name)}
-            </a>,
-            tl(page()!.needs ?? ''),
-          )}
-        </p>
       </Show>
       <Show when={info().keyPair}>
         <Show

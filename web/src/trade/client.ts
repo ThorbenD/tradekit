@@ -32,8 +32,9 @@ import { createPicks } from './picks';
 import { liqIn } from './liq';
 import { mmrOf, type Mmr } from './mmr';
 import { turnRound } from './reverse';
-import { HALTED } from './venues/common';
+import { HALTED, unanswered as noAnswer } from './venues/common';
 import type { ProtectRules } from './protector';
+import type { BybitSite } from './bybit-sites';
 import { DEFAULT_GUARDS, isSpot, isUsdc, PAPER_ID, spotOn, spotPair, VENUE_INFO, type AccountRef, type AccountState, type Activity, type AlgoSpec, type AlgoState, type Books, type FromWorker, type FundingPay, type Guards, type Link, type MarketInfo, type Network, type OpenOrder, type OrderRequest, type PastOrder, type Position, type ProtectAsk, type ToWorker, type VaultState, type Venue } from './protocol';
 import { personalSign, signTyped, walletAccount, walletById, walletError } from './wallet';
 
@@ -302,7 +303,7 @@ export async function connectLighter(network: Network, label: string, apiKeyInde
 export const makeKeyPair = () => ask<string>((id) => ({ t: 'keyPair', id }));
 export const connectBybitOauth = async (label: string, code: string) => notOpen('bybit', 'mainnet') ?? err(ask((id) => ({ t: 'bybitOauth', id, label, code })));
 export const connectBitgetOauth = async (label: string, serial: string) => notOpen('bitget', 'mainnet') ?? err(ask((id) => ({ t: 'bitgetOauth', id, label, serial })));
-export const connectApiKey = async (o: { venue: Venue; network: Network; label: string; apiKey: string; secret: string; passphrase: string }) => notOpen(o.venue, o.network) ?? err(ask((id) => ({ t: 'apiKey', id, ...o })));
+export const connectApiKey = async (o: { venue: Venue; network: Network; label: string; apiKey: string; secret: string; passphrase: string; site?: BybitSite }) => notOpen(o.venue, o.network) ?? err(ask((id) => ({ t: 'apiKey', id, ...o })));
 
 export const importKey = async (o: { venue: Venue; network: Network; owner: string; label: string; key: string; accountIndex?: number; apiKeyIndex?: number }) =>
   notOpen(o.venue, o.network) ?? err(ask((id) => ({ t: 'importKey', id, ...o, owner: o.owner.trim().toLowerCase() })));
@@ -337,7 +338,20 @@ export const addMargin = (account: string, coin: string, usd: number) => err(ask
  * One account's coin, one account, or with `account` null the kill switch: every account.
  * `long`: the side to close where a coin is held both ways (hedge mode); without it, both.
  */
-export const flatten = (account: string | null, coin: string | null, long?: boolean) => (coin === null && kills++, err(ask((id) => ({ t: 'flatten', id, account, coin, long, guards: guards() }))));
+export const flatten = async (account: string | null, coin: string | null, long?: boolean): Promise<string | null> => {
+  if (coin === null) kills++;
+  // A server starting again, or a line lost, takes a while to be known of: the buttons alone would look stuck.
+  const slow = setTimeout(() => toast({ tone: 'info', title: tl('Waiting for an answer'), body: tl('What became of the close is checked as soon as one comes: no need to press again.') }), SLOW_MS);
+  try {
+    return await err(ask((id) => ({ t: 'flatten', id, account, coin, long, guards: guards() })));
+  } finally {
+    clearTimeout(slow);
+  }
+};
+/** A close not answered for so long is said to be on its way. */
+const SLOW_MS = 4_000;
+/** Why a close did not go, or that nobody knows whether it did, as a message's title. */
+export const notClosed = (coin: string, no: string): string => (noAnswer(no) ? tlf('{0}: check the position', coin) : tlf('{0} not closed', coin));
 /** Kill switches pressed so far: a reverse under way opens nothing after one. */
 let kills = 0;
 /** A coin's long or short closed, and as much opened the other way, at the market (reverse.ts); why not, or null. */
@@ -417,12 +431,14 @@ export const guardsFor = (a: AccountRef): Guards => (VENUE_INFO[a.venue].uncappe
 // whether a close asks first. Kept in this browser.
 const JOURNAL_KEY = 'journalSync';
 const [journaling, setJournaling] = createSignal(readJson(JOURNAL_KEY) !== false);
-/** The trading accounts' trades written to the journal as they fill: on unless turned off. */
+/** Whether this browser tells tradoor's server of the accounts' trades: for the journal, and what they were worth and cost for the count (trade-counts.ts). On unless turned off. */
 export const journalSync = journaling;
 export function setJournalSync(on: boolean): void {
   setJournaling(on);
   writePref(JOURNAL_KEY, JSON.stringify(on));
 }
+// Turned off in one tab it is off in them all: another would go on sending.
+addEventListener('storage', (e: StorageEvent) => e.key === `tradoor:${JOURNAL_KEY}` && setJournaling(readJson(JOURNAL_KEY) !== false));
 
 const CLOSE_KEY = 'closePrefs';
 export const DEFAULT_PARTS = [10, 25, 50, 75, 100];

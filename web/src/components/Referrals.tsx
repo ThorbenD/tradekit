@@ -13,6 +13,7 @@ import { EXCHANGES, ExchangeLogo } from '../lib/exchanges';
 import { Icon } from '../lib/icons';
 import { dismissReferralCard } from '../lib/referral';
 import { SPONSORS } from '../lib/sponsors';
+import { BITGET_JOIN } from '../lib/join';
 import { tl, tlf } from '../lib/i18n';
 import kofiCup from '../assets/kofi-cup.png';
 import { Dialog } from './Dialog';
@@ -51,7 +52,7 @@ const exchangeLogo =
 
 const PARTNERS: readonly Partner[] = [
   { name: 'Bitunix', Logo: exchangeLogo('bitunix'), url: 'https://www.bitunix.com/register?vipCode=tradoor', lead: true },
-  { name: 'Bitget', Logo: exchangeLogo('bitget'), url: 'https://partner.bitget.com/bg/tradoorr' },
+  { name: 'Bitget', Logo: exchangeLogo('bitget'), url: BITGET_JOIN },
   { name: 'Gate', Logo: exchangeLogo('gate'), url: 'https://www.gate.com/signup?ref=SFNBQMGEFT&invite_uid=63950620' },
   { name: 'BingX', Logo: exchangeLogo('bingx'), url: 'https://bingxdao.com/partner/TRADOOR/' },
   { name: 'BloFin', Logo: exchangeLogo('blofin'), url: 'https://blofin.com/register?referral_code=4CYzt5' },
@@ -276,7 +277,7 @@ export function ReferralCard() {
         <span class="eyebrow">
           <Icon name="gift" size={12} /> {tl('Upstream support and exchange rewards')}
         </span>
-        <button class="x" aria-label={tl('Close')} onClick={dismissReferralCard}>
+        <button class="x" aria-label={tl('Close')} data-tip="Close for now. Connect an exchange to hide it for good" onClick={dismissReferralCard}>
           <Icon name="close" size={10} stroke={2.4} />
         </button>
       </header>
@@ -285,6 +286,10 @@ export function ReferralCard() {
       <p class="or">{tl('Or open an account through our partners: no extra cost, with new-user rewards.')}</p>
       <Partners card />
       <footer>
+        {/* Nothing pops up over trading (App's `trading`): said, with the way there. */}
+        <button class="stop" onClick={() => (dismissReferralCard(), void import('../trade/AccountSwitcher').then((m) => m.manageAccounts(true)))}>
+          {tl('Connect an exchange to hide this')}
+        </button>
         <button class="later" onClick={dismissReferralCard}>
           {tl('Maybe later')}
         </button>
