@@ -900,6 +900,8 @@ input.box:focus { border-color: var(--primary); outline: 0; }
 .ec-refresh.busy svg { animation: ec-turn 0.9s linear infinite; }
 @keyframes ec-turn { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .ec-refresh.busy svg { animation: none; } }
+.ec-fred { padding: 4px 10px; font-size: .625rem; line-height: 1.35; color: var(--muted); border-top: 1px solid var(--border); }
+.ec-fred a { color: inherit; text-decoration: underline; }
 .ec-list { position: relative; flex: 1; min-height: 0; overflow: auto; }
 .ec-cols, .ec-row { display: grid; grid-template-columns: 40px minmax(0, 1fr) 68px 54px 54px; gap: 0 6px; align-items: baseline; padding: 3px 8px 3px 10px; }
 .ec-cols { position: sticky; top: 0; z-index: 2; height: 20px; font-size: .625rem; color: var(--dim); background: var(--surface); border-bottom: 1px solid var(--border); white-space: nowrap; }

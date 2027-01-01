@@ -121,6 +121,8 @@ export interface EconEvent {
   actual: string | null;
   forecast: string | null;
   previous: string | null;
+  /** Its figure is looked for from the moment it is out. */
+  awaited: boolean;
 }
 
 export interface Drawing {
@@ -806,7 +808,7 @@ export const api = {
     return body ?? { ok: false, db: false };
   },
   /** `fresh`: today read again from Nasdaq, which the server allows once a minute whoever asks. */
-  econ: (fresh = false) => json<{ events: EconEvent[]; pending: number }>(fresh ? '/api/econ?fresh=1' : '/api/econ'),
+  econ: (fresh = false) => json<{ events: EconEvent[]; pending: number; fred: boolean }>(fresh ? '/api/econ?fresh=1' : '/api/econ'),
   drawings: (market: string, timeframe: string, chart: ChartKind) => json<{ count: number; drawings: Drawing[] }>(`/api/drawings?${scope(market, timeframe, chart)}`),
   createDrawing: (market: string, timeframe: string, chart: ChartKind, input: { kind: string; points: DrawingPoint[]; label?: string; style?: Style }) =>
     json<{ drawing: Drawing }>(`/api/drawings?${scope(market, timeframe, chart)}`, { method: 'POST', body: input }),
