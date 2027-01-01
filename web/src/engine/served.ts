@@ -38,6 +38,7 @@
  *   close, the bar's delta (a script adds them up). Open and high count markets as
  *   volume's do; a bar before the server began keeping it, or where none of them
  *   traded, is NaN.
+ * - `cvd-volume`: taker buys plus sells from the same CVD rows, in dollars.
  * - `dvol`: Deribit volatility index OHLC; a missing candle stays empty.
  * - `basis~front|next`: quarterly futures basis in percent per year. Close
  *   is the last sample. Low identifies its source: 0 live USD-OI blend,
@@ -48,10 +49,10 @@
  */
 import { coinOf, OI_VENUES } from './open-interest';
 
-export type ServedKind = 'oi' | 'funding' | 'liquidations' | 'liquidations-usd' | 'longshort' | 'longshort-binance' | 'longshort-bybit' | 'longshort-okx' | 'volume' | 'volume-usd' | 'premium' | 'premium-usd' | 'cvd' | 'dvol' | 'basis' | `depth-${string}`;
+export type ServedKind = 'oi' | 'funding' | 'liquidations' | 'liquidations-usd' | 'longshort' | 'longshort-binance' | 'longshort-bybit' | 'longshort-okx' | 'volume' | 'volume-usd' | 'premium' | 'premium-usd' | 'cvd' | 'cvd-volume' | 'dvol' | 'basis' | `depth-${string}`;
 type Aggregation = 'avg' | 'oi' | 'front' | 'next';
 
-const NAME = /^(oi|funding|(?:liquidations|volume|premium)(?:-usd)?|longshort(?:-(?:binance|bybit|okx))?|cvd|dvol|basis|depth-[a-z0-9.+-]+)(?::([A-Z0-9]+))?(?:@([a-z,-]+))?(?:~(avg|oi|front|next))?$/;
+const NAME = /^(oi|funding|(?:liquidations|volume|premium)(?:-usd)?|longshort(?:-(?:binance|bybit|okx))?|cvd(?:-volume)?|dvol|basis|depth-[a-z0-9.+-]+)(?::([A-Z0-9]+))?(?:@([a-z,-]+))?(?:~(avg|oi|front|next))?$/;
 const MARKET_ID = /^[a-z]+-[a-z]+$/;
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
@@ -124,8 +125,11 @@ export function stepsOf(kind: ServedKind, got: Record<string, (number | null)[] 
     return { time, cols: [col('venues'), none, col('source'), close, col('avg').map((v) => v ?? NaN), none], since: (got.since as number | null) ?? Infinity, counted: true };
   }
   if (isVolume(kind)) {
-    const v = col(kind === 'cvd' ? 'delta' : kind === 'volume' ? 'base' : 'quote');
-    return { time, cols: [col('venues'), none, none, none, v, none], since: (got.since as number | null) ?? Infinity, counted: true };
+    const cvd = kind === 'cvd' || kind === 'cvd-volume';
+    const v = col(cvd ? 'delta' : kind === 'volume' ? 'base' : 'quote');
+    const sell = col('sell');
+    const total = cvd ? col('buy').map((buy, i) => (buy ?? NaN) + (sell[i] ?? NaN)) : none;
+    return { time, cols: [col('venues'), none, none, none, v, total], since: (got.since as number | null) ?? Infinity, counted: true };
   }
   if (kind.startsWith('longshort')) {
     const one = kind.split('-')[1];
@@ -194,10 +198,10 @@ export function foldSteps(kind: ServedKind, steps: Steps, time: Float64Array, ou
       // average of the averages, or the volume summed.
       put(0, fewest);
       put(1, listed);
-      const close = totals ? v : c;
+      const close = kind === 'cvd-volume' ? b : totals ? v : c;
       put(2, kind === 'basis' ? cols[2]![j - 1] ?? NaN : close);
       put(3, close);
-      put(4, totals ? v : v / count);
+      put(4, totals ? close : v / count);
       continue;
     }
     if (sums) {
@@ -219,9 +223,9 @@ export function foldSteps(kind: ServedKind, steps: Steps, time: Float64Array, ou
 }
 
 const emptySteps: Steps = { time: [], cols: [[], [], [], [], [], []], since: Infinity };
-/** Pane and script subscribers on the same OI key hold a single provider. */
+/** OI subscribers and both projections of the same CVD response share their feed. */
 type Feed = ReturnType<typeof openFeed>;
-const oiHeld = /* @__PURE__ */ new Map<string, Feed>();
+const sharedFeeds = /* @__PURE__ */ new Map<string, Feed>();
 
 function openFeed(kind: ServedKind, step: number, url: string, key: string, boundary: number) {
   const readers = new Set<Served>();
@@ -286,7 +290,7 @@ function openFeed(kind: ServedKind, step: number, url: string, key: string, boun
       if (readers.size) return;
       clearInterval(timer);
       timer = undefined;
-      if (key) oiHeld.delete(key);
+      if (key) sharedFeeds.delete(key);
     },
   };
 }
@@ -337,14 +341,14 @@ export class Served {
         : kind.split('-')[0];
       const markets = path === 'depth' ? `&of=${encodeURIComponent(kind)}` : (venues ? `&venues=${venues}` : '') + (agg ? `&${kind === 'basis' ? 'tenor' : 'agg'}=${agg}` : '') + (kind === 'premium-usd' ? '&measure=usd' : '');
       const url = `/api/${path}?coin=${encodeURIComponent(coin)}&step=${step}${markets}`;
-      const key = kind === 'oi' ? url : '';
-      let feed = oiHeld.get(key);
+      const key = kind === 'oi' || path === 'cvd' ? url : '';
+      let feed = sharedFeeds.get(key);
       if (!feed) {
         // The archive uses a coarse row only if all of it fits. Include the
         // rest of that UTC day and deduplicate any overlap with held steps.
         const boundary = path === 'premium' || path === 'funding-venues' ? step : DAY;
         feed = openFeed(kind, step, url, key, boundary);
-        if (key) oiHeld.set(key, feed);
+        if (key) sharedFeeds.set(key, feed);
       }
       this.feed = feed;
       feed.readers.add(this);

@@ -17,7 +17,7 @@ export function applyChartView(id: string, view: (typeof CHART_VIEWS)[number], t
   const fold = phoneFold(desktop, id);
   const applied = viewPatch(view);
   const snapshot = structuredClone(applied);
-  setPhoneFold(desktop, id, '');
+  setPhoneFold(desktop, id, null);
   patchPanel(id, applied);
   toast({
     tone: 'info',

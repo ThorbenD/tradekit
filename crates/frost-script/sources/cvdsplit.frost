@@ -1,8 +1,8 @@
 // CVD Split: spot and perpetual cumulative volume delta
 // What the takers bought less what they sold, in dollars, added up bar by bar:
 // on Velo's five linear perpetuals and on its four spot markets, two lines in one
-// pane. Spot leading with price says the move is paid for; perpetuals leading
-// says it is leverage. Kept by the tradoor server a minute at a time from the
+// pane. Read each line's direction and use Spot/Perp-Balance to compare the
+// two sides relative to turnover. Kept by the tradoor server a minute at a time from the
 // trades it already counts for the Flow panel, so the chart loads two answers,
 // not nine markets. There is no history before the server began keeping it: the
 // bars before are empty, not 0, and the start is named.

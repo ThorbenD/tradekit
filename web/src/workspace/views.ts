@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
 
-import { VELO8_OI } from './boards';
+import { FLOW_CHECK_MAIN, VELO8_OI } from './boards';
 import type { ChartPanelState } from './model';
 
 const OI = `oi:${VELO8_OI}:0:0`;
@@ -10,7 +10,8 @@ const VPVR = 'vpvr:800:70:20:0:0:0:0';
 type ChartView = {
   label: string;
   description: string;
-  layout: Pick<ChartPanelState, 'studies' | 'paneWeights' | 'studyStyles' | 'hidden' | 'removed'>;
+  confirm?: boolean;
+  layout: Pick<ChartPanelState, 'studies' | 'paneWeights' | 'studyStyles' | 'hidden' | 'removed'> & Pick<Partial<ChartPanelState>, 'phoneFold'>;
 };
 
 /** Full study and pane configurations, in the order offered in the picker. */
@@ -38,6 +39,16 @@ export const CHART_VIEWS: readonly ChartView[] = [{
     hidden: 'ribbon,ema200,volume,liquidations',
     removed: 'ribbon,volume,liquidations',
   },
+}, {
+  label: 'Flow-Check',
+  description: 'Market State, spot and perpetual balance, CVD Split, open interest, liquidations, Coinbase premium and WaveTrend',
+  confirm: true,
+  layout: {
+    ...FLOW_CHECK_MAIN,
+    studyStyles: {},
+    hidden: 'ribbon,ema200,volume,liquidations',
+    removed: 'ribbon,volume,liquidations',
+  },
 }];
 
 /** Apply in one workspace edit. A chart owns its copy of the preset styles. */
@@ -48,7 +59,7 @@ export function viewPatch(view: ChartView) {
     studyPanes: undefined,
     paneShut: undefined,
     paneMax: undefined,
-    phoneFold: '',
+    phoneFold: view.layout.phoneFold ?? '',
     legendShut: false,
     pctApart: false,
     footprint: false,

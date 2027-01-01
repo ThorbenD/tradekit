@@ -71,6 +71,7 @@ fn source(name: &str) -> &'static str {
         "keylevels" => include_str!("../sources/keylevels.frost"),
         "htflevels" => include_str!("../sources/htflevels.frost"),
         "marketstate" => include_str!("../sources/marketstate.frost"),
+        "spotperpbalance" => include_str!("../sources/spotperpbalance.frost"),
         "cvdsplit" => include_str!("../sources/cvdsplit.frost"),
         "volbasis" => include_str!("../sources/volbasis.frost"),
         "ribbon" => include_str!("../sources/ribbon.frost"),
@@ -944,6 +945,8 @@ fn velo_volume_draws_perp_and_spot_as_two_series() {
 
 const CVD_PERPS: &str = "cvd@,binance-usdt,bybit-usdt,okx-usdt,deribit-usd,hyperliquid-usd";
 const CVD_SPOTS: &str = "cvd@,binance-spot,coinbase-spot,bybit-spot,okx-spot";
+const CVD_PERP_VOLUME: &str = "cvd-volume@,binance-usdt,bybit-usdt,okx-usdt,deribit-usd,hyperliquid-usd";
+const CVD_SPOT_VOLUME: &str = "cvd-volume@,binance-spot,coinbase-spot,bybit-spot,okx-spot";
 
 #[test]
 fn velo_cumulative_delta_uses_recorded_venues_and_continues_across_monday() {
@@ -978,6 +981,36 @@ fn cvdsplit_wants_two_served_names() {
     let out = run(source("cvdsplit"), &[], &bare, 2).unwrap();
     assert_eq!(out.wanted, [CVD_PERPS, CVD_SPOTS]);
     assert_eq!(check(source("cvdsplit")).unwrap().scales, [(1, 1)], "spot on the left, perpetuals on the right");
+}
+
+#[test]
+fn spot_perp_balance_is_volume_weighted_over_the_elapsed_window() {
+    let c = shaped(&[100.0; 7]);
+    let k = columns(&c);
+    const NAN: f64 = f64::NAN;
+    let feeds = [
+        volume_other(CVD_PERPS, &[40.0, -20.0, 0.0, 0.0, 80.0, NAN, 0.0]),
+        volume_other(CVD_SPOTS, &[10.0, NAN, 0.0, 0.0, -20.0, NAN, NAN]),
+        volume_other(CVD_PERP_VOLUME, &[100.0, 200.0, 100.0, 100.0, 200.0, NAN, 100.0]),
+        volume_other(CVD_SPOT_VOLUME, &[20.0, NAN, 10.0, 10.0, 20.0, NAN, NAN]),
+    ];
+    let bars = Bars { time: &k.time, open: &k.open, high: &k.high, low: &k.low, close: &k.close, volume: &k.volume, buy: &[], others: &feeds };
+    let result = run(source("spotperpbalance"), &[], &bars, 2).unwrap();
+    assert!(result.scales.is_empty(), "both lines and the histogram use the same scale");
+    let spot = line(&result, "Spot (%)");
+    let perp = line(&result, "Perp (%)");
+    assert!(spot[..3].iter().all(|v| v.is_nan()));
+    assert_eq!(spot[3], 25.0);
+    assert_eq!(perp[3], 4.0);
+    assert_eq!(line(&result, "Spot − Perp (pp)")[3], 21.0);
+    assert_eq!(spot[4..6], [-50.0, -50.0]);
+    assert!(spot[6].is_nan());
+    assert!(line(&result, "Spot − Perp (pp)")[6].is_nan());
+    assert_eq!(perp[4..], [10.0, 20.0, 20.0]);
+    let shorter = run(source("spotperpbalance"), &[2.0], &bars, 2).unwrap();
+    assert!(line(&shorter, "Spot (%)")[0].is_nan());
+    assert!(line(&shorter, "Spot (%)")[1].is_nan());
+    assert_eq!(line(&shorter, "Perp (%)")[1], 20.0 / 3.0);
 }
 
 #[test]
@@ -1675,7 +1708,7 @@ fn timing_counts_closed_bars_only() {
 const VENUES: &str = ",binance-usdt,bybit-usdt,okx-usdt,deribit-usd,hyperliquid-usd,binance-usd,bybit-usd,okx-usd";
 
 #[test]
-fn driver_unknown_without_served_data_and_leverage_led_when_oi_rises() {
+fn driver_unknown_without_served_data_and_neutral_with_only_oi() {
     let flat: Vec<f64> = (0..400).map(|i| 100.0 + i as f64 * 0.01).collect();
     let c = shaped(&flat);
     assert_eq!(state_words(&c, &SWING, &[]).0[3], "—");
@@ -1684,69 +1717,133 @@ fn driver_unknown_without_served_data_and_leverage_led_when_oi_rises() {
     let name = format!("oi@{VENUES}");
     let served = [Other { market: &name, open: &oi, high: &oi, low: &oi, close: &oi, volume: &nan, buy: &nan }];
     let (words, details) = state_words(&c, &SWING, &served);
-    assert!(words[3].starts_with("Leverage-led"), "{words:?}");
+    assert_eq!(words[3], "Mixed");
     assert!(details[3].starts_with("OI +"), "{details:?}");
 }
 
-/// The strip's Driver word over a rise, with open interest and spot and perpetual CVD per bar as given.
-fn driver_with(oi_step: f64, perp: f64, spot: f64) -> String {
-    let rising: Vec<f64> = (0..400).map(|i| 100.0 + i as f64 * 0.1).collect();
-    let c = shaped(&rising);
-    let n = c.len();
-    let oi: Vec<f64> = (0..n).map(|i| 1000.0 * (1.0 + oi_step * i as f64)).collect();
-    let (p, sp, nan) = (vec![perp; n], vec![spot; n], vec![f64::NAN; n]);
+fn driver_bars(c: &[Candle], oi: &[f64], perp: &[f64], spot: &[f64], perp_volume: &[f64], spot_volume: &[f64]) -> String {
     let oi_name = format!("oi@{VENUES}");
     let served = [
-        Other { market: &oi_name, open: &oi, high: &oi, low: &oi, close: &oi, volume: &nan, buy: &nan },
-        Other { market: CVD_PERPS, open: &nan, high: &nan, low: &p, close: &p, volume: &p, buy: &nan },
-        Other { market: CVD_SPOTS, open: &nan, high: &nan, low: &sp, close: &sp, volume: &sp, buy: &nan },
+        Other { market: &oi_name, open: oi, high: oi, low: oi, close: oi, volume: &[], buy: &[] },
+        volume_other(CVD_PERPS, perp),
+        volume_other(CVD_SPOTS, spot),
+        volume_other(CVD_PERP_VOLUME, perp_volume),
+        volume_other(CVD_SPOT_VOLUME, spot_volume),
     ];
-    state_words(&c, &SWING, &served).0[3].clone()
+    state_words(c, &[], &served).0[3].clone()
+}
+
+fn volume_other<'a>(market: &'a str, volume: &'a [f64]) -> Other<'a> {
+    Other { market, open: &[], high: &[], low: &[], close: &[], volume, buy: &[] }
 }
 
 #[test]
-fn driver_spot_led_when_spot_cvd_leads_with_price() {
-    assert!(driver_with(0.0, 1_000.0, 5_000.0).starts_with("Spot-led"), "spot buying with the rise, more than the perps");
-    assert!(driver_with(0.0, 1_000.0, -5_000.0).starts_with("Mixed"), "spot selling into a rise does not lead it");
-    assert!(driver_with(0.01, 9_000.0, 1_000.0).starts_with("Leverage-led"), "open interest up and the perps ahead");
-    assert!(driver_with(0.01, 1_000.0, 9_000.0).starts_with("Spot-led"), "open interest up, but spot ahead");
+fn driver_compares_normalised_pressure_in_the_direction_of_the_move() {
+    let c = shaped(&(0..17).map(|i| 100.0 + f64::from(i)).collect::<Vec<_>>());
+    let driver = |end_oi, perp, spot| {
+        let mut oi = [1_000.0; 17];
+        oi[16] = end_oi;
+        driver_bars(&c, &oi, &[perp; 17], &[spot; 17], &[100_000.0; 17], &[10_000.0; 17])
+    };
+    assert_eq!(driver(1_020.0, 9_000.0, 1_000.0), "Spot-led");
+    assert_eq!(driver(1_020.0, 15_000.0, 1_000.0), "Leverage-led");
+    assert_eq!(driver(1_020.0, 15_000.0, -1_000.0), "Spot against move");
+    assert_eq!(driver(995.0, 9_000.0, 1_000.0), "Short squeeze");
+    assert_eq!(driver(995.01, 9_000.0, 1_000.0), "Spot-led");
+    assert_eq!(driver(995.0, -9_000.0, 1_000.0), "Spot-led");
+    assert_eq!(driver(1_020.0, -15_000.0, -1_000.0), "Spot against move");
+    assert_eq!(driver(1_020.0, -15_000.0, 1_000.0), "Mixed");
+    assert_eq!(driver(1_000.0, 0.0, -199.0), "Mixed");
+    assert_eq!(driver(1_000.0, 0.0, 199.0), "Mixed");
+    assert_eq!(driver(1_000.0, 0.0, 200.0), "Spot-led");
+    assert_eq!(driver(1_020.0, 1_999.0, 0.0), "Mixed");
+    let mut flat = [100.0; 17];
+    flat[16] = 100.1;
+    let flat = shaped(&flat);
+    assert_eq!(driver_bars(&flat, &[1_000.0; 17], &[90.0; 17], &[100.0; 17], &[1_000.0; 17], &[1_000.0; 17]), "Mixed");
+    let falling = shaped(&(0..17).map(|i| 120.0 - f64::from(i)).collect::<Vec<_>>());
+    let mut oi = [1_000.0; 17];
+    oi[16] = 990.0;
+    assert_eq!(driver_bars(&falling, &oi, &[-90.0; 17], &[-100.0; 17], &[1_000.0; 17], &[1_000.0; 17]), "Long squeeze");
 }
 
 #[test]
-fn driver_only_compares_paired_cvd_bars() {
+fn driver_requires_coverage_and_compares_only_paired_bars() {
     let c = shaped(&(0..32).map(|i| 100.0 + f64::from(i)).collect::<Vec<_>>());
     let mut perp = [f64::NAN; 32];
     let mut spot = perp;
-    perp[29] = 10.0;
-    spot[29] = 1.0;
-    spot[30] = 100.0;
-    let gaps = [f64::NAN; 32];
-    let oi = [1_000.0; 32];
-    let oi_name = format!("oi@{VENUES}");
-    let served = [
-        Other { market: &oi_name, open: &oi, high: &oi, low: &oi, close: &oi, volume: &gaps, buy: &gaps },
-        Other { market: CVD_PERPS, open: &gaps, high: &gaps, low: &perp, close: &perp, volume: &perp, buy: &gaps },
-        Other { market: CVD_SPOTS, open: &gaps, high: &gaps, low: &spot, close: &spot, volume: &spot, buy: &gaps },
-    ];
-    assert_eq!(state_words(&c, &SWING, &served).0[3], "Mixed");
+    let mut perp_volume = perp;
+    let mut spot_volume = perp;
+    perp[20..32].fill(10.0);
+    spot[20..32].fill(1.0);
+    perp_volume[20..32].fill(100.0);
+    spot_volume[19..32].fill(100.0);
+    spot[19] = 100.0;
+    let mut oi = [1_000.0; 32];
+    oi[31] = 1_020.0;
+    // The unmatched spot spike does not count towards either imbalance.
+    assert_eq!(driver_bars(&c, &oi, &perp, &spot, &perp_volume, &spot_volume), "Leverage-led");
+    spot[20] = f64::NAN;
+    assert_eq!(driver_bars(&c, &oi, &perp, &spot, &perp_volume, &spot_volume), "Mixed");
+    oi[31] = 990.0;
+    // Squeezes only need coverage on the perpetual side.
+    assert_eq!(driver_bars(&c, &oi, &perp, &spot, &perp_volume, &spot_volume), "Short squeeze");
+    perp_volume[20] = 0.0;
+    assert_eq!(driver_bars(&c, &oi, &perp, &spot, &perp_volume, &spot_volume), "Mixed");
 }
 
 #[test]
-fn marketstate_wants_only_what_the_boards_panes_read() {
+fn marketstate_replays_btc_on_new_years_eve_2026() {
+    // The squeeze-method report's local snapshots: CVD buys and sells folded from
+    // 1m into 15m, last OI in each bucket, last Binance 5m close. Time labels in
+    // the report are CET candle opens. Each result here uses only the prefix.
+    let rows: Vec<[f64; 7]> = include_str!("../testdata/marketstate_btc_2026-12-31.csv")
+        .lines().skip(1)
+        .map(|line| line.split(',').map(|v| v.parse().unwrap()).collect::<Vec<_>>().try_into().unwrap())
+        .collect();
+    let column = |n: usize| rows.iter().map(|r| r[n]).collect::<Vec<_>>();
+    let time = column(0);
+    let mut c = shaped(&column(1));
+    for (bar, t) in c.iter_mut().zip(&time) {
+        bar.open_time = *t as i64;
+    }
+    let (oi, perp, spot, perp_volume, spot_volume) = (column(2), column(3), column(4), column(5), column(6));
+    let checkpoints = [(22, "Mixed"), (24, "Short squeeze"), (36, "Spot-led"), (40, "Spot-led"), (60, "Mixed"), (98, "Long squeeze")];
+    for (i, expected) in checkpoints {
+        let n = i + 1;
+        assert_eq!(driver_bars(&c[..n], &oi[..n], &perp[..n], &spot[..n], &perp_volume[..n], &spot_volume[..n]), expected, "at {}", time[i]);
+    }
+    // Every 15m opening from 09:00 through 11:30 CET is in the distribution range.
+    for i in 64..=74 {
+        let n = i + 1;
+        assert_eq!(driver_bars(&c[..n], &oi[..n], &perp[..n], &spot[..n], &perp_volume[..n], &spot_volume[..n]), "Mixed", "at {}", time[i]);
+    }
+    for i in (16..rows.len()).step_by(2) {
+        let n = i + 1;
+        let window = i - 15..n;
+        let imbalance = |delta: &[f64], volume: &[f64]| delta[window.clone()].iter().sum::<f64>() / volume[window.clone()].iter().sum::<f64>();
+        println!("{:.0} {:.0} {:+.2} {:+.3} {:+.3} {}", time[i], c[i].close, (oi[i] / oi[i - 16] - 1.0) * 100.0,
+            imbalance(&perp, &perp_volume), imbalance(&spot, &spot_volume),
+            driver_bars(&c[..n], &oi[..n], &perp[..n], &spot[..n], &perp_volume[..n], &spot_volume[..n]));
+    }
+}
+
+#[test]
+fn marketstate_wants_the_flow_and_positioning_feeds_for_each_mode() {
     let k = columns(&candles());
     let bars = Bars { time: &k.time, open: &k.open, high: &k.high, low: &k.low, close: &k.close, volume: &k.volume, buy: &[], others: &[] };
     let wanted = |src: &str, inputs: &[f64]| run_frames(src, inputs, &bars, &Frames::NONE, 2).unwrap().wanted;
     let mut day = wanted(source("marketstate"), &[]);
     day.sort();
     // The Day board's panes: funding 1h close OI-weighted, premium % average; open interest as the pane's own feed shares it.
-    // And spot and perpetual CVD under the CVD Split pane's names.
-    let mut panes = [wanted(source("velofunding"), &[]), wanted(source("velopremium"), &[]), vec![format!("oi@{VENUES}")], wanted(source("cvdsplit"), &[])].concat();
+    // Both modes share the Spot/Perp-Balance feeds.
+    let mut panes = [wanted(source("velofunding"), &[]), wanted(source("velopremium"), &[]), vec![format!("oi@{VENUES}")], wanted(source("spotperpbalance"), &[])].concat();
     panes.sort();
     assert_eq!(day, panes);
     // The Swing board's daily chart has no premium pane: none read; funding under the 8 h average pane's name.
     let mut swing = wanted(source("marketstate"), &SWING);
     swing.sort();
-    let mut swing_panes = [wanted(source("velofunding"), &[1.0; 10]), vec![format!("oi@{VENUES}")], wanted(source("cvdsplit"), &[])].concat();
+    let mut swing_panes = [wanted(source("velofunding"), &[1.0; 10]), vec![format!("oi@{VENUES}")], wanted(source("spotperpbalance"), &[])].concat();
     swing_panes.sort();
     let mut vol = wanted(source("volbasis"), &[]);
     vol.retain(|name| name == "dvol");
@@ -1757,7 +1854,35 @@ fn marketstate_wants_only_what_the_boards_panes_read() {
 }
 
 #[test]
+fn flow_check_wave_settings_match_factory_defaults_with_provisional_enabled() {
+    let boards = include_str!("../../../web/src/workspace/boards.ts");
+    let (_, values) = boards.split_once("const WAVE_PROVISIONAL = [").unwrap();
+    let (values, _) = values.split_once("].join").unwrap();
+    let actual: Vec<f64> = values.lines()
+        .flat_map(|line| line.split("//").next().unwrap().split(','))
+        .map(str::trim)
+        .filter(|value| !value.is_empty() && *value != "WAVETREND")
+        .map(|value| match value.strip_prefix("0x") {
+            Some(hex) => f64::from(u32::from_str_radix(hex, 16).unwrap()),
+            None => value.parse().unwrap(),
+        })
+        .collect();
+    let settings = describe(include_str!("../sources/wavetrendmtf.frost")).unwrap().inputs;
+    assert_eq!(settings.last().unwrap().name, "divProvisional");
+    let expected: Vec<f64> = settings.iter().map(|setting| {
+        if setting.name == "divProvisional" { 1.0 } else { setting.default }
+    }).collect();
+    assert_eq!(actual, expected);
+}
+
+#[test]
 fn marketstate_compiles() {
+    let settings = describe(source("marketstate")).unwrap().inputs;
+    assert_eq!(settings.iter().map(|s| s.name.as_str()).collect::<Vec<_>>(), [
+        "mode", "style", "corner", "emaLen", "stLen", "stMult", "bbLen", "bbMult", "kcMult", "squeezePct",
+        "squeezeBars", "oiRise", "fundPct", "premLimit", "windowBars", "fundBars", "wtFresh", "showZone", "volRise", "oiFall",
+    ]);
+    assert_eq!(settings[19].default, 0.5);
     let c = candles();
     let k = columns(&c);
     let bars = Bars { time: &k.time, open: &k.open, high: &k.high, low: &k.low, close: &k.close, volume: &k.volume, buy: &[], others: &[] };

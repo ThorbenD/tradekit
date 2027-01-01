@@ -7,6 +7,7 @@ import { addDesktop, freshLayout } from './desktop-edits.ts';
 import { unpack } from './desktops.ts';
 import { defaultWorkspace, MAX_DESKTOPS, validate, type ChartPanelState, type LayoutNode, type WorkspaceDoc } from './model.ts';
 import { BOARD_LINK, BOARDS, openBoard, VELO8_OI } from './boards.ts';
+import { CHART_VIEWS, viewPatch } from './views.ts';
 
 const board = (id: string) => BOARDS.find((b) => b.id === id)!;
 const placed = (node: LayoutNode): string[] => (node.kind === 'tabs' ? node.panels : node.children.flatMap(placed));
@@ -76,6 +77,25 @@ Deno.test('day board: a 15m chart kept readable, a 5m footprint and a 1h chart f
   assert(studies(hour).includes('supertrend:10:3') && studies(hour).includes('ema:200'), '1h: SuperTrend and the 200 EMA');
 });
 
+Deno.test('Flow-Check opens a new linked 15m, 1h and 4h desktop and its view reuses the 15m studies', () => {
+  const doc = fresh();
+  const before = structuredClone(doc);
+  assert(openBoard(doc, board('flow-check')) !== 'full');
+  assertEquals([doc.root, doc.panels, doc.sync], [before.root, before.panels, before.sync]);
+  assertEquals(doc.desktops.slice(0, -1), before.desktops);
+  const charts = chartsOf('flow-check');
+  assertEquals(charts.map((p) => [p.timeframe, p.link]), [['15m', BOARD_LINK], ['1h', BOARD_LINK], ['4h', BOARD_LINK]]);
+  const [main, hour, four] = charts as [ChartPanelState, ChartPanelState, ChartPanelState];
+  for (const s of ['fx-tradoor.spotperpbalance', 'fx-tradoor.marketstate:0:1', 'fx-tradoor.cvdsplit:1:1:1:1:1:1:1:1:1:1', `oi:${VELO8_OI}`, 'fx-tradoor.veloliquidations', 'fx-tradoor.coinbasepremium', 'fx-tradoor.orderblocks:1:0:1:0']) assert(studies(main).includes(s), s);
+  assertEquals(studies(hour), ['fx-tradoor.velopremium', 'fx-tradoor.velofunding:1:1:1:1:1:1:1:1:1:1']);
+  assertEquals(studies(four), ['ema:200', 'fx-tradoor.htflevels:0:1:0:1:1', 'fx-tradoor.orderblocks:0:0:1:1']);
+  const view = CHART_VIEWS.find((v) => v.label === 'Flow-Check')!;
+  assert(view.confirm);
+  assertEquals(viewPatch(view).phoneFold, 'fx1,fx2,fx3,fx4');
+  assertEquals(viewPatch(view).phoneFold, main.phoneFold);
+  assertEquals([view.layout.studies, view.layout.paneWeights], [main.studies, main.paneWeights]);
+});
+
 Deno.test('every board reads back whole, every panel placed', () => {
   for (const b of BOARDS) {
     const doc = fresh();
@@ -91,7 +111,7 @@ Deno.test('every board reads back whole, every panel placed', () => {
 });
 
 Deno.test('scripts on price come after the pane scripts, so the panes keep the names the weights and phone folds use', () => {
-  const onPrice = ['fx-tradoor.htflevels', 'fx-tradoor.marketstate'];
+  const onPrice = ['fx-tradoor.htflevels', 'fx-tradoor.marketstate', 'fx-tradoor.orderblocks'];
   for (const b of BOARDS) {
     for (const c of chartsOf(b.id)) {
       const scripts = studies(c).filter((s) => s.startsWith('fx-'));
@@ -125,7 +145,7 @@ Deno.test('on a phone a board’s main chart leaves CVD and open interest open a
     const group = new Map(scripts.map((s, i) => [s.split(':')[0]!, `fx${i}`]));
     const folded = new Set(main.phoneFold!.split(','));
     assert(!folded.has(group.get('fx-tradoor.cvdsplit')!) && !folded.has('oi'), `${b.id}: CVD and OI open`);
-    const panes = scripts.filter((s) => !['fx-tradoor.htflevels', 'fx-tradoor.marketstate', 'fx-tradoor.cvdsplit'].includes(s.split(':')[0]!));
+    const panes = scripts.filter((s) => !['fx-tradoor.htflevels', 'fx-tradoor.marketstate', 'fx-tradoor.orderblocks', 'fx-tradoor.cvdsplit'].includes(s.split(':')[0]!));
     for (const s of panes) assert(folded.has(group.get(s.split(':')[0]!)!), `${b.id}: ${s} folded`);
   }
   const day = chartsOf('day-btc')[0]!;
