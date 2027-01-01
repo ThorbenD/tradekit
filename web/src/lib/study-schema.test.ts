@@ -4,7 +4,7 @@
 /// <reference lib="deno.ns" />
 import { assertEquals } from 'jsr:@std/assert@1';
 import type { StudyDefinition } from '../engine/protocol.ts';
-import { anotherId, CATEGORIES, currentDefault, defaultId, entries, instanceLabel, LAYER_DEFS, paramOrder, paramUi, searchEntries, startingStyles, startingValues, studyId, studyNumbers, studyPlots, toHex, withValueRows } from './study-schema.ts';
+import { anotherId, CATEGORIES, currentDefault, defaultId, entries, instanceLabel, LAYER_DEFS, paramOrder, paramUi, savedDefault, searchEntries, startingStyles, startingValues, studyId, studyNumbers, studyPlots, toHex, withValueRows } from './study-schema.ts';
 
 const param = (name: string, value: number, min = 1, max = 1000, step = 1) => ({ name, default: value, min, max, step });
 const defs: StudyDefinition[] = [
@@ -190,4 +190,10 @@ Deno.test('the flow marks take minutes or single orders, a unit, a smallest size
   assertEquals(shown(0), ['orders', 'coins', 'minUsd', 'numbers']);
   assertEquals(shown(1), ['orders', 'coins', 'minCoins', 'numbers']);
   assertEquals(inputs.filter((i) => i.size).every((i) => Number.isNaN(i.default)), true, 'left empty, the Flow panel’s size counts');
+});
+
+Deno.test('a default saved for one of tradoor’s own scripts is read back, as a built-in’s is', () => {
+  const saved = { params: [1_000_000, 1], styles: {} };
+  for (const kind of ['flow', 'fx-tradoor.flowmarks', 'fx-abc123']) assertEquals(savedDefault({ [kind]: saved }, kind), saved, kind);
+  for (const kind of ['', '.flow', 'a/b', '__proto__']) assertEquals(savedDefault({ [kind]: saved }, kind), null, kind);
 });

@@ -1,11 +1,11 @@
-// Net Taker Flow Marks
+// Net Taker Flow per Candle
 // Bars whose net taker flow, what market buyers took less what market sellers
 // did, ran past a size, marked where the bar closed: green bought, red sold,
 // the dot a size larger each time the flow doubles the size, and how much it
 // was written beside it. Counted in dollars, or in coins with a size of their
-// own. The native marks read the minutes the server records of the markets it
-// follows, two days of them; this reads each bar's own delta, so it reaches as
-// far back as the chart does, on any market. Exact where the exchange reports
+// own. Net Taker Flow Marks reads the minutes the server records of the markets
+// it follows, two days of them; this reads each bar's own delta, so it reaches
+// as far back as the chart does, on any market. Exact where the exchange reports
 // its buyers, as Binance does; elsewhere estimated from where the bar closed.
 // To add another exchange's flow: delta("bybit-perp") * close("bybit-perp").
 input size = 5000000 min 1000 max 10000000000 "Size of a minute, USD"
@@ -25,7 +25,7 @@ fn brief(v) {
 
 inCoins = unit == "Coins"
 threshold = inCoins ? coins : size
-title("Net Taker Flow Marks · " + brief(threshold) + (inCoins ? " coins" : ""))
+title("Net Taker Flow per Candle · " + brief(threshold) + (inCoins ? " coins" : ""))
 minutes = max(interval / 60000, 1)
 least = grow ? threshold * sqrt(minutes) : threshold
 net = inCoins ? delta() : delta() * close

@@ -480,7 +480,7 @@ export interface StudyDefault {
   styles: StudyStyles;
 }
 
-const KIND = /^[a-z][a-z0-9-]{0,60}$/;
+const KIND = /^[a-z][a-z0-9.-]{0,60}$/;
 const ownerOf = (key: string): string => key.slice(0, key.indexOf('/'));
 /** The one saved for `kind` in a workspace's `studyDefaults`, where it reads as one. */
 export function savedDefault(all: Record<string, unknown> | undefined, kind: string): StudyDefault | null {

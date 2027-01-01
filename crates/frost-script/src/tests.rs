@@ -836,6 +836,8 @@ fn flow_marks_mark_the_bars_whose_dollars_ran_past_the_size_larger_as_they_doubl
     let size = usd.iter().map(|u| u.abs()).filter(|u| *u > 0.0).fold(f64::INFINITY, f64::min) * 1.5;
     // Size, grow off: as the minute it would be, whatever the bar.
     let out = run_with_buyers(source("flowmarks"), &[size, 0.0], &c);
+    // Not the built-in's name, which the list of indicators has beside it.
+    assert!(out.title.as_deref().unwrap().starts_with("Net Taker Flow per Candle · "), "{:?}", out.title);
     let shown = |title: &str| line(&out, title).iter().filter(|v| v.is_finite()).count();
     let count = |lo: f64, hi: f64, up: bool| usd.iter().filter(|u| (**u > 0.0) == up && u.abs() / size >= lo && u.abs() / size < hi).count();
     assert_eq!(shown("Bought"), count(1.0, 2.0, true));

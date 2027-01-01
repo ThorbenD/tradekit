@@ -2195,8 +2195,8 @@ function ChartPanelMount(props: ChartPanelProps & { lost: () => void }) {
 
   /** A study's figures in its legend row. SuperTrend's two sides take turns: the one in force alone, as a narrow chart has room for no more. */
   const figures = (s: StudyMeta) => {
-    // VWAP levels are read off their labels: two dozen figures would fill the row.
-    if (s.hidden || !shows(LEGEND.values) || s.id.startsWith('vwaplevels')) return [];
+    // VWAP levels are read off their labels: two dozen figures would fill the row. So is the flow per candle: its figures would be the bar's close, or none.
+    if (s.hidden || !shows(LEGEND.values) || /^(vwaplevels|fx-tradoor\.flowmarks)/.test(s.id)) return [];
     const lines = s.lines.filter((line) => !plotStyle(props.panel.studyStyles, s.id, line.id.slice(s.id.length + 1)).off);
     const said = (id: string) => legend()?.values[id];
     if (lines.length < 2 || !s.id.startsWith('supertrend')) return lines.map((line) => ({ color: line.color, text: () => said(line.id) ?? '—' }));
