@@ -1482,12 +1482,12 @@ function ChartPanelMount(props: ChartPanelProps & { lost: () => void }) {
     // A pattern's levels are its own: the same levels, the same pattern.
     { equals: (a, b) => a === b || (!!a && !!b && a.levels === b.levels && a.until === b.until && a.ended === b.ended) },
   );
-  /** The price's risk:reward beside the window while it is open: moved only when it says or shows something new, or the price has gone a quarter band. */
   /** The window as drawings, once it is worked out. */
   const zoneDrawn = () => {
     const z = zone();
     return z && zoneKit()!.zoneParts(z);
   };
+  /** The price's risk:reward beside the window while it is open: moved only when it says or shows something new, or the price has gone a quarter band. */
   const zoneRR = createMemo<Part | null>(
     () => {
       const z = zone();
