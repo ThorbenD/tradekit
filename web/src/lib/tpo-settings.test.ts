@@ -4,7 +4,8 @@
 /// <reference lib="deno.ns" />
 import { assertEquals } from 'jsr:@std/assert@1';
 import { TPO_SECTIONS } from './tpo-schema.ts';
-import { DEFAULT_SESSIONS, parseSessions, serializeSessions, serializeTpo, TPO_DEFAULTS, tpoPreset, tpoValue, withTpoPreset, withTpoValue } from './tpo-settings.ts';
+import { parseSessions, serializeSessions, tpoPreset, withTpoPreset, withTpoValue } from './tpo-looks.ts';
+import { DEFAULT_SESSIONS, serializeTpo, TPO_DEFAULTS, tpoValue } from './tpo-settings.ts';
 
 Deno.test('the tabs are laid out in order', () => {
   assertEquals(
