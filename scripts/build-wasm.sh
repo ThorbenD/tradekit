@@ -161,8 +161,9 @@ for f in crates/order-wasm/modules/*.rs; do
   [ "$name" = checks ] && continue
   cp "$made/order_$name.wasm" "web/src/wasm/order/order-$name.wasm"
   if command -v wasm-opt >/dev/null 2>&1; then
-    # Packed as the engine is, two kilobytes less of each.
-    wasm-opt --low-memory-unused --flatten --rereloop -Os --converge -Oz --one-caller-inline-max-function-size 300 --always-inline-max-function-size 4 --dealign --strip-target-features --strip-producers --strip-debug --enable-bulk-memory --enable-nontrapping-float-to-int --enable-sign-ext --enable-mutable-globals \
+    # Packed as the engine is, two kilobytes less of each; a function called from one place stays its own unless
+    # it is tiny, as in Frost Script's, and that and no local-cse are half a kilobyte less again.
+    wasm-opt --low-memory-unused --flatten --rereloop -Os --converge -Oz --skip-pass=local-cse --one-caller-inline-max-function-size 12 --always-inline-max-function-size 4 --dealign --strip-target-features --strip-producers --strip-debug --enable-bulk-memory --enable-nontrapping-float-to-int --enable-sign-ext --enable-mutable-globals \
       -o "web/src/wasm/order/order-$name.wasm" "web/src/wasm/order/order-$name.wasm"
   fi
 done
