@@ -124,6 +124,14 @@ pub const BULLET: &str = "bullet:";
 /// insists on: `deflate:wss://…`. The server's socket connector reads it.
 pub const DEFLATE: &str = "deflate:";
 
+/// An address to open asking for sizes with their fractions ([`DECIMAL_SIZES`]):
+/// `decimal:wss://…`. Gate's futures cut a part of a contract off otherwise, and
+/// a trade of less than one comes as none. The server's socket connector reads it.
+pub const DECIMAL: &str = "decimal:";
+
+/// The header that asks Gate for them, of its REST as well.
+pub const DECIMAL_SIZES: (&str, &str) = ("X-Gate-Size-Decimal", "1");
+
 /// Seconds since 1970, for the exchanges that want the time in a frame.
 pub fn now_secs() -> u64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or_default()

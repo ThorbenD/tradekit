@@ -133,9 +133,14 @@ impl Doh {
 
     /// A WebSocket to `url`, its host looked up this way. A `bullet:` address
     /// (see tradoor_venues::feed::BULLET) is asked for the socket's own first;
-    /// a `deflate:` one (feed::DEFLATE) is opened compressed.
+    /// a `deflate:` one (feed::DEFLATE) is opened compressed, a `decimal:` one
+    /// (feed::DECIMAL) asking for fractions.
     pub async fn connect_ws(&self, url: &str) -> anyhow::Result<Socket> {
         let (url, deflate) = match url.strip_prefix(tradoor_venues::feed::DEFLATE) {
+            Some(rest) => (rest, true),
+            None => (url, false),
+        };
+        let (url, decimal) = match url.strip_prefix(tradoor_venues::feed::DECIMAL) {
             Some(rest) => (rest, true),
             None => (url, false),
         };
@@ -154,7 +159,7 @@ impl Doh {
         let mut last = None;
         for ip in ips {
             match tokio::time::timeout(Duration::from_secs(10), TcpStream::connect(SocketAddr::new(ip, port))).await {
-                Ok(Ok(stream)) => return handshake(url, stream, deflate).await,
+                Ok(Ok(stream)) => return handshake(url, stream, deflate, decimal).await,
                 Ok(Err(e)) => last = Some(e.to_string()),
                 Err(_) => last = Some(format!("connecting to {ip} timed out")),
             }
@@ -168,15 +173,19 @@ pub async fn connect_plain(url: &str) -> anyhow::Result<Socket> {
     let uri: Uri = url.parse()?;
     let host = uri.host().ok_or_else(|| anyhow::anyhow!("{url} has no host"))?;
     let port = uri.port_u16().unwrap_or(if uri.scheme_str() == Some("wss") { 443 } else { 80 });
-    handshake(url, TcpStream::connect((host, port)).await?, false).await
+    handshake(url, TcpStream::connect((host, port)).await?, false, false).await
 }
 
 /// TLS where the address says so, as the socket library would do it, then
 /// the WebSocket over it, with the compressed reader between where asked.
-async fn handshake(url: &str, stream: TcpStream, deflate: bool) -> anyhow::Result<Socket> {
+async fn handshake(url: &str, stream: TcpStream, deflate: bool, decimal: bool) -> anyhow::Result<Socket> {
     let mut request = url.into_client_request()?;
     if deflate {
         request.headers_mut().insert("Sec-WebSocket-Extensions", HeaderValue::from_static(inflate::OFFER));
+    }
+    if decimal {
+        let (name, value) = tradoor_venues::feed::DECIMAL_SIZES;
+        request.headers_mut().insert(name, HeaderValue::from_static(value));
     }
     let stream = if request.uri().scheme_str() == Some("wss") {
         let host = request.uri().host().unwrap_or_default().trim_start_matches('[').trim_end_matches(']').to_string();

@@ -4,12 +4,14 @@
 //! Lighter's trades, for its footprint. Its stream gives each trade on a
 //! `trade/{market}` channel (the server's other Lighter feed carries only the
 //! last price), and its REST pages back through them a hundred at a time from
-//! the newest — some ten seconds of BTC a page, with no way to start at a time.
+//! the newest — some ten seconds of BTC a page, with no way to start at a time,
+//! and since late 2026 no further than the last half hour or so.
 //!
-//! So the day before the stream began is read back once, in the background, a
+//! So what came before the stream began is read back once, in the background, a
 //! page a second: only the trades older than the first one the stream gave, so
 //! none is counted twice or missed, and only back to the newest minute already
-//! kept, so a restart reads its own gap and not the day again.
+//! kept, so a restart reads its own gap and not the rest again. Whole days come
+//! from the files Lighter publishes (footprint_lighter_files.rs).
 use tradoor_limits::Limited;
 use std::collections::BTreeMap;
 use std::sync::Arc;

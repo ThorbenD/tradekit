@@ -15,15 +15,18 @@
 //! time, downloaded beside the data, checked against its checksum, added up,
 //! deleted, and marked read so a restart carries on. Bitget's markets are read
 //! the same way from its files of every trade, a day at a time (days of UTC+8,
-//! cut into parts of 100,000 trades; kept since 2024-04-20). An archived hour stands
+//! cut into parts of 100,000 trades; kept since 2024-04-20), Gate's from a file a month
+//! and its REST (footprint_gate.rs), Lighter's from a file a day of all its markets
+//! (footprint_lighter_files.rs), both the newest first. An archived hour stands
 //! over one added up from recorded minutes: the archive misses no trade, and a
 //! recorder that restarted did. The minutes of the last month on Binance are put
 //! right by it the same way, a day later, from the file the trade sizes read
-//! (`mend`; sizes.rs), and those on Bybit and Bitget from the files they publish
-//! (`mend_published`).
+//! (`mend`; sizes.rs), those on Bybit and Bitget from the files they publish
+//! (`mend_published`), and those on Gate and Lighter as their history is read
+//! (`keep_day`).
 
 use tradoor_limits::Limited;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
@@ -43,6 +46,7 @@ use tradoor_venues::{MarketRef, Venue};
 use crate::api::{aside, ApiError, ApiResult, AppState};
 use crate::dns::Doh;
 use crate::footprint::{tick_of, unpack, Bar};
+use crate::{footprint_gate, footprint_lighter_files};
 use crate::liquidations::Answer;
 
 const HOUR: i64 = 3_600_000;
@@ -173,12 +177,52 @@ impl WholeDay {
         tick_of(market).map(|tick| Self { from, minutes: BTreeMap::new(), hours: Hours::new(tick) })
     }
 
+    /// The UTC day a moment is in.
+    pub(crate) fn holding(market: &str, at: i64) -> Option<Self> {
+        Self::of(market, at - at.rem_euclid(DAY))
+    }
+
+    pub(crate) fn from(&self) -> i64 {
+        self.from
+    }
+
+    pub(crate) fn holds(&self, at: i64) -> bool {
+        (self.from..self.from + DAY).contains(&at)
+    }
+
+    /// The coins traded between two moments, whole minutes.
+    pub(crate) fn coins(&self, span: std::ops::Range<i64>) -> f64 {
+        self.minutes.range(span).flat_map(|(_, b)| b.levels.values()).map(|(buy, sell)| buy + sell).sum()
+    }
+
+    /// An hour's trades in the place of those it has.
+    pub(crate) fn again(&mut self, hour: i64, trades: impl Iterator<Item = Trade>) {
+        self.minutes.retain(|m, _| !(hour..hour + HOUR).contains(m));
+        // Each hour begun anew is another sum, and the later one of an hour stands.
+        self.hours.close();
+        trades.for_each(|t| self.add(&t));
+        self.hours.close();
+    }
+
     pub(crate) fn add(&mut self, t: &Trade) {
-        if !(self.from..self.from + DAY).contains(&t.at) {
+        if !self.holds(t.at) {
             return;
         }
         self.minutes.entry(t.at - t.at.rem_euclid(MINUTE)).or_default().add((t.price / self.hours.tick).floor() as i64, t.qty, t.buy);
         self.hours.add(t);
+    }
+}
+
+#[cfg(test)]
+impl WholeDay {
+    /// The coins bought and sold in all of it.
+    pub(crate) fn sides(&self) -> (f64, f64) {
+        self.minutes.values().flat_map(|b| b.levels.values()).fold((0.0, 0.0), |sum, l| (sum.0 + l.0, sum.1 + l.1))
+    }
+
+    /// The hours it was added up into, each with its trades.
+    pub(crate) fn hourly(self) -> Vec<(i64, i64)> {
+        self.hours.finish().into_iter().map(|(hour, (bar, _))| (hour, bar.trades)).collect()
     }
 }
 
@@ -207,13 +251,25 @@ pub(crate) async fn mend(pool: &deadpool_postgres::Pool, market: &str, day: i64,
     for (hour, (bar, swing)) in &read.hours.finish() {
         write_hour(&client, market, *hour, tick, bar, swing, true).await?;
     }
-    client
+    drop(client);
+    mark(pool, market, &minutes_of(day), count).await
+}
+
+/// Writes down that a part of an archive was read, for a restart to carry on after it.
+async fn mark(pool: &deadpool_postgres::Pool, market: &str, period: &str, hours: i32) -> anyhow::Result<()> {
+    pool.get()
+        .await?
         .execute(
             "INSERT INTO footprint_archive (market, period, hours, read_at) VALUES ($1, $2, $3, $4) ON CONFLICT (market, period) DO UPDATE SET hours = EXCLUDED.hours, read_at = EXCLUDED.read_at",
-            &[&market, &minutes_of(day), &count, &now_ms()],
+            &[&market, &period, &hours, &now_ms()],
         )
         .await?;
     Ok(())
+}
+
+/// What of a market's archive was read.
+async fn read_before(pool: &deadpool_postgres::Pool, market: &str) -> anyhow::Result<HashSet<String>> {
+    Ok(pool.get().await?.query("SELECT period FROM footprint_archive WHERE market = $1", &[&market]).await?.iter().map(|r| r.get(0)).collect())
 }
 
 /// The files Bybit and Bitget publish of every trade of a day, which put its minutes right as
@@ -341,7 +397,7 @@ fn read_lines(from: impl std::io::Read, file: &Path, parse: fn(&str) -> Option<T
 /// Bitget publish, 0 for none.
 pub fn start(pool: deadpool_postgres::Pool, doh: &Arc<Doh>, data_dir: PathBuf, history: Vec<String>, minutes: i64) -> anyhow::Result<()> {
     tokio::spawn(roll(pool.clone()));
-    let asked: Vec<(String, i64)> = history.iter().map(|h| parse_history(h)).collect::<anyhow::Result<_>>()?;
+    let mut asked: Vec<(String, i64)> = history.iter().map(|h| parse_history(h)).collect::<anyhow::Result<_>>()?;
     if asked.is_empty() && minutes <= 0 {
         return Ok(());
     }
@@ -358,6 +414,40 @@ pub fn start(pool: deadpool_postgres::Pool, doh: &Arc<Doh>, data_dir: PathBuf, h
         return Ok(());
     }
     tracing::info!(?asked, "reading footprint history from the archive");
+    // Gate and Lighter each by itself: a month Gate has no file of takes hours to page through.
+    let on = |venues: fn(Venue) -> bool| -> Vec<(String, i64)> { asked.iter().filter(|(m, _)| MarketRef::parse(m).is_some_and(|m| venues(m.venue))).cloned().collect() };
+    let (gate, lighter) = (on(footprint_gate::is), on(|v| v == Venue::LighterPerp));
+    asked.retain(|a| !gate.contains(a) && !lighter.contains(a));
+    if !gate.is_empty() {
+        let (pool, http, dir) = (pool.clone(), http.clone(), data_dir.join("gate"));
+        tokio::spawn(async move {
+            loop {
+                let mut days = Vec::new();
+                for (market, from) in &gate {
+                    match gate_months(&pool, &http, &dir, market, *from).await {
+                        Ok(left) => days.extend(left),
+                        Err(e) => tracing::warn!(market, error = %format!("{e:#}"), "reading footprint history"),
+                    }
+                }
+                gate_days(&pool, &http, days).await;
+                sleep(ARCHIVE_EVERY).await;
+            }
+        });
+    }
+    if !lighter.is_empty() {
+        let (pool, http) = (pool.clone(), http.clone());
+        tokio::spawn(async move {
+            loop {
+                if let Err(e) = archive_lighter(&pool, &http, &lighter).await {
+                    tracing::warn!(error = %format!("{e:#}"), "reading Lighter's footprint history");
+                }
+                sleep(ARCHIVE_EVERY).await;
+            }
+        });
+    }
+    if asked.is_empty() {
+        return Ok(());
+    }
     tokio::spawn(async move {
         loop {
             for (market, from) in &asked {
@@ -379,12 +469,13 @@ const BITGET_TRADES: &str = "https://img.bitgetimg.com/online/trades";
 /// `spot/{SYMBOL}/{SYMBOL}_{YYYY-MM-DD}.csv.gz` for spot.
 const BYBIT_TRADES: &str = "https://public.bybit.com";
 
-/// `binance-perp:BTCUSDT@2026-01-01`: a recorded market on Binance or Bitget, and its first day.
+/// `binance-perp:BTCUSDT@2026-01-01`: a recorded market of an exchange that publishes its trades, and its first day.
 fn parse_history(raw: &str) -> anyhow::Result<(String, i64)> {
     let (market, day) = raw.trim().split_once('@').ok_or_else(|| anyhow!("TRADOOR_FOOTPRINT_HISTORY: {raw:?} is not market@YYYY-MM-DD"))?;
     let parsed = MarketRef::parse(market).ok_or_else(|| anyhow!("TRADOOR_FOOTPRINT_HISTORY: {market:?} is not a market"))?;
-    if !matches!(parsed.venue, Venue::BinancePerp | Venue::BinanceSpot | Venue::BitgetPerp | Venue::BitgetSpot) || tick_of(market).is_none() {
-        bail!("TRADOOR_FOOTPRINT_HISTORY: {market} is not a Binance or Bitget market whose footprint is recorded");
+    let published = matches!(parsed.venue, Venue::BinancePerp | Venue::BinanceSpot | Venue::BitgetPerp | Venue::BitgetSpot) || footprint_gate::is(parsed.venue) || footprint_lighter_files::has(market);
+    if !published || tick_of(market).is_none() {
+        bail!("TRADOOR_FOOTPRINT_HISTORY: {market} is not a Binance, Bitget, Gate or Lighter market whose footprint is recorded");
     }
     Ok((market.to_string(), day_ms(day).ok_or_else(|| anyhow!("TRADOOR_FOOTPRINT_HISTORY: {day:?} is not YYYY-MM-DD"))?))
 }
@@ -578,33 +669,16 @@ async fn parts(http: &reqwest::Client, dir: &Path, market: &str, day: i64) -> an
 /// Every period of a market not read yet, one at a time, the oldest first.
 async fn archive_market(pool: &deadpool_postgres::Pool, http: &reqwest::Client, dir: &Path, market: &str, from: i64) -> anyhow::Result<()> {
     let tick = tick_of(market).ok_or_else(|| anyhow!("{market} is not recorded"))?;
-    let done: std::collections::HashSet<String> = pool
-        .get()
-        .await?
-        .query("SELECT period FROM footprint_archive WHERE market = $1", &[&market])
-        .await?
-        .iter()
-        .map(|r| r.get(0))
-        .collect();
+    let done = read_before(pool, market).await?;
     let bitget = matches!(MarketRef::parse(market).map(|m| m.venue), Some(Venue::BitgetPerp | Venue::BitgetSpot));
     let all = if bitget { bitget_days(from, now_ms()) } else { periods(from, now_ms()) };
     let mut queue: std::collections::VecDeque<Period> = all.into_iter().filter(|p| !done.contains(&p.name())).collect();
-    let mark = |period: Period, hours: i32| async move {
-        pool.get()
-            .await?
-            .execute(
-                "INSERT INTO footprint_archive (market, period, hours, read_at) VALUES ($1, $2, $3, $4) ON CONFLICT (market, period) DO UPDATE SET hours = EXCLUDED.hours, read_at = EXCLUDED.read_at",
-                &[&market, &period.name(), &hours, &now_ms()],
-            )
-            .await?;
-        anyhow::Ok(())
-    };
     while let Some(period) = queue.pop_front() {
         // A month already read day by day, while it ran, is not read again whole.
         if let Period::Month(y, m) = period {
             let days = days_of(y, m, now_ms());
             if !days.is_empty() && days.len() == days_in(y, m) as usize && days.iter().all(|d| done.contains(&d.name())) {
-                mark(period, 0).await?;
+                mark(pool, market, &period.name(), 0).await?;
                 continue;
             }
         }
@@ -629,7 +703,7 @@ async fn archive_market(pool: &deadpool_postgres::Pool, http: &reqwest::Client, 
             for (hour, (bar, swing)) in &hours {
                 write_hour(&client, market, *hour, tick, bar, swing, true).await?;
             }
-            mark(period, hours.len() as i32).await?;
+            mark(pool, market, &period.name(), hours.len() as i32).await?;
             tracing::info!(market, period = %period.name(), parts = files.len(), hours = hours.len(), secs = started.elapsed().as_secs(), "footprint history read");
             continue;
         }
@@ -657,8 +731,149 @@ async fn archive_market(pool: &deadpool_postgres::Pool, http: &reqwest::Client, 
         for (hour, (bar, swing)) in &hours {
             write_hour(&client, market, *hour, tick, bar, swing, true).await?;
         }
-        mark(period, hours.len() as i32).await?;
+        mark(pool, market, &period.name(), hours.len() as i32).await?;
         tracing::info!(market, period = %period.name(), hours = hours.len(), secs = started.elapsed().as_secs(), "footprint history read");
+    }
+    Ok(())
+}
+
+/// A UTC day of every trade, written down: its hours for good, its minutes as well for as long as
+/// those are kept. How many hours it has.
+async fn keep_day(pool: &deadpool_postgres::Pool, market: &str, read: WholeDay) -> anyhow::Result<i32> {
+    let (day, count) = (read.from, read.minutes.keys().map(|m| m.div_euclid(HOUR)).collect::<BTreeSet<_>>().len() as i32);
+    // Every one of these markets trades in every hour: a day that ends before it is over is not all of it.
+    if read.minutes.last_key_value().is_none_or(|(last, _)| *last < day + 23 * HOUR) {
+        bail!("{market} {}: its trades end before the day does", day_name(day));
+    }
+    if day >= now_ms() - crate::footprint::KEPT_MS {
+        mend(pool, market, day, read).await?;
+        return Ok(count);
+    }
+    let client = pool.get().await?;
+    for (hour, (bar, swing)) in &read.hours.finish() {
+        write_hour(&client, market, *hour, tick_of(market).unwrap_or(1.0), bar, swing, true).await?;
+    }
+    Ok(count)
+}
+
+/// A day of a market of Gate's that no file has: the market, what a contract of it holds, the day.
+type GateDay = (String, f64, i64);
+
+/// Gate's months not read yet from their files, the newest first. The days of those without one, which
+/// are left to `gate_days`: the month under way, and one that was never published.
+async fn gate_months(pool: &deadpool_postgres::Pool, http: &reqwest::Client, dir: &Path, market: &str, from: i64) -> anyhow::Result<Vec<GateDay>> {
+    let done = read_before(pool, market).await?;
+    // A day's last trades are surely told of by then.
+    let now = now_ms() - SETTLED;
+    let wanted: Vec<Period> = periods(from, now).into_iter().rev().filter(|p| !done.contains(&p.name())).collect();
+    if wanted.is_empty() {
+        return Ok(Vec::new());
+    }
+    let each = footprint_gate::coins_each(http, market).await?;
+    let mut alone = Vec::new();
+    for period in wanted {
+        let Period::Month(y, m) = period else {
+            alone.push(period);
+            continue;
+        };
+        let left: Vec<Period> = days_of(y, m, now).into_iter().rev().filter(|d| !done.contains(&d.name())).collect();
+        if left.is_empty() {
+            mark(pool, market, &period.name(), 0).await?;
+            continue;
+        }
+        let started = std::time::Instant::now();
+        let begins = day_ms(&format!("{y}-{m:02}-01")).ok_or_else(|| anyhow!("{period:?} is not a month"))?;
+        let said = footprint_gate::said(http, market, each, begins, begins + i64::from(days_in(y, m)) * DAY).await?;
+        let url = footprint_gate::month_url(market, y, m).ok_or_else(|| anyhow!("{market} has no files"))?;
+        let Some(file) = download(http, &url, dir, false).await? else {
+            alone.extend(left);
+            continue;
+        };
+        // A day is written down as the next is read: a month of BTC is fifty million trades.
+        let (give, mut days) = tokio::sync::mpsc::channel(1);
+        let reading = tokio::task::spawn_blocking({
+            let market = market.to_string();
+            move || {
+                let read = footprint_gate::read_month(&file, &market, each, |day| give.blocking_send(day).map_err(|_| anyhow!("a day of it could not be written down")));
+                let _ = std::fs::remove_file(&file);
+                read
+            }
+        });
+        let (mut hours, mut again) = (0, 0);
+        while let Some(mut day) = days.recv().await {
+            again += footprint_gate::put_right(http, market, each, &mut day, &said).await;
+            hours += keep_day(pool, market, day).await?;
+        }
+        reading.await??;
+        mark(pool, market, &period.name(), hours).await?;
+        tracing::info!(market, period = %period.name(), hours, again, secs = started.elapsed().as_secs(), "footprint history read");
+    }
+    alone.iter().map(|p| Ok((market.to_string(), each, day_ms(&p.name()).ok_or_else(|| anyhow!("{p:?} is not a day"))?))).collect()
+}
+
+/// Days of Gate's by its REST, all markets' newest first: a busy one takes a quarter of an hour, so
+/// every file is read before the first of them.
+async fn gate_days(pool: &deadpool_postgres::Pool, http: &reqwest::Client, mut days: Vec<GateDay>) {
+    days.sort_by_key(|d| std::cmp::Reverse(d.2));
+    let mut failed = HashMap::<String, u32>::new();
+    for (market, each, day) in days {
+        if failed.get(&market).is_some_and(|n| *n >= FAILURES) {
+            continue;
+        }
+        let (name, started) = (day_name(day), std::time::Instant::now());
+        let kept = async {
+            let hours = keep_day(pool, &market, footprint_gate::day(http, &market, each, day).await?).await?;
+            mark(pool, &market, &name, hours).await?;
+            anyhow::Ok(hours)
+        };
+        match kept.await {
+            Ok(hours) => tracing::info!(market, period = %name, hours, secs = started.elapsed().as_secs(), "footprint history read"),
+            Err(e) => {
+                tracing::warn!(market, period = %name, error = %format!("{e:#}"), "reading a day of footprint history");
+                *failed.entry(market).or_default() += 1;
+            }
+        }
+    }
+}
+
+/// Lighter's days not read yet, the newest first: one file is all its markets', so they are read together.
+async fn archive_lighter(pool: &deadpool_postgres::Pool, http: &reqwest::Client, asked: &[(String, i64)]) -> anyhow::Result<()> {
+    let mut done = HashMap::new();
+    for (market, _) in asked {
+        done.insert(market, read_before(pool, market).await?);
+    }
+    let Some(first) = asked.iter().map(|a| a.1).min() else { return Ok(()) };
+    let (today, mut failed) = (now_ms().div_euclid(DAY) * DAY, 0);
+    for day in (1..).map(|n| today - n * DAY).take_while(|d| *d >= first) {
+        let name = day_name(day);
+        let markets: Vec<String> = asked.iter().filter(|(m, from)| *from <= day && !done[m].contains(&name)).map(|(m, _)| m.clone()).collect();
+        if markets.is_empty() {
+            continue;
+        }
+        let started = std::time::Instant::now();
+        let kept = async {
+            // Yesterday's is out by eight in the morning.
+            let Some(days) = footprint_lighter_files::day(http, &markets, day).await? else { return Ok(false) };
+            for (market, read) in markets.iter().zip(days) {
+                let hours = keep_day(pool, market, read).await?;
+                mark(pool, market, &name, hours).await?;
+            }
+            anyhow::Ok(true)
+        };
+        match kept.await {
+            Ok(true) => {
+                tracing::info!(?markets, period = %name, secs = started.elapsed().as_secs(), "footprint history read");
+                sleep(DAY_REST).await;
+            }
+            Ok(false) => {}
+            Err(e) => {
+                tracing::warn!(period = %name, error = %format!("{e:#}"), "reading a day of Lighter's footprint history");
+                failed += 1;
+                if failed == FAILURES {
+                    break;
+                }
+            }
+        }
     }
     Ok(())
 }
@@ -728,7 +943,7 @@ pub(crate) struct Trade {
     pub(crate) price: f64,
     pub(crate) qty: f64,
     pub(crate) buy: bool,
-    prints: i64,
+    pub(crate) prints: i64,
 }
 
 pub(crate) fn parse_trade(line: &str) -> Option<Trade> {
@@ -760,7 +975,7 @@ fn parse_bitget(line: &str) -> Option<Trade> {
     (price > 0.0 && qty > 0.0).then_some(Trade { at: at.parse().ok()?, price, qty, buy, prints: 1 })
 }
 
-fn side(word: &str) -> Option<bool> {
+pub(crate) fn side(word: &str) -> Option<bool> {
     match word {
         "buy" | "Buy" => Some(true),
         "sell" | "Sell" => Some(false),

@@ -30,8 +30,10 @@ mod footprint;
 mod heatmap;
 mod heatmap_history;
 mod footprint_gaps;
+mod footprint_gate;
 mod footprint_history;
 mod footprint_lighter;
+mod footprint_lighter_files;
 mod sealed;
 mod seconds;
 mod screener;
@@ -135,8 +137,8 @@ struct Cli {
     /// message that opens its chart. Without it the messages carry none.
     #[arg(long, env = "TRADOOR_SITE_URL", default_value = "")]
     site_url: String,
-    /// Footprint history to read from Binance's archive of every trade, as
-    /// market@first-day — binance-perp:BTCUSDT@2026-01-01 — a month at a time.
+    /// Footprint history to read from the files Binance, Bitget, Gate and Lighter
+    /// publish of every trade, as market@first-day — binance-perp:BTCUSDT@2026-01-01.
     /// Empty reads none: the history is then what the server recorded itself.
     #[arg(long, env = "TRADOOR_FOOTPRINT_HISTORY", default_value = "", value_delimiter = ',')]
     footprint_history: Vec<String>,

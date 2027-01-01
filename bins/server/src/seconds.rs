@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
 
-//! One-second bars of the markets the footprint recorder follows (BTC and ETH),
+//! One-second bars of most markets the footprint recorder follows (all but `WITHOUT`),
 //! built from the same prints: no exchange keeps seconds for long, and a chart
 //! of them in the browser otherwise starts empty at every load.
 //!
@@ -30,8 +30,27 @@ const PRICE: f64 = 10_000.0;
 const SCALE: f64 = 1_000.0;
 /// A month, as the footprint minutes are kept: some ten MB a day across the ten markets on a quiet one.
 pub const KEPT_MS: i64 = 30 * 24 * 3_600_000;
+/// Markets recorded for their footprint alone: a month of seconds takes several times what a month of
+/// that does. A chart of seconds of them begins with what it hears, as of any market not recorded.
+const WITHOUT: [&str; 10] = [
+    "gate-spot:BTCUSDT",
+    "gate-perp:BTCUSDT",
+    "gate-spot:ETHUSDT",
+    "gate-perp:ETHUSDT",
+    "gate-spot:SOLUSDT",
+    "gate-perp:SOLUSDT",
+    "bitget-spot:SOLUSDT",
+    "bitget-perp:SOLUSDT",
+    "lighter-perp:ETHUSD",
+    "lighter-perp:SOLUSD",
+];
 /// Seconds one request may ask for: an hour.
 const MAX_MS: i64 = 3_600_000;
+
+/// Whether a market's seconds are written down.
+pub fn kept(market: &str) -> bool {
+    crate::footprint::tick_of(market).is_some() && !WITHOUT.contains(&market)
+}
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Second {
@@ -155,7 +174,7 @@ pub struct Ask {
 /// `GET /api/seconds?market=&from=&to=`: the seconds in that span, an hour at
 /// most, as `[time, open, high, low, close, volume, bought]`, oldest first.
 pub async fn bars(State(state): State<AppState>, Query(ask): Query<Ask>) -> ApiResult<Json<Value>> {
-    if crate::footprint::tick_of(&ask.market).is_none() {
+    if !kept(&ask.market) {
         return Err(ApiError::bad_request("this server does not record that market's seconds"));
     }
     let Some((from, to)) = crate::span::span(ask.from, ask.to, 1, MAX_MS) else {

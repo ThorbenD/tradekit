@@ -671,18 +671,20 @@ bars after the third drive — so filters and plans can be tried offline.
 
 Footprint is the same prints kept by price rather than summed: a trade lands
 in the level its price falls in, and a minute is a column of levels
-(`footprint_minute`, `/api/footprint?market&from&to`). Eight markets are
-recorded — BTC and ETH, spot and perpetual, on Binance and Bybit — at the
-finest level a reader would want, a dollar on BTC and a tenth on ETH, since
-coarser groupings are made by adding levels together and cannot be undone. A
-month is kept. The levels of a minute are packed into one blob: the lowest
+(`footprint_minute`, `/api/footprint?market&from&to`). BTC and ETH are recorded
+on Binance, Bybit, Bitget, Gate and Lighter, SOL on the last three, BTC and HYPE on
+Hyperliquid and gold on it and Binance (`MARKETS` in `footprint.rs`), at the
+finest level a reader would want, a dollar on BTC, a tenth on ETH and a cent on SOL,
+since coarser groupings are made by adding levels together and cannot be undone. A
+month of minutes is kept, and hours for good.
+The levels of a minute are packed into one blob: the lowest
 level, then each level as the gap from the one before it and the two volumes,
 as varints of thousandths of a coin. A busy minute of BTC packs into some 130
 bytes where a row per level would be forty rows and ten times the bytes.
 
 A restart of the server, or a socket that drops, must not leave a hole in them.
 Stopping, the server writes the minute under way as far as it got, and the next
-run adds its own part to it. On Binance and Bitget the minutes cut are then asked
+run adds its own part to it. On Binance, Bitget and Gate the minutes cut are then asked
 for whole and put in the place of what was heard (`footprint_gaps.rs`); Lighter's
 are read back in `footprint_lighter.rs`; Bybit and Hyperliquid give no more than
 their last trades, so what passed while the server was away is missing there at
@@ -692,6 +694,20 @@ whole day, minutes and hours, whether or not a hole was seen (`mend` in
 month that minutes are kept. Binance's and Bybit's are out the next morning; one of
 Bitget's runs from 16:00 to 16:00 UTC and is out a day and a half after it ends. So
 Hyperliquid alone keeps what a restart cost it.
+
+Hours from before the server recorded come from the same files
+(`TRADOOR_FOOTPRINT_HISTORY`, market@first-day), and on Gate and Lighter the minutes of
+each day that ends as well. Gate writes a file a month of every trade
+(`footprint_gate.rs`): days no file has, the month under way or one it never published,
+are paged through its REST, where a future's size is cut to whole contracts unless a
+header asks for its fraction, and each hour is kept only if it comes to the coins of
+Gate's own candle. Its futures files also hold trades off the book, taken over in
+liquidations by the look of them, which REST and the candles leave out: an hour of a
+file that is a thousandth off its candle is read again by REST, which reaches back 180 days.
+Lighter puts a day of all its markets in one Parquet file on AWS Open Data
+(`footprint_lighter_files.rs`), and only the six columns needed are downloaded, a tenth
+of it; its REST answers for the last half hour alone. Both are read the newest day
+first.
 
 A chart of minutes asks for its days one at a time, the minutes already added
 up into the longest bars its own are made of — 1, 2, 3, 5, 10, 15 or 30

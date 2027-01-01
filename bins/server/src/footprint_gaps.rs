@@ -5,10 +5,11 @@
 //!
 //! A restart, or a socket that drops, takes some seconds of trades out of the
 //! minutes it touches, and those would stand short for the month they are kept.
-//! Binance and Bitget give every trade of a past minute: the cut minutes are
+//! Binance, Bitget and Gate give every trade of a past minute: the cut minutes are
 //! asked for whole once they are over, and put in the place of what was heard of
 //! them. The file an exchange publishes of the day puts the whole of it right later
-//! still, on Binance, Bybit and Bitget (`mend` in footprint_history.rs).
+//! still, on Binance, Bybit and Bitget, and where its history is asked for on Gate and
+//! Lighter (`mend` in footprint_history.rs).
 //!
 //! Elsewhere the seconds away are missing, on Bybit until that file is out: it gives
 //! its last thousand trades and Hyperliquid its last ten. What was heard before a restart is written down as
@@ -26,6 +27,7 @@ use tradoor_store::now_ms;
 use tradoor_venues::{binance, bitget, MarketRef, Venue};
 
 use crate::footprint::{tick_of, Bar, Footprint};
+use crate::footprint_gate;
 
 const MINUTE: i64 = 60_000;
 const HOUR: i64 = 60 * MINUTE;
@@ -69,7 +71,12 @@ impl Cut {
 
 /// Whether every past trade of the exchange can be asked for.
 pub(crate) fn readable(venue: Venue) -> bool {
-    matches!(venue, Venue::BinancePerp | Venue::BinanceSpot | Venue::BitgetPerp | Venue::BitgetSpot)
+    matches!(venue, Venue::BinancePerp | Venue::BinanceSpot | Venue::BitgetPerp | Venue::BitgetSpot | Venue::GatePerp | Venue::GateSpot)
+}
+
+/// What the exchanges are asked with.
+pub(crate) fn client(doh: &Arc<crate::dns::Doh>) -> reqwest::Result<reqwest::Client> {
+    reqwest::Client::builder().dns_resolver(doh.resolver()).user_agent(concat!("tradoor/", env!("CARGO_PKG_VERSION"))).timeout(Duration::from_secs(20)).build()
 }
 
 /// A market's trades come in again, having stopped at `last` (None: before this server started).
@@ -84,7 +91,7 @@ pub(crate) fn cut(it: &Footprint, market: &str, venue: Venue, last: Option<i64>,
 
 /// Reads the gaps back for as long as the server runs, one market at a time.
 pub(crate) async fn fill(it: Arc<Footprint>) {
-    let http = match reqwest::Client::builder().dns_resolver(it.doh().resolver()).user_agent(concat!("tradoor/", env!("CARGO_PKG_VERSION"))).timeout(Duration::from_secs(20)).build() {
+    let http = match client(it.doh()) {
         Ok(http) => http,
         Err(e) => return tracing::error!(error = %e, "footprint gaps are not read back"),
     };
@@ -126,7 +133,11 @@ async fn one(it: &Footprint, http: &reqwest::Client, market: &str, cut: Cut) -> 
     }
     .max(cut.to - MOST);
     let until = cut.to + MINUTE;
-    let trades = if matches!(m.venue, Venue::BinancePerp | Venue::BinanceSpot) { from_binance(http, &m, from, until).await? } else { from_bitget(http, &m, from, until).await? };
+    let trades = match m.venue {
+        Venue::BinancePerp | Venue::BinanceSpot => from_binance(http, &m, from, until).await?,
+        Venue::GatePerp | Venue::GateSpot => footprint_gate::trades(http, market, footprint_gate::coins_each(http, market).await?, from, until).await?,
+        _ => from_bitget(http, &m, from, until).await?,
+    };
     // Minutes with no trade at all are not told from an answer that is not to be trusted: what is kept stays.
     if trades.is_empty() {
         return Ok(());
@@ -139,12 +150,12 @@ async fn one(it: &Footprint, http: &reqwest::Client, market: &str, cut: Cut) -> 
 
 /// One past trade.
 #[derive(Clone, Copy, Debug, PartialEq)]
-struct Past {
-    id: i64,
-    at: i64,
-    price: f64,
-    qty: f64,
-    buy: bool,
+pub(crate) struct Past {
+    pub(crate) id: i64,
+    pub(crate) at: i64,
+    pub(crate) price: f64,
+    pub(crate) qty: f64,
+    pub(crate) buy: bool,
 }
 
 fn minutes(trades: &[Past], tick: f64) -> BTreeMap<i64, Bar> {

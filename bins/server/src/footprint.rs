@@ -17,8 +17,8 @@
 //!
 //! A minute the server stops in is written as far as it got, and the next run adds
 //! its part. What passed in between is read back where the exchange gives it
-//! (footprint_gaps.rs), and the file Binance, Bybit and Bitget publish of a day
-//! replaces the whole of it (`footprint_history::mend`).
+//! (footprint_gaps.rs), and every trade of a day, as Binance, Bybit, Bitget, Gate and
+//! Lighter publish them, replaces the whole of it (`footprint_history::mend`).
 
 use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, Mutex};
@@ -47,15 +47,17 @@ use crate::trades::{self, Print};
 /// the finest a reader would ever want: a dollar on BTC is some forty levels a
 /// minute, a tenth on ETH about twenty. Coarser groupings are made by adding
 /// levels together, which cannot be undone — so the finest is what is kept.
-const MARKETS: [(&str, f64); 17] = [
+const MARKETS: [(&str, f64); 27] = [
     ("binance-spot:BTCUSDT", 1.0),
     ("binance-perp:BTCUSDT", 1.0),
     ("bybit-spot:BTCUSDT", 1.0),
     ("bybit-perp:BTCUSDT", 1.0),
     // Hyperliquid answers for its last ten trades only: what is not recorded as it trades is gone.
     ("hyperliquid-perp:BTCUSD", 1.0),
-    // Lighter pages back through its trades a hundred at a time: the day before is read once (footprint_lighter).
+    // Lighter's, read back a little as the server starts (footprint_lighter) and whole from its files (footprint_lighter_files).
     ("lighter-perp:BTCUSD", 1.0),
+    ("lighter-perp:ETHUSD", 0.1),
+    ("lighter-perp:SOLUSD", 0.01),
     ("binance-spot:ETHUSDT", 0.1),
     ("binance-perp:ETHUSDT", 0.1),
     ("bybit-spot:ETHUSDT", 0.1),
@@ -64,11 +66,21 @@ const MARKETS: [(&str, f64); 17] = [
     ("binance-perp:XAUUSDT", 0.1),
     ("hyperliquid-perp:GOLDUSD", 0.1),
     // HYPE on its own exchange, at about $60: a cent a row.
-    ("hyperliquid-perp:HYPEUSD", 0.01),    // Bitget, read back from its files of every trade (footprint_history).
+    ("hyperliquid-perp:HYPEUSD", 0.01),
+    // Bitget, read back from its files of every trade (footprint_history).
     ("bitget-spot:BTCUSDT", 1.0),
     ("bitget-perp:BTCUSDT", 1.0),
     ("bitget-spot:ETHUSDT", 0.1),
     ("bitget-perp:ETHUSDT", 0.1),
+    ("bitget-spot:SOLUSDT", 0.01),
+    ("bitget-perp:SOLUSDT", 0.01),
+    // Gate, from its files and its REST (footprint_gate).
+    ("gate-spot:BTCUSDT", 1.0),
+    ("gate-perp:BTCUSDT", 1.0),
+    ("gate-spot:ETHUSDT", 0.1),
+    ("gate-perp:ETHUSDT", 0.1),
+    ("gate-spot:SOLUSDT", 0.01),
+    ("gate-perp:SOLUSDT", 0.01),
 ];
 /// Minutes kept: a month, as the panel offers.
 pub(crate) const KEPT_MS: i64 = 30 * 24 * 3_600_000;
@@ -203,7 +215,9 @@ impl Footprint {
         if tick_of(market).is_none() {
             return;
         }
-        self.seconds.add(market, traded, print.price, print.qty, print.buy);
+        if crate::seconds::kept(market) {
+            self.seconds.add(market, traded, print.price, print.qty, print.buy);
+        }
         let Ok(mut open) = self.open.lock() else { return };
         let minute = at - at.rem_euclid(60_000);
         open.entry(market.to_string()).or_default().entry(minute).or_default().add((print.price / tick).floor() as i64, print.qty, print.buy);
@@ -284,6 +298,8 @@ async fn session(market: &str, venue: Venue, url: &str, it: &Arc<Footprint>, las
     } else {
         symbol.clone()
     };
+    // Gate's futures count contracts.
+    let each = if crate::footprint_gate::is(venue) { crate::footprint_gate::coins_each(&crate::footprint_gaps::client(&it.doh)?, market).await? } else { 1.0 };
     let connect = it.doh.connect_ws(url);
     let mut ws = tokio::time::timeout(Duration::from_secs(15), connect).await.map_err(|_| anyhow::anyhow!("connecting timed out"))??;
     // Lighter's trades come on a channel of their own, with ids the fill starts from.
@@ -329,7 +345,7 @@ async fn session(market: &str, venue: Venue, url: &str, it: &Arc<Footprint>, las
                         crate::footprint_gaps::cut(it, market, venue, *last, now);
                     }
                     *last = Some(now);
-                    it.record(market, tick, print, now);
+                    it.record(market, tick, &Print { qty: print.qty * each, ..*print }, now);
                 }
             }
             _ = ping.tick() => {
@@ -764,13 +780,20 @@ mod tests {
 
     #[test]
     fn every_market_recorded_is_one_this_server_can_read() {
-        assert_eq!(markets().len(), 17);
+        assert_eq!(markets().len(), 27);
         assert!(markets().iter().all(|m| MarketRef::parse(m).is_some_and(|r| !trades::stream_urls(r.venue).is_empty())));
         assert_eq!(tick_of("binance-perp:BTCUSDT"), Some(1.0), "a dollar on BTC is some forty levels a minute");
         assert_eq!(tick_of("bybit-spot:ETHUSDT"), Some(0.1));
         assert_eq!(tick_of("hyperliquid-perp:BTCUSD"), Some(1.0));
         assert_eq!(tick_of("lighter-perp:BTCUSD"), Some(1.0));
         assert_eq!(tick_of("hyperliquid-perp:HYPEUSD"), Some(0.01));
+        for venue in ["bitget-spot", "bitget-perp", "gate-spot", "gate-perp"] {
+            assert_eq!(["BTC", "ETH", "SOL"].map(|c| tick_of(&format!("{venue}:{c}USDT"))), [Some(1.0), Some(0.1), Some(0.01)], "{venue}");
+        }
+        assert_eq!(["BTC", "ETH", "SOL"].map(|c| tick_of(&format!("lighter-perp:{c}USD"))), [Some(1.0), Some(0.1), Some(0.01)]);
         assert_eq!(tick_of("okx-perp:BTCUSDT"), None, "and what is not recorded says so");
+        // A month of seconds takes more than the footprint: kept of the markets that had them, and no more.
+        assert_eq!(markets().iter().filter(|m| crate::seconds::kept(m)).count(), 17);
+        assert!(crate::seconds::kept("bitget-perp:BTCUSDT") && !crate::seconds::kept("gate-perp:BTCUSDT") && !crate::seconds::kept("okx-perp:BTCUSDT"));
     }
 }
