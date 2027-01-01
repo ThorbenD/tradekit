@@ -9,7 +9,7 @@
 import { batch } from 'solid-js';
 import { setShownPattern, setShownTrades } from '../app/ui';
 import type { Signal, SignalLimit, SignalPoint, SignalTouch } from './api';
-import { entryOf } from './entry-zone';
+import { entryOf } from './pattern-entry';
 import { activate, tabsOf } from '../workspace/model';
 import { doc, setPanelMarket, setPanelTimeframe, targetChart, update } from '../workspace/store';
 

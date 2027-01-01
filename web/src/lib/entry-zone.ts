@@ -143,10 +143,3 @@ export function rrPart(z: EntryZone, price: number | null, now: number): Part | 
   const textColor = t <= 0 ? hex(GREEN) : t > 1 ? GREY : mix(Math.min(BANDS - 1, Math.floor(t * BANDS)) / (BANDS - 1));
   return { kind: 'text', points: [{ time: z.from, price }], label: `R:R ${rr.toFixed(1)}`, style: { textColor, textSize: 12, textBg: '#000000a0' } };
 }
-
-/** Where a pattern was entered: its own entry, else a limit-only trade's fill or price. */
-export function entryOf(p: { entry?: number | null; levels?: unknown; limit?: { price: number; entry?: number | null; levels?: unknown } | null }): number | undefined {
-  if (p.entry != null) return p.entry;
-  if (!p.levels && p.limit) return p.limit.entry ?? p.limit.price;
-  return undefined;
-}

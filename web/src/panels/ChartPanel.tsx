@@ -33,6 +33,7 @@ import { FRAME_MS, glideShare } from '../lib/glide';
 import { recordable, recordedMarkets, recordedNow, recorderSettings } from '../lib/fp-settings';
 /** The recorder, the trade streams and the minute book: a chunk of its own, loaded when a chart needs one (lib/fp-kit). */
 type FpKit = typeof import('../lib/fp-kit');
+type ZoneKit = typeof import('../lib/entry-zone');
 /** The kit once loaded: a chart shown again has it from its first run. */
 let kitLoaded: FpKit | null = null;
 import { FOOTPRINT_EXTRAS, FOOTPRINT_MODES, FOOTPRINT_STATS, footprintMoreText, footprintStatOn, footprintUnder, toggleFootprintStat, toggleFootprintUnder } from '../workspace/model';
@@ -71,7 +72,7 @@ import { alertState, createAlert, deleteAlert, digitsFor, editAlert, styleAlert,
 import { keyLabel, wheelWays } from '../lib/keys';
 import { toast } from '../lib/toasts';
 import { tfLabel, tfMs } from '../lib/timeframes';
-import { entryZone, rrPart, zoneParts, type Bars, type EntryZone, type Part } from '../lib/entry-zone';
+import type { Bars, EntryZone, Part } from '../lib/entry-zone';
 import { tfSay } from '../lib/timeframe-say';
 import { blinkedOff, collapseFills } from '../lib/fill-marks';
 import { tabsOf, TPO_SPLITS, tpoFits, type ChartPanelState } from '../workspace/model';
@@ -259,7 +260,7 @@ const FOUR_HOURS = 4 * 3_600_000;
  * drives carried a little past the third, each drive ringed and numbered, and
  * its trade with the window to enter it in (`entry-zone`).
  */
-function patternParts(p: ShownPattern, zone: EntryZone | null): { kind: string; points: DrawingPoint[]; label: string | null; style: Style }[] {
+function patternParts(p: ShownPattern, zone: Part[] | null): { kind: string; points: DrawingPoint[]; label: string | null; style: Style }[] {
   const [first, second, third] = p.drives;
   if (!first || !second || !third) return [];
   const color = PATTERN_COLOR[p.side];
@@ -278,7 +279,7 @@ function patternParts(p: ShownPattern, zone: EntryZone | null): { kind: string; 
         }))
       : []),
     // Where to enter, and until when; without one, the limit entry across the two days it waits.
-    ...(zone ? zoneParts(zone) : []),
+    ...(zone ?? []),
     ...(!zone && p.limit
       ? [{ kind: 'trendline', points: [{ time: p.limit.from, price: p.limit.price }, { time: p.limit.until, price: p.limit.price }], label: 'Limit', style: { color: '#ffc247', width: 1.5, textColor: '#ffc247', priceLabels: true } }]
       : []),
@@ -1426,7 +1427,7 @@ function ChartPanelMount(props: ChartPanelProps & { lost: () => void }) {
         ...painted(view.hideDrawings ? [] : drawings())
           .filter((d) => visibleOn(d.style, tf) && !d.style.hidden)
           .map((d) => ({ id: d.id, kind: d.kind, points: d.points, label: d.label, style: view.lockDrawings ? { ...d.style, locked: true } : d.style, timeframe: d.timeframe })),
-        ...(p ? [...patternParts(p, zone()), ...(zoneRR() ? [zoneRR()!] : [])].map((d, i) => ({ id: -1_000_000 - i, ...d, style: { ...d.style, locked: true } })) : []),
+        ...(p ? [...patternParts(p, zoneDrawn()), ...(zoneRR() ? [zoneRR()!] : [])].map((d, i) => ({ id: -1_000_000 - i, ...d, style: { ...d.style, locked: true } })) : []),
         ...(view.hidePositions ? [] : (traded()?.parts ?? [])).map((d, i) => ({ id: -3_000_000 - i, ...d, style: { ...d.style, locked: true } })),
         // The order system's lines that a drag acts on stay unlocked (`live`), and its fills' marks (`tid`), which a
         // hover reads and a click shows in Trades; the rest the pointer passes through.
@@ -1448,6 +1449,9 @@ function ChartPanelMount(props: ChartPanelProps & { lost: () => void }) {
     const p = shownPattern();
     return p && p.market === market() && chartKind() === 'candles' ? p : null;
   };
+  // The entry window's working, loaded with the first pattern shown.
+  const [zoneKit, setZoneKit] = createSignal<ZoneKit | null>(null);
+  createEffect(() => pattern() && !zoneKit() && void import('../lib/entry-zone').then((k) => setZoneKit(() => k), () => undefined));
   // Its bars at its own length, for where TP1 or the stop cut its entry window
   // short: asked again as the chart's bars come in.
   const [patternBars, setPatternBars] = createSignal<{ p: ShownPattern; bars: Bars } | null>(null);
@@ -1468,28 +1472,29 @@ function ChartPanelMount(props: ChartPanelProps & { lost: () => void }) {
   const zone = createMemo<EntryZone | null>(
     () => {
       const p = pattern();
-      if (!p?.levels || !p.enteredAt || p.entry === undefined) return null;
+      const k = zoneKit();
+      if (!k || !p?.levels || !p.enteredAt || p.entry === undefined) return null;
       const got = patternBars();
       const bars = got?.p === p ? got.bars : null;
-      return entryZone({ side: p.side, entry: p.entry, enteredAt: p.enteredAt, levels: p.levels, limit: p.limit, barMs: tfMs(p.timeframe ?? '4h'), bars, price: price()?.price ?? null, now: Date.now() });
+      return k.entryZone({ side: p.side, entry: p.entry, enteredAt: p.enteredAt, levels: p.levels, limit: p.limit, barMs: tfMs(p.timeframe ?? '4h'), bars, price: price()?.price ?? null, now: Date.now() });
     },
     null,
-    { equals: (a, b) => a === b || (!!a && !!b && a.levels === b.levels && a.ideal === b.ideal && a.worst === b.worst && a.from === b.from && a.until === b.until && a.ended === b.ended) },
+    // A pattern's levels are its own: the same levels, the same pattern.
+    { equals: (a, b) => a === b || (!!a && !!b && a.levels === b.levels && a.until === b.until && a.ended === b.ended) },
   );
   /** The price's risk:reward beside the window while it is open: moved only when it says or shows something new, or the price has gone a quarter band. */
+  /** The window as drawings, once it is worked out. */
+  const zoneDrawn = () => {
+    const z = zone();
+    return z && zoneKit()!.zoneParts(z);
+  };
   const zoneRR = createMemo<Part | null>(
     () => {
       const z = zone();
-      return z ? rrPart(z, price()?.price ?? null, Date.now()) : null;
+      return z ? zoneKit()!.rrPart(z, price()?.price ?? null, Date.now()) : null;
     },
     null,
-    {
-      equals: (a, b) => {
-        const z = untrack(zone);
-        if (!a || !b || !z) return a === b;
-        return a.label === b.label && a.style.textColor === b.style.textColor && a.points[0]!.time === b.points[0]!.time && Math.abs(a.points[0]!.price - b.points[0]!.price) < Math.abs(z.worst - z.ideal) / 24;
-      },
-    },
+    { equals: (a, b, z = untrack(zone)) => a === b || (!!a && !!b && !!z && a.label === b.label && a.style.textColor === b.style.textColor && a.points[0]!.time === b.points[0]!.time && Math.abs(a.points[0]!.price - b.points[0]!.price) < Math.abs(z.worst - z.ideal) / 24) },
   );
   // Brought into view once its market's bars of its length are in: from a
   // little before the first drive to now.
@@ -1510,7 +1515,7 @@ function ChartPanelMount(props: ChartPanelProps & { lost: () => void }) {
   );
   /** The pattern's line and circles saved as this chart's own drawings. */
   const keepPattern = (p: ShownPattern) => {
-    const z = untrack(zone);
+    const z = untrack(zoneDrawn);
     setShownPattern(null);
     void (async () => {
       for (const part of patternParts(p, z)) await saveDrawing(part);

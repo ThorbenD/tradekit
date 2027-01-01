@@ -3,7 +3,7 @@
 
 /// <reference lib="deno.ns" />
 import { assert, assertAlmostEquals, assertEquals } from 'jsr:@std/assert@1';
-import { entryOf, entryZone, riskReward, rrPart, zoneParts, type Bars, type ZoneInput } from './entry-zone.ts';
+import { entryZone, riskReward, rrPart, zoneParts, type Bars, type ZoneInput } from './entry-zone.ts';
 
 const H4 = 4 * 3_600_000;
 // A short: the third drive near 110, the stop over it, the take-profits under it.
@@ -105,11 +105,4 @@ Deno.test('the risk:reward number follows the price while the window is open, in
   assertEquals(rrPart(z, 103, now), null, 'at TP1 the trade has gone');
   const long = entryZone({ side: 'bull', entry: 92, enteredAt: H4 * 10, levels: BULL, limit: null, barMs: H4 })!;
   assertEquals(rrPart(long, 97.5, now), null, 'a long past TP1');
-});
-
-Deno.test('the entry: the signal’s own, else a limit-only trade’s fill or price', () => {
-  assertEquals(entryOf({ entry: 104.5, levels: BEAR, limit: { price: 108, entry: 108, levels: BEAR } }), 104.5);
-  assertEquals(entryOf({ entry: null, levels: null, limit: { price: 108, entry: 108.4, levels: BEAR } }), 108.4);
-  assertEquals(entryOf({ entry: null, levels: null, limit: { price: 108, entry: null, levels: BEAR } }), 108);
-  assertEquals(entryOf({ entry: null, levels: null, limit: null }), undefined);
 });
