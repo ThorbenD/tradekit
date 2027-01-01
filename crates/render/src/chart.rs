@@ -1791,7 +1791,7 @@ impl Chart {
 
     /// Whether footprint columns stand in for the candles now.
     fn footprint_drawn(&self) -> bool {
-        self.tpo().is_none() && self.footprint_shown && !self.footprint.is_empty()
+        self.footprint_shown && self.time.bar_spacing >= footprint::MIN_SPACING && self.tpo().is_none() && !self.footprint.is_empty()
     }
 
     /// How tall the footprint's table stands on a plot `plot_h` tall: nothing with it off.
@@ -11569,6 +11569,29 @@ mod tests {
         assert_eq!(c.footprint_at(x, low).map(|cell| (cell.buy, cell.sell)), Some((1.0, 2.0)));
         assert_eq!(c.footprint_at(x, up).map(|cell| (cell.buy, cell.sell)), Some((3.0, 0.5)));
         assert_eq!(c.footprint_at(x - 400.0, low), None, "and a bar away from it is not it");
+    }
+
+    #[test]
+    fn footprint_gives_way_to_candles_below_24_pixels() {
+        let mut c = chart();
+        let i = c.candles().len() - 3;
+        let bar = c.candles()[i];
+        let price = bar.low.floor();
+        c.set_footprint(vec![footprint::Bar { time: bar.open_time, levels: vec![(price, 1.0, 2.0)], ..Default::default() }], 1.0, false);
+        c.set_footprint_options("split;1;1;1;14;0;1");
+        c.set_footprint_shown(true);
+        c.set_styles("price/wickUp=#123456,,;price/wickDown=#123456,,");
+        let wick = Color::hex(0x123456).with_alpha(c.theme.candle_alpha);
+
+        for (spacing, footprint_visible) in [(25.0, true), (23.99, false), (24.0, true)] {
+            c.time.bar_spacing = spacing;
+            let frame = c.render(1_800_000_000_000);
+            assert_eq!(painted(frame, wick) > 0, !footprint_visible, "regular candle wicks at {spacing}px");
+            assert_eq!(c.table_top().is_some(), footprint_visible, "stats table at {spacing}px");
+            let x = c.time.x(i as f64) as f32;
+            let y = c.panes[0].scale.y(price + 0.5) as f32;
+            assert_eq!(c.footprint_at(x, y).map(|cell| (cell.buy, cell.sell)), footprint_visible.then_some((1.0, 2.0)), "cell hit at {spacing}px");
+        }
     }
 
     #[test]
