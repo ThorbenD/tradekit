@@ -1,9 +1,9 @@
 // Market State: regime, zone, timing and driver in one line
 // Four words on the state of the market: the trend and whether it is squeezed,
 // where price stands against the last period's value area, the last WaveTrend
-// dot, and what drives the move (open interest, funding, premium). Our rules,
-// not tested for profit; every threshold is an input. It reads only what the
-// board's panes read, so a word is never without a pane behind it.
+// dot, and what drives the move (open interest and taker balance). Funding
+// and premium flag crowded positioning. The figures come from the board's
+// open interest, funding, premium and CVD feeds.
 
 input mode = "Day" from "Day", "Swing" "Board" hint "Day: the 15m chart, its trend read from the daily and 4h bars, the prior day's value area, a 4 hour window. Swing: the daily chart, the prior week's, a 3 day window."
 input style = "Standard" from "Standard", "Mobile" "View" hint "Mobile: two short lines without the details."
@@ -25,6 +25,7 @@ input fundBars = 2880 min 10 max 5000 "Crowded: funding over bars" hint "30 days
 input wtFresh = 10 min 1 max 100 "Timing: dot at most bars old"
 input showZone = true "Zone: draw its value area" hint "The prior day's (Day) or week's (Swing) VWAP one deviation either side, the lines the Zone word is measured against."
 input volRise = 10 min 1 max 100 step 0.1 "Swing: DVOL rise over 5 days, %"
+input oiFall = 0.5 min 0.1 max 20 step 0.1 "Driver squeeze: OI fall, %" hint "Over the same window as the other Driver words."
 
 title("Market State · " + mode)
 dayBoard = mode == "Day"
@@ -119,20 +120,27 @@ oiMove = (oi / oi[windowBars] - 1) * 100
 fundRank = percentrank(funding, fundBars)
 crowdLong = fundRank >= 100 - fundPct or premium > premLimit
 crowdShort = fundRank <= fundPct or premium < -premLimit
-// Spot and perpetual taker delta over the window, read as the board's CVD Split pane reads them. Without
-// a CVD figure in the window (a coin or a time the server did not keep), the Driver goes by open interest alone.
-perpDelta = volume("cvd@,binance-usdt,bybit-usdt,okx-usdt,deribit-usd,hyperliquid-usd")
-spotDelta = volume("cvd@,binance-spot,coinbase-spot,bybit-spot,okx-spot")
-paired = not isna(perpDelta) and not isna(spotDelta)
-cvdKept = sum(paired ? 1 : 0, windowBars) > 0
-dPerp = sum(paired ? perpDelta : 0, windowBars)
-dSpot = sum(paired ? spotDelta : 0, windowBars)
+// Compare the imbalance on like bars. CVD volume is buys plus sells from the very same trades.
+perps = "@,binance-usdt,bybit-usdt,okx-usdt,deribit-usd,hyperliquid-usd"
+spots = "@,binance-spot,coinbase-spot,bybit-spot,okx-spot"
+perpDelta = volume("cvd" + perps)
+spotDelta = volume("cvd" + spots)
+perpVolume = volume("cvd-volume" + perps)
+spotVolume = volume("cvd-volume" + spots)
+perpKept = not isna(perpDelta) and perpVolume > 0
+paired = perpKept and not isna(spotDelta) and spotVolume > 0
+perpBalance = sum(paired ? perpDelta : 0, windowBars) / sum(paired ? perpVolume : 0, windowBars)
+spotBalance = sum(paired ? spotDelta : 0, windowBars) / sum(paired ? spotVolume : 0, windowBars)
+flowKept = not isna(perpBalance) and not isna(spotBalance)
+perpPressure = sum(perpKept ? perpDelta : 0, windowBars)
 dPrice = close - close[windowBars]
-withPrice = dPrice != 0 and dSpot * dPrice > 0
 oiRose = not isna(oiMove) and oiMove >= oiRise
-spotLed = cvdKept and withPrice and abs(dSpot) >= abs(dPerp)
-leverageLed = oiRose and (not cvdKept or abs(dPerp) > abs(dSpot))
-driver = isna(oiMove) and not cvdKept ? na : spotLed ? 1 : leverageLed ? 2 : 0
+oiFell = oi[windowBars] > 0 and oi / oi[windowBars] <= 1 - oiFall / 100
+driverSqueeze = oiFell and perpPressure * dPrice > 0
+spotAgainst = flowKept and spotBalance * dPrice < 0
+spotLed = flowKept and spotBalance * dPrice > 0 and (spotBalance - perpBalance) * dPrice >= 0
+leverageLed = oiRose and (not flowKept or ((perpBalance - spotBalance) * dPrice > 0 and perpBalance * dPrice > 0))
+driver = driverSqueeze ? 3 : spotAgainst ? 4 : spotLed ? 1 : leverageLed ? 2 : isna(oiMove) and not flowKept ? na : 0
 
 // ---- The words, once a bar.
 regimeWord = (isna(regime) ? "—" : (regime > 0 ? "Trend ↑" : regime < 0 ? "Trend ↓" : "Range") + (squeeze ? " · Squeeze" : "")) + (volUp ? " · Vol ↑" : "")
@@ -142,7 +150,7 @@ zoneInk = isna(zone) ? quiet : zone > 0 ? ok : zone < 0 ? bad : quiet
 fresh = not isna(dotAge) and dotAge <= wtFresh
 timingWord = fresh ? (dotSide > 0 ? "WT long " : "WT short ") + str(dotAge) + (dotAge == 1 ? " bar" : " bars") : "—"
 timingInk = fresh ? (dotSide > 0 ? ok : bad) : quiet
-driverWord = isna(driver) ? "—" : (driver == 1 ? "Spot-led" : driver == 2 ? "Leverage-led" : "Mixed") + (crowdLong ? " · Crowded long" : crowdShort ? " · Crowded short" : "")
+driverWord = isna(driver) ? "—" : (driver == 3 ? "Squeeze" : driver == 4 ? "Spot against move" : driver == 1 ? "Spot-led" : driver == 2 ? "Leverage-led" : "Mixed") + (crowdLong ? " · Crowded long" : crowdShort ? " · Crowded short" : "")
 driverInk = isna(driver) ? quiet : crowdLong ? bad : crowdShort ? ok : quiet
 
 atrPct = atr(14) / close * 100

@@ -25,6 +25,7 @@ import velofunding from '../../../crates/frost-script/sources/velofunding.frost?
 import velopremium from '../../../crates/frost-script/sources/velopremium.frost?raw';
 import htflevels from '../../../crates/frost-script/sources/htflevels.frost?raw';
 import marketstate from '../../../crates/frost-script/sources/marketstate.frost?raw';
+import spotperpbalance from '../../../crates/frost-script/sources/spotperpbalance.frost?raw';
 import cvdsplit from '../../../crates/frost-script/sources/cvdsplit.frost?raw';
 import volbasis from '../../../crates/frost-script/sources/volbasis.frost?raw';
 import veloliquidations from '../../../crates/frost-script/sources/veloliquidations.frost?raw';
@@ -129,14 +130,20 @@ export const BUILT_IN: Record<string, { name: string; about: string; keywords: s
   'tradoor.cvdsplit': {
     name: 'CVD Split',
     where: 'own pane',
-    about: 'Spot and perpetual cumulative volume delta as two lines: what the takers bought less what they sold, in dollars, on Velo’s five linear perpetuals and on Binance, Coinbase, Bybit and OKX spot, added up from a reset (none, each UTC day or each week). Spot leading with price says the move is paid for, perpetuals leading that it is leverage. Kept by the TradeKit server a minute at a time from the trades it counts for the Flow panel: empty before it began, the start named. Only for the coins the server is set to record (TRADOOR_OPEN_INTEREST). A Frost Script: volume("cvd@binance-spot,okx-spot").',
+    about: 'Spot and perpetual cumulative volume delta as two lines: what the takers bought less what they sold, in dollars, on Velo’s five linear perpetuals and on Binance, Coinbase, Bybit and OKX spot, added up from a reset (none, each UTC day or each week). Read the direction of each line. Spot/Perp-Balance compares both sides relative to turnover. Kept by the TradeKit server a minute at a time from the trades it counts for the Flow panel: empty before it began, the start named. Only for the coins the server is set to record (TRADOOR_OPEN_INTEREST). A Frost Script: volume("cvd@binance-spot,okx-spot").',
     keywords: 'cvd cumulative volume delta spot perp perpetual split taker buy sell aggression flow velo binance coinbase bybit okx frost script',
   },
   'tradoor.marketstate': {
     name: 'Market State',
     where: 'on price',
-    about: 'Four words on the market: the trend (daily EMA and Supertrend) and a squeeze, where price stands against the last value area, the last WaveTrend dot, and whether spot or leverage leads (spot and perpetual CVD and open interest) and whether funding and premium say the trade is crowded. Our rules, not tested for profit; every threshold is a setting. Reads only what the board’s panes read. A Frost Script.',
+    about: 'Trend and volatility compression, price against the last value area, the last WaveTrend dot, and the flow driver. Driver compares each side’s taker delta as a share of its own volume. Squeeze marks falling open interest with perpetual takers moving with price. Spot against move marks spot takers trading against the price change. Funding and premium flag crowded positioning.',
     keywords: 'market state regime trend range squeeze zone value area timing wavetrend driver leverage crowded funding premium open interest board frost script',
+  },
+  'tradoor.spotperpbalance': {
+    name: 'Spot/Perp-Balance',
+    where: 'own pane',
+    about: 'Each line shows taker delta as a percentage of that side’s recorded dollar volume over four hours by default. The columns show spot minus perpetual balance in percentage points. Positive lines mean net buying. In Flow-Check, first check if falling OI and liquidations show a squeeze still running. Once price forms a range, look for rising OI with spot selling into it. For a short after a rise, wait for a 15m close below the range low. WaveTrend is a timing aid.',
+    keywords: 'spot perpetual perp balance imbalance taker buying selling delta normalized volume cvd flow check',
   },
   'tradoor.volbasis': {
     name: 'DVOL · Basis',
@@ -242,7 +249,7 @@ export const BUILT_IN: Record<string, { name: string; about: string; keywords: s
   },
 };
 
-export const SCRIPTS: Record<string, string> = { 'tradoor.spaghetti': spaghetti, 'tradoor.obdepth': obdepth, 'tradoor.cvdaggregated': cvdaggregated, 'tradoor.wavetrendmtf': wavetrendmtf, 'tradoor.aggregatedvolume': aggregatedvolume, 'tradoor.velovolume': velovolume, 'tradoor.velofunding': velofunding, 'tradoor.velopremium': velopremium, 'tradoor.htflevels': htflevels, 'tradoor.marketstate': marketstate, 'tradoor.cvdsplit': cvdsplit, 'tradoor.volbasis': volbasis, 'tradoor.veloliquidations': veloliquidations, 'tradoor.aggregatedliquidations': aggregatedliquidations, 'tradoor.aggregatedfunding': aggregatedfunding, 'tradoor.longshortratio': longshortratio, 'tradoor.coinbasepremium': coinbasepremium, 'tradoor.fedspread': fedspread, 'tradoor.flowmarks': flowmarks, 'tradoor.fvg': fvg, 'tradoor.orderblocks': orderblocks, 'tradoor.anchorlevels': anchorlevels, 'tradoor.pvsra': pvsra, 'tradoor.obv': obv, 'tradoor.emacross': emacross, 'tradoor.smacross': smacross };
+export const SCRIPTS: Record<string, string> = { 'tradoor.spaghetti': spaghetti, 'tradoor.obdepth': obdepth, 'tradoor.cvdaggregated': cvdaggregated, 'tradoor.wavetrendmtf': wavetrendmtf, 'tradoor.aggregatedvolume': aggregatedvolume, 'tradoor.velovolume': velovolume, 'tradoor.velofunding': velofunding, 'tradoor.velopremium': velopremium, 'tradoor.htflevels': htflevels, 'tradoor.marketstate': marketstate, 'tradoor.spotperpbalance': spotperpbalance, 'tradoor.cvdsplit': cvdsplit, 'tradoor.volbasis': volbasis, 'tradoor.veloliquidations': veloliquidations, 'tradoor.aggregatedliquidations': aggregatedliquidations, 'tradoor.aggregatedfunding': aggregatedfunding, 'tradoor.longshortratio': longshortratio, 'tradoor.coinbasepremium': coinbasepremium, 'tradoor.fedspread': fedspread, 'tradoor.flowmarks': flowmarks, 'tradoor.fvg': fvg, 'tradoor.orderblocks': orderblocks, 'tradoor.anchorlevels': anchorlevels, 'tradoor.pvsra': pvsra, 'tradoor.obv': obv, 'tradoor.emacross': emacross, 'tradoor.smacross': smacross };
 
 /** One of them, as the Community gives a script; not found, as it says so. */
 export function builtIn(id: string): CommunityScript & { source: string } {

@@ -126,6 +126,15 @@ Deno.test('cvd names the markets whose taker delta it adds up, and is NaN before
   assertEquals(cols[0], [NaN_, 4, 3], 'open is the fewest markets counted');
 });
 
+Deno.test('cvd volume sums buy and sell dollars from the same steps without changing cvd delta', () => {
+  assertEquals(readServed('cvd-volume:ETH@,binance-spot'), { kind: 'cvd-volume', coin: 'ETH', venues: ['binance-spot'] });
+  const got = { since: M, time: [M, 2 * M, 3 * M], buy: [6, 1, 4], sell: [1, 3, 0], delta: [5, -2, 4], venues: [4, 4, 3] };
+  assertEquals(fold('cvd-volume', got, [0, M, 3 * M])[4], [NaN_, 11, 4]);
+  assertEquals(fold('cvd', got, [0, M, 3 * M])[4], [NaN_, 3, 4]);
+  assertEquals(fold('cvd', got, [0, M, 3 * M])[5], [NaN_, NaN_, NaN_]);
+  assertEquals(fold('cvd-volume', { ...got, sell: [null, 3, 0] }, [0, M, 3 * M])[4], [NaN_, NaN_, 4]);
+});
+
 /** The server's funding for every step asked, `to` left out up to now: the URLs asked kept in `asked`. */
 function fakeServer(asked: string[]): () => void {
   const real = globalThis.fetch;
@@ -150,6 +159,25 @@ const bars = (count: number) => {
   return Float64Array.from({ length: count }, (_, i) => last - (count - 1 - i) * 15 * M);
 };
 const settle = () => new Promise((r) => setTimeout(r, 0));
+
+Deno.test('CVD delta and taker volume of the same markets share one request', async () => {
+  const asked: string[] = [];
+  const restore = fakeServer(asked);
+  const delta = new Served('cvd', 'BTC', () => {}, ['binance-spot']);
+  const total = new Served('cvd-volume', 'BTC', () => {}, ['binance-spot']);
+  const time = bars(5);
+  try {
+    for (const feed of [total, delta]) feed.columns(time, new Float64Array(6 * time.length), 0);
+    await settle();
+    assertEquals(asked.length, 1);
+    assertEquals(new URL(asked[0]!, 'https://example.test').pathname, '/api/cvd');
+    assertEquals(delta.steps, total.steps);
+  } finally {
+    delta.stop();
+    total.stop();
+    restore();
+  }
+});
 
 Deno.test('a served pane asks once while the chart’s history comes in, from as far back as it is loading', async () => {
   const asked: string[] = [];

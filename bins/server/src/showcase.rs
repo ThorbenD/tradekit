@@ -63,7 +63,7 @@ macro_rules! sources {
 const OWN: &[(&str, &str)] = sources!(
     "aggregatedfunding" "aggregatedliquidations" "aggregatedvolume" "anchorlevels" "atr" "avwap" "bb" "coinbasepremium" "cvd" "cvdaggregated" "cvdsplit" "ema"
     "ema200" "emacross" "fedspread" "flowmarks" "fvg" "htflevels" "ichimoku" "keltner" "keylevels" "longshortratio" "macd" "marketstate"
-    "moon" "obdepth" "obv" "orderblocks" "pvsra" "ribbon" "rsi" "sessions" "sma" "smacross" "spaghetti" "stochrsi"
+    "moon" "obdepth" "obv" "orderblocks" "pvsra" "ribbon" "rsi" "sessions" "sma" "smacross" "spaghetti" "spotperpbalance" "stochrsi"
     "supertrend" "swingmap" "velofunding" "veloliquidations" "velopremium" "velovolume" "volbasis" "volume" "volumedelta" "vwap" "wavetrendmtf"
 );
 /// Which of them the page leaves out, and the timeframe each is best seen on: the page reads the same file.
