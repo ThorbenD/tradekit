@@ -63,7 +63,7 @@ import {
   toggleMaximized,
   update,
 } from '../workspace/store';
-import { chartControllers, closeOverlay, covered, cycleMagnet, idle, isTypingTarget, journalOpen, mobile, mobileMenu, overlay, panelSteps, ready, setJournalOpen, setOverlay, setTrainingOpen, TRAINING_CHART, trainingOpen } from './ui';
+import { chartControllers, closeOverlay, covered, cycleMagnet, idle, isTypingTarget, journalOpen, linked, mobile, mobileMenu, overlay, panelSteps, ready, setJournalOpen, setOverlay, setTrainingOpen, TRAINING_CHART, trainingOpen } from './ui';
 import { tl, tlf, tlx } from '../lib/i18n';
 
 // Dialogs opened now and then load when first opened: nobody needs them to see a chart.
@@ -635,7 +635,7 @@ export function App() {
     const chart = targetChart();
     if (chart) focusPanel(chart.id);
     // A link from Telegram opens its chart once the layout is in; new signals are told as they come.
-    void syncWithServer().then(() => /[?&](signal|market|script|indicator|bt)=/.test(location.search) && void import('../lib/deeplink').then((m) => m.followLink()));
+    void syncWithServer().then(() => linked() && void import('../lib/deeplink').then((m) => m.followLink()));
     startAlerts();
     // Signed out by the server or another browser: said once, with the way back.
     const notice = takeNotice();

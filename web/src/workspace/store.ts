@@ -10,7 +10,7 @@
 import { batch, createSignal } from 'solid-js';
 import { createStore, reconcile, unwrap } from 'solid-js/store';
 import { api, ApiError } from '../lib/api';
-import { identity } from '../lib/owner';
+import { identity, session } from '../lib/owner';
 import { readJson, readPref, writePref } from '../lib/prefs';
 import { panelTimeframe, tabsOf, validate, type ChartPanelState, type LinkColor, type Panel, type SyncState, type WorkspaceDoc } from './model';
 import { firstWorkspace } from './first';
@@ -47,6 +47,8 @@ function readSession(): string | null {
 
 const kept = localIsOurs(readPref(LOCAL_OWNER_KEY), identity()) ? validate(readJson(LOCAL_KEY)) : null;
 if (!kept) writePref(AGREED_KEY, NEW);
+/** A browser tradoor was never opened in before, and not signed in. */
+export const newcomer = readPref(LOCAL_KEY) === null && !session();
 const opened = unpack(kept ?? firstWorkspace(), readSession() ?? readPref('desktop'));
 const [doc, setDoc] = createStore<WorkspaceDoc>(opened.doc);
 const [activeDesktop, setActiveDesktop] = createSignal(opened.active);

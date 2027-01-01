@@ -300,3 +300,6 @@ export const [positionsPanels, setPositionsPanels] = createSignal(0);
  *  `tids`, a trade's: all its fills drawn, however old, `tid` (its entry) the one in the middle. Each account numbers
  *  its fills from one, so a number alone is another account's fill too. */
 export const [fillOnChart, setFillOnChart] = createSignal<{ chart: string; market: string; time: number; account: string; tid: string; tids?: string[] } | null>(null);
+
+/** Whether the page was opened by a link to a chart, a signal or a script (lib/deeplink). */
+export const linked = (): boolean => /[?&](signal|market|script|indicator|bt)=/.test(location.search);

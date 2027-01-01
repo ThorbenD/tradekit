@@ -4,7 +4,7 @@
 /** A phone's workspace: one chart, or two halves one over the other, each a chart or any panel, and the menu the rest waits behind. Loaded on a phone alone. */
 import { createEffect, createMemo, createSignal, For, on, onCleanup, Show } from 'solid-js';
 import { Portal } from 'solid-js/web';
-import { setJournalOpen, setMobileMenu, setOverlay, setTrainingOpen, mobileMenu } from '../app/ui';
+import { linked, setJournalOpen, setMobileMenu, setOverlay, setTrainingOpen, mobileMenu } from '../app/ui';
 import { unread } from '../lib/alerts';
 import { Icon } from '../lib/icons';
 import { tl } from '../lib/i18n';
@@ -16,7 +16,7 @@ import { ofMinutes } from '../lib/timeframes';
 import { ChartPanel } from '../panels/ChartPanel';
 import { PanelView, panelTitle } from './Layout';
 import { addPanel, bareChart, newPanel, PANEL_TITLE, PANEL_TYPES, tabsOf, type ChartPanelState, type Panel, type PanelType } from './model';
-import { activeDesktop, doc, focusPanel, marketOf, setPanelLink, setPanelMarket, setSync, targetChart, timeframeOf, update } from './store';
+import { activeDesktop, doc, focusPanel, marketOf, newcomer, setPanelLink, setPanelMarket, setSync, targetChart, timeframeOf, update } from './store';
 import { SYNCS } from '../components/LayoutPicker';
 
 /** The panels a phone docks under its chart, not over it. */
@@ -213,7 +213,11 @@ export function MobileShell() {
 
   // Trading on a phone: the chart stays on screen, the ticket and the positions in a sheet under it,
   // so a tap on the chart still gives a price (a limit's, a stop's, the Scale tab's ends). Kept in this browser.
-  const [dock, setDockSignal] = createSignal<Dock | null>(DOCKS.includes(readPref('phoneDock') as Dock) ? (readPref('phoneDock') as Dock) : null);
+  // A newcomer meets the ticket once, open under the chart, to see that tradoor trades; not one sent to a chart by a link.
+  const keptDock = readPref('phoneDock');
+  const greeted = keptDock === null && newcomer && !linked();
+  if (greeted) writePref('phoneDock', '');
+  const [dock, setDockSignal] = createSignal<Dock | null>(greeted ? 'trade' : DOCKS.includes(keptDock as Dock) ? (keptDock as Dock) : null);
   const setDock = (d: Dock | null) => (setDockSignal(d), writePref('phoneDock', d ?? ''));
   const docked = (): Panel | undefined => {
     const d = dock();
@@ -344,6 +348,8 @@ export function MobileShell() {
             class="mdock"
             classList={{ folded: folded(), held: held() }}
             style={sheetStyle()}
+            // Touched, it is theirs: open on the next load too (signing in loads the page again), until it is closed.
+            onPointerDown={() => writePref('phoneDock', dock() ?? '')}
           >
             {/* On its side the grip is at the sheet's left edge. */}
             <Show when={side()}>
