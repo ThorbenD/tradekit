@@ -1464,13 +1464,18 @@ function ChartPanelMount(props: ChartPanelProps & { lost: () => void }) {
       );
     }),
   );
-  /** The pattern's entry window, once it has a trade and an entry. */
-  const zone = createMemo(() => {
-    const p = pattern();
-    if (!p?.levels || !p.enteredAt || p.entry === undefined) return null;
-    const got = patternBars();
-    return entryZone({ side: p.side, entry: p.entry, enteredAt: p.enteredAt, levels: p.levels, limit: p.limit, barMs: tfMs(p.timeframe ?? '4h'), bars: got?.p === p ? got.bars : null });
-  });
+  /** The pattern's entry window, once it has a trade and an entry: the same one while the price moves within it. */
+  const zone = createMemo<EntryZone | null>(
+    () => {
+      const p = pattern();
+      if (!p?.levels || !p.enteredAt || p.entry === undefined) return null;
+      const got = patternBars();
+      const bars = got?.p === p ? got.bars : null;
+      return entryZone({ side: p.side, entry: p.entry, enteredAt: p.enteredAt, levels: p.levels, limit: p.limit, barMs: tfMs(p.timeframe ?? '4h'), bars, price: price()?.price ?? null, now: Date.now() });
+    },
+    null,
+    { equals: (a, b) => a === b || (!!a && !!b && a.levels === b.levels && a.ideal === b.ideal && a.worst === b.worst && a.from === b.from && a.until === b.until && a.ended === b.ended) },
+  );
   /** The price's risk:reward beside the window while it is open: moved only when it says or shows something new, or the price has gone a quarter band. */
   const zoneRR = createMemo<Part | null>(
     () => {

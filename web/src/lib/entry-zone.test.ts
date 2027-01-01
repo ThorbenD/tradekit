@@ -52,6 +52,20 @@ Deno.test('the first bar after the entry to reach TP1 or the stop ends the windo
   assertEquals([late.until, late.ended], [H4 * 22, false], 'bars past the window do not end it');
 });
 
+Deno.test('the live price past TP1 or the stop ends the window at the close of the bar under way', () => {
+  const now = H4 * 14 + 1000;
+  const tp1 = entryZone(short({ price: 102.5, now }))!;
+  assertEquals([tp1.until, tp1.ended], [H4 * 15, true]);
+  const stop = entryZone(short({ price: 113.2, now }))!;
+  assertEquals([stop.until, stop.ended], [H4 * 15, true]);
+  const calm = entryZone(short({ price: 105, now }))!;
+  assertEquals([calm.until, calm.ended], [H4 * 22, false]);
+  const after = entryZone(short({ price: 102.5, now: H4 * 30 }))!;
+  assertEquals([after.until, after.ended], [H4 * 22, false], 'a price after the window has nothing to end');
+  const long = entryZone({ side: 'bull', entry: 92, enteredAt: H4 * 10, levels: BULL, limit: null, barMs: H4, price: 97.1, now })!;
+  assertEquals([long.until, long.ended], [H4 * 15, true]);
+});
+
 Deno.test('risk:reward is to TP2, and none where the price is past the stop or TP2', () => {
   assertAlmostEquals(riskReward('bear', 107, BEAR)!, 7 / 6);
   assertEquals(riskReward('bear', 113.5, BEAR), null);
@@ -79,7 +93,8 @@ Deno.test('the risk:reward number follows the price while the window is open, in
   const z = entryZone(short())!;
   const now = H4 * 12;
   const mid = rrPart(z, 107.2, now)!;
-  assertEquals([mid.kind, mid.label, mid.points], ['text', 'R:R 1.2', [{ time: H4 * 22, price: 107.2 }]]);
+  assertEquals([mid.kind, mid.label, mid.points], ['text', 'R:R 1.2', [{ time: H4 * 10, price: 107.2 }]], 'at the window’s left edge, always in view, at the price’s height');
+  assert(String(mid.style.textBg).length === 9, 'on a faint backing over the candles');
   assert(!['#089981', '#ffc247', '#787b86'].includes(String(mid.style.textColor)), 'between the edges it is a mix');
   assertEquals(rrPart(z, 109, now)!.style.textColor, '#089981', 'better than the ideal is green');
   assertEquals(rrPart(z, 104, now)!.style.textColor, '#787b86', 'past the worst edge is grey');

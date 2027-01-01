@@ -30,8 +30,11 @@ export interface ZoneInput {
   limit?: { price: number; until: number } | null;
   /** The length of the pattern's bar. */
   barMs: number;
-  /** The market's bars at that length, where they are in. */
+  /** The market's closed bars at that length, where they are in. */
   bars?: Bars | null;
+  /** The price now, and when that is: the bar under way is in no closed bar. */
+  price?: number | null;
+  now?: number;
 }
 export interface EntryZone {
   side: Side;
@@ -82,20 +85,26 @@ export function entryZone(z: ZoneInput): EntryZone | null {
   const from = z.enteredAt;
   let until = limit && limit.until > from ? limit.until : from + WINDOW_BARS * z.barMs;
   let ended = false;
+  const tp1 = z.levels.tp[0]!;
+  // Whether prices as low and as high as these reach TP1 or the stop.
+  const reach = (low: number, high: number) => (bear ? low <= tp1 || high >= z.levels.sl : high >= tp1 || low <= z.levels.sl);
   const b = z.bars;
   if (b) {
-    const tp1 = z.levels.tp[0]!;
     for (let i = 0; i < b.time.length; i++) {
       const t = b.time[i]!;
       if (t <= from) continue;
       if (t >= until) break;
-      const [toward, against] = bear ? [b.low[i]! <= tp1, b.high[i]! >= z.levels.sl] : [b.high[i]! >= tp1, b.low[i]! <= z.levels.sl];
-      if (toward || against) {
+      if (reach(b.low[i]!, b.high[i]!)) {
         until = t + b.barMs;
         ended = true;
         break;
       }
     }
+  }
+  const { price, now } = z;
+  if (!ended && price != null && now !== undefined && now > from && now < until && reach(price, price)) {
+    until = Math.floor(now / z.barMs) * z.barMs + z.barMs;
+    ended = true;
   }
   return { side: z.side, ideal, worst, from, until, ended, idealLabel: fromLimit ? 'Limit' : 'Entry', levels: z.levels };
 }
@@ -122,7 +131,7 @@ export function zoneParts(z: EntryZone): Part[] {
   return [...bands, line];
 }
 
-/** The price's risk:reward to TP2 at the window's right edge, while it is open. */
+/** The price's risk:reward to TP2 while the window is open, at its left edge at the price's height: the chart's live edge would cut it off, and its right edge is often out of view ahead. */
 export function rrPart(z: EntryZone, price: number | null, now: number): Part | null {
   if (price === null || z.ended || now >= z.until) return null;
   const tp1 = z.levels.tp[0]!;
@@ -132,7 +141,7 @@ export function rrPart(z: EntryZone, price: number | null, now: number): Part | 
   // How far from the ideal toward the worst edge the price is, band by band.
   const t = (price - z.ideal) / (z.worst - z.ideal);
   const textColor = t <= 0 ? hex(GREEN) : t > 1 ? GREY : mix(Math.min(BANDS - 1, Math.floor(t * BANDS)) / (BANDS - 1));
-  return { kind: 'text', points: [{ time: z.until, price }], label: `R:R ${rr.toFixed(1)}`, style: { textColor, textSize: 12 } };
+  return { kind: 'text', points: [{ time: z.from, price }], label: `R:R ${rr.toFixed(1)}`, style: { textColor, textSize: 12, textBg: '#000000a0' } };
 }
 
 /** Where a pattern was entered: its own entry, else a limit-only trade's fill or price. */
