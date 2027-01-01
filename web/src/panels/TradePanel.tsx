@@ -22,7 +22,7 @@ import { pickPrice, pricePick, setPricePick } from '../app/ui';
 import { Amount } from '../trade/Amount';
 import { inFull, unread } from '../trade/price-text';
 import { OrderBoxes } from '../trade/OrderBoxes';
-import { boxStop, boxWorth, limitFill, type OrderBox } from '../trade/order-boxes';
+import { boxFits, boxStop, boxWorth, limitFill, type BoxOn, type OrderBox } from '../trade/order-boxes';
 import { createEffect, createMemo, createSignal, For, lazy, on, onCleanup, onMount, Show, untrack } from 'solid-js';
 import { Portal } from 'solid-js/web';
 import { catalog } from '../lib/api';
@@ -411,11 +411,15 @@ function Ticket(props: { panel: TradePanelState; account: AccountRef; market: st
   /** The saved order in the ticket (trade/OrderBoxes): its size filled in, its stop set by the side pressed. A size
    *  put in by hand lets it go, its stop with it. */
   const [box, setBox] = createSignal<OrderBox | null>(null);
-  const pickBox = (b: OrderBox | null) => {
-    const worth = b ? boxWorth(b, state()?.value ?? 0) : 0;
+  const boxOn = (): BoxOn => ({ account: state()?.value ?? 0, leverage: lev(), coin: baseOf(coin() ?? ''), price: refPrice() });
+  const pickBox = (to: OrderBox | null) => {
+    const b = to && boxFits(to, baseOf(coin() ?? '')) ? to : null;
+    // In the unit it was saved in, which the ticket works out itself as the price or the leverage moves.
+    const own = b?.by === 'margin' || b?.by === 'coin' ? b.by : null;
+    const worth = b && !own ? boxWorth(b, boxOn()) : 0;
     setBox(b);
-    setUnit('usd');
-    setAmount(worth > 0 ? String(Math.floor(worth * 100) / 100) : '');
+    setUnit(own ?? 'usd');
+    setAmount(own ? inFull(b!.amount) : worth > 0 ? String(Math.floor(worth * 100) / 100) : '');
     // The stop is the box's from here; one typed after it is the ticket's own again.
     if (b) setSl('');
   };
@@ -788,7 +792,7 @@ function Ticket(props: { panel: TradePanelState; account: AccountRef; market: st
             </Show>
           </dl>
           <Show when={!algo() && !spot()}>
-            <OrderBoxes picked={box()} pick={pickBox} account={state()?.value ?? 0} top={topWorth()} stopOff={!!box() && !boxed()} />
+            <OrderBoxes picked={box()} pick={pickBox} on={boxOn()} top={topWorth()} stopOff={!!box() && !boxed()} />
           </Show>
         </div>
         <Show when={unit() === 'margin' && !(lev() > 0)}>

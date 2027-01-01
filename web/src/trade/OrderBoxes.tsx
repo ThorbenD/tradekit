@@ -11,13 +11,15 @@ import { createMemo, createSignal, For, Show } from 'solid-js';
 import { tl, tlf } from '../lib/i18n';
 import { doc, update } from '../workspace/store';
 import { usd } from './format';
-import { boxName, boxOk, boxWorth, MAX_BOXES, readBoxes, type OrderBox } from './order-boxes';
+import { inFull } from './price-text';
+import { boxFits, boxName, boxOk, boxWorth, MAX_BOXES, readBoxes, type BoxOn, type OrderBox } from './order-boxes';
 
-export const same = (a: OrderBox | null, b: OrderBox | null) => !!a && !!b && a.by === b.by && a.amount === b.amount && a.sl === b.sl;
+export const same = (a: OrderBox | null, b: OrderBox | null) => !!a && !!b && a.by === b.by && a.amount === b.amount && a.sl === b.sl && a.coin === b.coin;
 
-/** The boxes alone, to fill the Scale tab's own size and stop; nothing where none is saved (the other tabs save them). */
+/** The boxes alone, to fill the Scale tab's own size and stop, which are in USD or a risk: only those; nothing where
+ *  none is saved (the other tabs save them). */
 export function BoxPicks(props: { picked: (b: OrderBox) => boolean; pick: (b: OrderBox) => void }) {
-  const boxes = createMemo(() => readBoxes(doc.orderBoxes));
+  const boxes = createMemo(() => readBoxes(doc.orderBoxes).filter((b) => b.by === 'value' || b.by === 'risk'));
   return (
     <Show when={boxes().length}>
       <div class="om-boxes pick num" role="group" aria-label={tl('Saved orders')}>
@@ -34,7 +36,7 @@ export function BoxPicks(props: { picked: (b: OrderBox) => boolean; pick: (b: Or
   );
 }
 
-export function OrderBoxes(props: { picked: OrderBox | null; pick: (b: OrderBox | null) => void; account: number; top: number; stopOff: boolean }) {
+export function OrderBoxes(props: { picked: OrderBox | null; pick: (b: OrderBox | null) => void; on: BoxOn; top: number; stopOff: boolean }) {
   const boxes = createMemo(() => readBoxes(doc.orderBoxes));
   /** The box being changed, by its place; the list's length for a new one; null with the form shut. */
   const [editing, setEditing] = createSignal<number | null>(null);
@@ -42,21 +44,24 @@ export function OrderBoxes(props: { picked: OrderBox | null; pick: (b: OrderBox 
   const [amount, setAmount] = createSignal('');
   const [sl, setSl] = createSignal('');
   const [no, setNo] = createSignal('');
-  const draft = (): OrderBox => ({ by: by(), amount: Number(amount()), sl: Number(sl()) });
+  /** The coin of one sized in it: its own while it is changed, else the ticket's. */
+  const [coin, setCoin] = createSignal('');
+  const draft = (): OrderBox => ({ by: by(), amount: Number(amount()), sl: Number(sl()), ...(by() === 'coin' ? { coin: coin() } : {}) });
+  const sizeBy = (to: OrderBox['by'], n: string) => by() !== to && (setBy(to), setAmount(n), setNo(''));
 
   const edit = (i: number) => {
-    const b = boxes()[i] ?? { by: 'value', amount: 500, sl: 1 };
-    setBy(b.by), setAmount(String(b.amount)), setSl(String(b.sl)), setNo(''), setEditing(i);
+    const b: OrderBox = boxes()[i] ?? { by: 'value', amount: 500, sl: 1 };
+    setCoin(b.coin ?? props.on.coin), setBy(b.by), setAmount(inFull(b.amount)), setSl(String(b.sl)), setNo(''), setEditing(i);
   };
   const keep = (list: OrderBox[]) => update((d) => void (d.orderBoxes = list));
   const save = () => {
     const b = draft();
     const i = editing()!;
-    if (!boxOk(b)) return setNo(tl(b.sl > 0 && b.sl < 100 ? (b.by === 'risk' ? 'Enter a risk between 0 and 100%' : 'Enter an order value over 0') : 'Enter a stop between 0 and 100%'));
+    if (!boxOk(b)) return setNo(tl(b.sl > 0 && b.sl < 100 ? (b.by === 'risk' ? 'Enter a risk between 0 and 100%' : b.by === 'value' ? 'Enter an order value over 0' : 'Enter a size over 0') : 'Enter a stop between 0 and 100%'));
     if (boxes().some((x, n) => n !== i && same(x, b))) return setNo(tl('You have that one already'));
     keep(i < boxes().length ? boxes().map((x, n) => (n === i ? b : x)) : [...boxes(), b]);
     setEditing(null);
-    props.pick(b);
+    if (boxFits(b, props.on.coin)) props.pick(b);
   };
   const drop = () => {
     const i = editing()!;
@@ -66,11 +71,12 @@ export function OrderBoxes(props: { picked: OrderBox | null; pick: (b: OrderBox 
   };
   /** What one comes to on this account. */
   const say = (b: OrderBox) => {
-    const worth = boxWorth(b, props.account);
-    if (!(worth > 0)) return tl('Its size comes with the account');
+    if (!boxFits(b, props.on.coin)) return tlf('For {0} only', b.coin!);
+    const worth = boxWorth(b, props.on);
+    if (!(worth > 0)) return b.by === 'coin' ? '—' : tl(b.by === 'margin' ? 'Waiting for account leverage' : 'Its size comes with the account');
     return `${tlf('{0} order, loses {1} at the stop', usd(worth), usd((worth * b.sl) / 100))}${props.top > 0 && worth > props.top ? ` · ${tl('more than this account can open now')}` : ''}`;
   };
-  const over = (b: OrderBox) => props.top > 0 && boxWorth(b, props.account) > props.top;
+  const over = (b: OrderBox) => props.top > 0 && boxWorth(b, props.on) > props.top;
   const keys = (e: KeyboardEvent) => {
     if (e.key === 'Enter') e.preventDefault(), save();
     if (e.key === 'Escape') e.stopPropagation(), setEditing(null);
@@ -82,13 +88,14 @@ export function OrderBoxes(props: { picked: OrderBox | null; pick: (b: OrderBox 
         <For each={boxes()}>
           {(b, i) => (
             <button
-              classList={{ on: same(b, props.picked), edit: editing() === i() }}
+              classList={{ on: same(b, props.picked), edit: editing() === i(), off: !boxFits(b, props.on.coin) }}
+              aria-disabled={!boxFits(b, props.on.coin)}
               aria-pressed={same(b, props.picked)}
-              data-tip="Fills the size, and a stop this far from the entry; nothing is sent. Right-click to change it"
-              onClick={() => (setEditing(null), props.pick(same(b, props.picked) ? null : b))}
+              data-tip={boxFits(b, props.on.coin) ? 'Fills the size, and a stop this far from the entry; nothing is sent. Right-click to change it' : tlf('For {0} only', b.coin!)}
+              onClick={() => boxFits(b, props.on.coin) && (setEditing(null), props.pick(same(b, props.picked) ? null : b))}
               onContextMenu={(e) => (e.preventDefault(), edit(i()))}
             >
-              <b>{boxName(b)}</b>
+              <b>{boxName(b, tl('Margin'))}</b>
               <span>SL {b.sl}%</span>
             </button>
           )}
@@ -117,16 +124,23 @@ export function OrderBoxes(props: { picked: OrderBox | null; pick: (b: OrderBox 
       }>
         <div class="om-box-more om-box-form" onKeyDown={keys}>
           <div class="om-box-seg">
-            <button classList={{ on: by() === 'value' }} aria-pressed={by() === 'value'} onClick={() => by() !== 'value' && (setBy('value'), setAmount('500'), setNo(''))}>
+            <button classList={{ on: by() !== 'risk' }} aria-pressed={by() !== 'risk'} onClick={() => by() === 'risk' && sizeBy('value', '500')}>
               <span>{tl('Order value')}</span>
             </button>
-            <button classList={{ on: by() === 'risk' }} aria-pressed={by() === 'risk'} data-tip="Sized so the stop loses this share of the account, before fees" onClick={() => by() !== 'risk' && (setBy('risk'), setAmount('1'), setNo(''))}>
+            <button classList={{ on: by() === 'risk' }} aria-pressed={by() === 'risk'} data-tip="Sized so the stop loses this share of the account, before fees" onClick={() => sizeBy('risk', '1')}>
               <span>{tl('Risk')}</span>
             </button>
           </div>
           <label class="om-field">
-            <span>{by() === 'value' ? tl('Value $') : tl('Risk %')}</span>
+            <span>{tl(by() === 'risk' ? 'Risk %' : by() === 'margin' ? 'Margin' : by() === 'coin' ? 'Qty' : 'Value')}</span>
             <input class="om-input num" inputmode="decimal" value={amount()} onInput={(e) => (setAmount(e.currentTarget.value), setNo(''))} />
+            <Show when={by() !== 'risk'}>
+              <select aria-label={tl('Size')} value={by()} onChange={(e) => sizeBy(e.currentTarget.value as OrderBox['by'], { value: '500', margin: '50' }[e.currentTarget.value] ?? '')}>
+                <option value="value">USD</option>
+                <option value="margin">{tl('Margin')} · USD</option>
+                <option value="coin">{coin()}</option>
+              </select>
+            </Show>
           </label>
           <label class="om-field">
             <span>SL %</span>

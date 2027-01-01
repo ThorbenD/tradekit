@@ -3,16 +3,30 @@
 
 /// <reference lib="deno.ns" />
 import { assertAlmostEquals, assertEquals } from 'jsr:@std/assert@1';
-import { boxName, boxOk, boxStop, boxWorth, limitFill, MAX_BOXES, readBoxes, type OrderBox } from './order-boxes.ts';
+import { boxFits, boxName, boxOk, boxStop, boxWorth, limitFill, MAX_BOXES, readBoxes, type BoxOn, type OrderBox } from './order-boxes.ts';
 
 const value: OrderBox = { by: 'value', amount: 500, sl: 1 };
 const risk: OrderBox = { by: 'risk', amount: 1, sl: 0.5 };
+const margin: OrderBox = { by: 'margin', amount: 20, sl: 1 };
+const coin: OrderBox = { by: 'coin', amount: 0.01, sl: 1, coin: 'BTC' };
+const on = (o: Partial<BoxOn> = {}): BoxOn => ({ account: 1200, leverage: 20, coin: 'BTC', price: 50_000, ...o });
 
 Deno.test('a risk is sized so its stop loses that share of the account', () => {
-  assertEquals(boxWorth(value, 0), 500);
-  assertEquals(boxWorth(risk, 1200), 2400);
-  assertAlmostEquals((boxWorth(risk, 1200) * risk.sl) / 100, 12);
-  assertEquals(boxWorth(risk, 0), 0, 'the account not known yet: no size');
+  assertEquals(boxWorth(value, on({ account: 0, leverage: 0, price: 0 })), 500);
+  assertEquals(boxWorth(risk, on()), 2400);
+  assertAlmostEquals((boxWorth(risk, on()) * risk.sl) / 100, 12);
+  assertEquals(boxWorth(risk, on({ account: 0 })), 0, 'the account not known yet: no size');
+});
+
+Deno.test('a margin is times the leverage, once that is known; an amount of a coin is for that coin alone', () => {
+  assertEquals(boxWorth(margin, on()), 400);
+  assertEquals(boxWorth(margin, on({ leverage: 0 })), 0);
+  assertEquals(boxWorth(coin, on()), 500);
+  assertEquals(boxWorth(coin, on({ price: 0 })), 0);
+  assertEquals(boxWorth(coin, on({ coin: 'ETH' })), 0);
+  assertEquals([boxFits(coin, 'BTC'), boxFits(coin, 'ETH'), boxFits(margin, 'ETH')], [true, false, true]);
+  assertEquals(readBoxes([margin, coin, { ...coin, coin: undefined }, { ...coin, coin: '' }, { ...coin, coin: 5 }]), [margin, coin]);
+  assertEquals([boxName(margin), boxName(margin, 'Marge'), boxName(coin), boxName({ ...coin, amount: 1e-7 })], ['Margin $20', 'Marge $20', '0.01 BTC', '0.0000001 BTC']);
 });
 
 Deno.test('the stop is under a long and over a short', () => {

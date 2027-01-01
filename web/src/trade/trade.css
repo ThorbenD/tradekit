@@ -138,6 +138,8 @@ label.om-field.slid > span:first-child { flex: none; font-size: .59375rem; lette
 .om-boxes button { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; min-width: 0; height: 32px; padding: 0 2px; border: 1px solid var(--border); background: var(--surface-2); color: var(--muted); white-space: nowrap; transition: border-color .12s, background .12s; -webkit-touch-callout: none; }
 .om-boxes button:hover { border-color: var(--muted); }
 .om-boxes b { color: var(--text); font-size: .6875rem; font-weight: 600; text-box: trim-both cap alphabetic; }
+.om-boxes button > * { max-width: 100%; overflow-x: clip; text-overflow: ellipsis; }
+.om-boxes .off { opacity: .45; cursor: default; }
 .om-boxes span { font-size: .625rem; text-box: trim-both cap alphabetic; }
 .om-boxes button.on { border-color: var(--primary); background: color-mix(in oklab, var(--surface-2), var(--primary) 14%); }
 .om-boxes button.on b { color: var(--primary); }
