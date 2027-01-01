@@ -2,7 +2,7 @@
 // Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
 
 /** Page-wide UI state that is not part of the saved workspace. */
-import { createEffect, createRoot, createSignal } from 'solid-js';
+import { createEffect, createRoot, createSignal, type JSX } from 'solid-js';
 import type { DrawingPoint, MagnetMode } from '../engine/protocol';
 import type { ChartKind, Drawing } from '../lib/api';
 import type { SnapAct } from '../lib/capture';
@@ -17,7 +17,9 @@ export type Overlay =
   | { kind: 'settings' }
   | { kind: 'help' }
   | { kind: 'referrals' }
-  | { kind: 'note'; initial?: string; save(label: string): void };
+  | { kind: 'note'; of: string; save(label: string): void }
+  /** One drawn by a file fetched for it. */
+  | { kind: 'view'; view(): JSX.Element };
 
 export const [overlay, setOverlay] = createSignal<Overlay | null>(null);
 
@@ -70,6 +72,11 @@ export interface ChartController {
   /** Ctrl+C on the selected drawing, Ctrl+V of the one copied: false when there was none. */
   copySelected(): boolean;
   paste(): boolean;
+  /** A picture pasted or chosen, put where the pointer is, or in the middle. */
+  addPicture(file: Blob): void;
+  /** How many boxes the view was zoomed in on, and back out of the last. */
+  zoomed(): number;
+  zoomOut(): void;
 }
 
 /**

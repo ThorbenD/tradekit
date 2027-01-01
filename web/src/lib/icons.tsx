@@ -4,86 +4,19 @@
 /** Stroke icons, drawn on a 24-unit grid in the current text colour. */
 
 const PATHS = {
-  pointer: 'M6 3l12 9-5.5 1L10 20z',
-  path: 'M3 18l5-8 5 5 8-10',
-  trendline: 'M4 20L20 4',
   horizontal: 'M3 12h18',
-  vertical: 'M12 3v18',
-  rotrect: 'M3 14L13 4l8 8-10 10z',
-  fibext: 'M3 20l6-9 4 5M3 6h18M3 10h18M3 14h18',
-  fibchannel: 'M3 13L15 3M3 17l12-10M3 21l12-10M9 21l12-10',
-  fibtime: 'M4 3v18M7 3v18M10 3v18M15 3v18M21 3v18',
-  fibcircles: 'M8 12a4 4 0 1 0 8 0a4 4 0 1 0-8 0M3 12a9 9 0 1 0 18 0a9 9 0 1 0-18 0',
-  fibfan: 'M3 21L21 3M3 21l18-9M3 21l18-4M3 21l9-18M3 21l4-18',
-  gannbox: 'M3 3h18v18H3zM3 3l18 18M21 3L3 21M12 3v18M3 12h18',
-  gannfan: 'M3 21L21 3M3 21L21 12M3 21L12 3M3 21L21 17M3 21L7 3',
-  signpost: 'M12 21V9M6 3h12v6H6z',
-  xabcd: 'M3 17L7 5l4 8 4-6 6 12M3 17l8-4 10 6',
-  cypher: 'M3 15L8 4l3 9 4-8 6 14M3 15l8-2M8 4l7 1',
-  headshoulders: 'M2 19l4-9 3 5 3-11 3 11 3-5 4 9M5 15h14',
-  abcd: 'M4 18L9 6l5 8 6-10M4 18l10-4M9 6l11-2',
-  tripattern: 'M3 4l6 15 4-11 4 8M3 4l18 9M9 19l12-6',
-  threedrives: 'M2 21l4-7 2 3 5-8 2 3 7-10',
-  elliott5: 'M2 20l4-8 3 4 5-10 3 5 5-7',
-  elliott3: 'M3 6l6 12 5-7 7 9',
-  elliotttri: 'M2 5l4 14 4-10 4 8 4-6 4 4',
-  elliottwxy: 'M3 19l5-12 4 6 4-8 5 4',
-  elliottwxyxz: 'M2 19l4-10 3 5 3-8 3 6 3-7 4 4',
-  cyclic: 'M3 3v18M9 3v18M15 3v18M21 3v18',
-  timecycles: 'M2 16a3.5 3.5 0 0 1 7 0a3.5 3.5 0 0 1 7 0a3.5 3.5 0 0 1 7 0M2 16h20',
-  sine: 'M2 12c1.5-7 3.5-7 5 0s3.5 7 5 0 3.5-7 5 0 3 5 5 3',
   copy: 'M9 9h11v11H9zM5 15H4V4h11v1',
   clipboard: 'M9 3h6v3H9zM9 4.5H5V21h14V4.5h-4',
   folder: 'M3 6h6l2 2h10v11H3z',
   layers: 'M12 3l9 5-9 5-9-5zM3 13l9 5 9-5M3 17l9 5 9-5',
-  avwap: 'M3 18c4-1 6-8 9-8s5 4 9 2M6 15v6',
-  forecast: 'M3 18l7-6 3 3 8-9M15 6h6v6',
-  barspattern: 'M5 6v12M3 9h4v5H3zM11 4v9M9 6h4v4H9zM17 10v10M15 12h4v5h-4z',
   vprofile: 'M4 3v18M4 5h6M4 9h11M4 13h16M4 17h8M4 21h4',
-  avprofile: 'M20 3v18M20 5h-6M20 9h-11M20 13h-16M20 17h-8M20 21h-4M4 4v4',
-  comment: 'M4 4h16v11H9l-5 4z',
   pricerange: 'M12 3v18M8 7l4-4 4 4M8 17l4 4 4-4M5 3h14M5 21h14',
-  daterange: 'M3 12h18M7 8l-4 4 4 4M17 8l4 4-4 4M3 5v14M21 5v14',
-  marker: 'M4 20l10-10M10 6h8v8zM6 20l-2-2',
-  markup: 'M12 3l7 8h-4v9h-6v-9H5z',
-  markdown: 'M12 21l7-8h-4V4H9v9H5z',
-  pricelabel: 'M3 6h18v10h-7l-2 4-2-4H3z',
-  pricenote: 'M3 20L12 11M12 6h9v7h-9zM3 20h.01',
-  callout: 'M3 4h18v11H11l-5 5v-5H3z',
   flag: 'M5 21V3M5 4h13l-3 4 3 4H5',
   pin: 'M12 22s-6-7-6-12a6 6 0 0 1 12 0c0 5-6 12-6 12zM12 10h.01',
   tack: 'M8 3h8l-1.5 7 3.5 4v1H6v-1l3.5-4zM12 15v6',
-  regression: 'M3 15L21 5M3 20L21 10M3 10L21 0.5',
-  flat: 'M3 18L21 8M3 6h18',
-  disjoint: 'M3 16L12 8M12 20l9-8',
-  pitchfork: 'M3 18L21 9M9 7l12 0M9 21l12-3M9 7v14',
-  schiff: 'M3 14l18-5M9 6l12-1M9 21l12-4M9 6v15M3 18v-8',
-  mschiff: 'M5 16L21 9M9 6l12-1M9 21l12-4M9 6v15M3 20l4-8',
-  disk: 'M3 12a9 9 0 1 0 18 0a9 9 0 1 0-18 0M12 12h.01',
-  ellipse: 'M2 12a10 6.5 0 1 0 20 0a10 6.5 0 1 0-20 0',
-  triangle: 'M12 3l9.5 17h-19z',
-  arc: 'M3 19a9 12 0 0 1 18 0',
-  curve: 'M3 19Q8 2 21 9',
-  dcurve: 'M3 17C7 3 12 3 12 12s5 9 9-5',
-  cross: 'M12 3v18M3 12h18',
-  trendray: 'M7.2 16.8L21 3M3 19a2 2 0 1 0 4 0a2 2 0 1 0-4 0',
-  extended: 'M2 21L22 3M6 17.4a1.6 1.6 0 1 0 3.2 0a1.6 1.6 0 1 0-3.2 0M14.8 9.4a1.6 1.6 0 1 0 3.2 0a1.6 1.6 0 1 0-3.2 0',
-  infoline: 'M3 21L13 11M14 3h7v6h-7z',
-  arrowline: 'M4 20L19 5M11 5h8v8',
-  highlighter: 'M14.5 3.5l6 6-7.5 7.5H7v-6zM4 21h9',
-  angle: 'M4 19L19 5M4 19h16M12 19a8 8 0 0 0-2.3-5.6',
-  ray: 'M5 12h16M17 8l4 4-4 4',
-  rect: 'M4 6h16v12H4z',
-  fib: 'M3 5h18M3 9.5h18M3 12h18M3 14.5h18M3 19h18',
-  channel: 'M3 15L15 5M9 19L21 9',
   /** The drawing tools: a pencil over the line it drew, a path of straight legs. */
   tools: 'M14.5 3l3 3L9 14.5H6v-3zM13 4.5l3 3M3 21l4.5-3 4 2 4.5-3.5 5 2.5',
   magnet: 'M5 4h4v8a3 3 0 0 0 6 0V4h4v8a7 7 0 0 1-14 0zM5 8h4M15 8h4',
-  text: 'M5 5h14M12 5v14M9 19h6',
-  measure: 'M4 17L17 4l3 3L7 20zM8 13l2 2M11 10l2 2M14 7l2 2',
-  long: 'M12 20V5M6 11l6-6 6 6',
-  short: 'M12 4v15M6 13l6 6 6-6',
-  brush: 'M4 20c3 0 4-1.5 4-4a3 3 0 0 1 3-3M11 13l8-8 1.5 1.5-8 8z',
   trash: 'M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13',
   eraser: 'M9 20h11M4 15l9-9 6 6-8 8H9z',
   eye: 'M2 12s3.5-7.5 10-7.5 10 7.5 10 7.5-3.5 7.5-10 7.5S2 12 2 12zM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z',
@@ -160,7 +93,8 @@ const PATHS = {
 
 export type IconName = keyof typeof PATHS;
 
-export function Icon(props: { name: IconName; size?: number; stroke?: number; fill?: boolean }) {
+/** `d`: a path of its own in place of a named one (tool-icons.tsx). */
+export function Icon(props: { name?: IconName; d?: string; size?: number; stroke?: number; fill?: boolean }) {
   return (
     <svg
       width={props.size ?? 14}
@@ -173,7 +107,7 @@ export function Icon(props: { name: IconName; size?: number; stroke?: number; fi
       stroke-linejoin="round"
       aria-hidden="true"
     >
-      <path d={PATHS[props.name]} />
+      <path d={props.d ?? PATHS[props.name!]} />
     </svg>
   );
 }

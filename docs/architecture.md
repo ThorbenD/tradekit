@@ -108,6 +108,14 @@ row.
    alone. The exchange vouching for a bar the stream already closed brings the
    same bars again, and the studies are then not worked out again. Trades
    move the forming bar once a frame, however many arrive in it.
+   Two sorts of drawing are made by the page's side, in a file the worker
+   fetches with the first of them (`web/src/engine/drawn.ts`): the lines of
+   pitchforks, fib and Gann tools, cycles and the like (`figures.ts`), which
+   the engine asks for through `tradoorFigure` and then draws, picks and drags
+   as its own; and notes, tables, emoji and pictures (`stickers.ts`), on a
+   canvas of their own between the chart's words and the crosshair, made with
+   the first one on a chart and drawn again only where one of them changed.
+   A chart with neither pays for neither.
    A drawing sent to the back (`behind` in its style), or an indicator set
    behind the candles (`{id}/behind`, or `behind()` in its script; one shape
    of a script by `behind = true`), is marked as it is painted and its batches
@@ -233,6 +241,7 @@ The file format is described in [format.md](format.md).
 | `GET /share/{id}` · `GET /share/{id}.png` | a shared picture's page, with the tags a link preview reads, and the picture itself, from `data/snapshots`; for anyone with the link |
 | `GET POST DELETE /api/drawings?market=&timeframe=` | list, create, clear — every timeframe of the market; `timeframe` records where it was drawn |
 | `PATCH DELETE /api/drawings/{id}` | move, relabel or restyle one drawing; remove it |
+| `POST /api/pictures` · `GET /api/pictures/{id}` | a signed-in reader's pictures on charts: one kept (WebP, PNG or JPEG, a megabyte at most, 50 MB an account) in `data/pictures`, and read back by its owner alone; one no drawing names for a week is removed |
 | `GET /api/liquidations/{ticker}/live` | every exchange's liquidations of a followed ticker as they happen, as server-sent events |
 | `GET /api/liquidation-exchanges?coin=&from=&to=` | how much of a followed coin's liquidations was on each exchange, longs and shorts in dollars; within the last 24 hours, before which only their sum is kept |
 | `GET /api/flow?coin=` · `GET /api/flow/minutes?market=&min=&coins=` · `PUT /api/flow/{market}` | one coin's flow on every market it is followed on, the coins followed, and this reader's crossings; the minutes a chart marks, past `min` where the chart has a size of its own (in coins with `coins=1`), the hardest 1,000; the threshold and whether to be told |

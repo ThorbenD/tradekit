@@ -13,12 +13,15 @@ import { createSignal, For, Show } from 'solid-js';
 import { pointerDrag } from '../lib/drag';
 import { useDismiss } from '../lib/dismiss';
 import { keyLabel, withKey } from '../lib/keys';
-import { armedTool, chartView, cycleMagnet, layersOpen, magnet, setArmedTool, setChartView, setLayersOpen, type ChartController, type ChartView, type MagnetMode } from '../app/ui';
+import { armedTool, chartControllers, chartView, cycleMagnet, layersOpen, magnet, setArmedTool, setChartView, setLayersOpen, type ChartController, type ChartView, type MagnetMode } from '../app/ui';
 import { Icon, type IconName } from '../lib/icons';
+import { targetChart } from '../workspace/store';
+import { ToolIcon, type ToolIconName } from '../lib/tool-icons';
 import { tl, tlf } from '../lib/i18n';
-import { readJson, readPref, writePref } from '../lib/prefs';
+import { readJson, writePref } from '../lib/prefs';
+import { drawFavs, favsOnChart, flyout, hideRail, pickTool, railRight, setDrawFavs, setFavsOnChart, setFlyout, setHintOf, setRailRight } from './RailFrame';
 
-export const TOOLS: { kind: string; icon: IconName; title: string }[] = [
+export const TOOLS: { kind: string; icon: ToolIconName; title: string }[] = [
   { kind: '', icon: 'pointer', title: 'Select and pan (Esc) — click a drawing to select it, then Delete to remove it' },
   { kind: 'path', icon: 'path', title: 'Path — click each turn, then Enter or double-click to finish' },
   { kind: 'trendline', icon: 'trendline', title: 'Trendline — click the two ends; anchored to time and price' },
@@ -36,10 +39,12 @@ export const TOOLS: { kind: string; icon: IconName; title: string }[] = [
   { kind: 'pitchfork', icon: 'pitchfork', title: 'Pitchfork — click the pivot, then the two swings after it' },
   { kind: 'schiff', icon: 'schiff', title: 'Schiff pitchfork — click the pivot, then the two swings; starts halfway up the first swing' },
   { kind: 'mschiff', icon: 'mschiff', title: 'Modified Schiff pitchfork — click the pivot, then the two swings; starts halfway along the first swing' },
+  { kind: 'insidepitchfork', icon: 'insidepitchfork', title: 'Inside pitchfork — click the pivot, then the two swings; the middle line starts halfway up the first swing and runs through the second' },
   { kind: 'rect', icon: 'rect', title: 'Zone — click opposite corners' },
   { kind: 'rotrect', icon: 'rotrect', title: 'Rotated rectangle — click both ends of one side, then how far it reaches' },
   { kind: 'disk', icon: 'disk', title: 'Circle — click the centre, then a point on the edge' },
   { kind: 'ellipse', icon: 'ellipse', title: 'Ellipse — click opposite corners of the box it fills' },
+  { kind: 'polyline', icon: 'polyline', title: 'Polyline — click each corner, then the first again to close it, or Enter to leave it open' },
   { kind: 'triangle', icon: 'triangle', title: 'Triangle — click its three corners' },
   { kind: 'arc', icon: 'arc', title: 'Arc — click both ends, then a point it passes through' },
   { kind: 'curve', icon: 'curve', title: 'Curve — click both ends, then where it bends towards' },
@@ -50,7 +55,14 @@ export const TOOLS: { kind: string; icon: IconName; title: string }[] = [
   { kind: 'fibchannel', icon: 'fibchannel', title: 'Fib channel — click the two ends of one line, then how wide; lines at the fib ratios across it' },
   { kind: 'fibfan', icon: 'fibfan', title: 'Fib speed resistance fan — click the start, then the end of the move; lines at the fib cuts of its rise and run' },
   { kind: 'fibcircles', icon: 'fibcircles', title: 'Fib circles — click the centre, then a point; rings at the fib ratios of the distance' },
+  { kind: 'fibtimeext', icon: 'fibtimeext', title: 'Trend-based fib time — click where the move starts and ends, then where to count from; lines at the fib ratios of its time' },
+  { kind: 'fibspiral', icon: 'fibspiral', title: 'Fib spiral — click the centre, then a point it passes through; wider by the golden ratio every quarter turn' },
+  { kind: 'fibarcs', icon: 'fibarcs', title: 'Fib speed resistance arcs — click the centre, then the end of the move; half circles at the fib ratios of its length' },
+  { kind: 'fibwedge', icon: 'fibwedge', title: 'Fib wedge — click the corner, then the end of each side; arcs at the fib ratios between them' },
+  { kind: 'pitchfan', icon: 'pitchfan', title: 'Pitchfan — click the pivot, then the two swings; lines fanned out from the pivot across them' },
   { kind: 'gannbox', icon: 'gannbox', title: 'Gann box — click opposite corners; cut at the Gann ratios both ways' },
+  { kind: 'gannsquarefixed', icon: 'gannsquarefixed', title: 'Gann square fixed — click a corner, then how large; always square on screen' },
+  { kind: 'gannsquare', icon: 'gannsquare', title: 'Gann square — click opposite corners; cut in fifths, with the Gann angles and arcs from the first' },
   { kind: 'gannfan', icon: 'gannfan', title: 'Gann fan — click the start, then the end of the 1×1 line' },
   { kind: 'fibtime', icon: 'fibtime', title: 'Fib time zone — click the start, then one span; lines 1, 2, 3, 5, 8… spans on' },
   { kind: 'xabcd', icon: 'xabcd', title: "XABCD pattern — click X, A, B, C and D; each leg's ratio on its guide" },
@@ -67,10 +79,17 @@ export const TOOLS: { kind: string; icon: IconName; title: string }[] = [
   { kind: 'cyclic', icon: 'cyclic', title: 'Cyclic lines — click the start, then one span; a line every span on' },
   { kind: 'timecycles', icon: 'timecycles', title: 'Time cycles — click where a cycle starts, then where it ends; arcs across the chart, as tall as the second point stands' },
   { kind: 'sine', icon: 'sine', title: 'Sine line — click a crest, then the next trough; the wave runs across the chart' },
-  { kind: 'text', icon: 'text', title: 'Note — click where it goes, then type it' },
-  { kind: 'measure', icon: 'measure', title: 'Measure — click from and to; reports the move, percent and bars' },
+  { kind: 'text', icon: 'text', title: 'Text — click where it goes, then type it' },
+  { kind: 'note', icon: 'note', title: 'Note — click where it goes, then type it; a small sheet that shows its words when you point at it' },
+  { kind: 'table', icon: 'table', title: 'Table — click where it goes, then fill in its cells' },
+  { kind: 'image', icon: 'image', title: 'Image — choose a picture to put on the chart, or paste one with Ctrl+V' },
+  { kind: 'emoji', icon: 'smile', title: 'Emoji — choose one, then click where it goes' },
+  { kind: 'zoom', icon: 'zoom', title: 'Zoom in — drag a box on the chart to fill it with what is inside' },
+  { kind: 'measure', icon: 'measure', title: 'Date and price range — click from and to; reports the move, percent and bars' },
   { kind: 'forecast', icon: 'forecast', title: 'Forecast — click where it starts, then the target; shows the move, percent and bars' },
   { kind: 'barspattern', icon: 'barspattern', title: 'Bars pattern — click the first bar, the last, then where to lay the copy' },
+  { kind: 'ghostfeed', icon: 'ghostfeed', title: 'Ghost feed — click each turn, then Enter or double-click to finish; bars made up along the way' },
+  { kind: 'sector', icon: 'sector', title: 'Sector — click the corner, then the two ends of its arc' },
   { kind: 'pricerange', icon: 'pricerange', title: 'Price range — click from and to; reports the move and percent' },
   { kind: 'daterange', icon: 'daterange', title: 'Date range — click from and to; reports the bars between' },
   { kind: 'long', icon: 'long', title: 'Long position — click the entry; drag its handles to set stop, target and width' },
@@ -101,11 +120,21 @@ const toolTip = (t: { kind: string; title: string }): string => {
   return key ? said.replace(/ — |——|\s?: /, (end) => ` (${key})${end}`) : said;
 };
 
+// Under the chart while one is armed: its title up to where it says what comes of it.
+setHintOf(() => (kind: string) => tl(TOOLS.find((t) => t.kind === kind)?.title ?? '').split(/[;；。]|\. /)[0]!);
+
 /** The tools in groups, for the rail's buttons and a phone's sheet (DrawingSheet). */
 export const GROUPS: { name: string; kinds: string[]; heads?: Record<string, string> }[] = [
-  { name: 'Lines', kinds: ['trendline', 'trendray', 'infoline', 'extended', 'angle', 'horizontal', 'ray', 'vertical', 'cross', 'channel', 'regression', 'flat', 'disjoint'] },
-  { name: 'Pitchforks', kinds: ['pitchfork', 'schiff', 'mschiff'] },
-  { name: 'Gann and Fibonacci', kinds: ['fib', 'fibext', 'fibchannel', 'fibtime', 'fibfan', 'fibcircles', 'gannbox', 'gannfan'] },
+  {
+    name: 'Lines',
+    kinds: ['trendline', 'trendray', 'infoline', 'extended', 'angle', 'horizontal', 'ray', 'vertical', 'cross', 'channel', 'regression', 'flat', 'disjoint', 'pitchfork', 'schiff', 'mschiff', 'insidepitchfork'],
+    heads: { trendline: 'Lines', channel: 'Channels', pitchfork: 'Pitchforks' },
+  },
+  {
+    name: 'Gann and Fibonacci',
+    kinds: ['fib', 'fibext', 'fibchannel', 'fibtime', 'fibfan', 'fibtimeext', 'fibcircles', 'fibspiral', 'fibarcs', 'fibwedge', 'pitchfan', 'gannbox', 'gannsquarefixed', 'gannsquare', 'gannfan'],
+    heads: { fib: 'Fibonacci', gannbox: 'Gann' },
+  },
   {
     name: 'Patterns',
     kinds: ['xabcd', 'cypher', 'headshoulders', 'abcd', 'tripattern', 'threedrives', 'elliott5', 'elliott3', 'elliotttri', 'elliottwxy', 'elliottwxyxz', 'cyclic', 'timecycles', 'sine'],
@@ -113,10 +142,20 @@ export const GROUPS: { name: string; kinds: string[]; heads?: Record<string, str
   },
   { name: 'Brushes', kinds: ['brush', 'highlighter'] },
   { name: 'Arrows', kinds: ['arrow', 'marker', 'markup', 'markdown'] },
-  { name: 'Shapes', kinds: ['rect', 'rotrect', 'path', 'disk', 'ellipse', 'triangle', 'arc', 'curve', 'dcurve'] },
-  { name: 'Text and notes', kinds: ['text', 'callout', 'comment', 'pricenote', 'pricelabel', 'signpost', 'pin', 'flag'] },
+  { name: 'Shapes', kinds: ['rect', 'rotrect', 'path', 'disk', 'ellipse', 'polyline', 'triangle', 'arc', 'curve', 'dcurve'] },
+  {
+    name: 'Text and notes',
+    kinds: ['text', 'note', 'pricenote', 'pin', 'table', 'callout', 'comment', 'pricelabel', 'signpost', 'flag', 'image'],
+    heads: { text: 'Text and notes', image: 'Content' },
+  },
   { name: 'Volume', kinds: ['avwap', 'vprofile', 'avprofile'] },
-  { name: 'Forecasting and measure', kinds: ['long', 'short', 'forecast', 'barspattern', 'measure', 'pricerange', 'daterange'] },
+  {
+    name: 'Forecasting and measure',
+    kinds: ['long', 'short', 'forecast', 'barspattern', 'ghostfeed', 'sector', 'pricerange', 'daterange', 'measure'],
+    heads: { long: 'Forecasting', pricerange: 'Measurers' },
+  },
+  { name: 'Emoji', kinds: ['emoji'] },
+  { name: 'Zoom in', kinds: ['zoom'] },
 ];
 
 /** Each group's tool last picked, which its rail button shows and arms. */
@@ -138,10 +177,8 @@ export const toolKey = (kind: string): string | undefined => keyLabel(kind) || u
 /** The tool's own name, the words before its description. */
 export const toolName = (kind: string): string => TOOLS.find((t) => t.kind === kind)?.title.split(' — ')[0] ?? kind;
 
-/** A phone's starred tools (DrawingSheet), and whether they sit in the chart's bottom bar for one tap. */
-const savedFavs = readJson('drawFavs');
-export const [drawFavs, setDrawFavs] = createSignal<string[]>(Array.isArray(savedFavs) ? savedFavs.filter((k): k is string => TOOLS.some((t) => t.kind === k && k !== '')) : ['trendline', 'horizontal', 'rect']);
-export const [favsOnChart, setFavsOnChart] = createSignal(readPref('drawFavsOnChart') !== '0');
+/** The starred tools that there are. */
+const starred = () => drawFavs().flatMap((k) => TOOLS.find((t) => t.kind === k && k !== '') ?? []);
 export const toggleDrawFav = (kind: string) => {
   const next = drawFavs().includes(kind) ? drawFavs().filter((k) => k !== kind) : [...drawFavs(), kind];
   setDrawFavs(next);
@@ -158,15 +195,6 @@ export const MAGNET_TIP: Record<MagnetMode, string> = {
   strong: 'Strong magnet (Alt+G) — anchors always take the nearest open, high, low or close. Click to turn it off',
 };
 
-/** The rail is put away from its right-click menu; the strip left in its place brings it back. */
-export const [railHidden, setRailHidden] = createSignal(readPref('railHidden') === '1');
-export const hideRail = (hide: boolean) => {
-  setRailHidden(hide);
-  writePref('railHidden', hide ? '1' : '0');
-  setFlyout(null);
-};
-/** Down the right instead of the left, from the same menu: its lists then open to its left. */
-const [railRight, setRailRight] = createSignal(readPref('railRight') === '1');
 const moveRail = () => {
   setRailRight(!railRight());
   writePref('railRight', railRight() ? '1' : '0');
@@ -175,18 +203,7 @@ const moveRail = () => {
 const beside = (r: DOMRect): number => (railRight() ? r.left - 4 : r.right + 4);
 const spot = (at: { x: number; y: number }) => ({ [railRight() ? 'right' : 'left']: `${railRight() ? innerWidth - at.x : at.x}px`, top: `${at.y}px` });
 
-/** `target`: the chart the undo, delete and clear act on — its own, or the one in use. */
-export function DrawingRail(props: { target: () => ChartController | undefined }) {
-  return (
-    <Show when={railHidden()} fallback={<Rail target={props.target} />}>
-      <button class="rail-show" classList={{ right: railRight() }} aria-label={tl('Show drawing tools')} data-tip={withKey(tl('Show drawing tools (Alt+D)'), 'rail')} onClick={() => hideRail(false)}>
-        <Icon name="chevron" size={10} />
-      </button>
-    </Show>
-  );
-}
-
-function Rail(props: { target: () => ChartController | undefined }) {
+export function Rail(props: { target: () => ChartController | undefined }) {
   useDismiss(flyout, () => setFlyout(null));
   /** This rail, so a chart's own rail and another's open their lists apart. */
   const rail = {};
@@ -217,9 +234,14 @@ function Rail(props: { target: () => ChartController | undefined }) {
         )}
       </Show>
       <button classList={{ on: armedTool() === '' }} data-tip={toolTip(TOOLS[0]!)} onClick={() => setArmedTool('')}>
-        <Icon name="pointer" />
+        <ToolIcon name="pointer" />
       </button>
-      <For each={GROUPS}>{(g) => <RailGroup rail={rail} group={g} offline={offline} />}</For>
+      <For each={GROUPS}>{(g) => <RailGroup rail={rail} group={g} offline={offline} target={props.target} />}</For>
+      <Show when={(props.target()?.zoomed() ?? 0) > 0}>
+        <button aria-label={tl('Zoom out')} data-tip="Zoom out — back to the view before the last box" onClick={() => props.target()?.zoomOut()}>
+          <ToolIcon name="zoomOut" />
+        </button>
+      </Show>
       <hr />
       <button
         classList={{ on: !!layersOpen() && layersOpen() === props.target()?.id }}
@@ -414,18 +436,15 @@ function DeleteButton(props: { rail: object; target: () => ChartController | und
   );
 }
 
-/** The one group whose list is open, and where. */
-const [flyout, setFlyout] = createSignal<{ rail: object; group: string; x: number; y: number } | null>(null);
-
 /** A group's button: its tool last used, and on its corner the whole group in a list. */
-function RailGroup(props: { rail: object; group: { name: string; kinds: string[]; heads?: Record<string, string> }; offline: () => string | null }) {
+function RailGroup(props: { rail: object; group: { name: string; kinds: string[]; heads?: Record<string, string> }; offline: () => string | null; target: () => ChartController | undefined }) {
   const open = () => (flyout()?.group === props.group.name && flyout()?.rail === props.rail ? flyout() : null);
   const setOpen = (v: { x: number; y: number } | null) => setFlyout(v && { rail: props.rail, group: props.group.name, ...v });
   const kind = () => shownIn(props.group);
   const tool = () => TOOLS.find((t) => t.kind === kind())!;
   const pick = (k: string) => {
     showIn(props.group.name, k);
-    setArmedTool(k);
+    if (armedTool() !== k) pickTool(k, props.target());
     setOpen(null);
   };
   let box!: HTMLDivElement;
@@ -435,9 +454,9 @@ function RailGroup(props: { rail: object; group: { name: string; kinds: string[]
         classList={{ on: props.group.kinds.includes(armedTool()) }}
         disabled={props.offline() !== null}
         data-tip={props.offline() ? tlf('{0} — unavailable: drawings are saved on the tradoor server ({1})', tl(toolName(kind())), props.offline()) : toolTip(tool())}
-        onClick={() => setArmedTool(armedTool() === kind() ? '' : kind())}
+        onClick={() => pickTool(kind(), props.target())}
       >
-        <Icon name={tool().icon} />
+        <ToolIcon name={tool().icon} />
       </button>
       <Show when={props.group.kinds.length > 1}>
         <button
@@ -466,7 +485,7 @@ function RailGroup(props: { rail: object; group: { name: string; kinds: string[]
                   <Show when={props.group.heads?.[k]}>{(head) => <div class="cap">{tl(head())}</div>}</Show>
                   <div class="rrow">
                     <button classList={{ cur: armedTool() === k }} disabled={props.offline() !== null} onClick={() => pick(k)}>
-                      <Icon name={TOOLS.find((t) => t.kind === k)!.icon} />
+                      <ToolIcon name={TOOLS.find((t) => t.kind === k)!.icon} />
                       <span class="grow">{tl(toolName(k))}</span>
                       <Show when={toolKey(k)}>{(key) => <kbd>{key()}</kbd>}</Show>
                     </button>
@@ -509,10 +528,10 @@ export function FavBar() {
   return (
     <div class="favbar" ref={bar} style={{ left: `${clamp(barAt()).x}px`, top: `${clamp(barAt()).y}px` }} onPointerDown={(e) => e.stopPropagation()}>
       <span class="grip" aria-hidden="true" onPointerDown={grab} />
-      <For each={drawFavs()}>
-        {(k) => (
-          <button classList={{ on: armedTool() === k }} data-tip={toolTip(TOOLS.find((t) => t.kind === k)!)} onClick={() => setArmedTool(armedTool() === k ? '' : k)}>
-            <Icon name={TOOLS.find((t) => t.kind === k)!.icon} size={16} />
+      <For each={starred()}>
+        {(t) => (
+          <button classList={{ on: armedTool() === t.kind }} data-tip={toolTip(t)} onClick={() => pickTool(t.kind, chartControllers.get(targetChart()?.id ?? ''))}>
+            <ToolIcon name={t.icon} size={16} />
           </button>
         )}
       </For>
@@ -522,3 +541,14 @@ export function FavBar() {
     </div>
   );
 }
+
+/** A phone's starred tools, in its chart's bottom bar. */
+export const DrawFavs = (props: { target: () => ChartController | undefined }) => (
+  <For each={starred()}>
+    {(t) => (
+      <button class="tb draw-fav" classList={{ on: armedTool() === t.kind }} aria-label={tl(toolName(t.kind))} onClick={() => pickTool(t.kind, props.target())}>
+        <ToolIcon name={t.icon} size={16} />
+      </button>
+    )}
+  </For>
+);

@@ -52,6 +52,7 @@ mod notify;
 mod liquidations;
 mod long_short;
 mod open_interest;
+mod pictures;
 mod archive;
 mod funding;
 mod gate_channel;
@@ -354,6 +355,7 @@ async fn main() -> anyhow::Result<()> {
             sizes::start(work.clone(), &cli.data_dir, &doh, cli.trade_size_days)?;
             let footprint = footprint::Footprint::start(work.clone(), doh.clone(), catalog.clone());
             snapshots::start(work.clone(), &cli.data_dir);
+            pictures::start(work.clone(), &cli.data_dir);
             let heatmap = heatmap::Heatmap::start(work.clone(), doh.clone());
             depth::Recorder::start(work.clone(), heatmap, &doh)?;
             heatmap_history::start(work.clone(), doh.clone());

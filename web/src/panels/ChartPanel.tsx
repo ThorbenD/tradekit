@@ -12,7 +12,7 @@ import { watchPixels } from '../lib/pixel-size';
 import type { SnapAct } from '../lib/capture';
 import { chartPrefs, setChartPrefs, setFillFocus, positionsPanels, fillOnChart, ladderPress, pricePick, armedTool, chartControllers, chartView, setChartView, controllersChanged, covered, drawingsChanged, layersOpen, liveShapes, setLiveShapes, magnet, mobile, ready, setArmedTool, setControllersChanged, setDrawingsChanged, setLayersOpen, setMobileMenu, setOverlay, setShownPattern, setShownTrades, setStudyEditing, sharedRail, shownPattern, type ShownPattern, shownTrades, type ShownTrades, smoothZoom, studyEditing, type ChartController } from '../app/ui';
 import { Brand } from '../components/Brand';
-import { drawFavs, DrawingRail, favsOnChart, toolName, TOOLS } from './DrawingRail';
+import { DrawFavs, DrawingRail, favsOnChart, hintOf, pickTool } from './RailFrame';
 import { call, debugClient, heardAt, holdChart, lastPrice, releaseChart, send, type SlotHandlers } from '../engine/client';
 import type { ChartEvent, ChartStatus, DrawingPoint, Legend, LiveStatus, PointerKind, ReplayState, StudyMeta, TpoHover } from '../engine/protocol';
 import type { BacktestState } from '../lib/backtest-state';
@@ -20,6 +20,7 @@ import { api, catalog, errorText, type AlertStyle, type ChartKind, type Drawing,
 import type { DrawingPatch } from '../components/DrawingSettings';
 import { defaultStyle, engineKind, rememberLook, visibleOn, type Style } from '../lib/drawing-style';
 import { orderOf, painted, placed, reorder, type OrderMove } from '../lib/drawing-order';
+import { authHeaders } from '../lib/owner';
 import { before, DrawingHistory, type DrawingChange, type DrawingRef, type Step } from '../lib/drawing-history';
 import { demoRate, forceFlatRenderer } from '../lib/demo';
 import { flowFlat, flowQuery, shortUsd } from '../lib/flow';
@@ -106,6 +107,7 @@ const [copied, setCopied] = createSignal<Pick<Drawing, 'kind' | 'points' | 'labe
 const OrderMenu = lazy(() => import('../components/OrderMenu').then((m) => ({ default: m.OrderMenu })));
 const DrawingToolbar = lazy(() => import('../components/DrawingToolbar').then((m) => ({ default: m.DrawingToolbar })));
 const LayersPanel = lazy(() => import('../components/LayersPanel').then((m) => ({ default: m.LayersPanel })));
+const ZoomBox = lazy(() => import('../components/ZoomBox'));
 const DrawingSheet = lazy(() => import('../components/DrawingSheet').then((m) => ({ default: m.DrawingSheet })));
 const TimeframeMenu = lazy(() => import('../components/TimeframeMenu').then((m) => ({ default: m.TimeframeMenu })));
 ready(DrawingSettings, StudySettings, TimeframeMenu);
@@ -189,8 +191,6 @@ const TOOL_STEPS: Record<string, string> = {
   highlighter: 'Highlighter: drag across the chart to mark it',
   rect: 'Zone: click one corner, then the opposite corner · right-click or esc cancels',
   fib: 'Fib: click the 100% end — where the move started — then the 0% end · right-click or esc cancels',
-  text: 'Note: click where the note goes',
-  measure: 'Measure: click from, then to · right-click or esc cancels',
   channel: 'Channel: click both ends of the first line, then where the parallel line runs · shift keeps it level · right-click or esc cancels',
   long: 'Long: click where the entry goes',
   short: 'Short: click where the entry goes',
@@ -1140,7 +1140,7 @@ function ChartPanelMount(props: ChartPanelProps & { lost: () => void }) {
   const paused = createMemo(() => !props.training && (covered() || behindMaximized(id)));
   createEffect(on(paused, (p) => chart.created && send({ t: 'visible', id: sid, value: !p }), { defer: true }));
   onMount(() => {
-    box.prepend(chart.gl, chart.text, chart.feed);
+    box.prepend(chart.gl, chart.text, ...(chart.layer ? [chart.layer] : []), chart.feed);
     keepTouch(box);
     for (const c of [chart.gl, chart.text, chart.feed]) c.className = 'drawn';
     const rect = box.getBoundingClientRect();
@@ -1212,6 +1212,7 @@ function ChartPanelMount(props: ChartPanelProps & { lost: () => void }) {
           cancelReplayPick();
           return Promise.resolve(true);
         }
+        if (key === 'Escape' && tool() === 'zoom') setTool('');
         // A picked indicator, as a drawing: Escape lets it go, Delete takes it off, and Undo brings it back.
         const at = tool() === '' && key !== 'Enter' && pickedStudy();
         if (at) {
@@ -1222,7 +1223,7 @@ function ChartPanelMount(props: ChartPanelProps & { lost: () => void }) {
         return call('key', { id: sid, key });
       },
       tool: (kind) => {
-        if (offline() === null) setTool(tool() === kind ? '' : kind);
+        if (offline() === null || kind === 'zoom') pickTool(kind, controller);
       },
       resetView: () => send({ t: 'resetView', id: sid }),
       showRange: (days) => send({ t: 'range', id: sid, days }),
@@ -1258,6 +1259,8 @@ function ChartPanelMount(props: ChartPanelProps & { lost: () => void }) {
       copySelected: () => {
         const d = selectedDrawing();
         if (d) copyDrawing(d);
+        // On the clipboard too, over a picture copied before it: Ctrl+V pastes the last one copied.
+        if (d) void navigator.clipboard?.writeText(d.label || d.kind).catch(() => {});
         return d !== null;
       },
       paste: () => {
@@ -1265,6 +1268,11 @@ function ChartPanelMount(props: ChartPanelProps & { lost: () => void }) {
         pasteDrawing();
         return true;
       },
+      addPicture: (file) => {
+        if (offline() === null) void stamps().then((m) => m.addPicture(file, drawings().filter((d) => d.kind === 'image').length, { w: plotRight() - plotLeft(), h: priceBottom() - priceTop() }, place));
+      },
+      zoomed,
+      zoomOut: () => zoom(),
     };
     chartControllers.set(id, controller);
     setControllersChanged((n) => n + 1);
@@ -1407,7 +1415,8 @@ function ChartPanelMount(props: ChartPanelProps & { lost: () => void }) {
         .join(';'),
     }),
   );
-  createEffect(() => send({ t: 'tool', id: sid, value: offline() === null ? engineKind(tool()) : '', style: tool() ? defaultStyle(tool()) : {} }));
+  // The box to zoom in on is the page's own (ZoomBox): the engine has no tool for it.
+  createEffect(() => send({ t: 'tool', id: sid, value: offline() === null && tool() !== 'zoom' ? engineKind(tool()) : '', style: tool() ? defaultStyle(tool()) : {} }));
   createEffect(() => send({ t: 'magnet', id: sid, value: magnet() }));
   createEffect(() => send({ t: 'selected', id: sid, value: selected() }));
   // One thing is picked at a time: an indicator lets a drawing go, and a drawing the indicator.
@@ -1697,7 +1706,7 @@ function ChartPanelMount(props: ChartPanelProps & { lost: () => void }) {
   }
 
   /** `pane`: the study pane it was drawn in, kept in its style; none for the candles. */
-  const createDrawing = (kind: string, points: DrawingPoint[], label?: string, pane?: string, look = kind) => saveDrawing({ kind, points, label, style: pane ? { ...defaultStyle(look), pane } : defaultStyle(look) });
+  const createDrawing = (kind: string, points: DrawingPoint[], label?: string, pane?: string, look = kind, style?: Style) => saveDrawing({ kind, points, label, style: { ...defaultStyle(look), ...(pane && { pane }), ...style } });
 
   /** `previous`: what the change replaces, when the list already shows it (a dialog's preview). */
   async function changeDrawing(drawingId: number, patch: DrawingChange, record = true, previous?: DrawingChange): Promise<void> {
@@ -1800,6 +1809,27 @@ function ChartPanelMount(props: ChartPanelProps & { lost: () => void }) {
     return steps.length > 0;
   };
 
+  // ---------------------------------------------------------------- boxes zoomed in on
+  const [zoomed, setZoomed] = createSignal(0);
+  /** In on a box, or back out of the last one. */
+  const zoom = (at?: readonly [number, number, number, number]): void => {
+    setTool('');
+    if (!at && zoomed() === 0) return;
+    setZoomed((n) => n + (at ? 1 : -1));
+    send({ t: 'zoomBox', id: sid, box: at });
+  };
+  // Another market's or timeframe's view is its own.
+  createEffect(on([market, timeframe, chartKind], () => setZoomed(0), { defer: true }));
+
+  const stamps = () => import('../components/Stamps');
+  /** A picture put down where the pointer is over the chart, or in the middle of its candles: as a click with its tool. */
+  const place = () => {
+    const over = legend()?.cursor;
+    const [x, y] = over ? [pointerX(), over.y] : [(plotLeft() + plotRight()) / 2, (priceTop() + priceBottom()) / 2];
+    send({ t: 'tool', id: sid, value: 'image', style: {} });
+    for (const kind of ['down', 'up'] as const) send({ t: 'pointer', id: sid, kind, x, y, button: 0 });
+  };
+
   const selectedDrawing = () => {
     const s = selected();
     const d = s === null ? undefined : drawings().find((x) => x.id === s);
@@ -1836,7 +1866,7 @@ function ChartPanelMount(props: ChartPanelProps & { lost: () => void }) {
   function commitDrawing(d: Drawing, patch: DrawingPatch): Promise<void> {
     setEditing(null);
     // A note cannot lose its text: an emptied one keeps what it had.
-    const label = d.kind === 'text' && patch.label === null ? d.label : patch.label;
+    const label = /^(text|table|emoji)$/.test(d.kind) && patch.label === null ? d.label : patch.label;
     if (patch.style) rememberLook(d.kind, patch.style);
     // `d` is the drawing as the dialog opened on it: what undo goes back to.
     return changeDrawing(d.id, { style: patch.style, points: patch.points, label }, true, { style: d.style, points: d.points, label: d.label });
@@ -1906,8 +1936,16 @@ function ChartPanelMount(props: ChartPanelProps & { lost: () => void }) {
     switch (e.type) {
       case 'drawingCreated': {
         const { points, pane } = e;
-        // A note and a callout ask for their words first.
-        if (e.kind === 'text' || e.kind === 'callout' || e.kind === 'signpost' || e.kind === 'comment') setOverlay({ kind: 'note', save: (label) => void createDrawing(e.kind, points, label, pane) });
+        // A text and a callout ask for their words first.
+        if (/^(text|note|callout|signpost|comment)$/.test(e.kind)) setOverlay({ kind: 'note', of: e.kind, save: (label) => void createDrawing(e.kind, points, label, pane) });
+        // One set up by the page (Stamps.tsx), and picked once it stands, for its corners to be sized by.
+        else if (/^(polyline|table|emoji|image)$/.test(e.kind))
+          void stamps().then((m) =>
+            m.made(e.kind, points, (at, label, style) => {
+              void createDrawing(e.kind, at, label, pane, undefined, style);
+              if (e.kind === 'image') setSelected(pending);
+            }),
+          );
         // A preset (a ray, an extended line) is saved as its kind with the preset's look.
         else void createDrawing(e.kind, points, undefined, pane, engineKind(tool()) === e.kind ? tool() : e.kind);
         break;
@@ -1926,6 +1964,21 @@ function ChartPanelMount(props: ChartPanelProps & { lost: () => void }) {
         if (e.id <= -2_000_000 && e.id > -3_000_000) void liveDrag(e.id, e.points[0]?.price);
         else void changeDrawing(e.id, { points: e.points });
         break;
+      case 'drawingSized': {
+        const d = drawings().find((x) => x.id === e.id);
+        if (d) void changeDrawing(e.id, { style: { ...d.style, size: e.size } });
+        break;
+      }
+      case 'layer': {
+        // Under the liquidation feed, over the rest: made once, and kept with the chart.
+        if (chart.layer) break;
+        const layer = (chart.layer = document.createElement('canvas'));
+        layer.className = 'drawn';
+        chart.feed.before(layer);
+        const canvas = layer.transferControlToOffscreen();
+        send({ t: 'layer', id: sid, canvas, auth: authHeaders() }, [canvas]);
+        break;
+      }
       case 'editRequested':
         if (e.id >= 0) setEditing(e.id);
         break;
@@ -2763,7 +2816,7 @@ function ChartPanelMount(props: ChartPanelProps & { lost: () => void }) {
           </Show>
           <Show when={tool() !== '' || selected() !== null || drawError() || replayPicking()}>
             <div class="hint" classList={{ 'over-replay': replayOpen() && !(footprintOn() && props.panel.footprintStats === true) }}>
-              {replayPicking() ? tlf('{0} the bar to replay from: every bar after it is hidden{1}', mobile() ? tl('Tap') : tl('Click'), mobile() ? '' : ' · esc cancels') : tool() ? tl(mobile() && engineKind(tool()) !== 'brush' ? TOUCH_STEPS : TOOL_STEPS[tool()]) : selected() !== null ? tl('Drawing selected · double-click for settings · Delete removes it, esc deselects') : ''}
+              {replayPicking() ? tlf('{0} the bar to replay from: every bar after it is hidden{1}', mobile() ? tl('Tap') : tl('Click'), mobile() ? '' : ' · esc cancels') : tool() ? tl(mobile() && engineKind(tool()) !== 'brush' ? TOUCH_STEPS : (TOOL_STEPS[tool()] ?? '')) || hintOf()(tool()) : selected() !== null ? tl('Drawing selected · double-click for settings · Delete removes it, esc deselects') : ''}
               <Show when={drawError()}>{(err) => <span class="warn"> ▲ {err()}</span>}</Show>
             </div>
           </Show>
@@ -2800,6 +2853,9 @@ function ChartPanelMount(props: ChartPanelProps & { lost: () => void }) {
           </Show>
           <Show when={editing() === null && selectedDrawing()}>
             {(d) => <DrawingToolbar drawing={d()} onRestyle={(patch) => restyle(d(), patch)} onPreset={(style) => dress(d(), style)} onSettings={() => setEditing(d().id)} canMove={(move) => canMove(d().id, move)} onMove={(move) => moveDrawing(d().id, move)} onDelete={() => void deleteDrawing(d().id)} />}
+          </Show>
+          <Show when={tool() === 'zoom'}>
+            <ZoomBox left={plotLeft()} right={plotRight()} bottom={box.clientHeight - 26} tops={[...paneTops().values()].sort((a, b) => a - b)} onZoom={zoom} />
           </Show>
           <Show when={legend()?.mark}>{(m) => <ChartMark x={m().x} y={m().y} paused={paused()} />}</Show>
           <Show when={crossButton() !== '0' && !crossMoving() && clock()}>
@@ -3449,13 +3505,7 @@ function ChartPanelMount(props: ChartPanelProps & { lost: () => void }) {
                 <Icon name="chevron" size={10} />
               </button>
               <Show when={favsOnChart()}>
-                <For each={drawFavs()}>
-                  {(k) => (
-                    <button class="tb draw-fav" classList={{ on: armedTool() === k }} aria-label={tl(toolName(k))} onClick={() => setArmedTool(armedTool() === k ? '' : k)}>
-                      <Icon name={TOOLS.find((t) => t.kind === k)!.icon} size={16} />
-                    </button>
-                  )}
-                </For>
+                <DrawFavs target={() => chartControllers.get(id)} />
               </Show>
             </>
           }

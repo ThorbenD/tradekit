@@ -27,6 +27,13 @@ use wasm_bindgen::prelude::*;
 
 use crate::js::{candles, columns, get, obj, opt, set, with_taker};
 
+#[wasm_bindgen]
+extern "C" {
+    /// What makes a drawing's lines of its points (web/src/engine/figures.ts), or nothing while its file is on its way.
+    #[wasm_bindgen(js_name = tradoorFigure)]
+    fn figure(kind: u32, numbers: &[f64]) -> Vec<f64>;
+}
+
 #[wasm_bindgen(start)]
 pub fn start() {
     std::panic::set_hook(Box::new(|info| web_sys::console::error_1(&JsValue::from_str(&format!("tradoor engine panic: {info}")))));
@@ -76,6 +83,7 @@ impl ChartEngine {
     /// path older iPhones take, forced so it can be looked at anywhere.
     pub fn new(gl_canvas: web_sys::OffscreenCanvas, text_canvas: web_sys::OffscreenCanvas, over_canvas: web_sys::OffscreenCanvas, tf: &str, flat: bool) -> Result<ChartEngine, JsValue> {
         let mut chart = Chart::new(timeframe(tf)?);
+        chart.set_made(figure);
         // Both alike: the chart's words are on the one or the other.
         let mut text = text::TextLayer::new(text_canvas)?;
         let mut over = text::TextLayer::new(over_canvas)?;
@@ -122,7 +130,7 @@ impl ChartEngine {
         let frame = self.chart.render_base(now as i64);
         surface.draw(frame);
         text.centre();
-        let own = text.draw(frame, false);
+        let own = text.draw(frame, false, false);
         self.chart.render_over(now as i64);
         text.draw_layer((!own).then(|| self.chart.frame()), self.chart.over(), false);
         text.draw_layer(None, self.chart.render_feed(now as i64), false);
@@ -377,6 +385,15 @@ impl ChartEngine {
         self.chart.set_view_default(Some((spacing, right)));
     }
 
+    /// Zooms in on a box of the page's, its top left corner and the one across; with NaN, back from the last one.
+    pub fn zoom_box(&mut self, x0: f32, y0: f32, x1: f32, y1: f32) {
+        if x0.is_nan() {
+            self.chart.zoom_back();
+        } else {
+            self.chart.zoom_box((self.chart.chart_x(x0), y0), (self.chart.chart_x(x1), y1));
+        }
+    }
+
     pub fn set_auto_scale(&mut self, on: bool) {
         self.chart.set_auto_scale(on);
     }
@@ -506,7 +523,7 @@ impl ChartEngine {
             let frame = self.chart.frame();
             self.gl.draw(frame);
             // Room before the first bar is where the tree stands.
-            self.words_apart = self.text.draw(frame, self.chart.visible_from() < 0.0);
+            self.words_apart = self.text.draw(frame, self.chart.visible_from() < 0.0, self.chart.has_stickers());
         }
         // Over a chart drawn anew, whose panes may have moved, too.
         let over = chart || self.chart.needs_over(now);
@@ -561,6 +578,11 @@ impl ChartEngine {
                         set(&o, "id", id as f64);
                         let list: Array = points.iter().map(|p| JsValue::from(js::point(p.time, p.price))).collect();
                         set(&o, "points", list);
+                    }
+                    Event::DrawingSized { id, size } => {
+                        set(&o, "type", "drawingSized");
+                        set(&o, "id", id as f64);
+                        set(&o, "size", f64::from(size));
                     }
                     Event::EditRequested(id) => {
                         set(&o, "type", "editRequested");

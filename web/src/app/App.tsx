@@ -8,7 +8,7 @@
 import { Brand } from '../components/Brand';
 import { actionAt, keyFor, keyLabel } from '../lib/keys';
 import { scaleAs } from '../lib/price-scale';
-import { drawFavs, FavBar, favsOnChart, hideRail, railHidden } from '../panels/DrawingRail';
+import { drawFavs, FavBar, favsOnChart, hideRail, railHidden } from '../panels/RailFrame';
 import { createEffect, createSignal, For, onCleanup, onMount, Show } from 'solid-js';
 import { onOldBlack } from '../lib/old-black';
 import { lazy } from '../lib/lazy';
@@ -178,12 +178,32 @@ function stepWatchlist(panel: Panel, step: number): boolean {
   return true;
 }
 
+/** The chart keys act on: training's while it is open. */
+const inUse = (chart: ChartPanelState | null) => chartControllers.get(trainingOpen() ? TRAINING_CHART : (chart?.id ?? ''));
+
+/** Ctrl+V pressed over the charts, until the browser hands over what is on the clipboard: a picture there goes on
+ *  the chart in use, before the drawing copied last. One that hands over nothing leaves the drawing a moment later. */
+let pasting: ReturnType<typeof setTimeout> | undefined;
+function paste(file?: File): void {
+  clearTimeout(pasting);
+  pasting = undefined;
+  const focus = focusedPanel();
+  const control = inUse(focus?.type === 'chart' ? focus : targetChart());
+  if (file) control?.addPicture(file);
+  else control?.paste();
+}
+function onPaste(e: ClipboardEvent): void {
+  if (!pasting && (journalOpen() || overlay() || isTypingTarget(e.target))) return;
+  const file = [...(e.clipboardData?.files ?? [])].find((f) => f.type.startsWith('image/'));
+  // From a browser's own menu there is no drawing to paste, only what is on the clipboard.
+  if (file || pasting) paste(file);
+}
+
 function onKeyDown(e: KeyboardEvent): void {
   // The journal over the charts keeps the keys to itself.
   if (journalOpen()) return;
   // The training view's chart takes the drawing keys; the workspace's wait behind it.
   const training = trainingOpen();
-  const inUse = (chart: ChartPanelState | null) => chartControllers.get(training ? TRAINING_CHART : (chart?.id ?? ''));
   if (!training && (e.metaKey || e.ctrlKey) && !e.altKey && e.key.toLowerCase() === 'k') {
     e.preventDefault();
     setOverlay(overlay()?.kind === 'palette' ? null : { kind: 'palette' });
@@ -235,7 +255,8 @@ function onKeyDown(e: KeyboardEvent): void {
   if (mod && !e.altKey && !e.shiftKey && (k === 'c' || k === 'v') && !overlay() && !isTypingTarget(e.target) && !getSelection()?.toString()) {
     const focus = focusedPanel();
     const control = inUse(focus?.type === 'chart' ? focus : targetChart());
-    if (control && (k === 'c' ? control.copySelected() : control.paste())) e.preventDefault();
+    if (k === 'c') control?.copySelected() && e.preventDefault();
+    else pasting = setTimeout(paste, 200);
     return;
   }
   // Ctrl+S is the browser's "save this page", which is never what is meant
@@ -559,7 +580,9 @@ function Overlays() {
           case 'referrals':
             return <ReferralDialog onClose={closeOverlay} />;
           case 'note':
-            return <NoteInput initial={o.initial} onClose={closeOverlay} onSave={o.save} />;
+            return <NoteInput kind={o.of} onClose={closeOverlay} onSave={o.save} />;
+          case 'view':
+            return o.view();
         }
       }}
     </Show>
@@ -623,6 +646,7 @@ export function App() {
       setTimeout(() => void import('../lib/signal-alerts').then((m) => m.watchSignals()), 4_000);
     }
     addEventListener('keydown', onKeyDown);
+    addEventListener('paste', onPaste);
     addEventListener('contextmenu', onContextMenu);
     // An error nobody caught is said, not swallowed: in an update it also ends
     // the rest of that update, and a phone has no console to read it in.

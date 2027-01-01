@@ -185,6 +185,8 @@ pub fn router(state: AppState, data_dir: PathBuf, web_dir: Option<PathBuf>) -> R
         .route("/admin/promos/{id}/image", axum::routing::put(crate::promos::upload).layer(axum::extract::DefaultBodyLimit::max(crate::promos::MAX_IMAGE + 1024)))
         .route("/snapshots", get(crate::snapshots::list).post(crate::snapshots::create).layer(axum::extract::DefaultBodyLimit::max(crate::snapshots::MAX_IMAGE + 1024)))
         .route("/snapshots/{id}", delete(crate::snapshots::delete))
+        .route("/pictures", axum::routing::post(crate::pictures::create).layer(axum::extract::DefaultBodyLimit::max(crate::snapshots::MAX_IMAGE + 1024)))
+        .route("/pictures/{id}", get(crate::pictures::show))
         .route("/s/{file}", get(crate::snapshots::moved))
         .route("/admin/snapshots", get(crate::snapshots::admin_list))
         .route("/admin/snapshots/{id}", delete(crate::snapshots::admin_delete))

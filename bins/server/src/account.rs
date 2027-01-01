@@ -419,6 +419,7 @@ pub async fn merge(State(state): State<AppState>, headers: HeaderMap, Path(token
     tx.execute("UPDATE push_device SET owner = $1 WHERE owner = $2", &[&keep, &drop]).await?;
     // Still seen by whoever has the link: somebody has to be able to take them down.
     tx.execute("UPDATE snapshot SET owner = $1 WHERE owner = $2", &[&keep, &drop]).await?;
+    tx.execute("UPDATE chart_picture SET owner = $1 WHERE owner = $2", &[&keep, &drop]).await?;
     tx.execute("UPDATE account_username SET owner = $1 WHERE owner = $2 AND NOT EXISTS (SELECT 1 FROM account_username WHERE owner = $1)", &[&keep, &drop]).await?;
     // The joined account's names, past and the one it went by, stay the kept account's.
     tx.execute("UPDATE account_username_past SET owner = $1 WHERE owner = $2", &[&keep, &drop]).await?;

@@ -10,7 +10,7 @@ import { createEffect, createSignal, For, Match, onCleanup, Show, Switch, type J
 import { pointerDrag } from '../lib/drag';
 import { lazy } from '../lib/lazy';
 import { chartControllers, controllersChanged, covered, dragging, setDragging, setMobile, setSharedRail } from '../app/ui';
-import { DrawingRail } from '../panels/DrawingRail';
+import { DrawingRail } from '../panels/RailFrame';
 import { useDismiss } from '../lib/dismiss';
 import { unread } from '../lib/alerts';
 import { Icon } from '../lib/icons';

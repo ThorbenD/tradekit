@@ -74,7 +74,7 @@ https://github.com/user-attachments/assets/b2c01779-4422-43ef-a779-b952d131a8eb
 
 <picture><source media="(prefers-color-scheme: dark)" srcset="docs/icons/backtests-dark.svg"><img src="docs/icons/backtests-light.svg" alt="" width="18" height="21" align="absmiddle"></picture>&nbsp; **Backtests in your browser.** Rules picked from lists or a Frost Script strategy, filled with each exchange's fees, slippage and funding, beside the chart or under it.
 
-<picture><source media="(prefers-color-scheme: dark)" srcset="docs/icons/drawing-dark.svg"><img src="docs/icons/drawing-light.svg" alt="" width="18" height="21" align="absmiddle"></picture>&nbsp; **62 drawing tools.** Fibonacci, channels, pitchforks, Gann, anchored VWAP, volume profiles, long and short positions, kept with the market on every chart of it.
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/icons/drawing-dark.svg"><img src="docs/icons/drawing-light.svg" alt="" width="18" height="21" align="absmiddle"></picture>&nbsp; **76 drawing tools.** Fibonacci, channels, pitchforks, Gann, anchored VWAP, volume profiles, long and short positions, kept with the market on every chart of it.
 
 <picture><source media="(prefers-color-scheme: dark)" srcset="docs/icons/orders-dark.svg"><img src="docs/icons/orders-light.svg" alt="" width="18" height="21" align="absmiddle"></picture>&nbsp; **Orders from the chart.** A ticket, the chart, the DOM and hotkeys send your orders to your own exchange account. They are signed in your browser, and a secret key you paste never leaves it.
 
@@ -229,7 +229,9 @@ One pane for the whole market instead of one exchange:
   <img src="docs/screenshots/drawings.webp" alt="A Fibonacci retracement drawn over BTCUSDT's fall on the hourly chart, each level shaded and priced, with the drawing tools down the left side" width="100%">
 </p>
 
-- 62 kinds: lines, rays, channels, pitchforks, Fibonacci retracement, extension, fan and time zones, Gann box and fan, shapes, brushes, arrows, notes, price and date ranges, forecasts and bar patterns
+- 76 kinds: lines, rays, channels, pitchforks, Fibonacci retracement, extension, fan, arcs, spiral and time zones, Gann box, square and fan, shapes, brushes, arrows, notes, tables, emoji, price and date ranges, forecasts, bar patterns and ghost feeds
+- Pictures: pasted with Ctrl+V or chosen from a file, kept under your account
+- Zoom in on a box dragged over the chart, and back out a step at a time
 - Anchored VWAP with bands, a fixed range volume profile with delta and up to 1,000 rows, and an anchored volume profile
 - Long and short positions with targets and stops, each one a journal trade
 - An object tree to hide, clone, group and delete them; styles saved by name, and a favourites bar

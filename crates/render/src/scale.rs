@@ -295,6 +295,14 @@ impl PriceScale {
         }
     }
 
+    /// What stands between two heights fills the axis, its margins too.
+    pub fn fill(&mut self, top: f64, bottom: f64) {
+        let (a, b) = (self.transform(self.price(top)), self.transform(self.price(bottom)));
+        let (mt, mb) = self.margins;
+        let (a, b) = (a - (a - b) * mt, b + (a - b) * mb);
+        self.range = (a.min(b), a.max(b));
+    }
+
     /// Stretch or squeeze the range around its centre, or the price at height `at`,
     /// keeping its span (in transformed units) within `[min_span, max_span]`.
     pub fn zoom(&mut self, factor: f64, min_span: f64, max_span: f64, at: Option<f64>) {

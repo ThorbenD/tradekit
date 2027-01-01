@@ -39,7 +39,7 @@ export const KIND_NAMES: Record<string, string> = {
   signpost: 'Signpost',
   comment: 'Comment',
   text: 'Text',
-  measure: 'Price range',
+  measure: 'Date and price range',
   long: 'Long position',
   short: 'Short position',
   channel: 'Parallel channel',
@@ -78,6 +78,20 @@ export const KIND_NAMES: Record<string, string> = {
   cyclic: 'Cyclic lines',
   timecycles: 'Time cycles',
   sine: 'Sine line',
+  insidepitchfork: 'Inside pitchfork',
+  pitchfan: 'Pitchfan',
+  fibtimeext: 'Trend-based fib time',
+  fibspiral: 'Fib spiral',
+  fibarcs: 'Fib speed resistance arcs',
+  fibwedge: 'Fib wedge',
+  gannsquare: 'Gann square',
+  sector: 'Sector',
+  ghostfeed: 'Ghost feed',
+  polyline: 'Polyline',
+  note: 'Note',
+  table: 'Table',
+  emoji: 'Emoji',
+  image: 'Image',
 };
 
 export const isPosition = (kind: string): boolean => kind === 'long' || kind === 'short';
@@ -182,7 +196,7 @@ export function resetDefaultStyle(kind: string): void {
  * What is one drawing's alone and no preset's: where it stands, its trade, its
  * targets' prices, its lock and group, and what makes it the tool it is.
  */
-const OWN_KEYS = ['pane', 'journal', 'ofTrade', 'legs', 'locked', 'hidden', 'group', 'order', 'behind', 'tool', 'axis'];
+const OWN_KEYS = ['pane', 'journal', 'ofTrade', 'legs', 'locked', 'hidden', 'group', 'order', 'behind', 'tool', 'axis', 'image', 'ratio', 'alt'];
 
 /** A drawing's settings saved under a name. `look` marks one from when only colours and widths were kept: it goes over the rest. */
 export interface DrawingPreset {

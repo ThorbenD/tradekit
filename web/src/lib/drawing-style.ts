@@ -24,6 +24,8 @@ export const PRESETS: Record<string, { kind: string; style: Style }> = {
   fibchannel: { kind: 'channel', style: { levels: '0,1,,solid|0.236,1,,solid|0.382,1,,solid|0.5,1,,solid|0.618,1,,solid|0.786,1,,solid|1,1,,solid', fillOn: false } },
   pricerange: { kind: 'measure', style: { axis: 'p' } },
   daterange: { kind: 'measure', style: { axis: 't' } },
+  // Its other form: as tall on screen as it is wide.
+  gannsquarefixed: { kind: 'gannsquare', style: { alt: true } },
   forecast: { kind: 'trendline', style: { rightArrow: true, stats: true, priceLabels: true, color: '#26a69a', width: 2 } },
 };
 
@@ -47,6 +49,8 @@ export function factoryStyle(kind: string): Style {
     case 'pitchfork':
     case 'schiff':
     case 'mschiff':
+    case 'insidepitchfork':
+    case 'pitchfan':
       return { color: '#2962ff', width: 1, fillOn: true, fill: '#2962ff1f' };
     case 'fib':
     case 'fibext':
@@ -55,8 +59,13 @@ export function factoryStyle(kind: string): Style {
     case 'fibcircles':
     case 'fibfan':
     case 'gannfan':
+    case 'fibtimeext':
+    case 'fibspiral':
+    case 'fibarcs':
+    case 'fibwedge':
       return { color: '#2962ff', width: 1 };
     case 'barspattern':
+    case 'ghostfeed':
       return { color: '#2962ff', width: 1 };
     case 'xabcd':
     case 'cypher':
@@ -83,6 +92,8 @@ export function factoryStyle(kind: string): Style {
     case 'avprofile':
       return { color: '#2962ff', placement: 'right' };
     case 'gannbox':
+    case 'gannsquare':
+    case 'sector':
       return { color: '#2962ff', width: 1, fillOn: true, fill: '#2962ff14' };
     case 'signpost':
     case 'comment':
@@ -92,6 +103,7 @@ export function factoryStyle(kind: string): Style {
     case 'disk':
     case 'ellipse':
     case 'triangle':
+    case 'polyline':
       return { color: '#9c27b0', width: 1, fillOn: true, fill: '#9c27b033' };
     case 'arc':
     case 'curve':
@@ -107,6 +119,12 @@ export function factoryStyle(kind: string): Style {
       return { textColor: '#2962ff', textSize: 14 };
     case 'callout':
       return { color: '#2962ff', textSize: 13 };
+    case 'note':
+      return { color: '#2962ff', textSize: 12, size: 20 };
+    case 'emoji':
+      return { size: 40 };
+    case 'table':
+      return { color: '#787b86', width: 1 };
     case 'marker':
     case 'pricelabel':
     case 'pricenote':

@@ -228,6 +228,8 @@ pub enum Event {
     DeleteRequested(i64),
     /// Moved or reshaped by hand; the page saves its new anchors.
     DrawingChanged { id: i64, points: Vec<Anchor> },
+    /// A table, an emoji or a picture pulled to another width on screen.
+    DrawingSized { id: i64, size: f32 },
     /// Double-clicked; the page opens its label for editing.
     EditRequested(i64),
     /// A tool finished or was cancelled; the palette falls back to select.
@@ -244,6 +246,10 @@ pub enum Event {
     /// A price alert's line was dragged to a new price.
     AlertMoved { id: i64, price: f64 },
 }
+
+/// The page's file of figures (web/src/engine/figures.ts): a kind, by its place among them all, then its plot's corner, width and height, a bar's width,
+/// how tall a bar is or how wide the drawing, its marks (`Chart::make`), its id, where the plot starts on the page, and its points. Back come three numbers a point.
+pub type Made = fn(u32, &[f64]) -> Vec<f64>;
 
 /// A minute whose taker flow ran hard one way, marked where it traded.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -872,6 +878,10 @@ pub struct Chart {
     /// Off for bars the tape cuts (ticks, ranges): no clock closes them.
     countdown: bool,
     pane_state: PaneStates,
+    /// The views boxes were zoomed in from, the last one last: bars' width, room at the right, the price axes.
+    zoomed: Vec<(f64, f64, PaneStates)>,
+    /// Makes a drawing's lines of its points, or draws it itself (`DrawingKind::is_made`, `is_sticker`).
+    made: Made,
     panes: Vec<PaneView>,
     axis_width: f32,
     crosshair: Option<(f32, f32)>,
@@ -996,6 +1006,8 @@ impl Chart {
             span: None,
             countdown: true,
             pane_state: PaneStates::default(),
+            zoomed: Vec::new(),
+            made: |_, _| Vec::new(),
             panes: Vec::new(),
             axis_width: MIN_AXIS_WIDTH,
             crosshair: None,
@@ -3078,6 +3090,11 @@ impl Chart {
         self.width >= 40.0 && self.height >= 60.0
     }
 
+    /// Whether anything on the chart is drawn by the page, on a layer of its own over this one's words.
+    pub fn has_stickers(&self) -> bool {
+        self.drawings.iter().any(|d| d.kind.is_sticker())
+    }
+
     /// The crosshair, the scales and the countdown, over the chart as last drawn.
     pub fn render_over(&mut self, now: i64) -> &Frame {
         self.moved = false;
@@ -4051,6 +4068,9 @@ impl Chart {
                 if let Some(tag) = drawings::tag_rect(&placed, t) {
                     f.clear_texts(written, tag, self.char_width / t.font_px.max(1.0));
                     held.push(tag);
+                }
+                if d.kind.is_sticker() {
+                    self.make(&placed);
                 }
                 drawings::paint(f, &placed, placed.plot, t);
                 // Its dots over the candles, where they can be seen and held, whichever side of them it is on.
@@ -5125,12 +5145,17 @@ impl Chart {
         let pane = self.panes.get(index)?;
         let mut points = Vec::with_capacity(shape.points.len());
         for a in &shape.points {
-            let x = self.time.x(self.drawing_logical(shape, a.time)?) as f32;
+            let logical = self.drawing_logical(shape, a.time)?;
+            // A ghost feed's turns are bars.
+            let x = self.time.x(if shape.kind == DrawingKind::GhostFeed { logical.round() } else { logical }) as f32;
             let y = pane.scale.y(a.price) as f32;
             if !(x.is_finite() && y.is_finite()) {
                 return None;
             }
             points.push((x, y));
+        }
+        if let (true, [a, b]) = (shape.style.alt, &mut points[..]) {
+            b.1 = a.1 + (b.0 - a.0).abs() * if b.1 < a.1 { -1.0 } else { 1.0 };
         }
         let bars = match (shape.points.first(), shape.points.get(1)) {
             (Some(a), Some(b)) => (self.drawing_logical(shape, b.time)? - self.drawing_logical(shape, a.time)?).round() as i64,
@@ -5151,10 +5176,15 @@ impl Chart {
                 p.1 = if shape.kind == DrawingKind::MarkUp { pane.scale.y(b.low) as f32 + out } else { pane.scale.y(b.high) as f32 - out };
             }
         }
-        let fit = if shape.kind == DrawingKind::Regression && shape.points.len() >= 2 { self.regression(shape, &pane.scale) } else { None };
         let (series, bands) = match shape.kind {
             DrawingKind::AnchoredVwap => self.anchored_vwap(shape, &pane.scale),
             DrawingKind::BarsPattern if shape.points.len() >= 3 => (self.bars_pattern(shape, &pane.scale), Vec::new()),
+            // Its band between the upper line and the lower, then the middle one and the two (`drawings::runs`).
+            DrawingKind::Regression if shape.points.len() >= 2 => {
+                let fit = self.regression(shape, &pane.scale);
+                let run = |f: [(f32, f32); 6]| [(3, 2), (1, 3), (1, 5), (1, 4), (2, 0), (1, 1), (0, 2), (1, 3), (0, 4), (1, 5)].iter().map(|&(what, i): &(u8, usize)| (f32::from(what), f[i].0, f[i].1)).collect();
+                (fit.map_or_else(Vec::new, run), Vec::new())
+            }
             _ => (Vec::new(), Vec::new()),
         };
         let profile = match shape.kind {
@@ -5163,7 +5193,11 @@ impl Chart {
             _ => None,
         };
         let bar_px = self.time.bar_spacing as f32;
-        Some(Placed { shape, points, selected: !draft && shape.id.is_some() && shape.id == self.selected, draft, hovered: false, bars, scale: pane.scale, precision, last, plot: pane.plot, fit, series, bar_px, bands, profile, billions: index == 0 && self.billions, tag_y: None, tag_text: None, tag_hidden: false, line_from: None, bracket: None })
+        let mut placed = Placed { shape, points, selected: !draft && shape.id.is_some() && shape.id == self.selected, draft, hovered: false, bars, scale: pane.scale, precision, last, plot: pane.plot, series, bar_px, bands, profile, billions: index == 0 && self.billions, tag_y: None, tag_text: None, tag_hidden: false, line_from: None, bracket: None };
+        if shape.kind == DrawingKind::GhostFeed || shape.kind.is_made() && shape.kind != DrawingKind::Regression {
+            placed.series = self.make(&placed);
+        }
+        Some(placed)
     }
 
     /// A bars pattern's copy: each bar between its first two times, moved on as
@@ -5185,6 +5219,32 @@ impl Chart {
             out.push((x, at(b.open), at(b.close)));
         }
         out
+    }
+
+    /// What the page's file makes of a drawing. Its marks: 1 reversed, 2 its other form, 4 a draft, 8 picked, 16 under the pointer.
+    fn make(&self, d: &Placed<'_>) -> Vec<(f32, f32, f32)> {
+        let (style, r) = (&d.shape.style, d.plot);
+        let marks = [style.fib.reverse, style.alt, d.draft, d.selected, d.hovered].iter().rev().fold(0, |n, &on| n * 2 + i32::from(on));
+        let size = if d.shape.kind.is_sticker() {
+            drawings::sticker(d).w
+        } else if d.shape.kind != DrawingKind::GhostFeed {
+            0.0
+        } else {
+            // How tall the fifty bars before it are: its own are as tall.
+            let end = d.shape.points.first().and_then(|a| self.drawing_logical(d.shape, a.time)).map_or(0, |l| (l.max(0.0) as usize).min(self.total_bars()));
+            let bars = end.saturating_sub(50)..end;
+            let n = bars.len().max(1) as f32;
+            bars.filter_map(|i| self.bar(i)).map(|b| (d.scale.y(b.low) - d.scale.y(b.high)) as f32).sum::<f32>().abs() / n
+        };
+        let mut v: Vec<f64> = Vec::with_capacity(9 + 2 * d.points.len());
+        v.extend([r.x, r.y, r.w, r.h, d.bar_px, size, marks as f32].map(f64::from));
+        v.extend([d.shape.id.unwrap_or(0) as f64, f64::from(self.page_x(0.0))]);
+        v.extend(d.points.iter().flat_map(|p| [f64::from(p.0), f64::from(p.1)]));
+        (self.made)(d.shape.kind as u32, &v).chunks_exact(3).map(|p| (p[0] as f32, p[1] as f32, p[2] as f32)).collect()
+    }
+
+    pub fn set_made(&mut self, made: Made) {
+        self.made = made;
     }
 
     /// The VWAP from the anchor's bar to the newest, a point a bar, and its
@@ -5551,6 +5611,15 @@ impl Chart {
     fn move_anchor(&mut self, id: i64, index: usize, x: f32, y: f32) {
         self.draw_pane = self.drawings.iter().find(|d| d.id == Some(id)).and_then(|d| self.pane_of(d)).unwrap_or(0);
         let Some(mut anchor) = self.point_at(x, y) else { return };
+        // A table's, an emoji's or a picture's corners make it larger or smaller round its point.
+        if let Some(i) = self.drawings.iter().position(|d| d.id == Some(id) && d.kind.is_sticker()) {
+            let Some((cx, cy)) = self.place(&self.drawings[i], false).map(|p| p.points[0]) else { return };
+            let style = &mut self.drawings[i].style;
+            let wide = 2.0 * (x - cx).abs().max((y - cy).abs() / style.ratio.unwrap_or(1.0));
+            style.size = Some(wide.within(drawings::STICKER_PX.0, drawings::STICKER_PX.1));
+            self.touch();
+            return;
+        }
         let shift = self.shift;
         // A channel's handles past its first line's ends work on screen, where its lines are parallel.
         let channel = self.drawings.iter().find(|d| d.id == Some(id)).filter(|d| d.kind == DrawingKind::Channel && d.points.len() == 3 && (2..=4).contains(&index));
@@ -5911,7 +5980,7 @@ impl Chart {
                 }
             }
             // With a tool armed, a drag places its anchors in one gesture, in the pane it starts in.
-            Zone::Plot(p) if !matches!(self.tool, Some(DrawingKind::Text | DrawingKind::Path | DrawingKind::Long | DrawingKind::Short)) => {
+            Zone::Plot(p) if !matches!(self.tool, Some(DrawingKind::Text | DrawingKind::Path | DrawingKind::GhostFeed | DrawingKind::Polyline | DrawingKind::Long | DrawingKind::Short)) => {
                 if self.placed.is_empty() {
                     self.draw_pane = p;
                 }
@@ -5953,6 +6022,7 @@ impl Chart {
     }
 
     pub fn pointer_up(&mut self, x: f32, y: f32) {
+        let resized = matches!(self.drag, Drag::Anchor { .. });
         match std::mem::replace(&mut self.drag, Drag::None) {
             Drag::Press { start, panning: false, .. } if (x - start.0).hypot(y - start.1) <= self.slop() => {
                 if !self.pin(x, y) {
@@ -5984,7 +6054,10 @@ impl Chart {
             }
             Drag::Anchor { id, moved: true, .. } | Drag::Shape { id, moved: true, .. } => {
                 if let Some(shape) = self.drawings.iter().find(|d| d.id == Some(id)) {
-                    self.events.push(Event::DrawingChanged { id, points: shape.points.clone() });
+                    self.events.push(match shape.style.size.filter(|_| resized && shape.kind.is_sticker()) {
+                        Some(size) => Event::DrawingSized { id, size },
+                        None => Event::DrawingChanged { id, points: shape.points.clone() },
+                    });
                 }
             }
             Drag::Draw { kind, start, start_px, moved } => {
@@ -6126,6 +6199,13 @@ impl Chart {
                     self.place_position(tool, x, y);
                     return;
                 }
+                // A click on a polyline's first point closes it there: it comes twice, first and last.
+                let first = self.draft.as_ref().filter(|d| d.kind == DrawingKind::Polyline && self.placed.len() > 2).and_then(|d| self.place(d, true)).map(|p| p.points[0]);
+                if first.is_some_and(|p| (p.0 - x).hypot(p.1 - y) <= HANDLE_HIT) {
+                    self.placed.push(self.placed[0]);
+                    self.finish_path();
+                    return;
+                }
                 let anchor = self.constrain(tool, &self.placed, anchor);
                 self.placed.push(anchor);
                 if tool.open_ended() || self.placed.len() < tool.arity() {
@@ -6160,19 +6240,20 @@ impl Chart {
 
     fn finish_path(&mut self) -> bool {
         // A double-click reports both clicks first, so the last anchor arrives twice.
+        let Some(kind) = self.tool.filter(|t| t.clicked_on()) else { return false };
         let mut points = std::mem::take(&mut self.placed);
         points.dedup_by(|a, b| a.time == b.time && a.price == b.price);
-        if points.len() < DrawingKind::Path.arity() {
+        if points.len() < kind.arity() {
             self.placed = points;
             return false;
         }
-        self.created(DrawingKind::Path, points);
+        self.created(kind, points);
         self.finish_tool();
         true
     }
 
     pub fn double_click(&mut self, x: f32, y: f32) {
-        if self.tool == Some(DrawingKind::Path) {
+        if self.tool.is_some_and(DrawingKind::clicked_on) {
             self.finish_path();
         } else {
             match self.zone(x, y) {
@@ -6267,7 +6348,7 @@ impl Chart {
                 self.touch();
                 true
             }
-            "Enter" if self.tool == Some(DrawingKind::Path) => self.finish_path(),
+            "Enter" => self.finish_path(),
             "Delete" | "Backspace" => match self.selected {
                 Some(id) => {
                     self.events.push(Event::DeleteRequested(id));
@@ -6299,6 +6380,32 @@ impl Chart {
             state.auto = true;
             state.manual = None;
         }
+        self.note_auto(was);
+        self.touch();
+    }
+
+    /// A box on one pane's plot, its top left corner and the one across, fills it: its times and its prices.
+    pub fn zoom_box(&mut self, a: (f32, f32), b: (f32, f32)) {
+        let Some(pane) = self.pane_at(a.1) else { return };
+        self.zoomed.push((self.time.bar_spacing, self.time.right_offset, self.pane_state.clone()));
+        self.span = None;
+        self.time.show_between(self.time.logical(f64::from(a.0)) + 0.5, self.time.logical(f64::from(b.0)) - 0.5, 0.0);
+        // Prices locked to the bars' width go by that.
+        if self.ratio.is_none() {
+            self.set_manual(pane, |scale| scale.fill(f64::from(a.1), f64::from(b.1)));
+            // Within what the axis can show.
+            self.zoom_price(pane, 1.0, None);
+        }
+        self.touch();
+    }
+
+    /// Back to the view before the last box.
+    pub fn zoom_back(&mut self) {
+        let was = self.auto_scale();
+        let Some((spacing, right, panes)) = self.zoomed.pop() else { return };
+        (self.time.bar_spacing, self.time.right_offset, self.pane_state) = (spacing, right, panes);
+        self.span = None;
+        self.time.clamp();
         self.note_auto(was);
         self.touch();
     }
@@ -10235,26 +10342,177 @@ mod tests {
         let (a, b) = (c.anchor_at(150.0, 200.0).unwrap(), c.anchor_at(450.0, 200.0).unwrap());
         c.set_drawings(vec![DrawingShape::new(Some(9), DrawingKind::Regression, vec![a, b])]);
         let placed = c.place(&c.drawings[0], false).unwrap();
-        let f = placed.fit.expect("bars between its times");
+        // Its band's four corners, then the middle line, as the painter reads them.
+        let at = |i: usize| (placed.series[i].1, placed.series[i].2);
+        let f = [at(4), at(5), at(0), at(1), at(3), at(2)];
+        assert_eq!(placed.series.iter().map(|p| p.0).collect::<Vec<_>>(), [3.0, 1.0, 1.0, 1.0, 2.0, 1.0, 0.0, 1.0, 0.0, 1.0]);
         assert!((f[0].0 - 150.0).abs() < 1.0 && (f[1].0 - 450.0).abs() < 1.0, "from its first time to its second: {f:?}");
         // The bands either side of the line by the same distance on a linear scale.
         assert!(((f[2].1 - f[0].1) + (f[4].1 - f[0].1)).abs() < 0.5 && f[2].1 < f[0].1, "{f:?}");
         assert_eq!(c.drawing_at((f[0].0 + f[1].0) / 2.0, (f[0].1 + f[1].1) / 2.0), Some(9));
     }
 
+    /// Stands in for the page's file: a main line between the first two points, a fill under it, and a ratio on it.
+    fn stand_in(kind: u32, v: &[f64]) -> Vec<f64> {
+        let kind = DrawingKind::ALL[kind as usize];
+        assert!(v.len() >= 11 && v.len() % 2 == 1, "{kind:?}: {v:?}");
+        assert_eq!((v[0], v[1], v[2] > 100.0, v[3] > 100.0), (0.0, 0.0, true, true), "its plot");
+        let Some(&[ax, ay, bx, by]) = v[9..].first_chunk() else { return Vec::new() };
+        if kind == DrawingKind::GhostFeed {
+            return vec![bx, by - 10.0, by + 10.0, bx, by - 5.0, by + 5.0];
+        }
+        vec![3.0, ax, ay, 1.0, bx, ay, 1.0, bx, by, 2.0, ax, ay, 1.0, bx, by, 10.618, ax, by]
+    }
+
     #[test]
-    fn a_pitchfork_runs_its_median_through_the_middle_of_its_swings() {
+    fn what_the_pages_file_makes_is_drawn_and_picked_as_the_engines_own() {
         let mut c = chart();
         let pts = vec![c.anchor_at(100.0, 300.0).unwrap(), c.anchor_at(200.0, 150.0).unwrap(), c.anchor_at(250.0, 250.0).unwrap()];
         c.set_drawings(vec![DrawingShape::new(Some(3), DrawingKind::Pitchfork, pts)]);
-        let placed = c.place(&c.drawings[0], false).unwrap();
-        let (lines, band) = drawings::figure(&placed).unwrap();
-        let (p, q) = lines[0];
-        // The middle of the swings, (225, 200), sits on the median.
-        let t = (225.0 - p.0) / (q.0 - p.0);
-        assert!((p.1 + (q.1 - p.1) * t - 200.0).abs() < 1.0, "{lines:?}");
-        assert!((q.0 - placed.plot.right()).abs() < 1.0, "out to the plot's edge");
-        assert!(band.is_some());
+        c.drawings[0].style = DrawingStyle::from_pairs([("color", "#123456"), ("fill", "#654321"), ("width", "2")]);
+        assert_eq!(painted(c.render(0), Color::hex(0x123456)), 0, "nothing before the file is here");
+        assert_eq!(c.drawing_at(150.0, 225.0), None);
+        c.set_made(stand_in);
+        c.touch();
+        let f = c.render(0);
+        assert!(painted(f, Color::hex(0x123456)) > 0 && painted(f, Color::hex(0x654321)) == 3, "its line, and its one triangle");
+        assert!(f.texts.iter().any(|t| t.text == "0.618"), "its ratio");
+        assert_eq!(c.drawing_at(150.0, 225.0), Some(3), "on its line");
+        assert_eq!(c.drawing_at(190.0, 285.0), Some(3), "in its fill");
+        assert_eq!(c.drawing_at(110.0, 200.0), None, "beside both");
+    }
+
+    #[test]
+    fn every_kind_stands_any_points_and_any_figure() {
+        fn odd(_: u32, v: &[f64]) -> Vec<f64> {
+            // Every code there is and some there are not, cut short, off the chart and not a number.
+            let codes = [3.0, 1.0, 2.0, 0.0, 1.0, 1.0, -1.0, 10.5, 9.0, 8.0, 7.0, 99.0, -7.0, f64::NAN, 1.0];
+            let mut out: Vec<f64> = codes.iter().enumerate().flat_map(|(i, &what)| [what, v[9 + i % 2] * 1e9, if i % 5 == 0 { f64::NAN } else { -1e12 }]).collect();
+            out.push(1.0);
+            out
+        }
+        let mut c = chart();
+        let at = |c: &Chart, x: f32, y: f32| c.anchor_at(x, y).unwrap();
+        let (near, far) = (at(&c, 300.0, 200.0), Anchor { time: 4e15, price: 1e300 });
+        let sets: [Vec<Anchor>; 4] = [vec![near; 12], vec![far; 12], (0..12).map(|i| Anchor { time: near.time * f64::from(i % 3), price: -near.price * f64::from(i) }).collect(), (0..12).map(|i| at(&c, 80.0 * i as f32, 500.0 - 30.0 * i as f32)).collect()];
+        for made in [stand_in as Made, odd as Made] {
+            c.set_made(made);
+            for kind in DrawingKind::ALL {
+                for points in &sets {
+                    for n in 1..=12 {
+                        let mut shape = DrawingShape::new(Some(1), kind, points[..n].to_vec());
+                        shape.label = Some("a\tb\n\nc".into());
+                        shape.style = DrawingStyle::from_pairs([("size", "90"), ("ratio", "0.5"), ("alt", "1"), ("reverse", "1")]);
+                        c.set_drawings(vec![shape]);
+                        c.set_selected(Some(1));
+                        c.render(0);
+                        c.drawing_at(300.0, 200.0);
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_box_fills_the_plot_and_zooming_out_goes_back_a_box_at_a_time() {
+        for (log, left) in [(false, false), (true, false), (false, true)] {
+            let mut c = chart();
+            c.set_log_scale(log);
+            c.set_axis_left(left);
+            c.set_studies("");
+            c.render(0);
+            let view = |c: &Chart| (c.time.bar_spacing, c.time.right_offset, c.panes[0].scale.range, c.auto_scale());
+            let first = view(&c);
+            let (from, to) = (c.anchor_at(300.0, 100.0).unwrap(), c.anchor_at(600.0, 260.0).unwrap());
+            c.zoom_box((300.0, 100.0), (600.0, 260.0));
+            c.render(0);
+            let (a, b) = (c.anchor_at(0.0, 0.0).unwrap(), c.anchor_at(c.plot_width(), c.panes[0].plot.bottom()).unwrap());
+            let bar = 3_600_000.0;
+            assert!((a.time - from.time).abs() < bar * 0.1 && (b.time - to.time).abs() < bar * 0.1, "its times across: {a:?} {from:?} {b:?} {to:?}");
+            let part = (from.price - to.price) * 0.01;
+            assert!((a.price - from.price).abs() < part && (b.price - to.price).abs() < part, "its prices from top to bottom: {a:?} {from:?} {b:?} {to:?}");
+            assert!(!c.auto_scale());
+            let second = view(&c);
+            c.zoom_box((400.0, 200.0), (500.0, 300.0));
+            c.render(0);
+            assert!(c.time.bar_spacing > second.0);
+            c.zoom_back();
+            c.render(0);
+            assert_eq!(view(&c), second, "one box back");
+            c.zoom_back();
+            c.render(0);
+            assert_eq!(view(&c), first, "as it was, its axis following the bars again");
+            c.zoom_back();
+            c.render(0);
+            assert_eq!(view(&c), first, "no further");
+        }
+    }
+
+    #[test]
+    fn a_box_of_hardly_anything_stays_within_what_the_chart_can_show() {
+        let mut c = chart();
+        for _ in 0..40 {
+            c.zoom_box((500.0, 300.0), (504.0, 304.0));
+            c.render(0);
+            let (lo, hi) = c.panes[0].scale.range;
+            assert!(hi > lo && c.time.bar_spacing <= c.time.max_spacing() && c.time.bar_spacing.is_finite());
+            assert!(hi - lo >= 4.0 * 10f64.powi(-(c.precision() as i32)) * 0.999, "{lo} {hi}");
+        }
+        for _ in 0..40 {
+            c.zoom_back();
+        }
+        c.render(0);
+        assert!(c.auto_scale());
+    }
+
+    #[test]
+    fn a_picture_is_moved_by_its_middle_and_sized_by_a_corner() {
+        let mut c = chart();
+        let at = c.anchor_at(400.0, 250.0).unwrap();
+        let mut shape = DrawingShape::new(Some(6), DrawingKind::Image, vec![at]);
+        shape.style = DrawingStyle::from_pairs([("size", "200"), ("ratio", "0.5")]);
+        c.set_drawings(vec![shape]);
+        assert_eq!(c.drawing_at(490.0, 290.0), Some(6), "anywhere on it");
+        assert_eq!(c.drawing_at(400.0, 320.0), None, "under it");
+        c.set_selected(Some(6));
+        c.pointer_down(500.0, 300.0, 0);
+        c.pointer_move(550.0, 310.0);
+        c.pointer_up(550.0, 310.0);
+        assert_eq!(c.take_events().into_iter().filter(|e| !matches!(e, Event::SelectionChanged(_))).collect::<Vec<_>>(), [Event::DrawingSized { id: 6, size: 300.0 }], "150 px either side of its middle");
+        c.render(0);
+        c.pointer_down(400.0, 250.0, 0);
+        c.pointer_move(440.0, 270.0);
+        c.pointer_up(440.0, 270.0);
+        let moved = c.take_events().into_iter().find_map(|e| if let Event::DrawingChanged { points, .. } = e { Some(points) } else { None }).expect("moved");
+        assert!(moved[0].time > at.time && moved[0].price < at.price);
+        // As large at any zoom.
+        c.zoom_box((300.0, 100.0), (600.0, 400.0));
+        c.render(0);
+        assert_eq!(drawings::sticker(&c.place(&c.drawings[0], false).unwrap()).w, 300.0);
+    }
+
+    #[test]
+    fn a_polyline_closes_on_its_first_point_and_a_ghost_feed_ends_on_enter() {
+        let mut c = chart();
+        c.set_tool(Some(DrawingKind::Polyline));
+        for (x, y) in [(200.0, 200.0), (300.0, 150.0), (350.0, 300.0), (203.0, 202.0)] {
+            click(&mut c, x, y);
+            c.render(0);
+        }
+        let Some(Event::DrawingCreated { kind, points, .. }) = c.take_events().into_iter().next() else { panic!("closed") };
+        assert_eq!((kind, points.len()), (DrawingKind::Polyline, 4));
+        assert_eq!(points[0], points[3], "its first point again tells it is closed");
+
+        c.set_tool(Some(DrawingKind::GhostFeed));
+        for (x, y) in [(200.0, 200.0), (300.0, 150.0), (203.0, 202.0)] {
+            click(&mut c, x, y);
+            c.render(0);
+        }
+        assert!(c.take_events().is_empty(), "a ghost feed has nothing to close");
+        assert!(c.key("Enter"));
+        let Some(Event::DrawingCreated { kind, points, .. }) = c.take_events().into_iter().next() else { panic!("ended") };
+        assert_eq!((kind, points.len()), (DrawingKind::GhostFeed, 3));
+        assert!(!c.key("Enter"), "Enter is the page's again");
     }
 
     #[test]
@@ -10284,19 +10542,15 @@ mod tests {
     }
 
     #[test]
-    fn a_fib_extension_lays_its_move_off_from_its_third_point_and_time_zones_count_bars() {
+    fn a_fib_extension_lays_its_move_off_from_its_third_point() {
         let mut c = chart();
         let pts = vec![c.anchor_at(100.0, 300.0).unwrap(), c.anchor_at(200.0, 200.0).unwrap(), c.anchor_at(250.0, 260.0).unwrap()];
         let mut ext = DrawingShape::new(Some(4), DrawingKind::FibExt, pts);
         ext.style = DrawingStyle::from_pairs([("levels", "1,1")]);
-        let zones = DrawingShape::new(Some(5), DrawingKind::FibTime, vec![c.anchor_at(100.0, 400.0).unwrap(), c.anchor_at(120.0, 400.0).unwrap()]);
-        c.set_drawings(vec![ext, zones]);
+        c.set_drawings(vec![ext]);
         // The 100% level: the first move's 100px rise, from the third point at 260.
         assert_eq!(c.drawing_at(300.0, 160.0), Some(4));
         assert_eq!(c.drawing_at(300.0, 200.0), None, "not at the move's own end");
-        // Zones at 0, 1, 2, 3, 5, 8 spans: 100, 120, 140, 160, 200, 260.
-        assert_eq!(c.drawing_at(260.0, 450.0), Some(5));
-        assert_eq!(c.drawing_at(230.0, 450.0), None, "between the 5th and the 8th");
     }
 
     #[test]

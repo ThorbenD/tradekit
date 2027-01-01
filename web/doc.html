@@ -249,7 +249,7 @@
       <ul>
         <li>The indicator picker has three tabs: <b>Built-in</b>, <b>Community</b> and <b>My scripts</b>. One search covers all three.</li>
         <li>An indicator's settings can be saved as the default it starts with. The <b>Source</b> tab shows how it is worked out, where it is written in <a href="#frost-script">Frost Script</a>.</li>
-        <li>There are 62 drawing tools. A drawing belongs to its market, so it shows on every chart and timeframe of it.</li>
+        <li>There are 76 drawing tools. A drawing belongs to its market, so it shows on every chart and timeframe of it. A picture copied elsewhere goes on the chart with Ctrl+V: it is kept under your account, and only you see it.</li>
         <li><b>Backtest</b> on a chart tests a strategy on its bars, from a template, rules picked from lists, or a <a href="#strategies">script</a>.</li>
       </ul>
 
@@ -1003,13 +1003,13 @@ if islast {
     <div class="scroll"><table>
       <tr><th>Points</th><th>Kinds</th></tr>
       <tr><td>1</td><td><code>horizontal vertical cross ray text circle markup markdown pricelabel flag pin signpost comment avwap avprofile</code></td></tr>
-      <tr><td>2</td><td><code>trendline rect fib measure disk ellipse regression marker pricenote callout fibtime fibcircles fibfan gannbox gannfan vprofile cyclic timecycles sine</code></td></tr>
-      <tr><td>3</td><td><code>long short channel triangle rotrect arc curve flat disjoint pitchfork schiff mschiff fibext barspattern</code></td></tr>
+      <tr><td>2</td><td><code>trendline rect fib measure disk ellipse regression marker pricenote callout fibtime fibcircles fibfan gannbox gannfan vprofile cyclic timecycles sine fibspiral fibarcs gannsquare</code></td></tr>
+      <tr><td>3</td><td><code>long short channel triangle rotrect arc curve flat disjoint pitchfork schiff mschiff fibext barspattern insidepitchfork pitchfan fibtimeext fibwedge sector</code></td></tr>
       <tr><td>4</td><td><code>dcurve abcd tripattern elliott3 elliottwxy</code></td></tr>
       <tr><td>5</td><td><code>xabcd cypher</code></td></tr>
       <tr><td>6</td><td><code>elliott5 elliotttri elliottwxyxz</code></td></tr>
       <tr><td>7</td><td><code>headshoulders threedrives</code></td></tr>
-      <tr><td>2 to 10</td><td><code>path brush</code></td></tr>
+      <tr><td>2 to 10</td><td><code>path brush polyline ghostfeed</code></td></tr>
     </table></div>
     <p><code>text</code> is its words (a text, callout, note or comment's; a line's label). <code>color</code>, <code>width</code> and <code>style</code> (<code>solid dashed dotted</code>) are as a line's; left out, the tool's own. <code>options</code> sets anything else the tool's settings have, as <code>key=value</code> pairs joined by <code>;</code>:</p>
     <div class="scroll"><table>
@@ -1027,7 +1027,8 @@ if islast {
       <tr><td><code>circle</code></td><td>on it</td><td></td></tr>
       <tr><td><code>fib fibext</code></td><td>in the middle of its levels; <code>textH textV</code> place it, <code>textOn=0</code> hides it</td><td><code>levels</code> (<code>value,on,color,dash</code> joined by <code>|</code>: <code>levels=0,1|0.618,1,#ff9800|1,1</code>) <code>levelLabels=0 showPrices=0 showLevels=0</code> to hide its labels, prices or ratios; <code>levelsAs=percent reverse=1 logLevels=1</code>; <code>labelH labelV textH</code> (<code>left center right</code>) <code>textV</code> (<code>top middle bottom</code>); <code>trendOn=1 trendWidth trendDash</code> the line between its points</td></tr>
       <tr><td><code>channel</code></td><td>along it</td><td><code>levels</code> as a fib's (0 and 1 its lines, 0.5 its middle) <code>fillOn=0</code></td></tr>
-      <tr><td><code>regression flat disjoint pitchfork schiff mschiff fibfan gannbox gannfan</code></td><td>along it</td><td><code>fillOn=0</code> to leave it unfilled</td></tr>
+      <tr><td><code>regression flat disjoint pitchfork schiff mschiff insidepitchfork pitchfan fibfan gannbox gannsquare gannfan sector</code></td><td>along it</td><td><code>fillOn=0</code> to leave it unfilled; a <code>gannsquare</code> with <code>alt=1</code> is as tall on screen as it is wide</td></tr>
+      <tr><td><code>polyline</code></td><td></td><td><code>alt=1</code> closes it, and fills it</td></tr>
       <tr><td><code>disk ellipse triangle rotrect arc curve dcurve</code></td><td>in its middle</td><td><code>fillOn=0</code> to leave it open</td></tr>
       <tr><td><code>measure</code></td><td></td><td><code>axis=p</code> its price change alone, <code>axis=t</code> its time alone; left out, both</td></tr>
       <tr><td><code>long short</code></td><td></td><td>Points: entry, stop, target, each an x and a price. <code>sizeBy=risk</code> (<code>account risk riskUnit=%</code> or <code>riskUnit=cash</code>) or <code>sizeBy=margin</code> (<code>margin leverage</code>); <code>lot qtyDecimals</code>; <code>compact=1 alwaysStats=1</code>; <code>profitFill stopFill profitLine stopLine</code> colours; <code>legs</code> partial exits and adds as <code>kind,price,percent</code> joined by <code>|</code>, the kind <code>t</code> take profit, <code>c</code> cut loss or <code>a</code> add, the percent of the entry's size: <code>legs=t,64000,50|a,60500,25</code></td></tr>

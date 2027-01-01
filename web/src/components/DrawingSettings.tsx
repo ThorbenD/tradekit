@@ -36,6 +36,7 @@ import { defaultStyle, factoryStyle, hiddenUnits, rangeOf, UNIT_MAX, type Style 
 import { useDismiss } from '../lib/dismiss';
 import { ColorField, joinColor, splitColor } from './ColorField';
 import { PositionTicket } from './PositionTicket';
+import { tableFit, TableGrid } from './TableGrid';
 import { tl, tlf } from '../lib/i18n';
 import { Check, SettingRow, Tabs } from './controls';
 
@@ -47,14 +48,16 @@ export interface DrawingPatch {
 
 type Tab = 'inputs' | 'style' | 'text' | 'coordinates' | 'visibility';
 
-const LINE_KINDS = new Set(['trendline', 'ray', 'horizontal', 'vertical', 'cross', 'path', 'brush', 'arc', 'curve', 'dcurve', 'fibtime', 'fibcircles', 'fibfan', 'gannfan', 'elliott5', 'elliott3', 'elliotttri', 'elliottwxy', 'elliottwxyxz', 'cyclic', 'sine']);
+const LINE_KINDS = new Set(['trendline', 'ray', 'horizontal', 'vertical', 'cross', 'path', 'brush', 'arc', 'curve', 'dcurve', 'fibtime', 'fibcircles', 'fibfan', 'gannfan', 'elliott5', 'elliott3', 'elliotttri', 'elliottwxy', 'elliottwxyxz', 'cyclic', 'sine', 'fibtimeext', 'fibspiral', 'fibarcs', 'fibwedge']);
 /** What reads the bars: inputs of their own, as the indicators have. */
 const PROFILE_KINDS = new Set(['vprofile', 'avprofile']);
 const STUDY_KINDS = new Set(['avwap', 'vprofile', 'avprofile']);
 /** Closed shapes: a border and a background, as a zone has. */
 /** Marks drawn in one colour. */
-const MARK_KINDS = new Set(['barspattern', 'marker', 'markup', 'markdown', 'pricelabel', 'pricenote', 'pin', 'flag']);
-const SHAPE_KINDS = new Set(['rotrect', 'disk', 'ellipse', 'triangle', 'regression', 'flat', 'disjoint', 'pitchfork', 'schiff', 'mschiff', 'gannbox', 'xabcd', 'cypher', 'headshoulders', 'abcd', 'tripattern', 'threedrives', 'timecycles']);
+const MARK_KINDS = new Set(['barspattern', 'ghostfeed', 'marker', 'markup', 'markdown', 'pricelabel', 'pricenote', 'pin', 'flag']);
+const SHAPE_KINDS = new Set(['rotrect', 'disk', 'ellipse', 'triangle', 'regression', 'flat', 'disjoint', 'pitchfork', 'schiff', 'mschiff', 'gannbox', 'xabcd', 'cypher', 'headshoulders', 'abcd', 'tripattern', 'threedrives', 'timecycles', 'insidepitchfork', 'pitchfan', 'gannsquare', 'sector', 'polyline']);
+/** Kinds whose words are theirs to set beside their look, with no tab for a label. */
+const WORD_KINDS = new Set(['text', 'note', 'table', 'emoji', 'image']);
 
 export function DrawingSettings(props: {
   drawing: Drawing;
@@ -76,7 +79,7 @@ export function DrawingSettings(props: {
   const [style, setStyleState] = createSignal<Style>(settingsOf(kind, original.style));
   const [label, setLabelState] = createSignal<string | null>(original.label);
   const [points, setPointsState] = createSignal<DrawingPoint[]>(original.points);
-  const tabs: Tab[] = isPosition(kind) ? ['inputs', 'style', 'visibility'] : STUDY_KINDS.has(kind) ? ['inputs', 'style', 'coordinates', 'visibility'] : kind === 'text' ? ['style', 'coordinates', 'visibility'] : ['style', 'text', 'coordinates', 'visibility'];
+  const tabs: Tab[] = isPosition(kind) ? ['inputs', 'style', 'visibility'] : STUDY_KINDS.has(kind) ? ['inputs', 'style', 'coordinates', 'visibility'] : WORD_KINDS.has(kind) ? ['style', 'coordinates', 'visibility'] : ['style', 'text', 'coordinates', 'visibility'];
   const [tab, setTab] = createSignal<Tab>(tabs[0]!);
   const [templateMenu, setTemplateMenu] = createSignal<true | null>(null);
   useDismiss(templateMenu, () => setTemplateMenu(null));
@@ -90,8 +93,8 @@ export function DrawingSettings(props: {
     preview();
   };
   const set = (key: string, value: string | number | boolean) => setStyle({ ...style(), [key]: value });
-  /** What is this drawing's and no template's: the study pane it stands in, and whether it is kept out of the journal. */
-  const own = (): Style => ({ ...(style().pane ? { pane: style().pane! } : {}), ...(style().journal === false ? { journal: false } : {}) });
+  /** What is this drawing's and no template's: the study pane it stands in, whether it is kept out of the journal, its picture and shape. */
+  const own = (): Style => Object.fromEntries(Object.entries(style()).filter(([k, v]) => (k === 'journal' ? v === false : ['pane', 'image', 'ratio', 'alt'].includes(k) && v !== '') || (k === 'size' && (kind === 'table' || kind === 'image'))));
   const merge = (values: Style) => setStyle({ ...style(), ...values });
   const setLabel = (value: string) => {
     setLabelState(value.trim() === '' ? null : value);
@@ -242,17 +245,48 @@ export function DrawingSettings(props: {
             <Check label="Always show stats" checked={flag('alwaysStats')} onChange={(v) => set('alwaysStats', v)} />
           </Show>
 
-          <Show when={kind === 'callout' || kind === 'signpost' || kind === 'comment'}>
-            <SettingRow label="Box">
+          <Show when={kind === 'table'}>
+            {/* As its cells change it grows or shrinks by them: its words stay as large. */}
+            <TableGrid
+              label={label() ?? ''}
+              onChange={(next) => {
+                const fit = tableFit(next, { label: label(), size: num('size', 20) });
+                setLabelState(next);
+                merge(fit);
+              }}
+            />
+            <SettingRow label="Lines">
+              <LineField color={str('color', '#787b86')} width={num('width', 1)} dash="solid" set={set} plain />
+            </SettingRow>
+          </Show>
+          <Show when={kind === 'emoji' || kind === 'image' || kind === 'note'}>
+            <SettingRow label="Width, px">
+              <NumberField value={Math.round(num('size', 20))} min={12} max={1600} onChange={(v) => set('size', v)} />
+            </SettingRow>
+          </Show>
+          <Show when={kind === 'emoji' || kind === 'image'}>
+            <SettingRow label="Opacity">
+              <input class="fibfill" type="range" min="10" max="100" value={Math.round(num('opacity', 1) * 100)} onInput={(e) => set('opacity', Number(e.currentTarget.value) / 100)} />
+            </SettingRow>
+          </Show>
+          <Show when={kind === 'callout' || kind === 'signpost' || kind === 'comment' || kind === 'note'}>
+            <SettingRow label={kind === 'note' ? 'Color' : 'Box'}>
               <ColorField value={str('color', '#2962ff')} onChange={(v) => set('color', v)} />
             </SettingRow>
           </Show>
-          <Show when={kind === 'text' || kind === 'callout' || kind === 'signpost' || kind === 'comment'}>
+          <Show when={kind === 'note'}>
+            <Check label="Always show its words" checked={flag('alwaysStats')} onChange={(v) => set('alwaysStats', v)} />
+          </Show>
+          <Show when={kind === 'text' || kind === 'callout' || kind === 'signpost' || kind === 'comment' || kind === 'note' || kind === 'table'}>
             <SettingRow label="Text">
-              <ColorField value={str('textColor', '#2962ff')} onChange={(v) => set('textColor', v)} />
-              <SizeSelect value={num('textSize', 14)} onChange={(v) => set('textSize', v)} />
+              <ColorField value={str('textColor', kind === 'note' || kind === 'table' ? '#d1d4dc' : '#2962ff')} onChange={(v) => set('textColor', v)} />
+              <Show when={kind !== 'table'}>
+                <SizeSelect value={num('textSize', 14)} onChange={(v) => set('textSize', v)} />
+              </Show>
             </SettingRow>
-            <textarea class="dtext" rows={4} maxLength={5000} value={label() ?? ''} onInput={(e) => setLabel(e.currentTarget.value)} />
+            <Show when={kind !== 'table'}>
+              <textarea class="dtext" rows={4} maxLength={5000} value={label() ?? ''} onInput={(e) => setLabel(e.currentTarget.value)} />
+            </Show>
             <SettingRow label="Background">
               <input type="checkbox" checked={str('textBg') !== ''} onChange={(e) => set('textBg', e.currentTarget.checked ? '#2962ff33' : '')} />
               <Show when={str('textBg') !== ''}>
@@ -440,7 +474,7 @@ export function DrawingSettings(props: {
             <div class="menu up" onPointerDown={(e) => e.stopPropagation()}>
               <button
                 onClick={() => {
-                  const { pane: _, journal: __, ...kept } = style();
+                  const { pane: _, journal: __, image: ___, ratio: ____, alt: _____, ...kept } = style();
                   saveDefaultStyle(kind, kept);
                   setTemplateMenu(null);
                 }}
@@ -874,14 +908,17 @@ function ArrowToggle(props: { title: string; on: boolean; left?: boolean; onChan
   );
 }
 
-function LineField(props: { color: string; width: number; dash: Dash; set(key: string, v: string | number): void }) {
+/** `plain`: always solid, so no line style to choose. */
+function LineField(props: { color: string; width: number; dash: Dash; plain?: boolean; set(key: string, v: string | number): void }) {
   return (
     <>
       <ColorField value={props.color} onChange={(v) => props.set('color', v)} />
       <select class="dinput narrow" data-tip="Thickness" value={String(props.width)} onChange={(e) => props.set('width', Number(e.currentTarget.value))}>
         <For each={[1, 1.5, 2, 3, 4, 6, 8]}>{(w) => <option value={w}>{w}{tl('px')}</option>}</For>
       </select>
-      <DashSelect value={props.dash} onChange={(v) => props.set('dash', v)} />
+      <Show when={!props.plain}>
+        <DashSelect value={props.dash} onChange={(v) => props.set('dash', v)} />
+      </Show>
     </>
   );
 }

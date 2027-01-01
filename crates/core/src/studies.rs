@@ -529,14 +529,15 @@ pub const FROM_EDGE: f64 = RIGHT_EDGE / 2.0;
 /// each kind's name, as the chart's own drawings are kept, and the points it
 /// takes (0: a path's, two to `MAX_DRAWING_POINTS`). The chart's
 /// `DrawingKind` is held to it by a test.
-pub const DRAWING_KINDS: [(&str, u8); 62] = [
+pub const DRAWING_KINDS: [(&str, u8); 72] = [
     ("path", 0), ("brush", 0), ("trendline", 2), ("horizontal", 1), ("vertical", 1), ("cross", 1), ("ray", 1), ("rect", 2), ("fib", 2), ("text", 1),
     ("measure", 2), ("long", 3), ("short", 3), ("channel", 3), ("circle", 1), ("disk", 2), ("ellipse", 2), ("triangle", 3), ("rotrect", 3), ("arc", 3),
     ("curve", 3), ("dcurve", 4), ("regression", 2), ("flat", 3), ("disjoint", 3), ("pitchfork", 3), ("schiff", 3), ("mschiff", 3), ("marker", 2), ("markup", 1),
     ("markdown", 1), ("pricelabel", 1), ("pricenote", 2), ("callout", 2), ("flag", 1), ("pin", 1), ("fibext", 3), ("fibtime", 2), ("fibcircles", 2), ("fibfan", 2),
     ("gannbox", 2), ("gannfan", 2), ("signpost", 1), ("comment", 1), ("avwap", 1), ("vprofile", 2), ("avprofile", 1), ("barspattern", 3), ("xabcd", 5), ("cypher", 5),
     ("headshoulders", 7), ("abcd", 4), ("tripattern", 4), ("threedrives", 7), ("elliott5", 6), ("elliott3", 4), ("elliotttri", 6), ("elliottwxy", 4), ("elliottwxyxz", 6), ("cyclic", 2),
-    ("timecycles", 2), ("sine", 2),
+    ("timecycles", 2), ("sine", 2), ("insidepitchfork", 3), ("pitchfan", 3), ("fibtimeext", 3), ("fibspiral", 2), ("fibarcs", 2), ("fibwedge", 3), ("gannsquare", 2), ("sector", 3),
+    ("ghostfeed", 0), ("polyline", 0),
 ];
 /// The most points a script's path or brush takes.
 pub const MAX_DRAWING_POINTS: usize = 10;
