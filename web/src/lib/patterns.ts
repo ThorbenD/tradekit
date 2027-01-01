@@ -9,6 +9,7 @@
 import { batch } from 'solid-js';
 import { setShownPattern, setShownTrades } from '../app/ui';
 import type { Signal, SignalLimit, SignalPoint, SignalTouch } from './api';
+import { entryOf } from './entry-zone';
 import { activate, tabsOf } from '../workspace/model';
 import { doc, setPanelMarket, setPanelTimeframe, targetChart, update } from '../workspace/store';
 
@@ -24,6 +25,7 @@ export interface Openable {
   stage?: 'line';
   levels?: { tp: number[]; sl: number } | null;
   enteredAt?: number;
+  entry?: number | null;
   limit?: SignalLimit | null;
   /** The length of bar it was found on; four hours where not said. */
   timeframe?: string;
@@ -39,6 +41,7 @@ export const touchPattern = (t: Pick<SignalTouch, 'market' | 'side' | 'drives' |
   stage: 'line',
   levels: t.levels,
   enteredAt: Math.floor(t.touchedAt / FOUR_HOURS) * FOUR_HOURS,
+  entry: t.touchPrice,
 });
 
 /** A pattern of the list, entered where it turned. */
@@ -56,7 +59,7 @@ export function openPattern(s: Openable, target: { id: string } | null = targetC
     if (tabs && tabs.active !== target.id) update((d) => activate(d, tabs.id, target.id));
     const limit = s.limit ? { price: s.limit.price, from: s.limit.setAt, until: s.limit.until ?? s.limit.setAt } : undefined;
     setShownTrades(null);
-    setShownPattern({ market: s.market, side: s.side, drives: s.drives, score: s.score, divergence: s.divergence, stage: s.stage, levels: (s.levels ?? s.limit?.levels) ?? undefined, enteredAt: s.enteredAt ?? s.limit?.setAt, limit, timeframe: s.timeframe });
+    setShownPattern({ market: s.market, side: s.side, drives: s.drives, score: s.score, divergence: s.divergence, stage: s.stage, levels: (s.levels ?? s.limit?.levels) ?? undefined, enteredAt: s.enteredAt ?? s.limit?.setAt, entry: entryOf(s), limit, timeframe: s.timeframe });
     setPanelMarket(target.id, s.market);
     setPanelTimeframe(target.id, s.timeframe ?? '4h');
   });

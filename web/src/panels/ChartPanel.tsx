@@ -71,6 +71,7 @@ import { alertState, createAlert, deleteAlert, digitsFor, editAlert, styleAlert,
 import { keyLabel, wheelWays } from '../lib/keys';
 import { toast } from '../lib/toasts';
 import { tfLabel, tfMs } from '../lib/timeframes';
+import { entryZone, rrPart, zoneParts, type Bars, type EntryZone, type Part } from '../lib/entry-zone';
 import { tfSay } from '../lib/timeframe-say';
 import { blinkedOff, collapseFills } from '../lib/fill-marks';
 import { tabsOf, TPO_SPLITS, tpoFits, type ChartPanelState } from '../workspace/model';
@@ -255,9 +256,10 @@ const FOUR_HOURS = 4 * 3_600_000;
 
 /**
  * A pattern from the Signal panel as drawings: the line through its first two
- * drives carried a little past the third, and each drive ringed and numbered.
+ * drives carried a little past the third, each drive ringed and numbered, and
+ * its trade with the window to enter it in (`entry-zone`).
  */
-function patternParts(p: ShownPattern): { kind: string; points: DrawingPoint[]; label: string | null; style: Style }[] {
+function patternParts(p: ShownPattern, zone: EntryZone | null): { kind: string; points: DrawingPoint[]; label: string | null; style: Style }[] {
   const [first, second, third] = p.drives;
   if (!first || !second || !third) return [];
   const color = PATTERN_COLOR[p.side];
@@ -275,8 +277,9 @@ function patternParts(p: ShownPattern): { kind: string; points: DrawingPoint[]; 
           style: { color: l.color, width: 1, dash: 'dashed', textColor: l.color, priceLabels: true },
         }))
       : []),
-    // The limit entry, across the two days it waits.
-    ...(p.limit
+    // Where to enter, and until when; without one, the limit entry across the two days it waits.
+    ...(zone ? zoneParts(zone) : []),
+    ...(!zone && p.limit
       ? [{ kind: 'trendline', points: [{ time: p.limit.from, price: p.limit.price }, { time: p.limit.until, price: p.limit.price }], label: 'Limit', style: { color: '#ffc247', width: 1.5, textColor: '#ffc247', priceLabels: true } }]
       : []),
   ];
@@ -1423,7 +1426,7 @@ function ChartPanelMount(props: ChartPanelProps & { lost: () => void }) {
         ...painted(view.hideDrawings ? [] : drawings())
           .filter((d) => visibleOn(d.style, tf) && !d.style.hidden)
           .map((d) => ({ id: d.id, kind: d.kind, points: d.points, label: d.label, style: view.lockDrawings ? { ...d.style, locked: true } : d.style, timeframe: d.timeframe })),
-        ...(p ? patternParts(p).map((d, i) => ({ id: -1_000_000 - i, ...d, style: { ...d.style, locked: true } })) : []),
+        ...(p ? [...patternParts(p, zone()), ...(zoneRR() ? [zoneRR()!] : [])].map((d, i) => ({ id: -1_000_000 - i, ...d, style: { ...d.style, locked: true } })) : []),
         ...(view.hidePositions ? [] : (traded()?.parts ?? [])).map((d, i) => ({ id: -3_000_000 - i, ...d, style: { ...d.style, locked: true } })),
         // The order system's lines that a drag acts on stay unlocked (`live`), and its fills' marks (`tid`), which a
         // hover reads and a click shows in Trades; the rest the pointer passes through.
@@ -1445,6 +1448,44 @@ function ChartPanelMount(props: ChartPanelProps & { lost: () => void }) {
     const p = shownPattern();
     return p && p.market === market() && chartKind() === 'candles' ? p : null;
   };
+  // Its bars at its own length, for where TP1 or the stop cut its entry window
+  // short: asked again as the chart's bars come in.
+  const [patternBars, setPatternBars] = createSignal<{ p: ShownPattern; bars: Bars } | null>(null);
+  const barCount = createMemo(() => status().bars);
+  createEffect(
+    on([pattern, barCount], ([p]) => {
+      if (!p?.levels || !p.enteredAt) return;
+      const timeframe = p.timeframe ?? '4h';
+      const barMs = tfMs(timeframe);
+      const bars = Math.min(2000, Math.ceil((Date.now() - p.enteredAt) / barMs) + 2);
+      call('marketBars', { market: p.market, timeframe, bars }).then(
+        (b) => untrack(pattern) === p && setPatternBars({ p, bars: { time: b.time, high: b.high, low: b.low, barMs } }),
+        () => {},
+      );
+    }),
+  );
+  /** The pattern's entry window, once it has a trade and an entry. */
+  const zone = createMemo(() => {
+    const p = pattern();
+    if (!p?.levels || !p.enteredAt || p.entry === undefined) return null;
+    const got = patternBars();
+    return entryZone({ side: p.side, entry: p.entry, enteredAt: p.enteredAt, levels: p.levels, limit: p.limit, barMs: tfMs(p.timeframe ?? '4h'), bars: got?.p === p ? got.bars : null });
+  });
+  /** The price's risk:reward beside the window while it is open: moved only when it says or shows something new, or the price has gone a quarter band. */
+  const zoneRR = createMemo<Part | null>(
+    () => {
+      const z = zone();
+      return z ? rrPart(z, price()?.price ?? null, Date.now()) : null;
+    },
+    null,
+    {
+      equals: (a, b) => {
+        const z = untrack(zone);
+        if (!a || !b || !z) return a === b;
+        return a.label === b.label && a.style.textColor === b.style.textColor && a.points[0]!.time === b.points[0]!.time && Math.abs(a.points[0]!.price - b.points[0]!.price) < Math.abs(z.worst - z.ideal) / 24;
+      },
+    },
+  );
   // Brought into view once its market's bars of its length are in: from a
   // little before the first drive to now.
   let framed: ShownPattern | null = null;
@@ -1464,9 +1505,10 @@ function ChartPanelMount(props: ChartPanelProps & { lost: () => void }) {
   );
   /** The pattern's line and circles saved as this chart's own drawings. */
   const keepPattern = (p: ShownPattern) => {
+    const z = untrack(zone);
     setShownPattern(null);
     void (async () => {
-      for (const part of patternParts(p)) await saveDrawing(part);
+      for (const part of patternParts(p, z)) await saveDrawing(part);
     })();
   };
 
