@@ -1869,6 +1869,8 @@ table.venues tr.off td { color: var(--dim); }
 .promo-card .toggle:hover { color: var(--text); }
 .promo-card .go { display: flex; align-items: center; justify-content: center; gap: 6px; margin: 8px 10px 10px; padding: 7px 10px; background: var(--primary); color: var(--bg); font-weight: 600; text-decoration: none; }
 .promo-card .go:hover { filter: brightness(1.1); }
+.promo-card .stop { margin: -4px 10px 8px; padding: 2px 0; color: var(--primary); font-size: .6875rem; text-align: center; }
+.promo-card .stop:hover { text-decoration: underline; text-underline-offset: 3px; }
 @media (max-width: 760px), (max-height: 500px) and (pointer: coarse) {
   .promo-card:not(.open) { width: auto; left: 12px; }
   .promo-card:not(.open) .body { flex-direction: row; align-items: center; gap: 10px; padding: 0 10px; cursor: pointer; }
@@ -1911,9 +1913,12 @@ table.venues tr.off td { color: var(--dim); }
 .ref-card .pair a svg:last-child { color: var(--dim); }
 .ref-card .pair a:last-child:nth-child(3n + 1) { grid-column: 1 / -1; }
 .ref-card .pair a:hover { border-color: color-mix(in oklab, var(--primary) 55%, transparent); color: var(--primary); }
-.ref-card > footer { display: flex; justify-content: flex-end; padding: 4px 6px 6px; }
-.ref-card .later { padding: 4px 6px; color: var(--dim); font-size: .6875rem; }
+.ref-card > footer { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 4px 6px 6px; }
+.ref-card :is(.stop, .later) { padding: 4px 6px; color: var(--dim); font-size: .6875rem; }
+.ref-card .stop { color: var(--primary); text-align: left; }
+.ref-card .later { flex: none; }
 .ref-card .later:hover { color: var(--text); }
+.ref-card .stop:hover { text-decoration: underline; text-underline-offset: 3px; }
 @media (prefers-reduced-motion: reduce) { .ref-card { animation: none; } }
 @media (max-width: 760px), (max-height: 500px) and (pointer: coarse) {
   .ref-card { left: 8px; right: 8px; bottom: 30px; width: auto; }

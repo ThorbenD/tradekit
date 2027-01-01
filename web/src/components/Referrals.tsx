@@ -276,7 +276,7 @@ export function ReferralCard() {
         <span class="eyebrow">
           <Icon name="gift" size={12} /> {tl('Support Tradoor Terminal')}
         </span>
-        <button class="x" aria-label={tl('Close')} onClick={dismissReferralCard}>
+        <button class="x" aria-label={tl('Close')} data-tip="Close for now. Connect an exchange to hide it for good" onClick={dismissReferralCard}>
           <Icon name="close" size={10} stroke={2.4} />
         </button>
       </header>
@@ -285,6 +285,10 @@ export function ReferralCard() {
       <p class="or">{tl('Or open an account through our partners: no extra cost, with new-user rewards.')}</p>
       <Partners card />
       <footer>
+        {/* Nothing pops up over trading (App's `trading`): said, with the way there. */}
+        <button class="stop" onClick={() => (dismissReferralCard(), void import('../trade/AccountSwitcher').then((m) => m.manageAccounts(true)))}>
+          {tl('Connect an exchange to hide this')}
+        </button>
         <button class="later" onClick={dismissReferralCard}>
           {tl('Maybe later')}
         </button>

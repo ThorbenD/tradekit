@@ -29,6 +29,7 @@ import { toast } from '../lib/toasts';
 import { session, takeNotice } from '../lib/owner';
 import { insertMarket, isSection, visible } from '../lib/watchlist';
 import { referralCard, startReferral } from '../lib/referral';
+import { readPref } from '../lib/prefs';
 import { promo, promoVisible, startPromos } from '../lib/promo';
 import { editing, loadFormulas, setEditing } from '../lib/formulas';
 import { noteAccount } from '../lib/username';
@@ -610,8 +611,8 @@ const IS_CRAWLER = /bot\b|crawler|spider|slurp|facebookexternalhit|bingpreview|e
 
 export function App() {
   const [engineError, setEngineError] = createSignal<string | null>(null);
-  /** A Trade panel in the layout, a tab behind another included: nothing pops up over trading. */
-  const trading = () => Object.values(doc.panels).some((p) => p.type === 'trade');
+  /** Nothing pops up over trading: on a desktop with a Trade panel, a tab behind another included, and on every one once a real account is connected in this browser (trade/client keeps the count). */
+  const trading = () => Object.values(doc.panels).some((p) => p.type === 'trade') || Number(readPref('tradeLiveAccounts')) > 0;
   /** The top bar's two layout menus: the saved and recommended layouts, and the charts on screen. */
   const [topMenu, setTopMenu] = createSignal<'layouts' | 'grid' | null>(null);
   useDismiss(topMenu, () => setTopMenu(null));
