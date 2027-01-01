@@ -419,6 +419,7 @@ label.om-field.slid > span:first-child { flex: none; font-size: .59375rem; lette
 .om-leg-coin { display: inline-flex; align-items: center; justify-content: space-between; gap: 6px; min-width: 74px; height: 22px; padding: 0 6px; background: var(--surface-2); border: 1px solid var(--border); font-size: .6875rem; font-weight: 600; color: var(--text); }
 .om-leg-coin:hover { border-color: var(--primary); }
 .om-leg-coin > svg { color: var(--muted); }
+.om-hedge-say .om-leg-coin > span { text-box: trim-both cap alphabetic; }
 .om-leg .om-input { flex: 0 0 64px; height: 22px; }
 .om-hedge { display: flex; flex-direction: column; gap: 6px; padding: 8px 0; }
 .om-hedge-say { margin: 0; display: flex; align-items: center; flex-wrap: wrap; gap: 4px; }
@@ -938,6 +939,7 @@ a.om-wallet { text-decoration: none; }
   .om-ticket .om-sides { position: sticky; bottom: -8px; z-index: 2; margin: 0 -8px -8px; padding: 8px; border-top: 1px solid var(--border); background: var(--surface); }
   .om-sides > button { min-height: 44px; font-size: .8125rem; }
   .om-ticket .om-leg :is(select, .om-leg-coin, .om-input, .om-switch-btn) { height: 32px; }
+  .om-hedge-say .om-leg-coin { height: 32px; }
   .om-boxes button { height: 36px; }
   .om-box-more .tb, .om-ticket .om-box-more .tb:not(:has(> svg)), .om-box-seg button, .om-box-save { height: 32px; }
   :is(.om-ticket, .om-dlg) :is(input:not([type='checkbox'], [type='radio'], [type='range']), select, textarea) { font-size: 16px; }

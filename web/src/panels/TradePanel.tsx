@@ -939,7 +939,7 @@ function Ticket(props: { panel: TradePanelState; account: AccountRef; market: st
               <Show when={!watching()}>
                 <span class="spacer" />
                 <button class="tb" classList={{ on: hedge() }} data-tip="Cover it with the other side of another coin" onClick={() => setHedge(!hedge())}>
-                  {tl('Hedge')}
+                  <span>{tl('Hedge')}</span>
                 </button>
               </Show>
             </div>
