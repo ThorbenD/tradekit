@@ -3405,12 +3405,16 @@ impl Chart {
             f.behind(side(3, i));
             let note = l.size > 3;
             let size = t.font_px * [0.8, 0.9, 1.0, 1.25][usize::from(l.size & 3)];
+            let (px, py, plot) = (x(l.x), y(l.y), pane.plot);
+            // Out of sight, words and all: most of a long chart's are, and need not be measured. No letter is wider than it is tall.
+            let reach = l.text.len() as f32 * size + 40.0;
+            if l.x < newest && (px + reach < plot.x || px - reach > plot.x + plot.w) {
+                continue;
+            }
             let lines: Vec<&str> = l.text.split('\n').collect();
             let widest = lines.iter().map(|s| letters(s)).max().unwrap_or(0) as f32;
             let (pad_x, pad_y, gap, leading) = (5.0, 3.0, if note { 22.0 } else { 7.0 }, size * 1.3);
             let (w, h) = (widest * self.char_width * size / t.font_px + pad_x * 2.0, lines.len() as f32 * leading + pad_y * 2.0);
-            let (px, py) = (x(l.x), y(l.y));
-            let plot = pane.plot;
             let seen = px >= plot.x && px <= plot.x + plot.w;
             if note && (!seen || f64::from(w) > f64::from(l.size / 4) * self.time.bar_spacing) {
                 continue;
@@ -8167,6 +8171,25 @@ mod tests {
     }
 
     #[test]
+    fn a_script_s_labels_out_of_sight_are_left_out_and_one_partly_in_sight_is_not() {
+        let mut c = chart();
+        let n = c.candles().len();
+        // One a bar, on each side of its point in turn.
+        let meta = (0..n).fold(String::from("pane\t0\n"), |m, i| m + &format!("label\t0\t0\t{}\t1\t1\tmark {i}\n", i % 5));
+        let values: Vec<f64> = (0..n).flat_map(|i| [i as f64, c.candles()[i].close]).collect();
+        c.set_formula("fx-marks:1", "Marks", &meta, &values, false);
+        for back in [0.0, 150.0] {
+            c.time.right_offset = -back;
+            let drawn: Vec<usize> = c.render_base(1_800_000_000_000).texts.iter().filter_map(|t| t.text.strip_prefix("mark ")?.parse().ok()).collect();
+            let plot = c.panes[0].plot;
+            // Six pixels a letter and its room, whichever side it is on.
+            let in_sight: Vec<usize> = (0..n).filter(|i| { let x = c.time.x(*i as f64) as f32; x > plot.x - 80.0 && x < plot.x + plot.w + 80.0 }).collect();
+            assert!(in_sight.iter().all(|i| drawn.contains(i)), "every one that could show");
+            assert!(drawn.len() < n && drawn.len() < in_sight.len() + n / 3, "{} drawn of {n}, {} in sight", drawn.len(), in_sight.len());
+        }
+    }
+
+    #[test]
     fn a_script_s_shape_can_be_on_the_other_side_of_the_candles_than_the_rest() {
         let mut c = chart();
         let n = c.candles().len();
@@ -8244,6 +8267,9 @@ mod tests {
         assert_eq!(art.labels[0].text, "HH\n+2%", "a label keeps its line breaks");
         assert_eq!((art.table, art.cells[0].text.as_str()), (Some((2, 0)), "Avg rise"));
         assert!(c.studies_meta().iter().any(|m| m.id == "fx-abc:14" && m.group == "fx0" && m.lines.len() == 2));
+        let unseen = !c.render(1_800_000_000_000).texts.iter().any(|t| t.text == "HH");
+        assert!(unseen && c.time.x(3.0) < -100.0, "its label is on a bar out of sight, at {}", c.time.x(3.0));
+        c.time.right_offset = 20.0 - n as f64;
         let frame = c.render(1_800_000_000_000);
         assert!(frame.texts.iter().any(|t| t.text == "HH") && frame.texts.iter().any(|t| t.text == "+2%"), "the label's two lines");
         assert!(frame.texts.iter().any(|t| t.text == "Avg rise"), "the table");

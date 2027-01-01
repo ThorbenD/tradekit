@@ -32,16 +32,20 @@ net = inCoins ? delta() : delta() * close
 times = abs(net) / least
 up = bought and net > 0
 down = sold and net < 0
+// How often the flow doubled the size: 1 past it, 4 from eight times on.
+step = times >= 8 ? 4 : times >= 4 ? 3 : times >= 2 ? 2 : times >= 1 ? 1 : 0
+buys = up ? step : 0
+sells = down ? step : 0
 
 // One plot a size of dot: a plot's width is the same on every bar.
-plot(up and times >= 1 and times < 2 ? close : na, "Bought", alpha(buyColor, 0.6), 3.5, circles)
-plot(up and times >= 2 and times < 4 ? close : na, "Bought 2x", alpha(buyColor, 0.6), 5.5, circles)
-plot(up and times >= 4 and times < 8 ? close : na, "Bought 4x", alpha(buyColor, 0.6), 7.5, circles)
-plot(up and times >= 8 ? close : na, "Bought 8x", alpha(buyColor, 0.6), 9.5, circles)
-plot(down and times >= 1 and times < 2 ? close : na, "Sold", alpha(sellColor, 0.6), 3.5, circles)
-plot(down and times >= 2 and times < 4 ? close : na, "Sold 2x", alpha(sellColor, 0.6), 5.5, circles)
-plot(down and times >= 4 and times < 8 ? close : na, "Sold 4x", alpha(sellColor, 0.6), 7.5, circles)
-plot(down and times >= 8 ? close : na, "Sold 8x", alpha(sellColor, 0.6), 9.5, circles)
+plot(buys == 1 ? close : na, "Bought", alpha(buyColor, 0.6), 3.5, circles)
+plot(buys == 2 ? close : na, "Bought 2x", alpha(buyColor, 0.6), 5.5, circles)
+plot(buys == 3 ? close : na, "Bought 4x", alpha(buyColor, 0.6), 7.5, circles)
+plot(buys == 4 ? close : na, "Bought 8x", alpha(buyColor, 0.6), 9.5, circles)
+plot(sells == 1 ? close : na, "Sold", alpha(sellColor, 0.6), 3.5, circles)
+plot(sells == 2 ? close : na, "Sold 2x", alpha(sellColor, 0.6), 5.5, circles)
+plot(sells == 3 ? close : na, "Sold 4x", alpha(sellColor, 0.6), 7.5, circles)
+plot(sells == 4 ? close : na, "Sold 8x", alpha(sellColor, 0.6), 9.5, circles)
 
 // Bought over its dot, sold under it. The chart keeps the newest 500.
 if numbers and times >= 1 {

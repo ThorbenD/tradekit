@@ -49,7 +49,7 @@
 //! `TRADE` a trade (see `trade`), the equity a bar, and the bars decided as stopped.
 use std::cell::RefCell;
 
-use tradoor_frost_script::{backtest, describe_with, run, Bars, Other, Error, Exit, Funding, Inner, InputKind, Output, PlotKind, PlotStyle, Report, Settings, Size, Trade};
+use tradoor_frost_script::{backtest, describe_with, run_live, Bars, Live, Other, Error, Exit, Funding, Inner, InputKind, Output, PlotKind, PlotStyle, Report, Settings, Size, Trade};
 use tradoor_core::studies::DRAWING_KINDS;
 
 #[derive(Default)]
@@ -61,6 +61,8 @@ struct Out {
 thread_local! {
     static OUT: RefCell<Out> = RefCell::new(Out::default());
     static REPORT: RefCell<Vec<f64>> = const { RefCell::new(Vec::new()) };
+    /// The charts' scripts, each as it stood before the bar still forming.
+    static LIVE: RefCell<Vec<Live>> = const { RefCell::new(Vec::new()) };
 }
 
 /// Numbers a trade is written as.
@@ -289,7 +291,7 @@ pub unsafe extern "C" fn fx_run(src: *const u8, src_len: usize, inputs: *const f
     let their = |m: usize, k: usize| theirs.get((m * 6 + k) * n..(m * 6 + k + 1) * n).unwrap_or(&[]);
     let others: Vec<Other> = names.iter().enumerate().map(|(m, market)| Other { market, open: their(m, 0), high: their(m, 1), low: their(m, 2), close: their(m, 3), volume: their(m, 4), buy: their(m, 5) }).collect();
     let bars = Bars { time: column(0), open: column(1), high: column(2), low: column(3), close: column(4), volume: column(5), buy: column(6), others: &others };
-    let (text, values, ok) = match run(src, inputs, &bars, decimals.min(12) as u8) {
+    let (text, values, ok) = match LIVE.with(|l| run_live(&mut l.borrow_mut(), src, inputs, &bars, decimals.min(12) as u8)) {
         Ok(out) => {
             let (t, values) = drawing(&out, n);
             (t, values, 1)

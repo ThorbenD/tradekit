@@ -746,6 +746,31 @@ fn a_title_names_the_script_in_the_legend_from_its_settings() {
 }
 
 #[test]
+fn a_title_is_the_last_bar_s_whatever_it_reads() {
+    let c = candles();
+    // Worked out on the last bar alone, or on each where it adds up, remembers or keeps what came before: never another text.
+    for (title, drawn) in [
+        ("str(close, 2)", "close"),
+        ("str(close[3], 2)", "close[3]"),
+        ("str(ema(close, 20), 4)", "ema(close, 20)"),
+        ("str(cum(volume), 2)", "cum(volume)"),
+        ("str(x[5], 2)", "x[5]"),
+        ("str(twice(close), 2)", "twice(close)"),
+        ("str(ups(close), 0)", "ups(close)"),
+        ("str(bar, 0)", "bar"),
+    ] {
+        let source = format!("fn twice(v) {{\n  w = v * 2\n  return w\n}}\nfn ups(v) {{\n  state n = 0\n  if v > v[1] {{\n    n = n + 1\n  }}\n  return n\n}}\nx = close * 3\ntitle(\"T \" + {title})\nplot({drawn}, \"L\")");
+        let out = run_with_buyers(&source, &[], &c);
+        let want = line(&out, "L").last().copied().unwrap();
+        let said: f64 = out.title.as_deref().and_then(|t| t.strip_prefix("T ")).unwrap().parse().unwrap();
+        assert!((said - want).abs() < 0.01, "{title}: {said}, its line {want}");
+    }
+    // One that changes what the script keeps does so on every bar, as it always did.
+    let out = run_with_buyers("state l = list()\nl.push(bar)\nl.push(bar)\ntitle(\"T \" + str(l.shift(), 0))\nplot(l.size(), \"L\")", &[], &c[..40]);
+    assert_eq!((out.title.as_deref(), line(&out, "L")[39]), (Some("T 19"), 40.0));
+}
+
+#[test]
 fn obv_adds_the_volume_of_a_bar_that_closes_up_and_takes_away_one_that_closes_down() {
     let c = &candles()[..400];
     // By hand: the first bar has none before it, a close the same as the last adds nothing.
@@ -1240,4 +1265,102 @@ fn the_spaghetti_chart_asks_for_what_its_settings_say() {
     assert_eq!(coins(&[3.0, 0.0, 0.0, 0.5, 0.0]), ["Watchlist", "my list", "", "BTC"]);
     assert!(crate::describe_with(source("spaghetti"), &[4.0, 3.0, 0.0, 0.5, 0.0]).unwrap().compares.last().unwrap().look[4] == 1.0);
     assert!(crate::describe(source("spaghetti")).unwrap().own_pane);
+}
+
+/// Run as the chart does while its newest bar moves, and from the start each time: the same to the last digit, or the same error.
+fn same_live(kept: &mut Vec<Live>, src: &str, inputs: &[f64], bars: &Bars, what: &str) {
+    let (live, whole) = (run_live(kept, src, inputs, bars, 2), run(src, inputs, bars, 2));
+    // Written out, as na is never equal to itself.
+    assert!(format!("{live:?}") == format!("{whole:?}"), "{what}: not what it gives from the start");
+}
+
+#[test]
+fn a_script_gone_on_with_gives_what_it_gives_from_the_start() {
+    const ALL: [&str; 35] = ["sma", "ema", "bb", "keltner", "rsi", "stochrsi", "macd", "atr", "vwap", "supertrend", "swingmap", "keylevels", "ribbon", "ema200", "volume", "ichimoku", "avwap", "moon", "sessions", "cvd", "volumedelta", "cvdaggregated", "cvdbysize", "obv", "emacross", "smacross", "flowmarks", "fvg", "aggregatedvolume", "aggregatedliquidations", "aggregatedfunding", "obdepth", "longshortratio", "coinbasepremium", "spaghetti"];
+    let all = candles();
+    for name in ALL {
+        let src = source(name);
+        let mut kept = Vec::new();
+        let asked = run_with_buyers(src, &[], &all[..50]).wanted;
+        // Its newest bar moves, another opens, older ones are loaded before them.
+        for (from, to) in [(600, 1_100), (600, 1_101), (600, 1_102), (300, 1_102), (300, 1_103)] {
+            let c = &all[from..to];
+            let mut k = columns(c);
+            let mut buy: Vec<f64> = c.iter().map(|c| c.taker_buy.unwrap_or(-1.0)).collect();
+            let last = c.len() - 1;
+            for tick in 0..4 {
+                let to = k.close[last] * (1.0 + 0.004 * (f64::from(tick) - 1.5));
+                k.close[last] = to;
+                k.high[last] = k.high[last].max(to);
+                k.low[last] = k.low[last].min(to);
+                k.volume[last] *= 1.3;
+                buy[last] = k.volume[last] * 0.2 * f64::from(tick);
+                let others: Vec<Other> = asked.iter().map(|m| Other { market: m, open: &k.open, high: &k.high, low: &k.low, close: &k.close, volume: &k.volume, buy: &buy }).collect();
+                let bars = Bars { time: &k.time, open: &k.open, high: &k.high, low: &k.low, close: &k.close, volume: &k.volume, buy: &buy, others: if tick == 0 { &[] } else { &others } };
+                same_live(&mut kept, src, &[], &bars, &format!("{name}, {from}..{} tick {tick}", c.len()));
+            }
+            // An older bar put right by the exchange.
+            k.close[last - 7] *= 1.001;
+            let bars = Bars { time: &k.time, open: &k.open, high: &k.high, low: &k.low, close: &k.close, volume: &k.volume, buy: &buy, others: &[] };
+            same_live(&mut kept, src, &[], &bars, &format!("{name}, an older bar changed"));
+        }
+    }
+}
+
+#[test]
+fn all_a_script_can_hold_from_bar_to_bar_is_gone_on_with() {
+    let all = candles();
+    let mut wrong = Vec::new();
+    for (what, src) in [
+        ("a counter", "state n = 0\nif close > open {\n  n = n + 1\n}\nplot(n, \"N\")"),
+        ("a text", "state t = \"\"\nif close > open {\n  t = \"up \" + str(bar, 0)\n}\ntitle(t)\nplot(close, \"C\")"),
+        ("a list", "state l = list()\nl.push(close)\nif l.size() > 5 {\n  l.shift()\n}\nplot(l.get(0), \"L\")"),
+        ("a line moved", "state l = na\nif bar == 3 {\n  l = line(bar, close, bar, close)\n}\nif bar > 3 {\n  set_xy2(l, bar, close)\n}\nplot(close, \"C\")"),
+        ("the past", "x = close * 2\nplot(x[7], \"X\")\nplot(close[300], \"Far\")"),
+        ("timeframes", "plot(close(\"4h\"), \"A\")\nplot(high(\"1D\", 1), \"B\")\nplot(volume(\"W\"), \"V\")"),
+        ("the last bar", "plot(lastbar - bar, \"L\")\nif islast {\n  label(bar, close, str(close, 2), red)\n}"),
+        ("an alert", "up = close > open\nalert(up, \"up \" + str(close, 1))\nplot(close, \"C\", up ? green : red)"),
+        ("colours", "pane own\nbackground(close > open ? green : na)\nbarcolor(close > open ? green : red)\ncandles(open, high, low, close, \"K\", close > open ? green : red)"),
+        ("a stop on the newest bar", "state n = 0\nfor i = 0 to 9 {\n  n = n + i * close\n}\nplot(n, \"N\")"),
+    ] {
+        let mut kept = Vec::new();
+        let mut ran = 0;
+        for to in [400, 401, 402] {
+            let mut k = columns(&all[..to]);
+            for tick in 1..5 {
+                k.close[to - 1] *= 1.0 + 0.003 * f64::from(tick - 2);
+                k.high[to - 1] = k.high[to - 1].max(k.close[to - 1]);
+                k.low[to - 1] = k.low[to - 1].min(k.close[to - 1]);
+                let bars = Bars { time: &k.time, open: &k.open, high: &k.high, low: &k.low, close: &k.close, volume: &k.volume, buy: &[], others: &[] };
+                same_live(&mut kept, src, &[], &bars, what);
+                ran += usize::from(run(src, &[], &bars, 2).is_ok());
+            }
+        }
+        if ran != 12 {
+            wrong.push(format!("{what}: {:?}", check(src).err()));
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+#[test]
+fn a_chart_s_scripts_are_each_gone_on_with_apart() {
+    let k = columns(&candles()[..300]);
+    let bars = Bars { time: &k.time, open: &k.open, high: &k.high, low: &k.low, close: &k.close, volume: &k.volume, buy: &[], others: &[] };
+    let mut kept = Vec::new();
+    // The same script at two settings, and more scripts than are kept.
+    for round in 0..3 {
+        for len in 2..22 {
+            same_live(&mut kept, source("ema"), &[f64::from(len)], &bars, &format!("round {round}, {len}"));
+        }
+    }
+    assert_eq!(kept.len(), 16);
+    // One that ends with an error says so every time, and so does one that is not a script.
+    same_live(&mut kept, "while 1 {\n  x = 1\n}\nplot(close, \"C\")", &[], &bars, "no end");
+    same_live(&mut kept, "while 1 {\n  x = 1\n}\nplot(close, \"C\")", &[], &bars, "no end");
+    same_live(&mut kept, "plot(", &[], &bars, "no script");
+    let none = Bars { time: &[], open: &[], high: &[], low: &[], close: &[], volume: &[], buy: &[], others: &[] };
+    same_live(&mut kept, source("ema"), &[], &none, "no bars");
+    let one = Bars { time: &k.time[..1], open: &k.open[..1], high: &k.high[..1], low: &k.low[..1], close: &k.close[..1], volume: &k.volume[..1], buy: &[], others: &[] };
+    same_live(&mut kept, source("ema"), &[], &one, "one bar");
 }

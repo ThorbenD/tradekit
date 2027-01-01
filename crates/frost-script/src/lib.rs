@@ -446,6 +446,12 @@ pub fn describe_with(src: &str, inputs: &[f64]) -> Result<Description, Error> {
 /// Run over `bars` with these settings, in the order the script writes them; missing ones take their default.
 /// `decimals` is how many a price of this market is written with, for `price(x)` and `tick`.
 pub fn run(src: &str, inputs: &[f64], bars: &Bars, decimals: u8) -> Result<Output, Error> {
+    checked(bars)?;
+    run::run(&program(src, inputs)?, bars, decimals.min(12), MAX_STEPS)
+}
+
+/// Bars a script can be run over: columns of one length, and not too many.
+fn checked(bars: &Bars) -> Result<(), Error> {
     let n = bars.len();
     if [bars.time.len(), bars.open.len(), bars.high.len(), bars.low.len(), bars.volume.len()].iter().any(|l| *l != n) {
         return Err(Error::whole("the bars' columns differ in length"));
@@ -453,7 +459,61 @@ pub fn run(src: &str, inputs: &[f64], bars: &Bars, decimals: u8) -> Result<Outpu
     if n > MAX_BARS {
         return Err(Error::whole(format!("{MAX_BARS} bars at most")));
     }
-    run::run(&program(src, inputs)?, bars, decimals.min(12), MAX_STEPS)
+    Ok(())
+}
+
+/// A script as it stood before the newest bar of its last run.
+pub struct Live {
+    /// What it was run over, all but that bar.
+    over: u64,
+    /// The script, its settings and where its bars start: one kept of each.
+    whose: u64,
+    program: compile::Program,
+    saved: Option<run::Saved>,
+}
+
+/// Scripts kept so at most, the one run longest ago let go.
+const MAX_LIVE: usize = 16;
+/// Values of theirs kept so at most, 32 MB of them: the newest script's whatever its size.
+const MAX_LIVE_VALUES: usize = 4_000_000;
+
+/// As `run`, for a chart whose newest bar moves: only that bar is worked out again while `kept`
+/// has the script from before it. What it gives is the same either way.
+pub fn run_live(kept: &mut Vec<Live>, src: &str, inputs: &[f64], bars: &Bars, decimals: u8) -> Result<Output, Error> {
+    checked(bars)?;
+    let n = bars.len();
+    let closed = |c: &[f64], h: u64| c[..c.len().min(n.saturating_sub(1))].iter().fold(mix(h, c.len() as u64), |h, v| mix(h, v.to_bits()));
+    let first = |c: &[f64]| c.first().map_or(0, |v| v.to_bits());
+    let whose = inputs.iter().map(|v| v.to_bits()).chain([u64::from(decimals), first(bars.time), first(bars.open)]).fold(words(src, 0), mix);
+    let mut over = [bars.open, bars.high, bars.low, bars.close, bars.volume, bars.buy].iter().fold(whose, |h, c| closed(c, h));
+    over = bars.time.iter().fold(over, |h, v| mix(h, v.to_bits()));
+    for o in bars.others {
+        over = [o.open, o.high, o.low, o.close, o.volume, o.buy].iter().fold(words(o.market, over), |h, c| closed(c, h));
+    }
+    let mut live = match kept.iter().position(|l| l.whose == whose).map(|i| kept.remove(i)) {
+        Some(l) if l.over == over => l,
+        // Another bar, or older ones before them: from the start, as it was written.
+        Some(l) => Live { over, saved: None, ..l },
+        None => Live { over, whose, program: program(src, inputs)?, saved: None },
+    };
+    let out = run::run_on(&live.program, bars, decimals.min(12), &mut live.saved, MAX_STEPS);
+    let values = |l: &Live| l.saved.as_ref().map_or(0, run::Saved::values);
+    while kept.len() >= MAX_LIVE || !kept.is_empty() && kept.iter().map(values).sum::<usize>() + values(&live) > MAX_LIVE_VALUES {
+        kept.remove(0);
+    }
+    kept.push(live);
+    out
+}
+
+/// A number worked into a fingerprint.
+fn mix(h: u64, v: u64) -> u64 {
+    let h = (h ^ v).wrapping_mul(0x9e37_79b9_7f4a_7c15);
+    h ^ (h >> 32)
+}
+
+/// A text worked into one.
+fn words(text: &str, h: u64) -> u64 {
+    text.bytes().fold(mix(h, text.len() as u64), |h, b| mix(h, u64::from(b)))
 }
 
 /// Run for its alerts, as the server weighs one at a close: as `run`, ending
@@ -475,13 +535,7 @@ pub fn run_lines(src: &str, inputs: &[f64], bars: &Bars, decimals: u8, steps: u6
 
 /// Run on its own market's bars alone.
 fn run_alone(p: &compile::Program, bars: &Bars, decimals: u8, steps: u64) -> Result<Output, Error> {
-    let n = bars.len();
-    if [bars.time.len(), bars.open.len(), bars.high.len(), bars.low.len(), bars.volume.len()].iter().any(|l| *l != n) {
-        return Err(Error::whole("the bars' columns differ in length"));
-    }
-    if n > MAX_BARS {
-        return Err(Error::whole(format!("{MAX_BARS} bars at most")));
-    }
+    checked(bars)?;
     let out = run::run(p, bars, decimals.min(12), steps)?;
     if !out.wanted.is_empty() {
         return Err(Error::whole("an alert's script reads its own market alone"));
@@ -505,18 +559,12 @@ pub fn lines_of(out: &Output) -> Vec<(Vec<f64>, i32)> {
 /// Run as a strategy over `bars`: its orders filled as the settings say, a bar's order of high and
 /// low read from `inner` where it holds the bars inside it, a perpetual's `funding` paid as it settles.
 pub fn backtest<'a>(src: &str, inputs: &[f64], bars: &'a Bars<'a>, decimals: u8, settings: Settings, inner: Inner<'a>, funding: Funding<'a>) -> Result<(Output, Report), Error> {
-    let n = bars.len();
-    if [bars.time.len(), bars.open.len(), bars.high.len(), bars.low.len(), bars.volume.len()].iter().any(|l| *l != n) {
-        return Err(Error::whole("the bars' columns differ in length"));
-    }
-    if n > MAX_BARS {
-        return Err(Error::whole(format!("{MAX_BARS} bars at most")));
-    }
+    checked(bars)?;
     let p = program(src, inputs)?;
     if !p.orders.iter().any(|o| matches!(o, compile::Order::Long | compile::Order::Short)) {
         return Err(Error::whole("a strategy enters with long(condition) or short(condition)"));
     }
-    let broker = strategy::Broker::new(settings, inner, funding, run::interval_of(bars), n);
+    let broker = strategy::Broker::new(settings, inner, funding, run::interval_of(bars), bars.len());
     let (out, report) = run::run_with(&p, bars, decimals.min(12), Some(broker), MAX_STEPS)?;
     Ok((out, report.unwrap_or_default()))
 }

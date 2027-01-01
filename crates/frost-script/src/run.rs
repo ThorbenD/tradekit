@@ -45,7 +45,7 @@ fn colour(v: f64) -> u32 {
 }
 
 /// The simple average, as the chart's: a running sum, worked out afresh every `len` bars so it does not drift.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 struct Sma {
     len: usize,
     window: VecDeque<f64>,
@@ -87,7 +87,7 @@ impl Sma {
 }
 
 /// Exponential smoothing seeded with the simple average of the first `len` values: EMA and Wilder's RMA.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 struct Smooth {
     len: usize,
     alpha: f64,
@@ -127,7 +127,7 @@ impl Smooth {
 }
 
 /// The last `len` values in a row with a value.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 struct Window {
     len: usize,
     values: VecDeque<f64>,
@@ -162,7 +162,7 @@ impl Window {
 }
 
 /// The last `len` values, a missing one kept as missing: what `x[n]`-like functions read.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 struct Past {
     len: usize,
     values: VecDeque<f64>,
@@ -181,7 +181,7 @@ impl Past {
     }
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 struct Wma(Window);
 
 impl Wma {
@@ -190,7 +190,7 @@ impl Wma {
     }
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 enum State {
     Sma(Sma),
     Smooth(Smooth),
@@ -592,7 +592,7 @@ fn extreme(w: &mut Window, a: f64, max: bool) -> (f64, u64) {
 }
 
 /// The shapes a script keeps: each a serial number, the oldest let go past its kind's limit.
-#[derive(Default)]
+#[derive(Clone, Default)]
 struct Shapes {
     /// Lines, labels and boxes.
     lists: [VecDeque<(u64, Kept)>; 3],
@@ -602,6 +602,7 @@ struct Shapes {
 }
 
 /// A line, a label or a box while the script runs: one kind of thing, so that what changes them is written once.
+#[derive(Clone)]
 struct Kept {
     /// x1, y1, x2, y2; a label's point is the first two.
     at: [f64; 4],
@@ -801,11 +802,52 @@ pub fn run(p: &Program, bars: &Bars, decimals: u8, limit: u64) -> Result<Output,
 
 /// Run as a strategy: its orders filled by `broker` as the bars go by.
 pub fn run_with<'a>(p: &Program, bars: &'a Bars<'a>, decimals: u8, broker: Option<Broker<'a>>, limit: u64) -> Result<(Output, Option<Report>), Error> {
-    let limit = limit.min(MAX_STEPS);
+    let mut m = machine(p, bars, decimals, broker, limit);
+    for i in 0..m.n {
+        m.bar(p, i)?;
+    }
+    Ok(finish(p, m))
+}
+
+/// A run as it stood before its newest bar.
+pub struct Saved(Machine<'static>);
+
+impl Saved {
+    /// How many values it holds: one a bar for all it draws on them.
+    pub fn values(&self) -> usize {
+        let m = &self.0;
+        m.n * (m.plots.len() + m.plot_colors.len() + m.marks.len() + m.backgrounds.len() + 6 * usize::from(m.candles.is_some()) + 1)
+    }
+}
+
+static NO_BARS: Bars<'static> = Bars { time: &[], open: &[], high: &[], low: &[], close: &[], volume: &[], buy: &[], others: &[] };
+
+/// As `run`, going on from `saved`, where that is of the same script over the same bars but the newest; left there for the next where it is not yet.
+pub fn run_on(p: &Program, bars: &Bars, decimals: u8, saved: &mut Option<Saved>, limit: u64) -> Result<Output, Error> {
+    let last = bars.len().saturating_sub(1);
+    let mut m = match saved {
+        Some(s) => s.0.over(bars),
+        None => {
+            let mut m = machine(p, bars, decimals, None, limit);
+            for i in 0..last {
+                m.bar(p, i)?;
+            }
+            *saved = Some(Saved(m.over(&NO_BARS)));
+            m
+        }
+    };
+    if last < bars.len() {
+        m.bar(p, last)?;
+    }
+    Ok(finish(p, m).0)
+}
+
+/// Before its first bar.
+fn machine<'a>(p: &Program, bars: &'a Bars<'a>, decimals: u8, broker: Option<Broker<'a>>, limit: u64) -> Machine<'a> {
     let n = bars.len();
     let interval = interval_of(bars);
     let empty: Rc<str> = Rc::from("");
-    let mut m = Machine {
+    Machine {
         bars,
         n,
         i: 0,
@@ -818,7 +860,7 @@ pub fn run_with<'a>(p: &Program, bars: &'a Bars<'a>, decimals: u8, broker: Optio
         past: vec![VecDeque::new(); p.nums],
         states: p.sites.iter().map(|k| State::new(*k)).collect(),
         steps: 0,
-        limit,
+        limit: limit.min(MAX_STEPS),
         looping: Vec::new(),
         alerts: vec![None; p.alerts.len()],
         plots: vec![vec![NA; n]; p.plots.len()],
@@ -837,39 +879,85 @@ pub fn run_with<'a>(p: &Program, bars: &'a Bars<'a>, decimals: u8, broker: Optio
         wanted: Vec::new(),
         read: vec![false; bars.others.len()],
         frames: Vec::new(),
-    };
-    for i in 0..n {
-        m.i = i;
-        if let Some(b) = &mut m.broker {
-            b.open_bar(i, bars);
+    }
+}
+
+impl Machine<'_> {
+    /// The same, to go on over `bars`: what it holds of the bars before. The timeframes are built again, and counted again, as the newest bar is in them.
+    fn over<'b>(&self, bars: &'b Bars<'b>) -> Machine<'b> {
+        Machine {
+            bars,
+            n: self.n,
+            i: self.i,
+            decimals: self.decimals,
+            interval: self.interval,
+            nums: self.nums.clone(),
+            texts: self.texts.clone(),
+            started: self.started.clone(),
+            started_texts: self.started_texts.clone(),
+            past: self.past.clone(),
+            states: self.states.clone(),
+            steps: self.steps - self.frames.len() as u64 * self.n as u64 * 4,
+            limit: self.limit,
+            looping: Vec::new(),
+            alerts: self.alerts.clone(),
+            plots: self.plots.clone(),
+            plot_colors: self.plot_colors.clone(),
+            candles: self.candles.clone(),
+            candle_paint: self.candle_paint.clone(),
+            marks: self.marks.clone(),
+            backgrounds: self.backgrounds.clone(),
+            bar_colors: self.bar_colors.clone(),
+            lists: self.lists.clone(),
+            shapes: self.shapes.clone(),
+            cells: self.cells.clone(),
+            empty: self.empty.clone(),
+            broker: None,
+            signals: Signals::default(),
+            wanted: self.wanted.clone(),
+            read: self.read.clone(),
+            frames: Vec::new(),
         }
-        m.signals = Signals::default();
+    }
+
+    fn bar(&mut self, p: &Program, i: usize) -> Result<(), Error> {
+        self.i = i;
+        if let Some(b) = &mut self.broker {
+            b.open_bar(i, self.bars);
+        }
+        self.signals = Signals::default();
         for (slot, kept) in p.kept.iter().enumerate() {
             if !kept {
-                m.nums[slot] = NA;
+                self.nums[slot] = NA;
             }
         }
         for (slot, kept) in p.kept_texts.iter().enumerate() {
             if !kept {
-                m.texts[slot] = m.empty.clone();
+                self.texts[slot] = self.empty.clone();
             }
         }
-        m.lines(&p.body)?;
-        let signals = m.signals;
-        if let Some(b) = &mut m.broker {
-            b.close_bar(i, bars, signals);
+        self.lines(&p.body)?;
+        let signals = self.signals;
+        if let Some(b) = &mut self.broker {
+            b.close_bar(i, self.bars, signals);
         }
-        m.count(p.kept_back, None)?;
+        self.count(p.kept_back, None)?;
         for (slot, &deep) in p.remembered.iter().enumerate() {
             if deep > 0 {
-                let past = &mut m.past[slot];
-                past.push_back(m.nums[slot]);
+                let past = &mut self.past[slot];
+                past.push_back(self.nums[slot]);
                 if past.len() > deep {
                     past.pop_front();
                 }
             }
         }
+        Ok(())
     }
+}
+
+/// All it drew, and its report where it is a strategy.
+fn finish(p: &Program, m: Machine) -> (Output, Option<Report>) {
+    let (n, bars) = (m.n, m.bars);
     let plots = p
         .plots
         .iter()
@@ -906,7 +994,7 @@ pub fn run_with<'a>(p: &Program, bars: &'a Bars<'a>, decimals: u8, broker: Optio
     }).collect();
     let table = (!m.cells.is_empty()).then_some(Table { down: p.table.0, across: p.table.1, cells: m.cells });
     let report = m.broker.map(|b| b.finish(bars));
-    Ok((Output { own_pane: p.own_pane, behind: p.behind, plots, candles, fills, marks, backgrounds: m.backgrounds, bar_colors: m.bar_colors, lines, labels, boxes, drawings, table, wanted: m.wanted.iter().map(|w| w.to_string()).collect(), read: bars.others.iter().zip(&m.read).filter(|(_, r)| **r).map(|(o, _)| o.market.to_string()).collect(), overlay: p.overlay, title: p.title.map(|s| m.texts[s].to_string()), alerts: p.alerts.iter().zip(m.alerts).map(|(&mark, text)| Alerted { mark, text }).collect() }, report))
+    (Output { own_pane: p.own_pane, behind: p.behind, plots, candles, fills, marks, backgrounds: m.backgrounds, bar_colors: m.bar_colors, lines, labels, boxes, drawings, table, wanted: m.wanted.iter().map(|w| w.to_string()).collect(), read: bars.others.iter().zip(&m.read).filter(|(_, r)| **r).map(|(o, _)| o.market.to_string()).collect(), overlay: p.overlay, title: p.title.map(|s| m.texts[s].to_string()), alerts: p.alerts.iter().zip(m.alerts).map(|(&mark, text)| Alerted { mark, text }).collect() }, report)
 }
 
 /// A shape's place kept in reach: up to `MAX_AHEAD` bars either side of the bars, or, counted from
@@ -979,6 +1067,11 @@ impl Machine<'_> {
                 Run::SetText(slot, t) => {
                     let v = self.tx(t)?;
                     self.texts[*slot] = v;
+                }
+                Run::Title(slot, t) => {
+                    if self.i + 1 == self.n {
+                        self.texts[*slot] = self.tx(t)?;
+                    }
                 }
                 Run::Start(slot, e) => {
                     if !self.started[*slot] {

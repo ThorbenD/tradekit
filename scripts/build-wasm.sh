@@ -77,7 +77,8 @@ mkdir -p web/src/wasm/frost-script
 cp target/wasm32-unknown-unknown/wasm/tradoor_frost_script_wasm.wasm web/src/wasm/frost-script/frost-script.wasm
 if command -v wasm-opt >/dev/null 2>&1; then
   # A function called from one place stays its own unless it is tiny: 2 kB less, and scripts run some 6% faster.
-  wasm-opt -Oz --converge --one-caller-inline-max-function-size 12 --strip-target-features --strip-producers --strip-debug --enable-bulk-memory --enable-nontrapping-float-to-int --enable-sign-ext --enable-mutable-globals \
+  # The engine's passes for the rest: 2.5 kB less again.
+  wasm-opt --low-memory-unused --flatten --rereloop -Os --converge -Oz --skip-pass=local-cse --one-caller-inline-max-function-size 12 --always-inline-max-function-size 4 --dealign --strip-target-features --strip-producers --strip-debug --enable-bulk-memory --enable-nontrapping-float-to-int --enable-sign-ext --enable-mutable-globals \
     -o web/src/wasm/frost-script/frost-script.wasm web/src/wasm/frost-script/frost-script.wasm
 fi
 # A footprint's minutes read and folded, in the footprint worker: no glue, nothing imported.
