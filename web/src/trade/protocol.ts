@@ -245,8 +245,9 @@ export interface AccountState {
   positions: Position[];
   orders: OpenOrder[];
   fills: Fill[];
-  /** For the tickets' coins: the leverage set, and the most a buy or a sell can be, in coins. */
-  assetData: Record<string, { leverage: number; cross: boolean; maxBuy: number; maxSell: number }>;
+  /** For the tickets' coins: the leverage set (`guess`: the exchange has not said it yet), and the most a buy or a
+   *  sell can be, in coins. */
+  assetData: Record<string, { leverage: number; guess?: boolean; cross: boolean; maxBuy: number; maxSell: number }>;
   /** What it owns on spot, where tradoor trades the exchange's spot; absent until read. */
   holdings?: Holding[];
   /** A long and a short of one coin held apart (Bitget's hedge mode); else one position a coin, each order netted into it. */

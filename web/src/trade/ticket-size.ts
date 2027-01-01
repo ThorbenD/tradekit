@@ -14,11 +14,20 @@ export function ticketSize(amount: number, unit: TicketUnit, price: number, leve
   return positive(size) ? size : 0;
 }
 
-/** The slider and unit picker start with an order value, already leveraged. */
+/** Rounded, but up where rounding down would send one lot less than the order had. */
+function kept(value: number, digits: number, coin: number, decimals: number): number {
+  const p = 10 ** digits;
+  const lots = (v: number) => Math.floor((v / coin) * 10 ** decimals + 1e-9);
+  const near = Math.round(value * p) / p;
+  return positive(coin) && lots(near) < lots(value) ? Math.ceil(value * p) / p : near;
+}
+
+/** The unit picker starts with an order value, already leveraged. */
 export function ticketAmount(value: number, unit: TicketUnit, price: number, leverage: number, decimals: number): number {
   if (!positive(value)) return 0;
-  if (unit === 'margin') return positive(leverage) ? value / leverage : 0;
-  if (unit === 'usd') return value;
+  // Margin to a hundredth of a cent: a cent of it is a dollar of the order at 100×.
+  if (unit === 'margin') return positive(leverage) ? kept(value / leverage, 4, price / leverage, decimals) : 0;
+  if (unit === 'usd') return kept(value, 2, price, decimals);
   return positive(price) ? Math.floor((value / price) * 10 ** decimals + 1e-9) / 10 ** decimals : 0;
 }
 

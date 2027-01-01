@@ -382,7 +382,7 @@ impl Account {
         self.keep(|book, ms| {
             book.set_up.set(&m.symbol, (l, cross));
             let prev = book.rooms.get(&m.coin).copied().unwrap_or_default();
-            book.rooms.set(&m.coin, crate::kinds::Room { leverage: l, cross, ..prev });
+            book.rooms.set(&m.coin, crate::kinds::Room { leverage: l, guess: false, cross, ..prev });
             book.room(ms, true);
         });
         self.changed();
