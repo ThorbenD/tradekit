@@ -42,6 +42,19 @@ const LIQUIDATIONS = 'fx-tradoor.veloliquidations';
 const CVD_SWING = 'fx-tradoor.cvdsplit';
 const CVD_DAY = 'fx-tradoor.cvdsplit:1:1:1:1:1:1:1:1:1:1';
 const WAVETREND = 'fx-tradoor.wavetrendmtf';
+// WaveTrend factory settings in input order, with the final Provisional divergences setting enabled.
+const WAVE_PROVISIONAL = [
+  WAVETREND,
+  1, 1, 0, 0, 0, 1, 1, 1, 1, 6000, 2000, // Wave, dots and history
+  1, 0, 0, 1, 1, 1, 1, 2, 0, 0, 1, 0, 1, 1, 1, 0, 0, 2, 0, // Divergences
+  1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 1, 1, 0, 1, 1, 1, 1, 1, 1, // Rails
+  0x4fc3f7ff, 0xff9800ff, 0xe040fbff, 0xffffffff, 0xffd54fff, 0x9ccc65ff,
+  0, 1, 0, 0, 1, 1, 1, 1, 1, 1, 12, 1, 1, 1, 1, 1, 1, 1, 1, 0, 2, 0, 3, // Panel
+  0, 3, 10, 2, 0x26a69aff, 0xab47bcff, 0, 1, // Spot/Perp
+  0x90c9f8ff, 0x3067b5ff, 0x2e7bf6ff, 0x3abd67ff, 0xc14a57ff, 0x01e676ff,
+  0xf23645ff, 0x01e676ff, 0xf23645ff, 0x01e676ff, 0xf23645ff, 0xc3c3c3ff,
+  53, 60, 45, 98, 1, // Levels and provisional divergences
+].join(':');
 const SUPERTREND = 'supertrend:10:3';
 const MACD = 'macd:12:26:9';
 /** The day's profile, unshaded, with yesterday's levels and naked POCs; where price stands is Market State's Zone. */
@@ -60,6 +73,15 @@ const VWAP_LEVELS = 'vwaplevels:6';
 /** Folded on a phone (pane groups: scripts are fx0, fx1… in the order they stand, those on price counted too, so these come last). Open: CVD (fx0) and open interest; the rest folded. */
 const SWING_PHONE = 'fx1,fx2,fx3';
 const DAY_PHONE = 'fx1,fx2,fx3,fx4';
+const FLOW_CHECK_PHONE = 'fx1,fx2,fx3,fx4';
+
+export const FLOW_CHECK_MAIN = {
+  studies: [
+    SVP_DAY, CVD_DAY, 'fx-tradoor.spotperpbalance', OI, LIQUIDATIONS,
+    'fx-tradoor.coinbasepremium', WAVE_PROVISIONAL, HTF_DAY, 'fx-tradoor.orderblocks:1:0:1:0', STATE_DAY,
+  ].join(','),
+  paneWeights: 'price:5,fx0:1,fx1:1,oi:1,fx2:0.9,fx3:0.7,fx4:0.8',
+};
 
 const split = (dir: 'row' | 'column', sizes: number[], children: LayoutNode[]): LayoutNode => ({ kind: 'split', id: uid('split'), dir, sizes, children });
 const cell = (p: Panel): LayoutNode => ({ kind: 'tabs', id: uid('tabs'), panels: [p.id], active: p.id });
@@ -95,6 +117,18 @@ export const BOARDS: readonly Board[] = [
     },
     // Open: CVD and open interest; funding, premium, liquidations and WaveTrend folded.
     phone: { fold: DAY_PHONE },
+  },
+  {
+    id: 'flow-check',
+    name: 'Flow-Check',
+    note: 'Spot and perpetual flow on 15m, funding and premium on 1h, and price structure on 4h',
+    build: () => {
+      const main = chart('15m', [], { ...FLOW_CHECK_MAIN, phoneFold: FLOW_CHECK_PHONE });
+      const hour = chart('1h', [PREMIUM, FUNDING_8H_AVG], { paneWeights: 'price:3,fx0:1,fx1:1' });
+      const four = chart('4h', [EMA200, HTF_SWING, 'fx-tradoor.orderblocks:0:0:1:1']);
+      return { root: split('row', [0.65, 0.35], [cell(main), split('column', [0.5, 0.5], [cell(hour), cell(four)])]), panels: byId(main, hour, four) };
+    },
+    phone: { fold: FLOW_CHECK_PHONE },
   },
 ];
 

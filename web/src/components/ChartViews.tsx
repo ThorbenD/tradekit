@@ -11,6 +11,7 @@ import { Dialog } from './Dialog';
 export default function ChartViews(props: { panelId: string; onClose(): void }) {
   const apply = (view: (typeof CHART_VIEWS)[number]) => {
     const id = props.panelId;
+    if (view.confirm && !confirm(tl('Applying a view replaces this chart’s indicators and pane settings.'))) return;
     if (studyEditing()?.panelId === id) setStudyEditing(null);
     applyChartView(id, view, tlf('{0} applied', tl(view.label)));
     props.onClose();

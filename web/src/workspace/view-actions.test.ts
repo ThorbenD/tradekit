@@ -42,3 +42,15 @@ Deno.test('the Apply notice restores the original chart layout even after switch
   assertEquals(restored.timeframe, '15m');
   assertEquals(phoneFold(desk, id), null);
 });
+
+Deno.test('undoing Flow-Check restores the selected chart on its desktop', () => {
+  const view = CHART_VIEWS.find((v) => v.label === 'Flow-Check')!;
+  const chart = Object.values(doc.panels).find((p) => p.type === 'chart')!;
+  const before = chart.studies;
+  applyChartView(chart.id, view, 'Flow-Check applied');
+  assertEquals(chart.studies, view.layout.studies);
+  const undo = toasts().at(-1)?.action;
+  assert(undo);
+  undo();
+  assertEquals(chart.studies, before);
+});
