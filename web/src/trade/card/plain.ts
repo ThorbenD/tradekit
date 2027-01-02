@@ -2,9 +2,9 @@
 // Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
 
 import { brand as product } from '../../brand';
-/** The share card's plain designs: no owl at play and no joke, and they stand still. In the theme's own colours, where those can be seen. */
+/** The share card's plain designs: no figure at play and no joke, and they stand still. In the theme's own colours, where those can be seen. */
 import { blank, edge, fit, foot, head, INK, sizeOf, words, type Ctx, type Face, type Ink } from './face';
-import { chance, disc } from './owl';
+import { chance, disc } from './shapes';
 
 /** How wide the words are where something stands right of them. */
 const ROOM = 520;
