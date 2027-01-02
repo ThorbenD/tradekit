@@ -161,7 +161,8 @@ export function rrPart(z: EntryZone, price: number | null, now: number, text = N
   if (rr === null) return null;
   const dimmed = z.side === 'bear' ? price < z.oneToOne : price > z.oneToOne;
   return { kind: 'horizontal', points: [{ time: z.from, price }], label: `R:R ${rr.toFixed(1)}`,
-    style: { color: '#00000000', labelRight: true, labelLeft: true, textColor: dimmed ? `${text}a6` : text, textBg: `${background}cc` } };
+    // At the plot's right end, by the price axis: the left end is where the chart's logo sits.
+    style: { color: '#00000000', labelRight: true, textColor: dimmed ? `${text}a6` : text, textBg: `${background}cc` } };
 }
 
 /** Re-evaluate the half-open interval at its boundaries, even on a quiet feed. */
@@ -230,6 +231,14 @@ interface CandleUpdate {
   forming?: CandleEdge;
 }
 
+/**
+ * The market's live price from the chart it is open on, whatever that chart's timeframe: a chart linked to
+ * the Signal panel keeps its own timeframe, and a price is the same on every one.
+ */
+export function livePrice(market: string, tail: CandleUpdate | undefined): number | null {
+  return tail?.market === market && Number.isFinite(tail.price) ? tail.price : null;
+}
+
 /** Reactive geometry for a single opening of a pattern, owned by that opening. */
 export function watchPattern(p: ShownPattern, tail: Accessor<CandleUpdate | undefined>, theme: Accessor<Record<string, string>>, load: (market: string, timeframe: string, bars: number, from: number) => Promise<Bars>) {
   const timeframe = p.timeframe ?? '4h';
@@ -267,7 +276,7 @@ export function watchPattern(p: ShownPattern, tail: Accessor<CandleUpdate | unde
   });
   const rr = createMemo(() => {
     const z = zone();
-    const price = latest()?.price;
+    const price = livePrice(p.market, tail());
     return z && rrPart(z, price ?? null, Math.max(clock(), Date.now()), text(), background());
   });
   return {

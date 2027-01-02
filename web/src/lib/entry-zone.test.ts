@@ -5,7 +5,7 @@
 import { assert, assertAlmostEquals, assertEquals } from 'jsr:@std/assert@1';
 import { FakeTime } from 'jsr:@std/testing@1/time';
 import * as window from './entry-zone.ts';
-import { entryZone, riskReward, rrPart, zoneParts, type Bars, type ZoneInput } from './entry-zone.ts';
+import { entryZone, livePrice, riskReward, rrPart, zoneParts, type Bars, type ZoneInput } from './entry-zone.ts';
 import * as entries from './pattern-entry.ts';
 
 const H4 = 4 * 3_600_000;
@@ -121,7 +121,7 @@ Deno.test('live R:R has a plot-edge label, neutral colours and a half-open time 
   assertAlmostEquals(riskReward('bull', 92, BULL)!, 8 / 5);
   assertEquals(riskReward('bear', 99, BEAR), null);
   const rr = rrPart(z, 107.2, now)!;
-  assertEquals([rr.kind, rr.label, rr.style.labelRight, rr.style.labelLeft, rr.style.textColor], ['horizontal', 'R:R 1.2', true, true, '#dfe6e0']);
+  assertEquals([rr.kind, rr.label, rr.style.labelRight, rr.style.labelLeft, rr.style.textColor], ['horizontal', 'R:R 1.2', true, undefined, '#dfe6e0'], 'right end, clear of the logo at the left');
   assertEquals(rrPart(z, 104, now)!.style.textColor, '#dfe6e0a6');
   assertEquals(rrPart(z, 107, now, '#232823')!.style.textColor, '#232823');
   assertEquals(zoneParts(z, '#232823')[0]!.style.fill, '#2328231a');
@@ -142,4 +142,11 @@ Deno.test('the window clock publishes start and expiry without a price update an
   window.watchWindowClock(H4 * 10 + 5, H4 * 10 + 9, (at) => updates.push(at))();
   time.tick(9);
   assertEquals(updates.length, 2);
+});
+
+Deno.test('live R:R reads the market price from a chart on another timeframe', () => {
+  assertEquals(livePrice('binance-perp:XRPUSDT', { market: 'binance-perp:XRPUSDT', timeframe: '1h', price: 0.7199 }), 0.7199);
+  assertEquals(livePrice('binance-perp:XRPUSDT', { market: 'binance-perp:BTCUSDT', timeframe: '4h', price: 46_600 }), null);
+  assertEquals(livePrice('binance-perp:XRPUSDT', undefined), null);
+  assertEquals(livePrice('binance-perp:XRPUSDT', { market: 'binance-perp:XRPUSDT', timeframe: '1h', price: Number.NaN }), null);
 });
