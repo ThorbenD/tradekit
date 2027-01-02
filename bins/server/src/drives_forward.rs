@@ -178,6 +178,8 @@ impl Frame {
 struct Turn {
     side: Side,
     at: usize,
+    /// The first drive's bar: from it to the turn, every bar is needed.
+    first: usize,
     second: usize,
     third: usize,
     entry: f64,
@@ -197,7 +199,7 @@ fn turns(bars: &[Candle], taker: Option<&[f64]>) -> Vec<Turn> {
             let entry = bars[at].close;
             let lv = drives::levels(side, entry, f.extreme, f.pullback, f.atr);
             let passed = if side == Side::Bear { entry <= lv.tp[0] } else { entry >= lv.tp[0] };
-            out.push(Turn { side, at, second: f.drives[1].index, third: f.drives[2].index, entry, extreme: f.extreme, pullback: f.pullback, atr: f.atr, score: f.score, lv, passed });
+            out.push(Turn { side, at, first: f.drives[0].index, second: f.drives[1].index, third: f.drives[2].index, entry, extreme: f.extreme, pullback: f.pullback, atr: f.atr, score: f.score, lv, passed });
         }
     }
     out
@@ -544,26 +546,53 @@ fn f1_play(trade: &Trade, entry: f64, at: i64, path: &[Candle], gap: Option<i64>
 
 /// F1's trigger from the length's `bars` (in order) up to the open
 /// `last_open`, the sixth bar after the turn's or the newest closed before it.
-fn trigger_state(side: Side, bars: &[Candle], third_at: i64, turn_at: i64, step: i64, last_open: i64, settled: i64) -> Value {
-    let index = |t: i64| bars.iter().position(|b| b.open_time == t);
-    let (Some(third), Some(at)) = (index(third_at), index(turn_at)) else { return json!({"result": "void", "reason": "bars"}) };
-    if third > at || bars[third..].windows(2).any(|w| w[1].open_time != w[0].open_time + step) {
-        return json!({"result": "void", "reason": "gap"});
+/// It is read from the bars that run unbroken from the third drive on, so a bar
+/// missing after a trigger does not undo it. A bar it needs that is not there
+/// is waited for (`missing_at`); only once it was asked for again (`confirmed`)
+/// and is past the grace is it taken as one Binance never had.
+#[allow(clippy::too_many_arguments)]
+fn trigger_state(side: Side, bars: &[Candle], third_at: i64, turn_at: i64, step: i64, last_open: i64, settled: i64, confirmed: bool) -> Value {
+    let lost = |at: i64, reason: &str| {
+        if confirmed && at + step + GRACE_MS <= settled {
+            json!({"result": "void", "reason": reason, "gap_at": at})
+        } else {
+            json!({"result": "waiting", "missing_at": at})
+        }
+    };
+    let Some(third) = bars.iter().position(|b| b.open_time == third_at) else { return lost(third_at, "bars") };
+    let mut end = third;
+    while end + 1 < bars.len() && bars[end + 1].open_time == bars[end].open_time + step {
+        end += 1;
     }
-    let (wave, signal) = wavetrend(bars);
+    let next = bars[end].open_time + step;
+    let Some(at) = bars[third..=end].iter().position(|b| b.open_time == turn_at).map(|i| third + i) else { return lost(next.min(turn_at), "gap") };
+    let run = &bars[..=end];
+    let (wave, signal) = wavetrend(run);
     match f1_trigger(side, at, third, &wave, &signal) {
-        Trigger::At(j) => json!({"result": "at", "entry": bars[j].close, "entry_at": bars[j].open_time + step, "bars": j - at}),
+        Trigger::At(j) => json!({"result": "at", "entry": run[j].close, "entry_at": run[j].open_time + step, "bars": j - at}),
         Trigger::None => json!({"result": "none"}),
-        // A bar that was due and never came.
-        Trigger::Waiting if bars.last().is_some_and(|b| b.open_time < last_open) && last_open + step + GRACE_MS <= settled => json!({"result": "void", "reason": "gap"}),
+        // The next bar has closed and is not there.
+        Trigger::Waiting if next <= last_open && next + step <= settled => lost(next, "gap"),
         Trigger::Waiting => json!({"result": "waiting"}),
     }
 }
 
-/// The close to read up to next: the newest on the first read, else the next page after `done_to`, if one is due.
-fn next_read(done_to: Option<i64>, target: i64, step: i64) -> Option<i64> {
+/// Bars in `bars` opening before `from`: a turn entered after the close `from` is only found with `LEAD` of them.
+fn lead_before(bars: &[Candle], from: i64) -> usize {
+    bars.iter().filter(|b| b.open_time < from).count()
+}
+
+/// Whether a bar from the turn's first drive to the turn itself is in one of `holes`.
+fn over_gap(turn: &Turn, bars: &[Candle], step: i64, holes: &[(i64, i64)]) -> bool {
+    let (from, to) = (bars[turn.first].open_time, bars[turn.at].open_time + step);
+    holes.iter().any(|&(a, b)| a < to && b > from)
+}
+
+/// The close to read up to next: the one the record began at until a read of it went through, else the
+/// next page after `done_to`, if one is due. A first read that fails for a while does not move the start on.
+fn next_read(done_to: Option<i64>, started: i64, target: i64, step: i64) -> Option<i64> {
     match done_to {
-        None => Some(target),
+        None => Some(started.min(target)),
         Some(d) if d >= target => None,
         Some(d) => Some(target.min(d + PAGE_BARS * step)),
     }
@@ -618,13 +647,15 @@ struct Found {
 
 /// The turns of a read to the close `end`: those past the lead, entered
 /// after `done_to`, with F2 and where F3 is to be read.
-fn found(bars: &[Candle], taker: &[f64], step: i64, end: i64, target: i64, started: i64, done_to: Option<i64>) -> Vec<Found> {
+/// A turn over a bar Binance never had is not kept: its gap is, in `drives_forward_gap`.
+#[allow(clippy::too_many_arguments)]
+fn found(bars: &[Candle], taker: &[f64], step: i64, end: i64, target: i64, started: i64, done_to: Option<i64>, holes: &[(i64, i64)]) -> Vec<Found> {
     let (_, signal) = wavetrend(bars);
     let (bear, bull) = (divergences(bars, &signal, true), divergences(bars, &signal, false));
     let mut out = Vec::new();
     for turn in turns(bars, Some(taker)) {
         let entry_at = bars[turn.at].open_time + step;
-        if turn.at < LEAD || done_to.is_some_and(|d| entry_at <= d) {
+        if turn.at < LEAD || done_to.is_some_and(|d| entry_at <= d) || over_gap(&turn, bars, step, holes) {
             continue;
         }
         let div = if turn.side == Side::Bear { &bear } else { &bull };
@@ -834,7 +865,7 @@ impl Recorder {
         let target = (now - SETTLE_MS).div_euclid(step) * step;
         let (started, mut done_to) = self.frame_state(frame, target, now).await?;
         for _ in 0..PAGES {
-            let Some(end) = next_read(done_to, target, step) else { break };
+            let Some(end) = next_read(done_to, started, target, step) else { break };
             self.read(frame, end, target, started, done_to, now).await?;
             done_to = Some(end);
         }
@@ -844,16 +875,43 @@ impl Recorder {
     /// One read: the bars to the close `end`, their turns kept, their gaps noted, and `end` as read through.
     async fn read(&self, frame: Frame, end: i64, target: i64, started: i64, done_to: Option<i64>, now: i64) -> anyhow::Result<()> {
         let step = frame.step();
-        let rows = self.klines(&self.perp, PERP, frame.interval(), step, None, Some(end - step), BARS, end).await?;
+        let mut rows = self.klines(&self.perp, PERP, frame.interval(), step, None, Some(end - step), BARS, end).await?;
         if rows.last().map(|(b, _)| b.open_time) != Some(end - step) && now < end + GRACE_MS {
             bail!("the bar closing at {end} is not there yet");
         }
-        if rows.len() <= LEAD {
-            bail!("only {} bars to {end}", rows.len());
+        // Each close after `from` needs its lead of bars before its turn's: a short answer is read on further back.
+        let from = done_to.unwrap_or(started - step);
+        for _ in 0..2 {
+            let Some(first) = rows.first().map(|(b, _)| b.open_time) else { break };
+            if lead_before(&rows.iter().map(|(b, _)| *b).collect::<Vec<_>>(), from) >= LEAD {
+                break;
+            }
+            let older = self.klines(&self.perp, PERP, frame.interval(), step, None, Some(first - step), BARS, end).await?;
+            if older.is_empty() {
+                break;
+            }
+            rows.extend(older);
+            rows = tidy(rows);
         }
+        // A bar missing inside the read is asked for again on its own.
+        let last = rows.last().map_or(i64::MIN, |(b, _)| b.open_time);
+        let bars_now: Vec<Candle> = rows.iter().map(|(b, _)| *b).collect();
+        for (a, b) in gaps(&bars_now, step, end).into_iter().filter(|&(_, b)| b <= last).take(PAGES) {
+            let n = u32::try_from((b - a) / step).unwrap_or(BARS).clamp(1, BARS);
+            rows.extend(self.klines(&self.perp, PERP, frame.interval(), step, Some(a), Some(b - step), n, end).await?);
+        }
+        let rows = tidy(rows);
         let (bars, taker): (Vec<Candle>, Vec<f64>) = rows.into_iter().unzip();
+        let lead = lead_before(&bars, from);
+        if lead < LEAD {
+            bail!("only {lead} bars before {from} in the read to {end}");
+        }
         let holes = gaps(&bars, step, end);
-        let kept = found(&bars, &taker, step, end, target, started, done_to);
+        // Still missing, and only just due: Binance may have it at the next look.
+        if let Some((a, _)) = holes.iter().find(|&&(a, b)| b <= last && a + step + GRACE_MS > now) {
+            bail!("the bar opening at {a} is not there yet");
+        }
+        let kept = found(&bars, &taker, step, end, target, started, done_to, &holes);
         let mut client = self.db().await?;
         let tx = client.transaction().await?;
         for (from, to) in &holes {
@@ -992,8 +1050,17 @@ impl Recorder {
         let last_open = trade.turn_at + F1_BARS as i64 * step;
         let newest = settled.div_euclid(step) * step - step;
         let end_open = last_open.min(newest);
-        let bars: Vec<Candle> = self.klines(&self.perp, PERP, trade.frame.interval(), step, None, Some(end_open), BARS, end_open + step).await?.into_iter().map(|(b, _)| b).collect();
-        Ok(trigger_state(trade.side, &bars, trade.third_at, trade.turn_at, step, last_open, settled))
+        let mut rows = self.klines(&self.perp, PERP, trade.frame.interval(), step, None, Some(end_open), BARS, end_open + step).await?;
+        let candles = |rows: &[(Candle, f64)]| rows.iter().map(|(b, _)| *b).collect::<Vec<_>>();
+        let state = trigger_state(trade.side, &candles(&rows), trade.third_at, trade.turn_at, step, last_open, settled, false);
+        if state.get("missing_at").is_none() {
+            return Ok(state);
+        }
+        // A bar it needs is not there: asked for again from the third drive on, the two answers put together.
+        let n = u32::try_from((end_open - trade.third_at) / step + 1).unwrap_or(BARS).clamp(1, BARS);
+        rows.extend(self.klines(&self.perp, PERP, trade.frame.interval(), step, Some(trade.third_at), Some(end_open), n, end_open + step).await?);
+        let rows = tidy(rows);
+        Ok(trigger_state(trade.side, &candles(&rows), trade.third_at, trade.turn_at, step, last_open, settled, true))
     }
 
     /// Reads F3's inputs and keeps what came of it: after `F3_TRIES` failures, missing.
@@ -1047,11 +1114,12 @@ impl Recorder {
             start = last.open_time + FIVE_MS;
             spot.extend(page);
         }
-        Ok(match spot_imbalance(&spot, push_at, to) {
-            Ok(imb) => Flow::Ready(o1 / o0 - 1.0, imb),
-            Err(_) if to + 3_600_000 > settled => Flow::Later,
-            Err((have, due)) => Flow::Missing(format!("spot {have} of {due} five-minute bars")),
-        })
+        match spot_imbalance(&spot, push_at, to) {
+            Ok(imb) => Ok(Flow::Ready(o1 / o0 - 1.0, imb)),
+            Err(_) if to + 3_600_000 > settled => Ok(Flow::Later),
+            // Too few bars in an answer that came: asked again at the next closes, as one that did not come, up to `F3_TRIES`.
+            Err((have, due)) => Err(anyhow!("spot {have} of {due} five-minute bars")),
+        }
     }
 }
 

@@ -188,29 +188,30 @@ fn a_read_keeps_the_turns_past_its_lead_and_tells_where_each_comes_from() {
     let window = &bars[..=TURN];
     let end = window[TURN].open_time + M15;
     // Read at the turn's own close, the newest: live.
-    let live = found(window, &taker[..=TURN], M15, end, end, 0, Some(end - M15));
+    let live = found(window, &taker[..=TURN], M15, end, end, 0, Some(end - M15), &[]);
     assert_eq!(live.len(), 1, "{live:?}");
     let f = &live[0];
     assert_eq!((f.turn.side, f.turn.at, f.entry_at, f.origin), (Side::Bear, TURN, end, "live"));
     assert_eq!((f.third_at, f.push_at, f.f3, f.f3_status), (bars[THIRD].open_time, Some(bars[PUSH].open_time), None, "pending"));
     // The same read on a first look that began later: from before the record, not a forward case.
-    assert_eq!(found(window, &taker[..=TURN], M15, end, end, end + M15, None)[0].origin, "backfill");
+    assert_eq!(found(window, &taker[..=TURN], M15, end, end, end + M15, None, &[])[0].origin, "backfill");
     // Read later, catching up after a pause: a forward case read late.
     let later = &bars[..TURN + 20];
     let end_later = later[TURN + 19].open_time + M15;
-    let caught = found(later, &taker[..TURN + 20], M15, end_later, end_later + 10 * M15, 0, Some(end - M15));
+    let caught = found(later, &taker[..TURN + 20], M15, end_later, end_later + 10 * M15, 0, Some(end - M15), &[]);
     assert_eq!(caught.iter().map(|f| f.origin).collect::<Vec<_>>(), ["caught_up"]);
     // Read through already: nothing again. Before the lead: nothing.
-    assert!(found(later, &taker[..TURN + 20], M15, end_later, end_later, 0, Some(end)).is_empty());
-    assert!(found(&bars[TURN - LEAD + 1..=TURN], &taker[TURN - LEAD + 1..=TURN], M15, end, end, 0, None).is_empty());
+    assert!(found(later, &taker[..TURN + 20], M15, end_later, end_later, 0, Some(end), &[]).is_empty());
+    assert!(found(&bars[TURN - LEAD + 1..=TURN], &taker[TURN - LEAD + 1..=TURN], M15, end, end, 0, None, &[]).is_empty());
 }
 
 #[test]
 fn the_record_begins_at_the_first_close_looked_at_and_walks_on_a_page_at_a_time() {
-    assert_eq!(next_read(None, 10 * M15, M15), Some(10 * M15), "the first look reads to the newest close");
-    assert_eq!(next_read(Some(10 * M15), 10 * M15, M15), None);
-    assert_eq!(next_read(Some(10 * M15), 11 * M15, M15), Some(11 * M15));
-    assert_eq!(next_read(Some(0), 2000 * M15, M15), Some(PAGE_BARS * M15), "after a pause: a page");
+    assert_eq!(next_read(None, 10 * M15, 10 * M15, M15), Some(10 * M15), "the first look reads to the newest close");
+    assert_eq!(next_read(Some(10 * M15), 0, 10 * M15, M15), None);
+    assert_eq!(next_read(Some(10 * M15), 0, 11 * M15, M15), Some(11 * M15));
+    assert_eq!(next_read(Some(0), 0, 2000 * M15, M15), Some(PAGE_BARS * M15), "after a pause: a page");
+    assert_eq!(next_read(None, 10 * M15, 900 * M15, M15), Some(10 * M15), "a first read that failed for a while still reads to where the record began");
     // Entered at the first close looked at: a forward case, though not read at its own close.
     assert_eq!(origin(100, 100, 100, 100), "live");
     assert_eq!(origin(100, 100, 200, 300), "caught_up");
@@ -318,19 +319,63 @@ fn the_trigger_is_read_from_unbroken_bars_and_a_bar_that_never_came_ends_it() {
     let third_at = bars[THIRD].open_time;
     let last_open = turn_at + F1_BARS as i64 * M15;
     let upto = |n: usize| bars[..=n].to_vec();
-    let state = trigger_state(Side::Bear, &upto(TURN + F1_BARS), third_at, turn_at, M15, last_open, last_open + M15 + SETTLE_MS);
+    let state = trigger_state(Side::Bear, &upto(TURN + F1_BARS), third_at, turn_at, M15, last_open, last_open + M15 + SETTLE_MS, false);
     assert!(matches!(state["result"].as_str(), Some("at" | "none")), "{state}");
-    // Two bars closed: it waits, unless one is long overdue.
+    // Two bars closed: it waits.
     let short = upto(TURN + 2);
-    let waiting = trigger_state(Side::Bear, &short, third_at, turn_at, M15, last_open, bars[TURN + 3].open_time + SETTLE_MS);
+    let waiting = trigger_state(Side::Bear, &short, third_at, turn_at, M15, last_open, bars[TURN + 3].open_time + SETTLE_MS, false);
     if state["result"] == "none" || state["bars"].as_u64() > Some(2) {
         assert_eq!(waiting["result"], "waiting");
-        assert_eq!(trigger_state(Side::Bear, &short, third_at, turn_at, M15, last_open, last_open + M15 + GRACE_MS)["result"], "void");
+        assert!(waiting.get("missing_at").is_none(), "nothing due is missing: {waiting}");
+        // The next bar due and not there: waited for until asked again and past the grace.
+        let late = last_open + M15 + GRACE_MS;
+        let once = trigger_state(Side::Bear, &short, third_at, turn_at, M15, last_open, late, false);
+        assert_eq!((once["result"].as_str(), once["missing_at"].as_i64()), (Some("waiting"), Some(bars[TURN + 3].open_time)));
+        let gone = trigger_state(Side::Bear, &short, third_at, turn_at, M15, last_open, late, true);
+        assert_eq!((gone["result"].as_str(), gone["gap_at"].as_i64()), (Some("void"), Some(bars[TURN + 3].open_time)));
+        let soon = trigger_state(Side::Bear, &short, third_at, turn_at, M15, last_open, bars[TURN + 4].open_time + SETTLE_MS, true);
+        assert_eq!(soon["result"], "waiting", "asked again but not past the grace");
     }
-    // A bar missing between the third drive and the turn.
+    // A bar missing between the third drive and the turn: waited for, then void with where it was.
     let mut holed = upto(TURN + F1_BARS);
     holed.remove(THIRD + 1);
-    assert_eq!(trigger_state(Side::Bear, &holed, third_at, turn_at, M15, last_open, last_open + M15)["result"], "void");
+    assert_eq!(trigger_state(Side::Bear, &holed, third_at, turn_at, M15, last_open, last_open + M15, false)["result"], "waiting");
+    let void = trigger_state(Side::Bear, &holed, third_at, turn_at, M15, last_open, last_open + M15 + GRACE_MS, true);
+    assert_eq!((void["result"].as_str(), void["gap_at"].as_i64()), (Some("void"), Some(bars[THIRD + 1].open_time)));
+    // The turn's bar not in an answer a minute after the close: it waits, it is not void.
+    let before = upto(TURN - 1);
+    let first = trigger_state(Side::Bear, &before, third_at, turn_at, M15, last_open, turn_at + M15 + SETTLE_MS, false);
+    assert_eq!(first["result"], "waiting", "{first}");
+    assert_eq!(trigger_state(Side::Bear, &before, third_at, turn_at, M15, last_open, turn_at + M15 + SETTLE_MS, true)["result"], "waiting");
+    // A bar missing after a trigger does not undo it.
+    if let Some(n) = state["bars"].as_u64().filter(|&n| (n as usize) < F1_BARS) {
+        let mut after = upto(TURN + F1_BARS);
+        after.remove(TURN + n as usize + 1);
+        assert_eq!(trigger_state(Side::Bear, &after, third_at, turn_at, M15, last_open, last_open + M15 + GRACE_MS, true), state);
+    }
+}
+
+#[test]
+fn a_read_needs_its_lead_before_each_new_close_and_a_turn_over_a_missing_bar_is_not_kept() {
+    let bars = series(0);
+    let taker = vec![50.0; bars.len()];
+    // The review's read: 481 bars to the close after the turn, the one before it read through.
+    let window = &bars[TURN - LEAD + 1..=TURN + 1];
+    assert!(lead_before(window, bars[TURN].open_time) < LEAD, "too short: read further back, not walked on");
+    assert_eq!(lead_before(&bars[..=TURN + 1], bars[TURN].open_time), TURN);
+    // A bar of the third push missing for good: the gap is noted, the turn is not kept as a case.
+    let end = bars[TURN].open_time + M15;
+    let mut holed: Vec<Candle> = bars[..=TURN].to_vec();
+    holed.remove(THIRD - 10);
+    let holes = gaps(&holed, M15, end);
+    assert_eq!(holes, vec![(bars[THIRD - 10].open_time, bars[THIRD - 9].open_time)]);
+    let taker = &taker[..holed.len()];
+    assert_eq!(found(&holed, taker, M15, end, end, 0, Some(end - M15), &[]).len(), 1, "without its gaps it would be kept");
+    assert!(found(&holed, taker, M15, end, end, 0, Some(end - M15), &holes).is_empty());
+    // A gap before the first drive leaves it.
+    let first = turns(&bars[..=TURN], Some(&vec![50.0; TURN + 1])).into_iter().find(|t| t.at == TURN).unwrap().first;
+    let early = [(bars[first - 5].open_time, bars[first - 4].open_time)];
+    assert_eq!(found(&bars[..=TURN], &vec![50.0; TURN + 1], M15, end, end, 0, Some(end - M15), &early).len(), 1);
 }
 
 #[test]
@@ -349,6 +394,13 @@ mod recorded {
     use std::sync::atomic::{AtomicI64, AtomicUsize, Ordering};
     use std::sync::Mutex;
 
+    /// The tests of the write path share the tables: one at a time.
+    static TABLES_IN_USE: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+    async fn fresh(pool: &deadpool_postgres::Pool) {
+        pool.get().await.unwrap().batch_execute("DROP TABLE IF EXISTS drives_forward, drives_forward_frame, drives_forward_gap, drives_forward_pilot; DELETE FROM fork_schema WHERE name = 'drives_forward'").await.ok();
+    }
+
     /// 01.01.2025, a Wednesday at midnight UTC.
     const BASE: i64 = 1_735_689_600_000;
 
@@ -362,12 +414,17 @@ mod recorded {
         late_from: AtomicI64,
         /// Open interest answers this many times with an error.
         oi_fails: AtomicUsize,
+        /// Fifteen-minute answers hold at most this many bars, when not 0.
+        short: AtomicUsize,
+        /// Spot answers this many times with no bars, as a 200.
+        spot_empty: AtomicUsize,
         asked: Mutex<Vec<String>>,
     }
 
-    fn rows(bars: &[(Candle, f64)], step: i64, q: &std::collections::HashMap<String, String>, now: i64, late: i64) -> Value {
+    fn rows(bars: &[(Candle, f64)], step: i64, q: &std::collections::HashMap<String, String>, now: i64, late: i64, cap: usize) -> Value {
         let n = |k: &str| q.get(k).and_then(|v| v.parse::<i64>().ok());
-        let (start, end, limit) = (n("startTime"), n("endTime"), n("limit").unwrap_or(500) as usize);
+        let (start, end) = (n("startTime"), n("endTime"));
+        let limit = (n("limit").unwrap_or(500) as usize).min(if cap > 0 { cap } else { usize::MAX });
         let there: Vec<&(Candle, f64)> = bars.iter().filter(|(b, _)| b.open_time <= now && b.open_time < late && start.is_none_or(|s| b.open_time >= s) && end.is_none_or(|e| b.open_time <= e)).collect();
         let page: Vec<&(Candle, f64)> = if start.is_some() { there.into_iter().take(limit).collect() } else { there[there.len().saturating_sub(limit)..].to_vec() };
         Value::Array(
@@ -388,12 +445,12 @@ mod recorded {
                     let now = market.now.load(Ordering::SeqCst);
                     let interval = q.get("interval").cloned().unwrap_or_default();
                     market.asked.lock().unwrap().push(format!("perp {interval}"));
-                    let (bars, step, late) = match interval.as_str() {
-                        "15m" => (&market.m15, M15, market.late_from.load(Ordering::SeqCst)),
-                        "1h" => (&market.h1, 4 * M15, i64::MAX),
-                        _ => (&market.m5, FIVE_MS, i64::MAX),
+                    let (bars, step, late, cap) = match interval.as_str() {
+                        "15m" => (&market.m15, M15, market.late_from.load(Ordering::SeqCst), market.short.load(Ordering::SeqCst)),
+                        "1h" => (&market.h1, 4 * M15, i64::MAX, 0),
+                        _ => (&market.m5, FIVE_MS, i64::MAX, 0),
                     };
-                    Json(rows(bars, step, &q, now, late))
+                    Json(rows(bars, step, &q, now, late, cap))
                 }
             }
         };
@@ -403,7 +460,11 @@ mod recorded {
                 let market = market.clone();
                 async move {
                     market.asked.lock().unwrap().push("spot".into());
-                    Json(rows(&market.m5, FIVE_MS, &q, market.now.load(Ordering::SeqCst), i64::MAX))
+                    if market.spot_empty.load(Ordering::SeqCst) > 0 {
+                        market.spot_empty.fetch_sub(1, Ordering::SeqCst);
+                        return Json(json!([]));
+                    }
+                    Json(rows(&market.m5, FIVE_MS, &q, market.now.load(Ordering::SeqCst), i64::MAX, 0))
                 }
             }
         };
@@ -442,7 +503,7 @@ mod recorded {
             .collect();
         // Each fifteen minutes as three bars of five with its range; spot takers sell a little.
         let m5 = m15.iter().flat_map(|(b, _)| (0..3).map(move |k| (Candle { open_time: b.open_time + k * FIVE_MS, volume: 10.0, ..*b }, 4.0))).collect();
-        Market { m15, h1, m5, now: AtomicI64::new(0), late_from: AtomicI64::new(i64::MAX), oi_fails: AtomicUsize::new(0), asked: Mutex::new(Vec::new()) }
+        Market { m15, h1, m5, now: AtomicI64::new(0), late_from: AtomicI64::new(i64::MAX), oi_fails: AtomicUsize::new(0), short: AtomicUsize::new(0), spot_empty: AtomicUsize::new(0), asked: Mutex::new(Vec::new()) }
     }
 
     async fn the_turn(pool: &deadpool_postgres::Pool, third_at: i64) -> Option<tokio_postgres::Row> {
@@ -456,6 +517,7 @@ mod recorded {
     #[tokio::test]
     async fn the_recorder_keeps_a_turn_once_from_its_first_look_through_a_late_bar_a_failed_read_and_a_restart() {
         let Some(pool) = crate::test_database().await else { return };
+        let _one = TABLES_IN_USE.lock().await;
         // Its tables, from a database on upstream's migrations (V84): a table of the pilot first, kept aside.
         {
             let client = pool.get().await.unwrap();
@@ -563,5 +625,51 @@ mod recorded {
         }
         assert_eq!(paged, all["rows"].as_array().unwrap().clone(), "a page at a time, each row once");
         client.batch_execute("DROP TABLE drives_forward, drives_forward_frame, drives_forward_gap, drives_forward_pilot; DELETE FROM fork_schema WHERE name = 'drives_forward'").await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_short_answer_is_read_on_further_back_and_a_spot_answer_without_bars_is_asked_again() {
+        let Some(pool) = crate::test_database().await else { return };
+        let _one = TABLES_IN_USE.lock().await;
+        fresh(&pool).await;
+        let data = Arc::new(market());
+        let base = pretend(data.clone()).await;
+        let mut rec = Recorder::new(pool.clone(), reqwest::Client::new(), &base, &base, Duration::ZERO);
+        assert_eq!(rec.schema(BASE).await.unwrap(), Schema::Ready);
+        let bars = series(BASE);
+        let close = |i: usize| bars[i].open_time + M15;
+        let at = |i: usize| close(i) + SETTLE_MS + 1_000;
+        let third_at = bars[THIRD].open_time;
+        data.now.store(at(700), Ordering::SeqCst);
+        rec.tick(at(700)).await;
+        assert_eq!(frame(&pool, "15m").await, Some((close(700), Some(close(700)))));
+
+        // Binance answers with 100 bars: too few before the close read through, however far back; nothing moves on.
+        data.short.store(100, Ordering::SeqCst);
+        data.now.store(at(TURN + 1), Ordering::SeqCst);
+        rec.tick(at(TURN + 1)).await;
+        assert_eq!(frame(&pool, "15m").await, Some((close(700), Some(close(700)))));
+        assert!(the_turn(&pool, third_at).await.is_none());
+        // With 481, the turn sits before the answer's lead: read on further back, it is kept and not passed over.
+        data.short.store(LEAD + 1, Ordering::SeqCst);
+        rec.tick(at(TURN + 1)).await;
+        let row = the_turn(&pool, third_at).await.expect("the turn, not skipped");
+        assert_eq!((row.get::<_, String>(0), row.get::<_, String>(1)), ("caught_up".into(), "pending".into()));
+        assert_eq!(frame(&pool, "15m").await, Some((close(700), Some(close(TURN + 1)))));
+        data.short.store(0, Ordering::SeqCst);
+
+        // Spot answers with no bars an hour after the push: a try counted, not missing.
+        data.spot_empty.store(usize::MAX / 2, Ordering::SeqCst);
+        data.now.store(at(TURN + 2), Ordering::SeqCst);
+        rec.tick(at(TURN + 2)).await;
+        let row = the_turn(&pool, third_at).await.unwrap();
+        assert_eq!((row.get::<_, String>(1), row.get::<_, i32>(2)), ("pending".into(), 1));
+        // It answers in full at the next close.
+        data.spot_empty.store(0, Ordering::SeqCst);
+        data.now.store(at(TURN + 3), Ordering::SeqCst);
+        rec.tick(at(TURN + 3)).await;
+        let row = the_turn(&pool, third_at).await.unwrap();
+        assert_eq!((row.get::<_, String>(1), row.get::<_, i32>(2)), ("ok".into(), 1));
+        fresh(&pool).await;
     }
 }
