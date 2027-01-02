@@ -761,4 +761,82 @@ mod recorded {
         assert_ne!(kept["F1"]["result"], "none", "{kept}");
         fresh(&pool).await;
     }
+
+    /// A turn found at its close from whole answers, its trigger then read through `answers`, one look at each close given.
+    async fn f1_through(gone: Vec<i64>, late_first: Option<i64>, looks: &[usize]) -> Vec<Value> {
+        let Some(pool) = crate::test_database().await else { return Vec::new() };
+        let _one = TABLES_IN_USE.lock().await;
+        fresh(&pool).await;
+        let data = Arc::new(market());
+        *data.gone.lock().unwrap() = gone;
+        let base = pretend(data.clone()).await;
+        let mut rec = Recorder::new(pool.clone(), reqwest::Client::new(), &base, &base, Duration::ZERO);
+        assert_eq!(rec.schema(BASE).await.unwrap(), Schema::Ready);
+        let bars = series(BASE);
+        let at = |i: usize| bars[i].open_time + M15 + SETTLE_MS + 1_000;
+        let third_at = bars[THIRD].open_time;
+        data.now.store(at(700), Ordering::SeqCst);
+        rec.tick(at(700)).await;
+        data.now.store(at(TURN), Ordering::SeqCst);
+        rec.detect(Frame::M15, at(TURN)).await.unwrap();
+        assert!(the_turn(&pool, third_at).await.is_some(), "the turn is found");
+        let mut kept = Vec::new();
+        for (k, &i) in looks.iter().enumerate() {
+            data.late_from.store(if k == 0 { late_first.unwrap_or(i64::MAX) } else { i64::MAX }, Ordering::SeqCst);
+            data.now.store(at(i), Ordering::SeqCst);
+            rec.tick(at(i)).await;
+            kept.push(the_turn(&pool, third_at).await.unwrap().get::<_, Value>(7));
+        }
+        fresh(&pool).await;
+        kept
+    }
+
+    fn whole_trigger() -> Value {
+        let bars = series(BASE);
+        let last_open = bars[TURN + F1_BARS].open_time;
+        trigger_state(Side::Bear, &bars[..=TURN + F1_BARS], bars[THIRD].open_time, bars[TURN].open_time, M15, last_open, last_open + M15 + GRACE_MS, false)
+    }
+
+    #[tokio::test]
+    async fn empty_or_short_answers_of_the_third_drive_leave_f1_waiting_for_whole_ones() {
+        let whole = whole_trigger();
+        assert_eq!(whole["result"], "at");
+        // The review's probes: the first trigger read gets no bars at all, or none from the third drive on.
+        for late in [BASE, series(BASE)[THIRD].open_time] {
+            let kept = f1_through(Vec::new(), Some(late), &[TURN, TURN + 1, TURN + 48]).await;
+            let Some(first) = kept.first() else { return };
+            assert_eq!(first["F1_trigger"]["result"], "waiting", "{late}: {first}");
+            let last = kept.last().unwrap();
+            assert_eq!((&last["F1_trigger"]["result"], &last["F1_trigger"]["entry"]), (&whole["result"], &whole["entry"]), "{late}: {last}");
+            assert_eq!((last["F1"]["result"].as_str(), last["F1"]["done"].as_bool()), (Some("target"), Some(true)), "{late}: {last}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_bar_gone_at_the_edge_of_f1s_lead_ends_it_as_one_gone_inside() {
+        let bars = series(BASE);
+        // The review's probe: the bar THIRD - F1_WARM never there (it waited for good); and, as before, the one after it.
+        for gap in [THIRD - F1_WARM, THIRD - F1_WARM + 1] {
+            let kept = f1_through(vec![bars[gap].open_time], None, &[TURN, TURN + 1, TURN + 48]).await;
+            let Some(last) = kept.last() else { return };
+            // One short of its lead either way: void, and done, not left waiting.
+            assert_eq!((last["F1_trigger"]["result"].as_str(), last["F1_trigger"]["reason"].as_str()), (Some("void"), Some("warmup")), "{gap}: {last}");
+            assert_eq!(last["F1"]["done"], true, "{gap}: {last}");
+        }
+    }
+
+    #[test]
+    fn a_bar_is_gone_only_where_an_answer_from_before_it_ran_past_it() {
+        let bars = series(0);
+        let rows = |r: std::ops::Range<usize>| bars[r].iter().map(|b| (*b, 1.0)).collect::<Vec<_>>();
+        let at = bars[10].open_time;
+        let mut holed = rows(5..20);
+        holed.retain(|(b, _)| b.open_time != at);
+        assert!(gone(&holed, bars[5].open_time, at));
+        assert!(gone(&rows(11..20), bars[9].open_time, at), "asked from before it, it is not there: gone, though the answer's first bar is after it");
+        assert!(!gone(&[], bars[5].open_time, at), "an empty answer says nothing");
+        assert!(!gone(&rows(5..9), bars[5].open_time, at), "one that stopped short of it says nothing");
+        assert!(!gone(&rows(11..20), bars[11].open_time, at), "one asked from after it says nothing");
+        assert!(!gone(&rows(5..20), bars[5].open_time, at), "it came");
+    }
 }

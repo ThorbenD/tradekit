@@ -587,6 +587,13 @@ fn trigger_state(side: Side, bars: &[Candle], third_at: i64, turn_at: i64, step:
     }
 }
 
+/// Whether the bar opening at `at` is one Binance never had: an answer asked from `from` on (so it
+/// holds every bar Binance has from there, in order, up to its last) ran past it without it. An empty
+/// answer, or one that stopped short of it, says nothing.
+fn gone(answer: &[(Candle, f64)], from: i64, at: i64) -> bool {
+    from <= at && answer.iter().any(|(b, _)| b.open_time > at) && !answer.iter().any(|(b, _)| b.open_time == at)
+}
+
 /// Bars in `bars` opening before `from`: a turn entered after the close `from` is only found with `LEAD` of them.
 fn lead_before(bars: &[Candle], from: i64) -> usize {
     bars.iter().filter(|b| b.open_time < from).count()
@@ -1066,20 +1073,17 @@ impl Recorder {
         if state.get("missing_at").is_none() {
             return Ok(state);
         }
-        // A bar it needs is not there: asked for again from its WaveTrend's lead on, the two answers put together.
+        // A bar it needs is not there: asked for again from a bar before its WaveTrend's lead on to the
+        // newest close, the two answers put together.
         let missing_at = state["missing_at"].as_i64().unwrap_or(trade.third_at);
-        let from = (trade.third_at - F1_WARM as i64 * step).min(missing_at);
-        let n = u32::try_from((end_open - from) / step + 1).unwrap_or(BARS).clamp(1, BARS);
-        let again = self.klines(&self.perp, PERP, trade.frame.interval(), step, Some(from), Some(end_open), n, end_open + step).await?;
+        let from = (trade.third_at - (F1_WARM as i64 + 1) * step).min(missing_at - step);
+        let n = u32::try_from((newest - from) / step + 1).unwrap_or(BARS).clamp(1, BARS);
+        let again = self.klines(&self.perp, PERP, trade.frame.interval(), step, Some(from), Some(newest), n, newest + step).await?;
         rows.extend(again.iter().copied());
         let rows = tidy(rows);
         let state = trigger_state(trade.side, &candles(&rows), trade.third_at, trade.turn_at, step, last_open, settled, false);
         let Some(at) = state["missing_at"].as_i64() else { return Ok(state) };
-        // Gone for good only where the answer asked for it ran across it, or where nothing after it came:
-        // an answer that stopped short says nothing of the bars it did not reach.
-        let across = again.first().is_some_and(|(b, _)| b.open_time < at) && again.iter().any(|(b, _)| b.open_time > at);
-        let confirmed = across || !rows.iter().any(|(b, _)| b.open_time > at);
-        Ok(trigger_state(trade.side, &candles(&rows), trade.third_at, trade.turn_at, step, last_open, settled, confirmed))
+        Ok(trigger_state(trade.side, &candles(&rows), trade.third_at, trade.turn_at, step, last_open, settled, gone(&again, from, at)))
     }
 
     /// Reads F3's inputs and keeps what came of it: after `F3_TRIES` failures, missing.
