@@ -412,7 +412,7 @@ cd web && deno install && deno task dev   # http://127.0.0.1:5173
 
 Markets are written `venue:SYMBOL`, for example `binance-perp:BTCUSDT`. One not backfilled still charts, from the exchange's REST API.
 
-Tests: `cargo test`, then in `web/`: `deno task check`, `deno task test`, and `deno task size` after `deno task build`.
+Tests: `cargo test`, then in `web/`: `deno task check`, `deno task test`, and `deno task size` after `deno task build`. `rust-toolchain.toml` holds Rust at 1.95, as CI does; for `deno task size` to measure what CI measures, put Binaryen 132's `wasm-opt` first on the `PATH` before `./scripts/build-wasm.sh`; a newer one packs the engine WASM differently.
 
 ### Publishing a GitHub release
 
