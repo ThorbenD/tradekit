@@ -4,10 +4,26 @@
 //! An account key earned at the Pocket ID gate in front of this server.
 //!
 //! The admin's rights can be bound to Pocket ID users as well: each by the
-//! OIDC subject the gate passes (`TRADOOR_ADMIN_OIDC_SUBJECTS`), never by a
-//! name or an address the user could change. Only a session opened through
-//! Pocket ID, of the account that holds such a subject as its key, is the
-//! admin's (`admin_session`). None is listed unless set.
+//! OIDC subject the gate passes (`TRADOOR_ADMIN_OIDC_SUBJECTS`), bound to
+//! `TRADOOR_POCKET_ID_ISSUER`, never by a name or an address the user could
+//! change. They open the admin pages (`/api/admin`) and nothing else: the
+//! order system's exchanges stay as they are.
+//!
+//! An account may hold several Pocket ID users as keys, so the account is not
+//! enough: a session is the admin's only if it was opened by signing in
+//! through Pocket ID as a listed subject, and that subject is still this
+//! account's key (`admin_session`). The subject a session was opened with is
+//! written in the same transaction as the session (`pocket_id_session`); a
+//! session from before, one a join of two accounts opened, or one of another
+//! way in has none and is nobody's admin: sign in through Pocket ID afresh.
+//! None is listed unless set.
+//!
+//! `pocket_id_session` is the fork's own table (`fork_schema`), made at the
+//! start only when a subject is listed, and not in `migrations/`: refinery
+//! stops the server on a numbered migration of the fork's the day upstream
+//! numbers one the same. It goes with its session (`ON DELETE CASCADE`), so
+//! signing out, everywhere, unlinking Pocket ID or a join ends it too; a
+//! release without it leaves it alone, and its sessions have none.
 
 use anyhow::{Context, ensure};
 use axum::Json;
@@ -30,9 +46,19 @@ const USER_HEADER: &str = "x-forwarded-user";
 pub struct Proxy {
     issuer: String,
     key: String,
-    /// The admin's Pocket ID keys, as `account.subject` holds them.
+    /// The admin's Pocket ID keys, as `account.subject` holds them. None
+    /// listed is no admin, and no session's subject written.
     admins: Vec<String>,
 }
+
+/// The fork schema of the subject each Pocket ID session was opened with.
+const SCHEMA_NAME: &str = "pocket_id_session";
+const SCHEMA_VERSION: i32 = 1;
+const SCHEMA: &str = "CREATE TABLE pocket_id_session (
+    token_hash TEXT PRIMARY KEY REFERENCES account_session (token_hash) ON DELETE CASCADE,
+    -- As account.subject holds it: the issuer, a newline, the OIDC subject.
+    subject    TEXT NOT NULL
+)";
 
 impl Proxy {
     /// The proxy as the server is configured: none without an issuer and a
@@ -48,6 +74,33 @@ impl Proxy {
             proxy.admins.push(format!("{}\n{subject}", proxy.issuer));
         }
         Ok(Some(proxy))
+    }
+
+    /// Ready to bind sessions to their subjects: with a subject listed, the
+    /// fork's table made once (`SCHEMA`). A version this release does not know
+    /// (a newer release's, rolled back) lists nobody, and the rest goes on.
+    pub async fn prepare(mut self, pool: &deadpool_postgres::Pool) -> anyhow::Result<Self> {
+        if self.admins.is_empty() {
+            return Ok(self);
+        }
+        let mut client = pool.get().await?;
+        let tx = client.transaction().await?;
+        tx.batch_execute("SELECT pg_advisory_xact_lock(hashtext('fork_schema pocket_id_session')); CREATE TABLE IF NOT EXISTS fork_schema (name TEXT PRIMARY KEY, version INTEGER NOT NULL, applied_at BIGINT NOT NULL)")
+            .await?;
+        let version: Option<i32> = tx.query_opt("SELECT version FROM fork_schema WHERE name = $1", &[&SCHEMA_NAME]).await?.map(|r| r.try_get(0)).transpose()?;
+        match version {
+            None => {
+                tx.batch_execute(SCHEMA).await.context("making pocket_id_session")?;
+                tx.execute("INSERT INTO fork_schema (name, version, applied_at) VALUES ($1, $2, $3)", &[&SCHEMA_NAME, &SCHEMA_VERSION, &now_ms()]).await?;
+            }
+            Some(v) if v == SCHEMA_VERSION => {}
+            Some(v) => {
+                tracing::error!(version = v, "fork schema pocket_id_session is another release's: TRADOOR_ADMIN_OIDC_SUBJECTS lists nobody");
+                self.admins.clear();
+            }
+        }
+        tx.commit().await?;
+        Ok(self)
     }
 
     pub fn new(issuer: &str, key: &str) -> anyhow::Result<Option<Self>> {
@@ -97,16 +150,20 @@ fn valid_subject(subject: &str) -> bool {
     (1..=255).contains(&subject.len()) && subject.bytes().all(|b| b.is_ascii_graphic() && b != b',')
 }
 
-/// Whether the live session `session_hash` was opened through Pocket ID by an
-/// account that holds one of the admin subjects. Nothing is read when none is set.
+/// Whether the session `session_hash` was opened by signing in through Pocket
+/// ID as one of the admin subjects, and that subject is still its account's
+/// key. Which other keys the account holds does not matter. Nothing is read
+/// when none is set.
 pub async fn admin_session(proxy: Option<&Proxy>, client: &impl GenericClient, session_hash: &str) -> anyhow::Result<bool> {
     let Some(admins) = proxy.map(|p| &p.admins).filter(|a| !a.is_empty()) else {
         return Ok(false);
     };
     let row = client
         .query_opt(
-            "SELECT 1 FROM account_session s JOIN account a ON a.owner = s.owner
-             WHERE s.token_hash = $1 AND s.provider = $2 AND a.provider = $2 AND a.subject = ANY($3)",
+            "SELECT 1 FROM pocket_id_session p
+             JOIN account_session s ON s.token_hash = p.token_hash
+             JOIN account a ON a.provider = s.provider AND a.subject = p.subject AND a.owner = s.owner
+             WHERE p.token_hash = $1 AND s.provider = $2 AND p.subject = ANY($3)",
             &[&session_hash, &PROVIDER, admins],
         )
         .await?;
@@ -224,6 +281,11 @@ async fn exchange(pool: &deadpool_postgres::Pool, sessions: &Sessions, proxy: &P
     } else {
         let agent = headers.get(header::USER_AGENT).and_then(|v| v.to_str().ok());
         let token = Sessions::write_open(&tx, &owner, PROVIDER, None, agent).await?;
+        if !proxy.admins.is_empty() {
+            // The subject just proven, with the session: what its admin's rights go by.
+            tx.execute("INSERT INTO pocket_id_session (token_hash, subject) VALUES ($1, $2)", &[&session::hash(&token), &subject])
+                .await?;
+        }
         tx.commit().await?;
         sessions.remember_open(&owner, &token);
         session::hand_over(&token, true, json!({ "state": "done" }))

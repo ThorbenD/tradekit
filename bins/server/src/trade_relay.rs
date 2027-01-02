@@ -637,25 +637,26 @@ const TICKET_FOR: Duration = Duration::from_secs(30);
 const MAX_PRIVATE_MESSAGE: usize = 64 * 1024;
 
 /// Tickets for a private stream, each good once: a WebSocket cannot carry the session's header, so the page
-/// asks for a ticket with it first, over plain HTTP, and opens the socket with that.
-fn tickets() -> &'static Mutex<HashMap<String, Instant>> {
-    static TICKETS: OnceLock<Mutex<HashMap<String, Instant>>> = OnceLock::new();
+/// asks for a ticket with it first, over plain HTTP, and opens the socket with that. Each is for the exchange it
+/// was asked for, whose order system the asker may use, and opens no other's stream.
+fn tickets() -> &'static Mutex<HashMap<String, (String, Instant)>> {
+    static TICKETS: OnceLock<Mutex<HashMap<String, (String, Instant)>>> = OnceLock::new();
     TICKETS.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
-fn new_ticket(now: Instant) -> String {
+fn new_ticket(exchange: &str, now: Instant) -> String {
     let mut bytes = [0u8; 24];
     getrandom::fill(&mut bytes).expect("the system's randomness");
     let ticket: String = bytes.iter().map(|b| format!("{b:02x}")).collect();
     let mut all = tickets().lock().unwrap_or_else(|e| e.into_inner());
-    all.retain(|_, at| now.duration_since(*at) < TICKET_FOR);
-    all.insert(ticket.clone(), now);
+    all.retain(|_, (_, at)| now.duration_since(*at) < TICKET_FOR);
+    all.insert(ticket.clone(), (exchange.to_owned(), now));
     ticket
 }
 
-/// Whether `ticket` was handed out and is still fresh; it is spent either way.
-fn spend_ticket(ticket: &str, now: Instant) -> bool {
-    tickets().lock().unwrap_or_else(|e| e.into_inner()).remove(ticket).is_some_and(|at| now.duration_since(at) < TICKET_FOR)
+/// Whether `ticket` was handed out for `exchange` and is still fresh; it is spent either way.
+fn spend_ticket(ticket: &str, exchange: &str, now: Instant) -> bool {
+    tickets().lock().unwrap_or_else(|e| e.into_inner()).remove(ticket).is_some_and(|(x, at)| x == exchange && now.duration_since(at) < TICKET_FOR)
 }
 
 /// `POST /api/trade/{exchange}/ticket`: a ticket for one private stream, to the order system's accounts alone.
@@ -666,7 +667,7 @@ pub async fn ticket(State(state): State<AppState>, Path(name): Path<String>, hea
     if private_stream(&name, "", false).is_none() {
         return Err(ApiError::not_found("no such exchange"));
     }
-    Ok(Json(serde_json::json!({ "ticket": new_ticket(Instant::now()) })))
+    Ok(Json(serde_json::json!({ "ticket": new_ticket(&name, Instant::now()) })))
 }
 
 #[derive(Deserialize)]
@@ -694,7 +695,7 @@ pub async fn ws(State(state): State<AppState>, Path(name): Path<String>, headers
     let Some(url) = stream_address(base, &q.key) else {
         return ApiError::bad_request("key").into_response();
     };
-    if !spend_ticket(&q.ticket, Instant::now()) {
+    if !spend_ticket(&q.ticket, &name, Instant::now()) {
         return ApiError::forbidden("the ticket is spent or too old: ask for another").into_response();
     }
     // Inside what the exchange bans an address for, as the public streams are.
@@ -838,12 +839,16 @@ mod tests {
     #[test]
     fn a_ticket_opens_one_stream_and_only_while_fresh() {
         let t0 = Instant::now();
-        let a = new_ticket(t0);
-        assert!(spend_ticket(&a, t0 + Duration::from_secs(5)));
-        assert!(!spend_ticket(&a, t0 + Duration::from_secs(6)), "spent once");
-        let b = new_ticket(t0);
-        assert!(!spend_ticket(&b, t0 + TICKET_FOR), "too old");
-        assert!(!spend_ticket("made-up", t0));
+        let a = new_ticket("bybit", t0);
+        assert!(spend_ticket(&a, "bybit", t0 + Duration::from_secs(5)));
+        assert!(!spend_ticket(&a, "bybit", t0 + Duration::from_secs(6)), "spent once");
+        let b = new_ticket("bybit", t0);
+        assert!(!spend_ticket(&b, "bybit", t0 + TICKET_FOR), "too old");
+        assert!(!spend_ticket("made-up", "bybit", t0));
+        // A ticket asked for an open exchange opens no stream of another, one still being tried out.
+        let c = new_ticket("bybit", t0);
+        assert!(!spend_ticket(&c, "binance", t0), "another exchange's stream");
+        assert!(!spend_ticket(&c, "bybit", t0), "spent by the try");
         assert_eq!(private_stream("bitget", "", true), Some("wss://wspap.bitget.com/v3/ws/private"));
         assert_eq!(private_stream("gate", "", false), None, "Gate's orders go over REST");
         assert_eq!(private_stream("bybit", "orders", false), Some("wss://stream.bybit.com/v5/trade"));

@@ -208,8 +208,7 @@ pub async fn status(State(state): State<AppState>, headers: HeaderMap) -> ApiRes
         Some(key) => client.query_opt("SELECT provider FROM account_session WHERE token_hash = $1", &[&key]).await?.map(|r| r.get(0)),
         None => None,
     };
-    let admin = crate::presence::is_admin(&state, username.as_deref(), via.as_deref())
-        || (via.as_deref() == Some("pocket-id") && crate::presence::admin_session(&state, &headers).await);
+    let admin = crate::presence::is_admin(&state, username.as_deref(), via.as_deref());
     // A username that is the Telegram name gives it away in the chat: the page asks to change it. Not the developer's, which stays.
     let as_telegram = !admin
         && username.as_deref().is_some_and(|u| {

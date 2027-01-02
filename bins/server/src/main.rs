@@ -142,9 +142,10 @@ struct Cli {
     /// Random 64-hex-character key shared with the Pocket ID reverse proxy.
     #[arg(long, env = "TRADOOR_POCKET_ID_PROXY_KEY", default_value = "", hide_env_values = true)]
     pocket_id_proxy_key: String,
-    /// Pocket ID users with the admin's rights, by OIDC subject (their user
-    /// ID), comma-separated. A session they open through Pocket ID counts as
-    /// the admin account's; the admin pages still want TRADOOR_ADMIN_KEY. None unless set.
+    /// Pocket ID users with the admin pages' rights, by OIDC subject (their
+    /// user ID), comma-separated. A session one of them opens by signing in
+    /// through Pocket ID counts as the admin account's on /api/admin (not on
+    /// the order system); the pages still want TRADOOR_ADMIN_KEY. None unless set.
     #[arg(long, env = "TRADOOR_ADMIN_OIDC_SUBJECTS", default_value = "", value_delimiter = ',')]
     admin_oidc_subjects: Vec<String>,
     /// A Discord bot (discord.com/developers): its token, the application's
@@ -295,7 +296,7 @@ async fn main() -> anyhow::Result<()> {
     // This process's share of every exchange's allowance: see tradoor_limits.
     tradoor_limits::init(tradoor_limits::Role::Server);
     let cli = Cli::parse();
-    let pocket_id = pocket_id::Proxy::configured(&cli.pocket_id_issuer, &cli.pocket_id_proxy_key, &cli.admin_oidc_subjects)?.map(Arc::new);
+    let pocket_id = pocket_id::Proxy::configured(&cli.pocket_id_issuer, &cli.pocket_id_proxy_key, &cli.admin_oidc_subjects)?;
     anyhow::ensure!(!cli.local_mode || pocket_id.is_none(), "Pocket ID and TRADOOR_LOCAL_MODE are separate account modes");
     match &cli.command {
         Some(Command::ImportHistory(ImportStep::Fetch { coins, out })) => return history_import::fetch(coins, out).await,
@@ -313,6 +314,11 @@ async fn main() -> anyhow::Result<()> {
     db.migrate().await?;
 
     let pool = pool(&database_url, REQUEST_CONNECTIONS, Some(REQUEST_STATEMENT_MS))?;
+    // With an admin subject listed, the fork's table of what each Pocket ID session was opened with.
+    let pocket_id = match pocket_id {
+        Some(proxy) => Some(Arc::new(proxy.prepare(&pool).await?)),
+        None => None,
+    };
 
     match cli.command.unwrap_or(Command::Serve) {
         Command::ImportDrawings { file, owner } => {
