@@ -10,7 +10,7 @@
 import { batch, createSignal } from 'solid-js';
 import { createStore, reconcile, unwrap } from 'solid-js/store';
 import { api, ApiError } from '../lib/api';
-import { identity } from '../lib/owner';
+import { identity, session } from '../lib/owner';
 import { readJson, readPref, writePref } from '../lib/prefs';
 import { panelTimeframe, readPanel, tabsOf, validate, type ChartPanelState, type LinkColor, type Panel, type SyncState, type WorkspaceDoc } from './model';
 import { firstWorkspace } from './first';
@@ -50,6 +50,7 @@ let base = held?.owner === owner && Number.isSafeInteger(held.version) && held.v
 let serverVersion = base ? held!.version : 0;
 const local = localIsOurs(readPref(LOCAL_OWNER_KEY), owner) ? validate(readJson(LOCAL_KEY)) : null;
 const opened = unpack(local ?? (base ? structuredClone(base) : firstWorkspace()), readSession() ?? readPref('desktop'));
+export const newcomer = !local && !base && !session();
 const [doc, setDoc] = createStore<WorkspaceDoc>(opened.doc);
 const [activeDesktop, setActiveDesktop] = createSignal(opened.active);
 export { activeDesktop, doc };
@@ -372,7 +373,8 @@ export function setThemeValue(key: string, value: string | null): void {
 }
 
 export function resetWorkspace(): void {
-  update((d) => Object.assign(d, firstWorkspace()));
+  // The presets saved by name are no part of a layout (lib/presets).
+  update((d) => Object.assign(d, firstWorkspace(), { desktopsAt: Date.now(), studyDefaults: { '~presets': d.studyDefaults['~presets'] } }));
 }
 
 // ---------------------------------------------------------------- server
@@ -382,7 +384,7 @@ let saveAgain = false;
 
 /** A stored copy into the page, on this tab's desktop if it still has it; another open tab's keeps this tab's markets. */
 function open(next: WorkspaceDoc, keep?: typeof keepMarkets): void {
-  const opened = unpack(next, activeDesktop());
+  const opened = unpack(structuredClone(next), activeDesktop());
   batch(() => {
     if (opened.active !== activeDesktop()) {
       setMaximized(null);
@@ -397,7 +399,7 @@ function open(next: WorkspaceDoc, keep?: typeof keepMarkets): void {
 async function adopt(server: WorkspaceDoc, version: number, keep = false, superseded?: () => boolean): Promise<boolean | null> {
   const { merge3, keepMarkets, sameDoc } = await import('./desktop-merge');
   if (superseded?.()) return null;
-  const merged = merge3(packed(), server, base, readPanel);
+  const merged = merge3(packed(), server, base, readPanel, false, !local && !base);
   const changed = !sameDoc(merged, server);
   const snapshot = structuredClone(server);
   open(merged, keep ? keepMarkets : undefined);
@@ -486,8 +488,12 @@ export async function syncWithServer(refresh = false): Promise<void> {
  * into view and every half minute while it is in view. Not while a change of
  * ours waits to be saved: that save meets theirs and the two merge then.
  */
-function refresh(): void {
-  if (!saving && saveState() === 'saved' && document.visibilityState === 'visible') void syncWithServer(true);
+async function refresh(): Promise<void> {
+  if (saving || document.visibilityState !== 'visible') return;
+  // A save that did not get through, for want of a connection or since two met twice: once more.
+  if (saveState() === 'local' || saveState() === 'conflict') return saveServer();
+  if (saveState() !== 'saved') return;
+  await syncWithServer(true);
 }
 
 if (typeof document !== 'undefined') {

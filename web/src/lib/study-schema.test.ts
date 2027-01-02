@@ -4,7 +4,7 @@
 /// <reference lib="deno.ns" />
 import { assertEquals } from 'jsr:@std/assert@1';
 import type { StudyDefinition } from '../engine/protocol.ts';
-import { anotherId, CATEGORIES, currentDefault, defaultId, entries, instanceLabel, LAYER_DEFS, paramOrder, paramUi, searchEntries, startingStyles, startingValues, studyId, studyNumbers, studyPlots, toHex, withValueRows } from './study-schema.ts';
+import { anotherId, CATEGORIES, currentDefault, defaultId, entries, instanceLabel, LAYER_DEFS, paramOrder, paramUi, savedDefault, searchEntries, startingStyles, startingValues, studyId, studyNumbers, studyPlots, toHex, withValueRows } from './study-schema.ts';
 
 const param = (name: string, value: number, min = 1, max = 1000, step = 1) => ({ name, default: value, min, max, step });
 const defs: StudyDefinition[] = [
@@ -157,6 +157,7 @@ Deno.test('cvd is filed with the flow studies, lists its plots by display, and s
   assertEquals(keys(candles, ['open', 'high', 'low', 'cvd'].map((k) => line(candles, k, 0))), [['up', 'Rising'], ['down', 'Falling'], ['zero', 'Zero line']], 'candles: their colours, the line unstroked');
   const zero = studyPlots('cvd:0:0:0', [])[0]!;
   assertEquals([zero.theme, zero.pattern, zero.noToggle], ['text', '1', undefined], 'dashed, and can be hidden');
+  assertEquals([zero.level, studyPlots('cvd:0:0:0', [line('cvd:0:0:0', 'cvd', 1.5)])[0]!.level], [true, undefined], 'neither steps nor an area, as the line can be');
 
   const styles = { 'cvd:1:1:9/up': '#00ff00,,', 'cvd:1:1:9/zero': ',2,0', 'cvd:0:0:0/cvd': '#ff0000,,' };
   const saved = currentDefault('cvd', 'cvd:1:1:9', [1, 1, 9], styles, []);
@@ -182,11 +183,17 @@ Deno.test('another of a Frost Script sets its first setting that can be otherwis
   assertEquals(anotherId(colour, ['fx-x']), null, 'a colour alone tells none apart');
 });
 
-Deno.test('the flow marks take a unit, a smallest size for each unit, and numbers on or off', () => {
+Deno.test('the flow marks take minutes or single orders, a unit, a smallest size for each unit, and numbers on or off', () => {
   const inputs = studyNumbers('flow');
-  assertEquals(inputs.map((i) => i.key), ['coins', 'minUsd', 'minCoins', 'numbers']);
+  assertEquals(inputs.map((i) => i.key), ['orders', 'coins', 'minUsd', 'minCoins', 'numbers']);
   const shown = (coins: number) => inputs.filter((i) => !i.when || (i.when[0] === 'coins' && i.when[1] === coins)).map((i) => i.key);
-  assertEquals(shown(0), ['coins', 'minUsd', 'numbers']);
-  assertEquals(shown(1), ['coins', 'minCoins', 'numbers']);
+  assertEquals(shown(0), ['orders', 'coins', 'minUsd', 'numbers']);
+  assertEquals(shown(1), ['orders', 'coins', 'minCoins', 'numbers']);
   assertEquals(inputs.filter((i) => i.size).every((i) => Number.isNaN(i.default)), true, 'left empty, the Flow panel’s size counts');
+});
+
+Deno.test('a default saved for one of tradoor’s own scripts is read back, as a built-in’s is', () => {
+  const saved = { params: [1_000_000, 1], styles: {} };
+  for (const kind of ['flow', 'fx-tradoor.flowmarks', 'fx-abc123']) assertEquals(savedDefault({ [kind]: saved }, kind), saved, kind);
+  for (const kind of ['', '.flow', 'a/b', '__proto__']) assertEquals(savedDefault({ [kind]: saved }, kind), null, kind);
 });

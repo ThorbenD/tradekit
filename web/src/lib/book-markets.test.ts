@@ -3,12 +3,14 @@
 
 import { assertEquals } from 'jsr:@std/assert@1';
 import type { Product } from './api.ts';
-import { bookChoices, bookMarkets, BOOKS_MOST } from './book-markets.ts';
+import { bookChoices, bookMarkets as fromChoices, BOOKS_MOST, flipped } from './book-markets.ts';
+import { bookSettings } from './book-settings.ts';
 
 const product = (market: string, base: string, quote: string, quoteVolume24h: number, more: Partial<Product> = {}): Product => {
   const [venue, symbol] = market.split(':') as [string, string];
   return { market, venue, symbol, base, quote, kind: venue.endsWith('perp') ? 'perp' : 'spot', priceDecimals: null, quoteVolume24h, lastPrice: null, changePct: 0, ...more };
 };
+const bookMarkets = (market: string, names: string, products: readonly Product[]) => fromChoices(market, names, bookChoices(market, products));
 const PRODUCTS = [
   product('binance-perp:PEPEUSDT', '1000PEPE', 'USDT', 900),
   product('okx-perp:PEPEUSDT', 'PEPE', 'USDT', 500),
@@ -56,4 +58,25 @@ Deno.test('counted by its price where the name does not say, and another coin of
     { market: 'bitunix-perp:PEPEUSDT', scale: 1 },
     { market: 'okx-perp:PEPEUSDT', scale: 1000 },
   ]);
+});
+
+Deno.test('an exchange switched on and off again leaves the rest as they were asked for', () => {
+  const market = 'okx-perp:PEPEUSDT', choices = bookChoices(market, PRODUCTS);
+  const of = (name: string) => choices.find((c) => c.name === name)!;
+  // The panel's own exchange and one that does not list the coin are kept for another market.
+  const names = 'okx-perp@USDT,kraken-perp@USD,binance-perp@USDT';
+  const more = flipped(names, of('bybit-perp@USDT'), choices);
+  assertEquals(more, `${names},bybit-perp@USDT`);
+  assertEquals(flipped(more, of('bybit-perp@USDT'), choices), names);
+  assertEquals(flipped(names, of('binance-perp@USDT'), choices), 'okx-perp@USDT,kraken-perp@USD');
+  // One shown in another dollar than asked for goes off with a press, however it was named.
+  assertEquals(flipped('hyperliquid-perp@USDT,hyperliquid-perp@USD', of('hyperliquid-perp@USD'), choices), '');
+});
+
+Deno.test('exchanges picked over many coins never add up to a list the settings refuse', () => {
+  const choices = bookChoices('okx-perp:PEPEUSDT', PRODUCTS), bybit = choices.find((c) => c.name === 'bybit-perp@USDT')!;
+  const gone = Array.from({ length: 24 }, (_, i) => `v${String.fromCharCode(97 + i)}-perp@USDT`).join(',');
+  const next = flipped(gone, bybit, choices);
+  assertEquals(bookSettings('advanced', { with: next }).with, next);
+  assertEquals(bookMarkets('okx-perp:PEPEUSDT', next, PRODUCTS).map((b) => b.market), ['okx-perp:PEPEUSDT', 'bybit-perp:1000PEPEUSDT']);
 });

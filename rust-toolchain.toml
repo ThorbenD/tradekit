@@ -1,0 +1,4 @@
+# The Rust that CI and the release build with: the bundle size budgets hold with it (and Binaryen 132's wasm-opt).
+[toolchain]
+channel = "1.95"
+targets = ["wasm32-unknown-unknown"]

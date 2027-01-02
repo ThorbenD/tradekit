@@ -25,7 +25,7 @@ const SOON_MS = 3_600_000;
 const FRESH_MS = 3_000;
 /** A refresh asks the server again at most this often from one panel; between, it only goes back to now. */
 const REFRESH_MS = 15_000;
-/** How long the server is given to read today before it is asked for the result. */
+/** How long the server is given to read them before it is asked for the result. */
 const READ_MS = 2_500;
 
 const dateKey = (ms: number) => formatDateTime(ms).slice(0, 10);
@@ -36,6 +36,7 @@ const keyOf = (e: EconEvent) => `${e.at}|${e.title}`;
 export function EconPanel(props: { panel: EconPanelState }) {
   const [events, setEvents] = createSignal<EconEvent[] | null>(null);
   const [pending, setPending] = createSignal(0);
+  const [fred, setFred] = createSignal(false);
   const [error, setError] = createSignal<string | null>(null);
   const [fresh, setFresh] = createSignal<ReadonlySet<string>>(new Set());
   const [now, setNow] = createSignal(Date.now());
@@ -70,6 +71,7 @@ export function EconPanel(props: { panel: EconPanelState }) {
       if (!alive) return;
       setError(null);
       setPending(got.pending);
+      setFred(got.fred);
       const text = JSON.stringify(got.events);
       if (text === answer) return;
       answer = text;
@@ -116,7 +118,7 @@ export function EconPanel(props: { panel: EconPanelState }) {
 
   const [refreshing, setRefreshing] = createSignal(false);
   let refreshed = 0;
-  /** Today read again, and back to now. Pressed again and again, it only goes back to now. */
+  /** The forecasts read again, and back to now. Pressed again and again, it only goes back to now. */
   const refresh = async () => {
     moved = false;
     toNow();
@@ -174,7 +176,7 @@ export function EconPanel(props: { panel: EconPanelState }) {
         />
         <span class="spacer" />
         <Show when={pending() > 0 && events() !== null}>
-          <span class="ec-note">{tl('Reading')} {pending()} {tl('more days')}</span>
+          <span class="ec-note">{tl('Reading the calendar')}</span>
         </Show>
         <button class="iconbtn ec-refresh" classList={{ busy: refreshing() }} data-tip="Refresh, and back to now" aria-label={tl('Refresh, and back to now')} onClick={() => void refresh()}>
           <Icon name="reset" size={13} />
@@ -249,6 +251,15 @@ export function EconPanel(props: { panel: EconPanelState }) {
           </Show>
         </Show>
       </div>
+      <Show when={fred()}>
+        {/* FRED's own words, as its terms ask for them. */}
+        <div class="ec-fred">
+          This product uses the FRED® API but is not endorsed or certified by the Federal Reserve Bank of St. Louis.{' '}
+          <a href="https://fred.stlouisfed.org/docs/api/terms_of_use.html" target="_blank" rel="noopener noreferrer">
+            FRED® API Terms of Use
+          </a>
+        </div>
+      </Show>
     </div>
   );
 }

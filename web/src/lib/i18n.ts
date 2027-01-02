@@ -10,7 +10,6 @@
  * toasts are translated where they are shown (lib/tooltip, lib/toasts).
  */
 import { createSignal } from 'solid-js';
-import { readPref } from './prefs';
 
 const [words, setWords] = createSignal<Record<string, string>>({});
 export { setWords };
@@ -27,12 +26,3 @@ export const tlf = (s: string, ...v: unknown[]): string => tl(s).replace(/\{(\d+
 /** Every language offered, English first: the rest have a catalog each. */
 export const LANG_CODES = 'en es fr ko zh ja th ms id vi tr pt ru'.split(' ');
 export const LANG_KEY = 'lang';
-
-/** The language picked, else the browser's own where offered, else English. */
-export function startLang(): string {
-  const picked = readPref(LANG_KEY);
-  const asked = picked ?? navigator.languages.map((l) => l.slice(0, 2).toLowerCase()).find((l) => LANG_CODES.includes(l)) ?? 'en';
-  const code = LANG_CODES.includes(asked) ? asked : 'en';
-  if (code !== 'en') void import('./i18n-load').then((m) => m.useLang(code));
-  return code;
-}

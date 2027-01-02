@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
 
+import { writeWords } from '../lib/spaghetti-scale';
+
 /**
  * A chart as the server drew it (bins/server showcase): its shapes and its words,
  * in the screen's own pixels. Filled in here as the engine fills its own on a 2D
@@ -19,6 +21,30 @@ export interface Still {
   /** Words that stand behind the candles: drawn after this many of the shapes, the first this many of the texts. */
   back?: [shapes: number, texts: number];
   texts: [clip: number, x: number, y: number, text: string, color: string, align: CanvasTextAlign, baseline: CanvasTextBaseline, size: number, bold: 0 | 1, box: string | 0, soft: 0 | 1][];
+  /** The coins a script compares, over the chart. */
+  lines?: Lines;
+}
+
+/**
+ * Other coins as lines of per cent, as the server lays them out (bins/server spaghetti.rs) and the app's own worker
+ * draws them: in the page's pixels, but for the lines' own points, which are in the screen's.
+ */
+export interface Lines {
+  top: number;
+  bottom: number;
+  /** The plot's width: the scale is the rest. */
+  plot: number;
+  /** The pane is theirs, and the empty one the chart drew there is covered. */
+  apart: boolean;
+  grid: string;
+  text: string;
+  decimals: number;
+  /** Where the points stand: the first bar on screen, how far apart they are, the last one, and how many come before it. */
+  x: [first: number, apart: number, last: number, parts: number];
+  /** Colour, width, the first point it has, and its heights in tenths: a whole one, then steps. */
+  paths: [color: string, width: number, from: number, heights: number[]][];
+  ticks: [y: number, value: number][];
+  names: [y: number, value: number, name: string, color: number][];
 }
 
 const FONT = 'ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace';
@@ -79,7 +105,50 @@ export function paint(canvas: HTMLCanvasElement, s: Still): void {
   s.shapes.slice(under).forEach(fill);
   s.texts.slice(words).forEach(write);
   within(-1);
+  if (s.lines) join(ctx, s, s.lines);
 }
+
+/** A line's points, in the screen's pixels. */
+export function pointsOf([, , from, heights]: Lines['paths'][number], [first, apart, last, parts]: Lines['x']): [number, number][] {
+  let y = 0;
+  return heights.map((step, i) => [from + i < parts ? first + (from + i) * apart : last, (y += step) / 10]);
+}
+
+/** The compared coins over the chart: their pane, the figures' lines, their own, and what is written beside them. */
+function join(ctx: CanvasRenderingContext2D, s: Still, l: Lines): void {
+  const { dpr } = s;
+  const wide = s.w / dpr;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  if (l.apart) {
+    ctx.fillStyle = s.ground;
+    ctx.fillRect(0, l.top + 1, wide, l.bottom - l.top - 1);
+    ctx.fillStyle = l.grid;
+    for (const [y] of l.ticks) ctx.fillRect(0, Math.round(y * dpr) / dpr, l.plot, 1 / dpr);
+  }
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(0, l.top, l.plot, l.bottom - l.top);
+  ctx.clip();
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.lineCap = ctx.lineJoin = 'round';
+  for (const path of l.paths) {
+    [ctx.strokeStyle, ctx.lineWidth] = path;
+    ctx.beginPath();
+    for (const [x, y] of pointsOf(path, l.x)) ctx.lineTo(x, y);
+    ctx.stroke();
+  }
+  ctx.restore();
+  const names = l.names.map(([y, value, name, color]) => ({ y, value, name, color, faint: false }));
+  writeWords(ctx, ctx, { ...l, left: 0, room: wide - l.plot, side: l.plot, axisLeft: false, corner: 0, dpr, font: FONT, bg: s.ground, names });
+  if (l.paths.length === 0) {
+    // A reader's own list, or coins that are listed no more.
+    ctx.textAlign = 'center';
+    ctx.fillStyle = l.text;
+    ctx.fillText(NO_COINS, l.plot / 2, Math.round((l.top + l.bottom) / 2));
+  }
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+}
+export const NO_COINS = 'No coins to show here';
 
 /** A size on the page in whole pixels of the screen, and the zone its times are written in. */
 export interface Size {

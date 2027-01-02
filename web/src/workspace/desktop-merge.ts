@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
 
+import { MAX_DESKTOPS } from './model';
 import type { ChartPanelState, Desktop, LinkColor, Panel, readPanel, WorkspaceDoc } from './model';
 import { chartLayout } from './chart-layout';
 import { hasLayout, layoutOf, type DesktopLayout } from './desktops';
@@ -15,12 +16,15 @@ const kept = (desktop: Desktop, index: number) => index === 0 || hasLayout(deskt
  */
 export function merge(a: WorkspaceDoc, b: WorkspaceDoc): WorkspaceDoc {
   const newer = a.savedAt >= b.savedAt ? a : b;
-  const [list, other] = a.desktopsAt >= b.desktopsAt ? [a.desktops, b.desktops] : [b.desktops, a.desktops];
+  const tie = a.desktopsAt === b.desktopsAt;
+  const at = (d: WorkspaceDoc): number => (tie ? Math.max(...d.desktops.map((x) => x.savedAt)) : d.desktopsAt);
+  const [list, other] = at(a) >= at(b) ? [a.desktops, b.desktops] : [b.desktops, a.desktops];
   const desktops = list.map((d) => {
     const o = other.find((x) => x.id === d.id);
     // The other copy's where it is newer, or where it alone holds a layout.
     return o && hasLayout(o) && (o.savedAt > d.savedAt || !hasLayout(d)) ? { ...d, savedAt: Math.max(o.savedAt, d.savedAt), ...layoutOf(o) } : d;
   }).filter(kept);
+  if (tie) desktops.push(...other.filter((d) => d.savedAt > 0 && hasLayout(d) && !list.some((x) => x.id === d.id)).slice(0, MAX_DESKTOPS - desktops.length));
   return { ...newer, savedAt: Math.max(a.savedAt, b.savedAt), desktopsAt: Math.max(a.desktopsAt, b.desktopsAt), desktops, ...layoutOf(desktops[0] as DesktopLayout) };
 }
 
@@ -41,10 +45,39 @@ function preferOurs(ours: unknown, theirs: unknown, base: unknown, oursNewer: bo
 }
 
 function pick<T>(ours: T, theirs: T, base: T | undefined, oursNewer: boolean): T {
+  if (base === undefined && (ours === undefined || theirs === undefined)) return ours ?? theirs;
   return preferOurs(ours, theirs, base, oursNewer, base !== undefined) ? ours : theirs;
 }
 
-const OWN_KEYS = new Set(['root', 'panels', 'theme', 'desktops', 'savedAt', 'desktopsAt']);
+type Parts = Record<string, unknown>;
+type Choose = (ours: unknown, theirs: unknown, base: unknown, oursNewer: boolean) => unknown;
+
+/** Two copies of a list of presets, each picked by its name: one saved here stands beside one saved there. In the server's order, so that both end with the same. */
+const presetLists: Choose = (ours, theirs, base, newer) => {
+  if (sameDoc(ours, base)) return theirs;
+  if (sameDoc(theirs, base)) return ours;
+  const list = (l: unknown): { name: string }[] => (Array.isArray(l) ? l.filter(Boolean) : []);
+  const [o, t, b] = [list(ours), list(theirs), list(base)];
+  return [...new Set([...t, ...o].map((p) => p.name))]
+    .map((n) => {
+      const named = (l: { name: string }[]): unknown => l.find((p) => p.name === n);
+      return pick(named(o), named(t), named(b), newer);
+    })
+    .filter(Boolean);
+};
+
+/** Two copies of `studyDefaults`, indicator by indicator, and the presets in it (lib/presets) list by list. */
+function defaults(ours: unknown, theirs: unknown, base: unknown, newer: boolean, each?: Choose): Parts {
+  const [o, t, b] = [ours, theirs, base].map((x) => x ?? {}) as [Parts, Parts, Parts];
+  const out: Parts = {};
+  for (const k of new Set([...Object.keys(t), ...Object.keys(o)])) {
+    const v = (each ?? (k === '~presets' ? (x, y, z, n) => defaults(x, y, z, n, presetLists) : pick))(o[k], t[k], b[k], newer);
+    if (v !== undefined) out[k] = v;
+  }
+  return out;
+}
+
+const OWN_KEYS = new Set(['root', 'panels', 'theme', 'desktops', 'savedAt', 'desktopsAt', 'studyDefaults']);
 
 type ReadPanel = typeof readPanel;
 
@@ -69,9 +102,10 @@ function mergePanel(ours: Panel, theirs: Panel, base: Panel | undefined, newer: 
  * copy when both did. So a symbol one PC adds to a watchlist survives another
  * PC switching a chart's market on the same desktop. With no base, `merge`.
  */
-export function merge3(ours: WorkspaceDoc, theirs: WorkspaceDoc, base: WorkspaceDoc | null, read: ReadPanel): WorkspaceDoc {
-  if (!base) return merge(ours, theirs);
+export function merge3(ours: WorkspaceDoc, theirs: WorkspaceDoc, base: WorkspaceDoc | null, read: ReadPanel, agreed = false, fresh = false): WorkspaceDoc {
   const newer = ours.savedAt >= theirs.savedAt;
+  const studyDefaults = defaults(ours.studyDefaults, theirs.studyDefaults, (base ?? (agreed ? ours : null))?.studyDefaults, newer);
+  if (!base) return { ...(fresh ? theirs : merge(ours, theirs)), studyDefaults };
   const out: Record<string, unknown> = { ...(newer ? ours : theirs) };
   const [o, t, b] = [ours, theirs, base] as unknown as Record<string, unknown>[];
   for (const key of new Set([...Object.keys(o!), ...Object.keys(t!)])) {
@@ -96,7 +130,7 @@ export function merge3(ours: WorkspaceDoc, theirs: WorkspaceDoc, base: Workspace
     );
     return { id: d.id, name: d.name, savedAt: Math.max(od.savedAt, td.savedAt), root, panels, theme: pick(od.theme, td.theme, bb?.theme, dNewer) };
   }).filter(kept);
-  return { ...(out as unknown as WorkspaceDoc), savedAt: Math.max(ours.savedAt, theirs.savedAt), desktopsAt: Math.max(ours.desktopsAt, theirs.desktopsAt), desktops, ...layoutOf(desktops[0] as DesktopLayout) };
+  return { ...(out as unknown as WorkspaceDoc), studyDefaults, savedAt: Math.max(ours.savedAt, theirs.savedAt), desktopsAt: Math.max(ours.desktopsAt, theirs.desktopsAt), desktops, ...layoutOf(desktops[0] as DesktopLayout) };
 }
 
 /**

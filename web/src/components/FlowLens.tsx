@@ -4,8 +4,8 @@
 /**
  * The card over a flow mark, in the footprint's and heatmap's lens style: the
  * market it was counted on (exchange, perp or spot), the minute and price, a
- * bar of who took it, and what was bought, sold and the balance. Loaded the
- * first time a mark is hovered.
+ * bar of who took it, and what was bought, sold and the balance; of a single
+ * order, its time, average price and size. Loaded the first time a mark is hovered.
  */
 import { Show } from 'solid-js';
 import { digitsFor } from '../lib/alerts';
@@ -16,7 +16,7 @@ import { tl } from '../lib/i18n';
 import { parseMarket, symbolOf, venueLabel } from '../lib/markets';
 import { formatClock } from '../lib/timezone';
 
-export default function FlowLens(props: { mark: FlowMinute; x: number; y: number; box: HTMLDivElement; market: string; coins: boolean }) {
+export default function FlowLens(props: { mark: FlowMinute; x: number; y: number; box: HTMLDivElement; market: string; coins: boolean; order: boolean }) {
   const m = () => props.mark;
   /** In dollars, or in coins at the price the minute ended on, as the marks are. */
   const size = (v: number) => (props.coins ? formatVolume(Math.abs(v) / m().price) : `$${formatTurnover(Math.abs(v))}`);
@@ -37,7 +37,7 @@ export default function FlowLens(props: { mark: FlowMinute; x: number; y: number
         </span>
       </div>
       <div class="flow-lens-big" classList={{ up: up(), down: !up() }}>
-        {signed(m().deltaUsd)} <span class="dim">{up() ? tl('net bought in a minute') : tl('net sold in a minute')}</span>
+        {signed(m().deltaUsd)} <span class="dim">{tl(props.order ? (up() ? 'bought by one order' : 'sold by one order') : up() ? 'net bought in a minute' : 'net sold in a minute')}</span>
       </div>
       <Show when={m().buyUsd !== undefined && m().sellUsd !== undefined}>
         <div class="fp-split">

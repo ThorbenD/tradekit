@@ -14,6 +14,8 @@ import { api, type FlowMinute } from './api';
 
 /** How often a market's marks are asked for again while a chart shows it. */
 const POLL_MS = 15_000;
+/** Single orders are marked as they come. */
+const ORDERS_MS = 5_000;
 
 const [marks, setMarks] = createStore<Record<string, FlowMinute[]>>({});
 /** What the page knows of the minutes `query` marks (lib/flow `flowQuery`), the hardest first; empty until it has asked. */
@@ -42,7 +44,7 @@ export function watchFlowMarks(query: string): () => void {
     held.readers += 1;
   } else {
     void read(query);
-    watchers.set(query, { readers: 1, timer: setInterval(() => void read(query), POLL_MS) });
+    watchers.set(query, { readers: 1, timer: setInterval(() => void read(query), query.startsWith('o') ? ORDERS_MS : POLL_MS) });
   }
   let released = false;
   return () => {

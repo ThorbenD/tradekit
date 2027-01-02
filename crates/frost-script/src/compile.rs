@@ -517,6 +517,8 @@ pub enum Order {
 pub enum Run {
     Set(usize, Ex),
     SetText(usize, Tx),
+    /// The script's own title, which nothing before the last bar changes.
+    Title(usize, Tx),
     /// The first time it is reached: a `state` variable's starting value.
     Start(usize, Ex),
     StartText(usize, Tx),
@@ -688,11 +690,13 @@ struct Compiler<'a> {
     kept: usize,
     /// Whether a `timeframe(…)` function is being written out.
     framed: bool,
+    /// Calls on a list so far: some change it.
+    list_calls: usize,
 }
 
 /// `given` are the inputs' values in the order they are written; missing ones take their default.
 pub fn compile(lines: &[Line], given: &[f64]) -> Result<Program, Error> {
-    let mut c = Compiler { program: Program { table: (0, 2), ..Program::default() }, globals: Vec::new(), frames: Vec::new(), functions: Vec::new(), calling: Vec::new(), loops: 0, nodes: 0, level: 0, kept: 0, framed: false };
+    let mut c = Compiler { program: Program { table: (0, 2), ..Program::default() }, globals: Vec::new(), frames: Vec::new(), functions: Vec::new(), calling: Vec::new(), loops: 0, nodes: 0, level: 0, kept: 0, framed: false, list_calls: 0 };
     // The script's own functions of these names win, wherever they are written.
     let own = |name: &str| lines.iter().any(|l| matches!(&l.stmt, Stmt::Fn { name: n, .. } if n == name));
     let (own_tab, own_section) = (own("tab"), own("section"));
@@ -1152,6 +1156,12 @@ impl<'a> Compiler<'a> {
         }
         self.program.nums += 1;
         Ok(self.program.nums - 1)
+    }
+
+    /// All it holds from one bar to the next: what is the same after something is compiled as before needs no bar but its own.
+    fn held(&self) -> [usize; 5] {
+        let kept = |of: &[bool]| of.iter().filter(|k| **k).count();
+        [self.program.sites.len(), self.kept, self.list_calls, kept(&self.program.kept), kept(&self.program.kept_texts)]
     }
 
     fn new_text(&mut self, at: At) -> Result<usize, Error> {
@@ -1819,7 +1829,12 @@ impl<'a> Compiler<'a> {
             "title" => {
                 let [t] = args else { return Err(Error::at(node.at, "title(text)")) };
                 // Kept as a variable of the script's is: one that changes from bar to bar is the last bar's.
+                let drew = std::mem::take(&mut self.program.draws);
+                let before = self.held();
                 let text = self.text(t, true)?;
+                // So it is worked out on that bar alone, unless what it reads is added up over the bars, or draws on them.
+                let last = self.held() == before && !self.program.draws;
+                self.program.draws |= drew;
                 if matches!(&text, Tx::Lit(l) if l.chars().count() > 2 * MAX_TITLE) {
                     return Err(Error::at(t.at, format!("a title is {} characters at most", 2 * MAX_TITLE)));
                 }
@@ -1827,7 +1842,7 @@ impl<'a> Compiler<'a> {
                 if self.program.title.replace(slot).is_some() {
                     return Err(Error::at(node.at, "title(…) once a script"));
                 }
-                Ok(Some(Run::SetText(slot, text)))
+                Ok(Some(if last { Run::Title(slot, text) } else { Run::SetText(slot, text) }))
             }
             "overlay" => {
                 let a = self.bind(node.at, name, &["height", "gap"], args, named)?;
@@ -2422,6 +2437,7 @@ impl<'a> Compiler<'a> {
             return Err(Error::at(node.at, format!(".{method}(…) takes {takes} values")));
         }
         let values = args[1..].iter().map(|a| self.num(a, false)).collect::<Result<Vec<_>, _>>()?;
+        self.list_calls += 1;
         Ok(Any::N(Ex::List(*op, list, values, node.at)))
     }
 

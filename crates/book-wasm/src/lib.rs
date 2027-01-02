@@ -31,6 +31,7 @@
 //! view_info(id) -> ptr                  mid, tick, step, spread, last, whether it follows the price, how
 //!                                       far down and up every book reaches, as shares of the price
 //! view_scroll(id, rows)  view_centre(id)  view_pointer(id, x, y)  view_focus(id, market)
+//! view_price(id, x, y) -> price         of the row there; not a number where there is none
 //! ```
 
 pub mod book;
@@ -272,6 +273,11 @@ pub extern "C" fn view_centre(id: u32) {
 #[unsafe(no_mangle)]
 pub extern "C" fn view_pointer(id: u32, x: f32, y: f32) {
     view(id, |v, _| v.pointer = (x.is_finite() && y.is_finite()).then_some((x, y)));
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn view_price(id: u32, x: f32, y: f32) -> f64 {
+    with(|s| s.views.get(id as usize).and_then(Option::as_ref).map_or(f64::NAN, |(v, _)| v.price_at(x, y)))
 }
 
 #[unsafe(no_mangle)]

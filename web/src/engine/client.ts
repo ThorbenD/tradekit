@@ -18,6 +18,7 @@ export interface SlotHandlers {
   replay(value: ReplayState): void;
   /** The chart's closed bars, while its strategy tester watches them. */
   bars?(value: ChartBars): void;
+  candles?(value: Extract<FromWorker, { t: 'price' }>): void;
   /** Its engine slot was let go while the panel was on screen: the panel builds a new one. */
   lost?(): void;
 }
@@ -82,6 +83,7 @@ function dispatch(msg: FromWorker): void {
     case 'price': {
       const panel = panelOf.get(msg.id);
       if (panel) setPrices(panel, nextPrice(prices[panel], msg.market, msg.price, msg.precision));
+      slots.get(msg.id)?.candles?.(msg);
       return;
     }
     default: {
@@ -137,6 +139,8 @@ export interface HeldChart {
   readonly text: HTMLCanvasElement;
   /** The liquidation feed, over the other two: a hit moving redraws it alone. */
   readonly feed: HTMLCanvasElement;
+  /** Notes, tables, emoji and pictures, under the feed: made with the first one (engine/stickers.ts). */
+  layer?: HTMLCanvasElement;
   /** Whether the canvases have been handed to the engine yet. */
   created: boolean;
   /** What the panel last fed this chart's footprint, kept with it while it is parked. */
@@ -177,6 +181,7 @@ export function releaseChart(panelId: string, stillOpen: boolean, handlers?: Slo
   slots.delete(chart.id);
   chart.gl.remove();
   chart.text.remove();
+  chart.layer?.remove();
   chart.feed.remove();
   if (stillOpen) {
     if (chart.created) send({ t: 'visible', id: chart.id, value: false, parked: true });

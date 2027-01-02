@@ -29,8 +29,9 @@ export function typedSize(v: number): string {
   return `${+(v / unit).toPrecision(12)}${letter}`;
 }
 
-/** What a chart asks the server for: the market, and the least it marks where the indicator has a size of its own; NaN for the Flow panel's. */
-export const flowQuery = (market: string, coins: boolean, min: number): string => `market=${encodeURIComponent(market)}${min > 0 ? `&min=${min}${coins ? '&coins=1' : ''}` : ''}`;
+/** What a chart asks the server for: the market, and the least it marks where the indicator has a size of its own; NaN for the
+ *  Flow panel's. Minutes, or the single orders of the last `days`, the largest of them where no size is set. */
+export const flowQuery = (market: string, coins: boolean, min: number, days = 0): string => `${days ? `orders?days=${days}&` : 'flow/minutes?'}market=${encodeURIComponent(market)}${min > 0 ? `&min=${min}${coins ? '&coins=1' : ''}` : ''}`;
 
 /**
  * The marks as the engine reads them (`set_flow`): each its time, price, net flow in

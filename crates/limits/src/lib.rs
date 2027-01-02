@@ -22,6 +22,7 @@
 //! - **Stop at the first refusal.** A 429 pauses the exchange for its
 //!   `Retry-After` or a minute, doubling while it keeps refusing; a ban (418, or
 //!   403 where an exchange bans with it) ten minutes at least, up to a day.
+//!   Several refused together, sent before the first answer came, are one refusal.
 //!   Nothing is asked of a paused exchange: a request that would have to wait
 //!   longer than its caller's patience is refused here instead ([`Error::Held`]).
 //!
@@ -366,11 +367,18 @@ impl Book {
         bucket.per_minute() * self.share
     }
 
-    /// The most room that piles up unused: two seconds of it, as OKX counts
-    /// twenty requests in two seconds, and never less than one heavy request.
+    /// The most room that piles up unused: two seconds of it, and never less than one
+    /// heavy request, up to 105 where weight is counted. OKX counts requests, twenty in
+    /// two seconds, so there it is one second's: with what refills meanwhile the server
+    /// sends it fifteen in any two seconds and the recorder four. On 2026-12-31 a restart
+    /// sent it 105 at once, and it was paused for an hour.
     fn capacity(&self, bucket: Bucket) -> f64 {
-        let heavy: f64 = if bucket == Bucket::BinanceSpot { 500.0 } else { 105.0 };
-        (self.budget(bucket) / 30.0).max(heavy.min(self.budget(bucket)))
+        let budget = self.budget(bucket);
+        match bucket {
+            Bucket::Okx => (budget / 60.0).max(1.0),
+            Bucket::BinanceSpot => (budget / 30.0).max(f64::min(500.0, budget)),
+            _ => (budget / 30.0).max(f64::min(105.0, budget)),
+        }
     }
 
     fn with<T>(&self, bucket: Bucket, now: i64, f: impl FnOnce(&mut Slot, f64, f64) -> T) -> T {
@@ -407,7 +415,10 @@ impl Book {
         let ban = status == 418 || (status == 403 && bucket.bans_with_403());
         if status == 429 || ban {
             let ms = self.with(bucket, now, |slot, _, _| {
-                slot.strikes += 1;
+                // What was on its way when the first was refused is refused with it: that is one strike.
+                if slot.strikes == 0 || now >= slot.paused_until {
+                    slot.strikes += 1;
+                }
                 let said = retry_after_s.unwrap_or(0).max(0) * 1000;
                 let (least, most) = if ban { (BAN_MS, MAX_BAN_MS) } else { (REFUSED_MS, MAX_REFUSED_MS) };
                 let ms = (said.max(least) << (slot.strikes - 1).min(10)).min(most).max(said);
@@ -525,11 +536,7 @@ pub async fn send_within(request: reqwest::RequestBuilder, patience: Duration) -
     let book = &book().1;
     let body = request.body().and_then(|b| b.as_bytes()).unwrap_or(&[]);
     let cost = weight(bucket, request.url().path(), request.url().query().unwrap_or(""), body);
-    match book.reserve(bucket, cost, now_ms(), patience.as_millis() as i64) {
-        Err(until) => return Err(Error::Held { bucket: bucket.name(), until }),
-        Ok(wait) if wait > 0 => tokio::time::sleep(Duration::from_millis(wait as u64)).await,
-        Ok(_) => {}
-    }
+    turn(book, bucket, cost, patience).await?;
     let response = client.execute(request).await?;
     let headers = response.headers();
     let header = |name: &str| headers.get(name).and_then(|v| v.to_str().ok()).map(str::to_string);
@@ -558,13 +565,22 @@ pub async fn send_history(request: reqwest::RequestBuilder) -> Result<reqwest::R
         let history = HISTORY.get_or_init(|| Book::new(history_share(book().0)));
         let body = built.body().and_then(|b| b.as_bytes()).unwrap_or(&[]);
         let cost = weight(bucket, built.url().path(), built.url().query().unwrap_or(""), body);
-        match history.reserve(bucket, cost, now_ms(), patience.as_millis() as i64) {
-            Err(until) => return Err(Error::Held { bucket: bucket.name(), until }),
-            Ok(wait) if wait > 0 => tokio::time::sleep(Duration::from_millis(wait as u64)).await,
-            Ok(_) => {}
-        }
+        turn(history, bucket, cost, patience).await?;
     }
     send_within(request, patience).await
+}
+
+/// Waits for a request's turn. One whose bucket was paused while it waited is not sent into the pause.
+async fn turn(book: &Book, bucket: Bucket, cost: f64, patience: Duration) -> Result<(), Error> {
+    let held = |until| Error::Held { bucket: bucket.name(), until };
+    let wait = book.reserve(bucket, cost, now_ms(), patience.as_millis() as i64).map_err(held)?;
+    if wait > 0 {
+        tokio::time::sleep(Duration::from_millis(wait as u64)).await;
+        if let Some(until) = book.paused_until(bucket, now_ms()) {
+            return Err(held(until));
+        }
+    }
+    Ok(())
 }
 
 /// `request.send_limited()` for `request.send()`: [`send`] and [`send_within`] as methods.
@@ -685,6 +701,57 @@ mod tests {
         book.heard(b, 200, None, None, T + 180_000);
         book.heard(b, 429, None, None, T + 200_000);
         assert_eq!(book.paused_until(b, T + 200_000), Some(T + 260_000), "an answer after the pause starts again from a minute");
+    }
+
+    #[test]
+    fn a_start_never_sends_okx_more_than_it_counts() {
+        // Everything that asks as a process starts, all at once, with the server's patience.
+        let sent = |role: Role| {
+            let book = Book::new(role.share());
+            let mut at: Vec<i64> = (0..400).filter_map(|_| book.reserve(Bucket::Okx, 1.0, T, 5_000).ok()).collect();
+            for now in (T..T + 20_000).step_by(100) {
+                at.extend(book.reserve(Bucket::Okx, 1.0, now, 0).ok().map(|wait| now - T + wait));
+            }
+            at
+        };
+        let most = |at: &[i64]| at.iter().map(|a| at.iter().filter(|b| (*a..=*a + 2_000).contains(*b)).count()).max().unwrap();
+        let (server, recorder) = (sent(Role::Server), sent(Role::Recorder));
+        assert_eq!((most(&server), most(&recorder)), (15, 4), "OKX allows twenty in two seconds");
+        assert!(server.len() >= 95, "and still its five a second: {} in twenty", server.len());
+        // Where weight is counted a heavy request still goes at once.
+        assert_eq!(Book::new(0.5).reserve(Bucket::Hyperliquid, 103.0, T, 0), Ok(0));
+    }
+
+    #[test]
+    fn refusals_of_one_burst_are_one_strike() {
+        let book = Book::new(0.5);
+        let b = Bucket::Okx;
+        for i in 0..7 {
+            book.heard(b, 429, None, None, T + i * 20);
+        }
+        assert_eq!(book.paused_until(b, T + 200), Some(T + 120 + 60_000), "seven together: a minute, not an hour");
+        let later = T + 120 + 60_000;
+        book.heard(b, 429, None, None, later);
+        book.heard(b, 429, None, None, later + 5);
+        assert_eq!(book.paused_until(b, later + 10), Some(later + 5 + 120_000), "refused again after the pause: twice as long");
+        // A ban among them counts as one, and the exchange's own count paused before any refusal is not a strike.
+        let book = Book::new(0.5);
+        let b = Bucket::Bybit;
+        book.heard(b, 200, None, Some(Used { used: 500.0, limit: 600.0, reset: T + 4_000 }), T);
+        book.heard(b, 429, None, None, T + 10);
+        assert_eq!(book.paused_until(b, T + 10), Some(T + 10 + 60_000));
+        book.heard(b, 403, None, None, T + 20);
+        assert_eq!(book.paused_until(b, T + 20), Some(T + 20 + BAN_MS));
+    }
+
+    #[tokio::test]
+    async fn what_waits_its_turn_is_not_sent_into_a_pause() {
+        let book = Book::new(0.5);
+        while book.reserve(Bucket::Okx, 1.0, now_ms(), 0).is_ok() {}
+        let patience = Duration::from_secs(5);
+        assert!(turn(&book, Bucket::Okx, 1.0, patience).await.is_ok(), "it waits, and goes");
+        let (waited, ()) = tokio::join!(turn(&book, Bucket::Okx, 1.0, patience), async { book.told_to_wait(Bucket::Okx, now_ms()) });
+        assert!(waited.unwrap_err().is_held(), "refused while it waited: held back");
     }
 
     #[test]

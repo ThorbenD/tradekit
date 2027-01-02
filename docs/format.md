@@ -106,4 +106,4 @@ columns   per column, per row: uvarint 0 for a value left out, else the
 | `long-short` | 5m | percent of accounts long on Binance, Bybit, OKX (averaged) |
 | `funding` | 1h | weighted rate, percent per eight hours (averaged) |
 | `depth` | 1m | dollars bid and asked within 1%, 2.5% and 5% of the price on each exchange, in `depth::VENUES` order (last) |
-| `open-interest` | 1h | each venue's coins, in `OiVenue::ALL` order (last) |
+| `open-interest` | 1h | each venue's coins, in `OiVenue::ALL` order (last); a new venue goes at the end, and a file from before it has fewer columns until it is next written |

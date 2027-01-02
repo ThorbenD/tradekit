@@ -316,7 +316,7 @@ impl Account {
         }
     }
 
-    fn later(&self, ms: f64, then: impl FnOnce(&Account) + 'static) {
+    pub fn later(&self, ms: f64, then: impl FnOnce(&Account) + 'static) {
         let me = self.me.clone();
         self.hub.run.after(ms, move || {
             if let Some(a) = me.upgrade() {

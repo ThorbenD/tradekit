@@ -66,6 +66,11 @@ Deno.test('days settled are asked for as files, the latest from the server, in b
   // The longest bars each length is made of: any other would lose where its bars begin.
   const bar = (minutes: number) => new URL(days(minutes * MINUTE, '2026-12-23T00:00:00')[0]!, 'http://x').searchParams.get('bar');
   assertEquals([1, 4, 7, 9, 20, 45, 90, 2 * 1440].map(bar), ['1', '2', '1', '3', '10', '15', '30', '30']);
+  // Of large orders alone every day is the server's to answer: no file is kept of them.
+  assertEquals(dayPaths('binance-perp:BTCUSDT', MINUTE, at('2026-12-19T09:00:00'), at('2026-12-20T09:00:00'), now, 100_000), [
+    '/api/footprint/day?market=binance-perp%3ABTCUSDT&bar=1&day=2026-12-19&min=100000',
+    '/api/footprint/day?market=binance-perp%3ABTCUSDT&bar=1&day=2026-12-20&min=100000',
+  ]);
 });
 
 Deno.test('an open chart of hours is the whole answer each time, however little of it was sent', async () => {

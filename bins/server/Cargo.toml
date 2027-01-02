@@ -10,6 +10,7 @@ tradoor-core.workspace = true
 tradoor-frost-script.workspace = true
 tradoor-frost-script-wasm.workspace = true
 tradoor-render.workspace = true
+tradoor-spaghetti-wasm.workspace = true
 getrandom = "0.3.4"
 tradoor-codec = { workspace = true, features = ["gzip", "manifest"] }
 tradoor-venues.workspace = true
@@ -40,6 +41,9 @@ tracing = "0.1.44"
 tracing-subscriber = "0.3.23"
 brotli = "9.0.0"
 flate2 = "1.1.10"
+bytes = "1.12.2"
+# Lighter's files of every trade; zstd as they are packed.
+parquet = { version = "60.2.0", default-features = false, features = ["zstd"] }
 zstd = { version = "0.13.3", default-features = false }
 
 [dev-dependencies]

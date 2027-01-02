@@ -38,6 +38,26 @@ Deno.test('every theme sets only colours a workspace has, as colours', () => {
   assertEquals(THEMES[0]!.colors, {}, 'tradoor dark is the defaults themselves');
 });
 
+/** How far apart two colours look, in OKLab: 0 the same, about 0.1 told apart at a glance. */
+function apart(a: string, b: string): number {
+  const lab = (hex: string) => {
+    const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4)) as [number, number, number];
+    const [l, m, s] = [0.4122 * r + 0.5363 * g + 0.0515 * b, 0.2119 * r + 0.6807 * g + 0.1074 * b, 0.0883 * r + 0.2817 * g + 0.63 * b].map(Math.cbrt) as [number, number, number];
+    return [0.2105 * l + 0.7936 * m - 0.0041 * s, 1.978 * l - 2.4286 * m + 0.4506 * s, 0.0259 * l + 0.7828 * m - 0.8087 * s];
+  };
+  const [p, q] = [lab(a), lab(b)];
+  return Math.hypot(...p.map((v, i) => v - q[i]!));
+}
+
+Deno.test('nothing that must stand out is lost among the amber labels: figures, warnings, break-even, up and down', () => {
+  const c = THEMES.find((t) => t.id === 'boomer')!.colors;
+  const names = ['ui.muted', 'ui.text', 'ui.warn', 'ui.even', 'ui.bull', 'ui.bear'];
+  for (const [i, a] of names.entries()) for (const b of names.slice(i + 1)) assert(apart(c[a]!, c[b]!) >= 0.12, `${a} and ${b}: ${apart(c[a]!, c[b]!).toFixed(3)}`);
+  assert(apart(c['ui.muted']!, '#ffc247') < 0.12, 'the page\'s usual warning is lost among them, so the theme sets its own');
+  const drawn = ['bull', 'bear', 'ema200', 'drawing', 'study0', 'study1', 'study2', 'study3', 'study4', 'study5'];
+  for (const [i, a] of drawn.entries()) for (const b of drawn.slice(i + 1)) assert(apart(c[a]!, c[b]!) >= 0.1, `${a} and ${b}: ${apart(c[a]!, c[b]!).toFixed(3)}`);
+});
+
 Deno.test('a light theme says so, for the browser’s own controls', () => {
   for (const t of THEMES) {
     const light = (t.colors['ui.bg'] ?? '#000000').replace('#', '');

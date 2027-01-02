@@ -14,7 +14,8 @@
  * chart's engine itself, over a port, after each frame the engine draws.
  */
 import wasmUrl from '../wasm/spaghetti/spaghetti.wasm?url';
-import { barNumber, drawnLines, lineNames, numbering, pale, percent, starts, viewAfter, viewKey, type Compared, type Drawn, type Numbering, type SpaghettiOwn } from '../lib/spaghetti';
+import { barNumber, drawnLines, lineNames, numbering, starts, viewAfter, viewKey, type Compared, type Drawn, type Numbering, type SpaghettiOwn } from '../lib/spaghetti';
+import { writeWords } from '../lib/spaghetti-scale';
 import { loadWasm } from '../lib/wasm-load';
 import { parseMarket } from '../lib/markets';
 import { compareFormula, formulaReady } from './formula';
@@ -47,11 +48,13 @@ export type SpaghettiIn =
   /** Where the engine says its view, and the heatmap's own port behind it, which is told the same. */
   | { t: 'port'; id: string; port: MessagePort }
   | { t: 'behind'; id: string; port: MessagePort | null }
-  | { t: 'set'; id: string; market: string; timeframe: string; panes: SpaghettiPane[]; own: SpaghettiOwn; watchlist: string[]; ink: SpaghettiInk; width: number; height: number; dpr: number; axisLeft: boolean; shown: boolean }
+  | { t: 'set'; id: string; market: string; timeframe: string; panes: SpaghettiPane[]; own: SpaghettiOwn; watchlist: string[]; ink: SpaghettiInk; width: number; height: number; dpr: number; axisLeft: boolean; corner: number; shown: boolean }
   | { t: 'pointer'; id: string; x: number; y: number }
   /** A pane's scale by hand: its range `by` times what it was, 0 to fit the lines again; and its lines `down` as many pixels. */
   | { t: 'stretch'; id: string; key: string; by: number }
   | { t: 'slide'; id: string; key: string; down: number }
+  /** Which pane's line is at a point, for a click there: answered by `at`, in the order asked. */
+  | { t: 'at'; id: string; x: number; y: number }
   | { t: 'drop'; id: string };
 
 /** A pane as the page needs it: its scale, for the price tag at the pointer, and what its lines are doing. */
@@ -72,7 +75,7 @@ export interface SpaghettiState {
   free: boolean;
   coins: { market: string; color: number; bold: boolean; stays: boolean; ready: boolean }[];
 }
-export type SpaghettiOut = { t: 'scale'; id: string; panes: SpaghettiScale[] } | { t: 'state'; id: string; panes: SpaghettiState[] };
+export type SpaghettiOut = { t: 'scale'; id: string; panes: SpaghettiScale[] } | { t: 'state'; id: string; panes: SpaghettiState[] } | { t: 'at'; id: string; key: string };
 
 interface Exports {
   memory: WebAssembly.Memory;
@@ -509,6 +512,20 @@ class Chart {
     this.draw();
   }
 
+  /** The key of the pane with a line at a point, picked there as the pointer picks one; '' where none is. */
+  at(px: number, py: number): string {
+    const [m, wide] = [this.own, this.view?.[7]];
+    if (!m || wide === undefined) return '';
+    const left = m.axisLeft ? m.width - wide : 0;
+    const on = this.panes.find((p) => {
+      if (py <= p.top || py >= p.bottom) return false;
+      // The next frame sets the pointer again, and works everything out anew.
+      x!.chart_pointer(p.id, px - left, py);
+      return x!.chart_draw(p.id, m.dpr) > 0 && out(p.id, 3)[8]! >= 0;
+    });
+    return on?.key ?? '';
+  }
+
   /** A scale stretched, or fitted again with 0. */
   stretch(key: string, by: number): void {
     const p = this.panes.find((x) => x.key === key);
@@ -572,7 +589,7 @@ class Chart {
       const { n } = tape;
       // The engine's numbers: the bar at x 0, the room past the newest, two bars' times, three prices, the plot's width.
       const bar = barNumber(n, v[3]!);
-      numbers([v[0]!, v[1]!, bar - barNumber(n, v[2]!), bar, v[7]!, p.top, p.bottom, ...starts(n, now)]);
+      numbers([v[0]!, v[1]!, bar - barNumber(n, v[2]!), bar, v[7]!, p.top, p.bottom, ...starts(n, now), p.apart ? 1 : 0]);
       if (!x!.chart_view(p.id)) continue;
       const left = m.axisLeft ? m.width - v[7]! : 0;
       x!.chart_pointer(p.id, this.pointer[0] - left, this.pointer[1]);
@@ -588,12 +605,13 @@ class Chart {
     const { ctx, strip } = this;
     const { dpr, ink } = m;
     const [column = 0, parts = 0, step = 1, span = 0, x0 = 0, px = 1, zero = 0, per = 1, picked = -1, decimals = 0] = out(p.id, 3);
-    const ticks = Array.from(out(p.id, 1));
-    const names = Array.from(out(p.id, 2));
+    const rows = (k: number, wide: number) => Array.from({ length: x!.chart_len(p.id, k) / wide }, (_, i) => Array.from(out(p.id, k).subarray(i * wide, (i + 1) * wide)));
+    const ticks = rows(1, 2) as [number, number][];
+    const names = rows(2, 3).flatMap(([i = 0, y = 0, value = 0]) => (p.drawn[i] ? [{ y, value, name: p.called[i]!, color: p.drawn[i].color, faint: picked >= 0 && picked !== i }] : []));
     p.scale = { key: p.key, top: p.top, bottom: p.bottom, zero, per, decimals: Math.max(1, decimals) };
     if (p.apart) {
       ctx.fillStyle = ink.grid;
-      for (let i = 0; i < ticks.length; i += 2) ctx.fillRect(left, Math.round(ticks[i]! * dpr) / dpr, plot, 1 / dpr);
+      for (const [y] of ticks) ctx.fillRect(left, Math.round(y * dpr) / dpr, plot, 1 / dpr);
     }
     const [w, h] = [Math.round(plot * dpr), Math.round((p.bottom - p.top) * dpr)];
     const top = Math.round(p.top * dpr);
@@ -602,46 +620,7 @@ class Chart {
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.drawImage(canvas, 0, 0, w, h, Math.round(left * dpr), top, w, h);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-
-    const room = m.width - plot;
-    ctx.font = strip.font = `11px ${ink.font}`;
-    ctx.textBaseline = strip.textBaseline = 'alphabetic';
-    strip.textAlign = 'center';
-    const cap = ctx.measureText('0').actualBoundingBoxAscent;
-    /** The baseline that puts figures and capitals in the middle of `y`, on the screen's own pixels. */
-    const base = (y: number) => Math.round((y + cap / 2) * dpr) / dpr;
-    if (p.apart) {
-      strip.fillStyle = ink.text;
-      for (let i = 0; i < ticks.length; i += 2) {
-        // A figure under a coin's tag is left out.
-        if (!names.some((v, k) => k % 3 === 1 && Math.abs(v - ticks[i]!) < 13)) strip.fillText(percent(ticks[i + 1]!, decimals), room / 2, base(ticks[i]!));
-      }
-    }
-    // Over the candles the scale is theirs: there a name says its per cent beside it.
-    for (let i = 0; i < names.length; i += 3) {
-      const line = p.drawn[names[i]!];
-      if (!line) continue;
-      const [y, value] = [names[i + 1]!, percent(names[i + 2]!, Math.max(1, decimals))];
-      const own = `#${line.color.toString(16).padStart(6, '0')}`;
-      const name = p.called[names[i]!]!;
-      const said = p.apart ? name : `${name} ${value}`;
-      ctx.globalAlpha = strip.globalAlpha = picked < 0 || picked === names[i] ? 1 : 0.45;
-      ctx.textAlign = m.axisLeft ? 'left' : 'right';
-      // Clear of the pane's own button in its top right corner.
-      const at = m.axisLeft ? left + 5 : plot - (p.apart && y < p.top + 32 ? 33 : 5);
-      const wide = ctx.measureText(said).width;
-      ctx.fillStyle = ink.bg;
-      ctx.fillRect(m.axisLeft ? at - 3 : at - wide - 3, y - 6.5, wide + 6, 13);
-      ctx.fillStyle = own;
-      ctx.fillText(said, at, base(y));
-      if (p.apart) {
-        strip.fillStyle = own;
-        strip.fillRect(2, y - 6.5, room - 4, 13);
-        strip.fillStyle = pale(line.color) ? '#111' : '#fff';
-        strip.fillText(value, room / 2, base(y));
-      }
-      ctx.globalAlpha = strip.globalAlpha = 1;
-    }
+    writeWords(ctx, strip, { top: p.top, bottom: p.bottom, apart: p.apart, left, plot, room: m.width - plot, side: 0, axisLeft: m.axisLeft, corner: m.corner, dpr, font: ink.font, bg: ink.bg, text: ink.text, decimals, ticks, names });
   }
 
   /** The scales to the page, for the figure at the pointer, when they changed. */
@@ -682,6 +661,7 @@ function take(m: SpaghettiIn): void {
   else if (m.t === 'pointer') c.point(m.x, m.y);
   else if (m.t === 'stretch') c.stretch(m.key, m.by);
   else if (m.t === 'slide') c.slide(m.key, m.down);
+  else if (m.t === 'at') say({ t: 'at', id: m.id, key: c.at(m.x, m.y) });
   else {
     c.close();
     charts.delete(m.id);

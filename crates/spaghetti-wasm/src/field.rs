@@ -9,7 +9,7 @@
 pub const BARS: usize = 2_048;
 const N: i64 = BARS as i64;
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct Field {
     /// Row after row; 0 where a market has no price: not listed yet, or not loaded.
     pub cells: Vec<f32>,

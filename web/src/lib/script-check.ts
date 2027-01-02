@@ -7,6 +7,9 @@
  * for a reader with a script alert or the alert form's Script mode open. The
  * bars are the chart worker's (`marketBars`), as a rule's are (lib/rule-check).
  *
+ * A rule that reads the lines of a script (`fx-k3j9a2:14/p0`, lib/rule-check)
+ * has the script run here too, over the rule's own bars.
+ *
  * Each alert draws a mark of its own; the bars its marks hit are where it would
  * have fired, and what its alerts said is read for the newest bar alone.
  */
@@ -14,8 +17,10 @@ import { call } from '../engine/client';
 import { formulaReady, runFormula, type FormulaBars } from '../engine/formula';
 import { frameDepth } from '../engine/frame-cols';
 import { framesOf } from '../engine/formula-meta';
+import type { RuleScript } from './api';
 import type { RuleCheck } from './rule-check';
-import { decimalsOf, readAlerts } from './script-read';
+import { scriptIds } from './rule-text';
+import { decimalsOf, lineNumbers, readAlerts, readLines, whyNot } from './script-read';
 import { tfMs } from './timeframes';
 
 export interface ScriptCheck extends Omit<RuleCheck, 'text' | 'title'> {
@@ -61,4 +66,24 @@ export async function checkScript(source: string, inputs: readonly number[], mar
     bars: n,
     from: n ? k.time[0]! : null,
   };
+}
+
+/**
+ * The lines of each script `rule` reads, over the bars it is weighed on, as the rules
+ * module takes them. Thrown: which script does not run, and why.
+ */
+export async function runScripts(rule: string, scripts: readonly RuleScript[], k: FormulaBars): Promise<Float64Array> {
+  const x = await formulaReady();
+  const n = k.time.length;
+  const drawn = [];
+  for (const id of scriptIds(rule)) {
+    const [kind, ...settings] = id.split(':');
+    const s = scripts.find((s) => s.id === kind);
+    if (!s) throw new Error('A script this rule reads is gone: deleted, made private or removed.');
+    const r = runFormula(x, s.source, settings.map(Number), k, decimalsOf(n ? k.close[n - 1]! : 1));
+    if ('error' in r) throw new Error(`${s.name}: ${whyNot(r.error)}`);
+    if (r.meta.split('\n').some((row) => row.startsWith('want\t'))) throw new Error(`${s.name}: an alert’s script reads its own market alone.`);
+    drawn.push(readLines(r.meta, r.values, n));
+  }
+  return lineNumbers(drawn, n);
 }

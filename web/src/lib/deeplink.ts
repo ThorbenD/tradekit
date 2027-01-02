@@ -15,7 +15,7 @@
  */
 import { batch } from 'solid-js';
 import { api, errorText } from './api';
-import { openPattern, signalPattern, touchPattern } from './patterns';
+import { openPattern, touchPattern } from './patterns';
 import { isChartMarket } from './markets';
 import { defaultId } from './study-schema';
 import { splitList, withLayer } from './study-style';
@@ -60,7 +60,8 @@ async function addIndicator(kind: string, target: ChartPanelState): Promise<void
     return;
   }
   const def = (await studyCatalog().catch(() => [])).find((d) => d.kind === kind);
-  if (!def) return;
+  // One of those kept as Frost Script, which the engine has no study of.
+  if (!def) return addScript(`tradoor.${kind}`, target);
   const studies = splitList(target.studies);
   if (!studies.some((x) => x.split(':')[0] === kind)) {
     if (studies.length >= MOST_STUDIES) {
@@ -85,13 +86,13 @@ export async function followLink(): Promise<void> {
   history.replaceState(history.state, '', url.pathname + url.search + url.hash);
   const target = targetChart();
   if (!target) return;
-  if (script && /^[a-z0-9]{6,16}$|^TradeKit\.[a-z]{1,30}$/.test(script)) await addScript(script, target);
-  if (indicator && /^[a-z0-9]{2,16}$/.test(indicator)) await addIndicator(indicator, target);
+  if (script && /^[a-z0-9]{6,16}$|^tradoor\.[a-z]{1,30}$/.test(script)) await addScript(script, target);
+  if (indicator && /^[a-z0-9]{2,30}$/.test(indicator)) await addIndicator(indicator, target);
   if (id || touched) {
     try {
       const state = await api.signals();
       const pattern = id ? [...state.signals, ...state.ended].find((s) => s.id === id) : undefined;
-      if (pattern) return openPattern(signalPattern(pattern), target, true);
+      if (pattern) return openPattern(pattern, target, true);
       const touch = touched ? [...state.touches, ...state.endedTouches].find((t) => t.market === market && t.touchedAt === touched) : undefined;
       if (touch) return openPattern(touchPattern(touch), target, true);
     } catch {

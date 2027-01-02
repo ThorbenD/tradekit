@@ -127,6 +127,28 @@ Deno.test('a 429 from an exchange but Binance is waited out and asked again stra
   }
 });
 
+Deno.test('the server out of calls to Binance for the moment is asked again in a second, not when the minute turns', async () => {
+  const real = globalThis.fetch;
+  let relayed = 0;
+  globalThis.fetch = ((input: string | URL | Request) => {
+    const href = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+    if (!href.startsWith('/api/relay')) return Promise.reject(new TypeError('blocked by the network'));
+    relayed += 1;
+    const res = relayed === 1 ? new Response('{"error":"too many calls"}', { status: 429 }) : new Response('[]', { status: 200 });
+    Object.defineProperty(res, 'url', { value: `https://tradoorterminal.com${href}` });
+    return Promise.resolve(res);
+  }) as typeof fetch;
+  const began = Date.now();
+  try {
+    assertEquals(await getJson('https://fapi.binance.com/fapi/v1/klines?symbol=BTCUSDT&interval=4h'), []);
+    assertEquals(relayed, 2);
+    assertEquals(Date.now() - began < 3_000, true, 'a second later');
+  } finally {
+    reached('fapi.binance.com');
+    globalThis.fetch = real;
+  }
+});
+
 Deno.test('an address banned or counted out by the exchange gets its bars through the server', async () => {
   for (const status of [418, 429]) {
     const now = Date.now();

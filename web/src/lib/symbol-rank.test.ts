@@ -125,3 +125,10 @@ Deno.test("a group past the coins lists every exchange's market, a name's togeth
   assertEquals(got, ['binance-perp:XAUUSDT', 'bybit-perp:XAUUSDT', 'okx-perp:XAUUSDT', 'bybit-perp:CLUSDT']);
   assertEquals(rank(list, '', 'all', null, 'popular', popularity(list), [], 'all').length, 2, 'All keeps one a name');
 });
+
+Deno.test('Nano is found by its new ticker and its old one', () => {
+  const list = [market('gate-spot', 'NANOUSDT', 'NANO', 'USDT', 14), market('kraken-spot', 'XNOUSD', 'XNO', 'USD', 125), market('binance-perp', 'XNOWUSDT', 'XNOW', 'USDT', 900)];
+  const found = (query: string) => markets(rank(list, query, 'all', null, 'popular', popularity(list)));
+  assertEquals(found('XNO'), ['kraken-spot:XNOUSD', 'gate-spot:NANOUSDT', 'binance-perp:XNOWUSDT']);
+  assertEquals(found('NANO'), ['gate-spot:NANOUSDT', 'kraken-spot:XNOUSD']);
+});

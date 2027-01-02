@@ -541,7 +541,7 @@ impl HlDesk {
         let (leverage, most) = (at(d, "leverage"), at(d, "maxTradeSzs").list());
         let size = |i: usize| most.get(i).map_or(0.0, Json::num);
         if some(num(leverage, "value")) {
-            a.keep(|l, _| l.room_is(&text(d, "coin").into(), Room { leverage: num(leverage, "value"), cross: text(leverage, "type") != "isolated", buy: size(0), sell: size(1) }));
+            a.keep(|l, _| l.room_is(&text(d, "coin").into(), Room { leverage: num(leverage, "value"), guess: false, cross: text(leverage, "type") != "isolated", buy: size(0), sell: size(1) }));
         }
     }
 

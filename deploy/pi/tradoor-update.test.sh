@@ -135,13 +135,13 @@ ok 'packaging uses the generation of this updater, which an updater before the g
 CAND=""
 try_decide() { CAND=""; CAND_SHA=""; decide 2>/dev/null; }
 
-printf '{"sha":"%s"}\n' "$sha" > "$FIX/commits-v0.17.2.1.json"
-install_current v0.15.0.6
-set_releases "$(release_json v0.17.2.1 "$newer" 1)" "$(release_json v0.15.0.6 "$old" 1)"
+printf '{"sha":"%s"}\n' "$sha" > "$FIX/commits-v0.19.0.1.json"
+install_current v0.17.2.2
+set_releases "$(release_json v0.19.0.1 "$newer" 1)" "$(release_json v0.17.2.2 "$old" 1)"
 try_decide || fail 'the upstream bump with revision reset was missed'
-[ "$CAND" = v0.17.2.1 ] && [ "$CAND_SHA" = "$sha" ] || fail "wrong sync candidate: $CAND $CAND_SHA"
+[ "$CAND" = v0.19.0.1 ] && [ "$CAND_SHA" = "$sha" ] || fail "wrong sync candidate: $CAND $CAND_SHA"
 [ "$(bash "$repo_root/scripts/release-archive.sh" "$CAND")" = "$(archive_name "$CAND")" ] || fail 'archive name after sync'
-ok 'the updater accepts v0.17.2.1 after v0.15.0.6 with its packaged archive name'
+ok 'the updater accepts v0.19.0.1 after v0.17.2.2 with its packaged archive name'
 
 install_current v0.12.105
 set_releases "$(release_json v0.14.2 "$old" 1)"

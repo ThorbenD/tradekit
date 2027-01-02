@@ -25,7 +25,8 @@ import { catalog } from '../lib/api';
 import { symbolOf } from '../lib/markets';
 import { guard } from './venues/common';
 import { basketPnl, closeOrder, roundDown, topWorth, type OpenLeg } from './basket-plan';
-import { planHedge } from './hedge';
+import { leastUsd, planHedge } from './hedge';
+import { tickerOf as listedAs } from './names';
 import { Slider } from './Slider';
 import { tl, tlf } from '../lib/i18n';
 
@@ -105,6 +106,27 @@ interface Row {
 }
 
 let baskets = 0;
+let hedges = 0;
+
+/**
+ * A coin from the standard symbol search, opened on the account's exchange and perpetuals: any market picked
+ * (ETHUSDT, ETHUSDC, ETH-PERP) is the one coin the account trades, or it is refused.
+ */
+const searchCoin = (a: AccountRef, title: string, take: (coin: string, market: string) => void) =>
+  setOverlay({
+    kind: 'symbol',
+    panelId: null,
+    initial: '',
+    // Training trades on Binance's markets.
+    exchange: a.venue === 'paper' ? 'binance' : a.venue,
+    perp: true,
+    title,
+    pick: (market) => {
+      const coin = coinOfMarket(market, trade.markets()[placeOf(a)]);
+      if (coin) take(coin, market);
+      else toast({ tone: 'warn', title: tl('Not on this account'), body: tlf('{0} has no perpetual for it', called(a)) });
+    },
+  });
 
 export function Basket(props: { account: AccountRef; coin: string }) {
   const owner = `basket${++baskets}`;
@@ -207,25 +229,10 @@ export function Basket(props: { account: AccountRef; coin: string }) {
   const value = () => rows().reduce((s, r) => s + r.worth, 0);
   const margin = () => rows().reduce((s, r) => s + r.margin, 0);
 
-  // A leg's coin from symbol search, opened on its account's exchange and perpetuals: any market
-  // it picks (ETHUSDT, ETHUSDC, ETH-PERP) is the one coin the account trades, or it is refused.
   const pickCoin = (i: number) => {
     const leg = legs()[i];
     const a = leg && acct(leg.account);
-    if (!a) return;
-    setOverlay({
-      kind: 'symbol',
-      panelId: null,
-      initial: '',
-      exchange: a.venue,
-      perp: true,
-      title: tl('Basket leg'),
-      pick: (market) => {
-        const coin = coinOfMarket(market, trade.markets()[placeOf(a)]);
-        if (coin) set(i, { coin, market });
-        else toast({ tone: 'warn', title: tl('Not on this account'), body: tlf('{0} has no perpetual for it', called(a)) });
-      },
-    });
+    if (a) searchCoin(a, tl('Basket leg'), (coin, market) => set(i, { coin, market }));
   };
 
   const open = async () => {
@@ -473,38 +480,56 @@ export function Hedge(props: { account: AccountRef; position: Position }) {
     const h = heldOf(props.account.id, c, long());
     return h !== 0 && h > 0 !== long();
   };
-  const coins = () => [...(trade.markets()[placeOf(props.account)]?.keys() ?? [])].filter((c) => c !== props.position.coin && !isSpot(c) && !nets(c)).sort((a, b) => (a === 'BTC' ? -1 : b === 'BTC' ? 1 : a === 'ETH' ? -1 : b === 'ETH' ? 1 : a.localeCompare(b)));
-  const [picked, setCoin] = createSignal(props.position.coin === 'BTC' ? 'ETH' : 'BTC');
-  const coin = () => (coins().includes(picked()) ? picked() : (coins()[0] ?? picked()));
+  const known = () => trade.markets()[placeOf(props.account)];
+  const covers = (c: string) => !!known()?.has(c) && c !== props.position.coin && !isSpot(c) && !nets(c);
+  const [picked, setCoin] = createSignal('BTC');
+  // The coin picked while it hedges; else BTC, ETH, or the first that does.
+  const coin = createMemo(() => [picked(), 'BTC', 'ETH'].find(covers) ?? [...(known()?.keys() ?? [])].find(covers) ?? null);
+  const search = () =>
+    searchCoin(props.account, tl('Hedge with'), (c) => {
+      if (covers(c)) return void setCoin(c);
+      const side = tl(long() ? 'short' : 'long');
+      toast({ tone: 'warn', title: tl('Not a hedge'), body: nets(c) ? tlf('You hold a {0} {1}: on {2} a {3} only makes it smaller. Pick another coin, or an account that holds both sides', c, side, called(props.account), tl(long() ? 'long' : 'short')) : tl('A hedge goes in another coin than the position’s') });
+    });
+  // Its book followed while the form is open: only coins held or on a ticket are otherwise, and any other had no price.
+  const owner = `hedge${++hedges}`;
+  createEffect(() => {
+    const c = coin();
+    follow(owner, c ? { place: placeOf(props.account), coins: [c] } : null);
+  });
+  onCleanup(() => follow(owner, null));
   const [share, setShare] = createSignal(0.5);
   const [busy, setBusy] = createSignal(false);
-  const held = () => heldOf(props.account.id, coin(), long());
-  const plan = () => planHedge(props.position, share(), mid(props.account, coin()), held());
-  const usdNow = () => Math.abs(props.position.value) * share();
+  const info = () => known()?.get(coin() ?? '');
+  const px = () => (coin() ? mid(props.account, coin()!) : 0);
+  const plan = () => (info() ? planHedge(props.position, share(), px(), heldOf(props.account.id, coin()!, long()), info()!) : null);
+  const least = () => Math.ceil(leastUsd(px(), info()!) * 100) / 100;
   const go = async () => {
     const p = plan();
-    if (!p) return;
+    const c = coin();
+    if (!p || !c) return;
     setBusy(true);
-    const no = await order(props.account.id, { coin: coin(), buy: p.buy, size: p.size, kind: 'market' });
+    const no = await order(props.account.id, { coin: c, buy: p.buy, size: p.size, kind: 'market' });
     setBusy(false);
-    toast({ tone: no ? 'warn' : 'info', title: no ? 'Hedge refused' : 'Hedged', body: no ?? tlf('{0} {1} of {2} against the {3} {4}', tl(p.buy ? 'Long' : 'Short'), usd(p.usd), coin(), props.position.coin, tl(props.position.size > 0 ? 'long' : 'short')) });
+    toast({ tone: no ? 'warn' : 'info', title: no ? 'Hedge refused' : 'Hedged', body: no ?? tlf('{0} {1} of {2} against the {3} {4}', tl(p.buy ? 'Long' : 'Short'), usd(p.usd), c, props.position.coin, tl(props.position.size > 0 ? 'long' : 'short')) });
   };
   return (
     <div class="om-hedge">
       <p class="om-hedge-say">
         {tlf('Covers {0}% of your {1} {2} with a {3} of', Math.round(share() * 100), props.position.coin, tl(long() ? 'short' : 'long'), tl(long() ? 'long' : 'short'))}{' '}
-        <select value={coin()} onChange={(e) => setCoin(e.currentTarget.value)}>
-          <For each={coins()}>{(c) => <option value={c}>{c}</option>}</For>
-        </select>
+        <button class="om-leg-coin" data-tip="The coin to hedge with: symbol search on this account's exchange" onClick={search}>
+          <span>{coin() ? listedAs(props.account.venue, coin()!) : '—'}</span>
+          <Icon name="search" size={11} />
+        </button>
       </p>
       <div class="om-hedge-slide">
         <Slider value={share()} set={(f) => setShare(f)} marks always tip="The hedge's size as a share of the position's value" />
       </div>
       <Show when={plan()?.effect === 'adds'}>
-        <p class="om-hedge-note">{tlf('You already hold a {0} {1}: this adds to it.', coin(), tl(long() ? 'long' : 'short'))}</p>
+        <p class="om-hedge-note">{tlf('You already hold a {0} {1}: this adds to it.', coin()!, tl(long() ? 'long' : 'short'))}</p>
       </Show>
       <button class={long() ? 'om-buy' : 'om-sell'} disabled={busy() || !plan()} onClick={() => void go()}>
-        {plan() ? tlf('{0} {1} of {2} at market', tl(long() ? 'Long' : 'Short'), usd(usdNow()), coin()) : usdNow() < 10 ? tl('Under the $10 minimum') : tl('No price yet')}
+        {plan() ? tlf('{0} {1} of {2} at market', tl(long() ? 'Long' : 'Short'), usd(plan()!.usd), coin()!) : px() > 0 && info() ? tlf('Under the ${0} minimum', least()) : tl('No price yet')}
       </button>
       <p class="om-hedge-note dim">{tl('Its own position: no TP or SL, and it stays open when this one closes.')}</p>
     </div>

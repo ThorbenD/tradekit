@@ -41,6 +41,8 @@ export interface Settings {
   ticks: number;
   /** `coins` as the exchange counts them, or `usd` at the level's own price. */
   unit: 'coins' | 'usd';
+  /** Only the orders worth this many dollars or more, where the server tells them apart (sizes.rs). */
+  min?: number;
 }
 
 export { recordedMarkets } from './fp-settings';
@@ -57,17 +59,20 @@ const DAY = 86_400_000;
  * The UTC days from `from` to `to`, each as the longest bars the server adds up that `barMs` is made
  * of: seven minutes of ones, an hour and a half of thirties. A day settled changes no more and is asked
  * for beside the candles' files, where the browser and the edge keep a copy. The latest are asked of the
- * server each time: a minute may still be written into them, up to a day and some hours late.
+ * server each time: a minute may still be written into them, up to a day and some hours late. So are
+ * those of large orders alone, `min`: no file of them is kept.
  */
-export function dayPaths(market: string, barMs: number, from: number, to: number, now: number): string[] {
+export function dayPaths(market: string, barMs: number, from: number, to: number, now: number, min?: number): string[] {
   const bar = PACKED.find((m) => barMs % (m * 60_000) === 0) ?? 1;
   const out: string[] = [];
   for (let at = Math.floor(from / DAY) * DAY; at <= to; at += DAY) {
     const day = new Date(at).toISOString().slice(0, 10);
-    out.push(now - (at + DAY) > 2 * DAY ? `/data/footprint-bars/${market.replace(':', '/')}/${bar}m/${day}.tfb.gz` : `/api/footprint/day?market=${encodeURIComponent(market)}&bar=${bar}&day=${day}`);
+    out.push(!min && now - (at + DAY) > 2 * DAY ? `/data/footprint-bars/${market.replace(':', '/')}/${bar}m/${day}.tfb.gz` : `/api/footprint/day?market=${encodeURIComponent(market)}&bar=${bar}&day=${day}${least(min)}`);
   }
   return out;
 }
+
+const least = (min?: number): string => (min ? `&min=${min}` : '');
 
 /** Minutes one request may carry; a longer range is asked for in pages. */
 const PAGE_MINUTES = 1_440;
@@ -84,7 +89,7 @@ const MAX_PAGES = 7;
  */
 export async function fetchFootprint(market: string, barMs: number, from: number, to: number, settings: Settings = { ticks: 0, unit: 'coins' }, maxPages = MAX_PAGES, by?: number): Promise<Footprint> {
   // The server's answer is the footprint as the chart takes it.
-  if (fromHours(barMs)) return api.footprintHistory(market, from, to, barMs, settings.unit, settings.ticks);
+  if (fromHours(barMs)) return api.footprintHistory(market, from, to, barMs, settings.unit, settings.ticks, null, settings.min);
   const page = PAGE_MINUTES * 60_000;
   // From the start of a bar, or the first shown would be a part of itself; and of a minute, or the one
   // two pages meet in would be in both, and counted twice.
@@ -94,8 +99,8 @@ export async function fetchFootprint(market: string, barMs: number, from: number
   for (let start = first; start < to; start += page) spans.push([start, Math.min(start + page - 1, to)]);
   // Read and folded in a worker of its own, so the page does not stop for it; here only where none can start.
   // Days the server has added up, or, where they cannot be read, the minutes themselves.
-  const plain = spans.map(([a, b]) => `/api/footprint?market=${encodeURIComponent(market)}&from=${Math.round(a)}&to=${Math.round(b)}`);
-  const paths = dayPaths(market, barMs, first, to, Date.now());
+  const plain = spans.map(([a, b]) => `/api/footprint?market=${encodeURIComponent(market)}&from=${Math.round(a)}&to=${Math.round(b)}${least(settings.min)}`);
+  const paths = dayPaths(market, barMs, first, to, Date.now(), settings.min);
   // `by`: onto the rows of bars already shown, rather than a grid fitted afresh.
   const off = foldAway({ paths, plain, from: first, to, by }, barMs, settings);
   if (off) {
@@ -105,7 +110,7 @@ export async function fetchFootprint(market: string, barMs: number, from: number
       if (e !== WORKER_DOWN) throw e;
     }
   }
-  const answers = await Promise.all(spans.map(([a, b]) => api.footprint(market, a, b)));
+  const answers = await Promise.all(spans.map(([a, b]) => api.footprint(market, a, b, settings.min)));
   const tick = answers.find((a) => a.tick > 0)?.tick ?? 1;
   return foldMinutes(answers.flatMap((a) => a.bars), tick, barMs, settings, by);
 }
@@ -119,7 +124,7 @@ export function followHistory(market: string, barMs: number, from: number, setti
   let held: Awaited<ReturnType<typeof ask>> | null = null;
   return async (to) => {
     const was = held;
-    const fp = await ask(market, from, to, barMs, settings.unit, settings.ticks, was?.mark);
+    const fp = await ask(market, from, to, barMs, settings.unit, settings.ticks, was?.mark, settings.min);
     const after = fp.after;
     if (after !== undefined && was) fp.bars = [...was.bars.filter((b) => b.time <= after), ...fp.bars];
     return (held = fp);

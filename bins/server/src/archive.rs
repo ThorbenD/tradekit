@@ -48,8 +48,9 @@ pub const LIQUIDATIONS: Kind = Kind { name: "liquidations", step: MINUTE, scales
 pub const LONG_SHORT: Kind = Kind { name: "long-short", step: 5 * MINUTE, scales: &[4, 4, 4], fold: Fold::Mean };
 /// The open-interest-weighted funding rate, percent per eight hours.
 pub const FUNDING: Kind = Kind { name: "funding", step: HOUR, scales: &[6], fold: Fold::Mean };
-/// Each venue's open interest in coins, in `open_interest::OiVenue::ALL` order.
-pub const OPEN_INTEREST: Kind = Kind { name: "open-interest", step: HOUR, scales: &[4; 15], fold: Fold::Last };
+/// Each venue's open interest in coins, in `open_interest::OiVenue::ALL` order; files from
+/// before a venue was added are narrower, and widen when they are next written.
+pub const OPEN_INTEREST: Kind = Kind { name: "open-interest", step: HOUR, scales: &[4; crate::open_interest::OiVenue::ALL.len()], fold: Fold::Last };
 /// Coins then dollars traded on each of `volume::Market::ALL`, summed.
 pub const VOLUME: Kind = Kind { name: "volume", step: MINUTE, scales: &crate::volume::SCALES, fold: Fold::Sum };
 /// Deribit's implied-volatility index, as candles.
@@ -1025,6 +1026,52 @@ mod tests {
         assert!(!archive.filled(&VOLUME, "BTC", MINUTE) && !archive.filled(&VOLUME, "ETH", HOUR), "a stopped minute fill is done again");
         assert!(archive.since(&VOLUME, "BTC").is_none(), "the marker is not a file of rows");
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// Files written before a venue was added are fifteen columns wide: what is there stays,
+    /// and the new venue's history goes in beside it, in the hours and the days.
+    #[test]
+    fn an_older_file_takes_a_new_venue() {
+        let dir = std::env::temp_dir().join(format!("tradoor-widen-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let a = Archive::new(&dir);
+        let old = Kind { name: OPEN_INTEREST.name, step: HOUR, scales: &[4; 15], fold: Fold::Last };
+        let (wide, gate, day) = (OPEN_INTEREST.scales.len(), 15, 20 * DAY);
+        let mut kept = Series::empty(HOUR, old.scales);
+        for h in 0..24 {
+            let mut row: Vec<f64> = (0..15).map(|c| (h * 100 + c) as f64).collect();
+            row[5] = f64::NAN;
+            kept.push(day + h * HOUR, &row);
+        }
+        a.close_day(&old, "BTC", day, &kept).unwrap();
+
+        let mut row = vec![f64::NAN; wide];
+        let mut history = Series::empty(HOUR, OPEN_INTEREST.scales);
+        for h in -24..24 {
+            row[gate] = 1_000.0 + h as f64;
+            history.push(day + h * HOUR, &row);
+        }
+        a.add(&OPEN_INTEREST, "BTC", HOUR, &history).unwrap();
+
+        let hours = a.read(&OPEN_INTEREST, "BTC", 0, 30 * DAY, HOUR);
+        assert_eq!(hours.len(), 48);
+        for (t, _, row) in &hours {
+            let h = (t - day) / HOUR;
+            assert_eq!((row.len(), row[gate]), (wide, 1_000.0 + h as f64));
+            for (c, v) in row[..15].iter().enumerate() {
+                let was = if h < 0 || c == 5 { f64::NAN } else { (h * 100 + c as i64) as f64 };
+                assert!(*v == was || v.is_nan() && was.is_nan(), "hour {h}, column {c}: {v}, not {was}");
+            }
+        }
+        let days = a.read(&OPEN_INTEREST, "BTC", 0, 30 * DAY, DAY);
+        assert_eq!(days.iter().map(|d| (d.0, d.2[0], d.2[gate])).skip(1).collect::<Vec<_>>(), [(day, 2300.0, 1023.0)]);
+        assert_eq!(days[0].2[gate], 999.0);
+        // The next day recorded, sixteen wide, goes over a file as it was.
+        let mut next = Series::empty(HOUR, OPEN_INTEREST.scales);
+        next.push(day + DAY, &vec![7.0; wide]);
+        a.close_day(&OPEN_INTEREST, "BTC", day + DAY, &next).unwrap();
+        assert_eq!(a.read(&OPEN_INTEREST, "BTC", day, 30 * DAY, HOUR).len(), 25);
+        std::fs::remove_dir_all(&dir).ok();
     }
 
     #[test]

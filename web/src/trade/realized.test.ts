@@ -11,7 +11,7 @@ const fill = (time: number, buy: boolean, size: number, pnl = 0, fee = 0, coin =
 Deno.test('a position from flat: its partial closes and every fee since, with the funding', () => {
   const fills = [fill(1, false, 1, 50, 0.2), fill(2, true, 2, 0, 0.5), fill(3, true, 1, 0, 0.3), fill(4, false, 1, 12, 0.25)];
   const r = realizedOf(fills, 'BTC', 2, -0.95);
-  assertEquals(r.whole, true);
+  assertEquals([r.whole, r.opened], [true, 2]);
   assertEquals(r.closes, 12);
   assertAlmostEquals(r.fees, 1.05);
   assertAlmostEquals(r.total, 12 - 1.05 - 0.95);
@@ -27,7 +27,7 @@ Deno.test("a flip: the fill's PnL was the last position's, and only the share th
 
 Deno.test('fills older than those given: what was read is counted, and it says the opening was not found', () => {
   const r = realizedOf([fill(5, false, 1, 3, 0.1)], 'BTC', 2, 0.5);
-  assertEquals(r.whole, false);
+  assertEquals([r.whole, r.opened], [false, null]);
   assertAlmostEquals(r.total, 3 - 0.1 + 0.5);
 });
 

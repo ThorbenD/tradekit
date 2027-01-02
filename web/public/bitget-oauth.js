@@ -15,6 +15,12 @@
     said.textContent = words;
     said.classList.add('no');
   };
+  // A window tradoor opened is closed; a tab of its own goes to tradoor.
+  document.querySelector('a').addEventListener('click', (e) => {
+    e.preventDefault();
+    window.close();
+    setTimeout(() => location.assign('/'), 200);
+  });
   // The answer leaves the address bar and the history at once.
   history.replaceState(null, '', location.pathname);
   if (!sign || !state) return no('Bitget sent nothing back');
@@ -26,9 +32,10 @@
   if (!res) return no("TradeKit's server could not be reached");
   if (!res.ok) {
     const j = await res.json().catch(() => null);
-    return no((j && j.error) || 'Bitget did not connect the account');
-  }
-  said.textContent = 'Bitget agreed: TradeKit is adding the account';
+    no((j && j.error) || 'Bitget did not connect the account');
+    // 409: the try is over, and the TradeKit page that began it says why too.
+    if (res.status !== 409) return;
+  } else said.textContent = 'Bitget agreed: TradeKit is adding the account';
   // A window this page did not open stays: its owner closes it.
   setTimeout(() => window.close(), 1200);
 })();

@@ -3,7 +3,7 @@
 
 /// <reference lib="deno.ns" />
 import { assertEquals } from 'jsr:@std/assert@1';
-import { allTimeframes, barStart, isChartTimeframe, isTimeframe, isTradeBars, stepTimeframe, TIMEFRAMES, tfCompare, tfGroup, tfLabel, tfName } from './timeframes.ts';
+import { allTimeframes, barStart, isChartTimeframe, isTimeframe, isTradeBars, ofMinutes, stepTimeframe, TIMEFRAMES, tfCompare, tfGroup, tfLabel, tfName } from './timeframes.ts';
 import { timeframeError } from './timeframe-input.ts';
 
 Deno.test('the built-in timeframes are timeframes, shortest first', () => {
@@ -93,6 +93,8 @@ Deno.test('ticks and ranges are bars of trades, after every length of time', () 
   for (const tf of ['0T', '07R', '1000000T', 'T', '1t', '1r']) assertEquals(isChartTimeframe(tf), false, tf);
   assertEquals([tfName('1T'), tfName('100T'), tfName('1R'), tfName('10R')], ['1 tick', '100 ticks', '1 range', '10 ranges']);
   assertEquals([tfGroup('250T'), tfGroup('25R')], [6, 7]);
+  for (const tf of ['10T', '60T', '500T', '100R', '30s']) assertEquals(ofMinutes(tf), false, `${tf}: no footprint of its own`);
+  for (const tf of ['1m', '7m', '60s', '4h', '1d', '1M']) assertEquals(ofMinutes(tf), true, tf);
   const all = allTimeframes(['250T', '25R']);
   assertEquals(all.slice(all.indexOf('12M')), ['12M', '1T', '10T', '100T', '250T', '1000T', '1R', '10R', '25R', '100R', '1000R']);
 });

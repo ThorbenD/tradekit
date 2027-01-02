@@ -121,6 +121,8 @@ export interface EconEvent {
   actual: string | null;
   forecast: string | null;
   previous: string | null;
+  /** Its figure is looked for from the moment it is out. */
+  awaited: boolean;
 }
 
 export interface Drawing {
@@ -172,7 +174,7 @@ export type LiquidationStats =
   | { ticker: string; tracked: true; now: number; coverageFrom: number; windows: LiquidationWindow[]; venues: CollectorVenue[]; recent: LiquidationRow[] };
 
 export type AlertCondition = 'crossing' | 'crossing_up' | 'crossing_down' | 'greater' | 'less';
-/** A price alert's condition, or `rule`: a rule over the built-in indicators (crates/core/src/rules.rs). */
+/** A price alert's condition, or `rule`: a rule over a chart's indicators (crates/core/src/rules.rs). */
 export type AlertKind = AlertCondition | 'rule' | 'script';
 
 /** A script alert's script, as it was when the alert was made. */
@@ -180,6 +182,16 @@ export interface AlertScript {
   name: string;
   source: string;
   inputs: number[];
+}
+
+/** A script a rule alert reads lines of, as it was when the alert was made; its settings are in the rule. */
+export interface RuleScript {
+  /** Its kind on a chart: `fx-k3j9a2`. */
+  id: string;
+  name: string;
+  source: string;
+  /** Its lines' titles as the server read them, in the order of their keys (`p0`, `p1`…). */
+  lines?: string[];
 }
 
 /** What a rule alert carries besides a price alert's: its rule as keyed, its title, its timeframe. */
@@ -219,7 +231,9 @@ export interface Alert extends AlertRule {
   firedBars?: Record<string, number>;
   /** A script alert's script. */
   script?: AlertScript | null;
-  /** Why the server stopped a script alert: an error, or its step limit. */
+  /** The scripts a rule alert's rule reads lines of; none for one on built-in indicators alone. */
+  scripts?: RuleScript[] | null;
+  /** Why the server stopped an alert with a script: an error, or its step limit. */
   error?: string | null;
 }
 
@@ -287,6 +301,15 @@ export interface FlowMinute {
   sellUsd?: number;
 }
 
+/** What the server records volume by price for. */
+export interface FootprintMarkets {
+  /** `sized`: its orders are told apart by size too. */
+  markets: { market: string; tick: number; sized?: boolean }[];
+  /** The least an order counted may be worth, those to choose from. */
+  sizes?: number[];
+  keptDays: number;
+}
+
 /** A coin whose flow the server follows. */
 export interface FlowCoin {
   coin: string;
@@ -341,8 +364,10 @@ export interface Signal {
   target: number | null;
   stop: number | null;
   entry: number | null;
+  entryAt?: number | null;
   /** How it played out, once it has; and the move so far, the pattern's way. */
   outcome: SignalOutcome | null;
+  outcomeAt?: number | null;
   ret: number | null;
   /** The close of the newest bar of the last scan that saw it. */
   lastSeen: number;
@@ -378,6 +403,7 @@ export interface SignalLimit {
   /** How the trade went, or `missed` when price never came back or reached TP1 first. */
   outcome: SignalOutcome | 'missed' | null;
   ret: number | null;
+  outcomeAt?: number | null;
 }
 
 /** What takers did on the push into a drive: bought less sold, in dollars and
@@ -433,6 +459,9 @@ export interface SignalPlayed {
   divergence: boolean;
   entryAt: number;
   entry: number | null;
+  levels?: SignalLevels | null;
+  limit?: SignalLimit | null;
+  timeframe?: string;
   target: number | null;
   stop: number | null;
   outcome: SignalOutcome | null;
@@ -474,6 +503,8 @@ export interface SignalTouchPlayed {
   ret: number | null;
   best: number | null;
   worst: number | null;
+  levels?: SignalLevels | null;
+  outcomeAt?: number | null;
 }
 
 /** One way of setting the take-profits and the stop, replayed: a kind, a side and a cut of it. */
@@ -787,7 +818,7 @@ export const api = {
     return body ?? { ok: false, db: false };
   },
   /** `fresh`: today read again from Nasdaq, which the server allows once a minute whoever asks. */
-  econ: (fresh = false) => json<{ events: EconEvent[]; pending: number }>(fresh ? '/api/econ?fresh=1' : '/api/econ'),
+  econ: (fresh = false) => json<{ events: EconEvent[]; pending: number; fred: boolean }>(fresh ? '/api/econ?fresh=1' : '/api/econ'),
   drawings: (market: string, timeframe: string, chart: ChartKind) => json<{ count: number; drawings: Drawing[] }>(`/api/drawings?${scope(market, timeframe, chart)}`),
   createDrawing: (market: string, timeframe: string, chart: ChartKind, input: { kind: string; points: DrawingPoint[]; label?: string; style?: Style }) =>
     json<{ drawing: Drawing }>(`/api/drawings?${scope(market, timeframe, chart)}`, { method: 'POST', body: input }),
@@ -795,9 +826,9 @@ export const api = {
   deleteDrawing: (id: number) => json<{ id: number }>(`/api/drawings/${id}`, { method: 'DELETE' }),
   clearDrawings: (market: string, timeframe: string, chart: ChartKind) => json<{ deleted: number }>(`/api/drawings?${scope(market, timeframe, chart)}`, { method: 'DELETE' }),
   alerts: () => json<{ alerts: Alert[]; log: AlertLog[]; account?: boolean }>('/api/alerts'),
-  createAlert: (input: { market: string; condition: AlertCondition; price: number; message?: string | null; atPrice?: number; style?: AlertStyle; repeat?: boolean } | { market: string; rule: string; timeframe: string; repeat: boolean; message?: string | null; markets?: string[] | null } | { market: string; script: AlertScript; timeframe: string; repeat: boolean; message?: string | null; markets?: string[] | null }) =>
+  createAlert: (input: { market: string; condition: AlertCondition; price: number; message?: string | null; atPrice?: number; style?: AlertStyle; repeat?: boolean } | { market: string; rule: string; scripts?: RuleScript[]; timeframe: string; repeat: boolean; message?: string | null; markets?: string[] | null } | { market: string; script: AlertScript; timeframe: string; repeat: boolean; message?: string | null; markets?: string[] | null }) =>
     json<{ alert: Alert }>('/api/alerts', { method: 'POST', body: input }),
-  updateAlert: (id: number, patch: { price?: number; condition?: AlertCondition; message?: string | null; active?: boolean; atPrice?: number; style?: AlertStyle; rule?: string; script?: AlertScript; timeframe?: string; repeat?: boolean; markets?: string[]; rearm?: boolean }) =>
+  updateAlert: (id: number, patch: { price?: number; condition?: AlertCondition; message?: string | null; active?: boolean; atPrice?: number; style?: AlertStyle; rule?: string; scripts?: RuleScript[]; script?: AlertScript; timeframe?: string; repeat?: boolean; markets?: string[]; rearm?: boolean }) =>
     json<{ alert: Alert }>(`/api/alerts/${id}`, { method: 'PATCH', body: patch }),
   /** `bar`: a rule or script alert's, the open time of the bar it fired on; `market`: a watchlist alert's, the one it fired on; `text`: what a script's alerts said. */
   triggerAlert: (id: number, value: number, from?: number | null, bar?: number, market?: string, text?: string | null) =>
@@ -849,8 +880,8 @@ export const api = {
   flow: (coin: string) => json<FlowState>(`/api/flow?coin=${encodeURIComponent(coin)}`),
   flowFollow: (coin: string, span: FlowSpan = 'day') => json<FlowCoin & { markets: string[] }>(`/api/flow/coins/${encodeURIComponent(coin)}?for=${span}`, { method: 'PUT' }),
   flowUnfollow: (coin: string) => json<{ coin: string }>(`/api/flow/coins/${encodeURIComponent(coin)}`, { method: 'DELETE' }),
-  /** `query`: the market, and the least flow the chart itself asks for (lib/flow `flowQuery`). */
-  flowMinutes: (query: string) => json<{ market: string; thresholdUsd: number | null; minutes: FlowMinute[] }>(`/api/flow/minutes?${query}`),
+  /** `query`: minutes or single orders, the market, and the least the chart itself asks for (lib/flow `flowQuery`). */
+  flowMinutes: (query: string) => json<{ market: string; minutes: FlowMinute[] }>(`/api/${query}`),
   flowWatch: (market: string, watch: { thresholdUsd: number; notify: boolean }) => json<FlowWatch>(`/api/flow/${encodeURIComponent(market)}`, { method: 'PUT', body: watch }),
   /** With `have`, the version the page holds: while it is still the server's, no doc comes back. */
   workspace: (id: string, have?: number) => json<{ id: string; name?: string; doc?: unknown; version: number }>(`/api/workspaces/${id}${have ? `?have=${have}` : ''}`),
@@ -858,15 +889,15 @@ export const api = {
   layouts: () => json<{ layouts: { id: string; name: string; version: number; updatedAt: number }[]; max: number }>('/api/workspaces'),
   deleteLayout: (id: string) => send(`/api/workspaces/${id}`, { method: 'DELETE' }),
   /** What this server records volume by price for, and at what level. */
-  async footprintMarkets(): Promise<{ markets: { market: string; tick: number }[]; keptDays: number }> {
-    const { body } = await request<{ markets: { market: string; tick: number }[]; keptDays: number }>('/api/footprint/markets');
+  async footprintMarkets(): Promise<FootprintMarkets> {
+    const { body } = await request<FootprintMarkets>('/api/footprint/markets');
     return body ?? { markets: [], keptDays: 0 };
   },
 
-  /** The minutes recorded between `from` and `to`, each as its price levels. */
-  async footprint(market: string, from: number, to: number): Promise<{ tick: number; bars: { at: number; trades: number; levels: [number, number, number][] }[] }> {
+  /** The minutes recorded between `from` and `to`, each as its price levels: of every trade, or of the orders of `min` dollars and up. */
+  async footprint(market: string, from: number, to: number, min?: number): Promise<{ tick: number; bars: { at: number; trades: number; levels: [number, number, number][] }[] }> {
     const { status, body } = await request<{ tick: number; bars: { at: number; trades: number; levels: [number, number, number][] }[] }>(
-      `/api/footprint?market=${encodeURIComponent(market)}&from=${Math.round(from)}&to=${Math.round(to)}`,
+      `/api/footprint?market=${encodeURIComponent(market)}&from=${Math.round(from)}&to=${Math.round(to)}${min ? `&min=${min}` : ''}`,
     );
     if (status >= 400 || !body) throw new ApiError(status, `no footprint for ${market}`);
     return body;
@@ -883,9 +914,10 @@ export const api = {
     unit: 'coins' | 'usd',
     ticks: number,
     held?: string | null,
+    min?: number,
   ): Promise<{ grid: number; fitted: boolean; mark?: string | null; after?: number; bars: { time: number; levels: [number, number, number][]; maxDelta: number; minDelta: number }[] }> {
     const { status, body } = await request<{ grid: number; fitted: boolean; mark?: string | null; after?: number; bars: { time: number; levels: [number, number, number][]; maxDelta: number; minDelta: number }[] }>(
-      `/api/footprint/history?market=${encodeURIComponent(market)}&from=${Math.round(from)}&to=${Math.round(to)}&bar=${Math.round(bar)}&unit=${unit}&ticks=${Math.max(0, Math.round(ticks))}${held ? `&held=${held}` : ''}`,
+      `/api/footprint/history?market=${encodeURIComponent(market)}&from=${Math.round(from)}&to=${Math.round(to)}&bar=${Math.round(bar)}&unit=${unit}&ticks=${Math.max(0, Math.round(ticks))}${held ? `&held=${held}` : ''}${min ? `&min=${min}` : ''}`,
     );
     if (status >= 400 || !body) throw new ApiError(status, `no footprint history for ${market}`);
     return body;

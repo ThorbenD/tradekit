@@ -90,7 +90,7 @@ export function moveDraft(key: string, field: string, price: number): void {
 export const dropDraft = (key: string, side: string): void => drafts()[key]?.drop?.(side);
 
 /** The theme's colours the lines are drawn from: a theme picked draws them again. */
-const THEMED = ['fontPx', 'background', 'text', 'bull', 'bear', 'ui.primary', 'ui.bull', 'ui.bear', 'ui.bg'];
+const THEMED = ['fontPx', 'background', 'text', 'bull', 'bear', 'ui.primary', 'ui.bull', 'ui.bear', 'ui.warn', 'ui.bg'];
 
 let started = false;
 

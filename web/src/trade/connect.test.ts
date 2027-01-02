@@ -178,7 +178,7 @@ test('OKX and Bitget need the passphrase as well', async () => {
 
 test('Bitget and Gate: a login on a line of its own says whether the key will do', async () => {
   const real = globalThis.WebSocket;
-  const run = async (venue: Venue, answer: (m: any) => unknown) => {
+  const run = async (venue: Venue, answer: (m: any) => unknown, may: unknown, key?: { k: string; s: string; p: string }) => {
     const socks: any[] = [];
     (globalThis as any).WebSocket = class {
       static OPEN = 1;
@@ -200,24 +200,45 @@ test('Bitget and Gate: a login on a line of its own says whether the key will do
       }
     };
     try {
-      const said = await given(venue, () => 'nothing goes by REST');
+      const said = await given(venue, () => may, key);
       assert(socks.length > 0 && socks.every((s) => s.closed), 'its line is closed after');
       return said;
     } finally {
       globalThis.WebSocket = real;
     }
   };
-  const bitget = (login: unknown, account: unknown) => run('bitget', (m) => (m.op === 'login' ? login : account));
+  const lets = (permissions?: unknown) => ({ code: '00000', msg: 'success', data: { userId: '1', permType: 'read_and_write', permissions } });
+  const bitget = (login: unknown, account: unknown, may: unknown = lets(['uta_mgt', 'uta_trade'])) => run('bitget', (m) => (m.op === 'login' ? login : account), may);
   const [yes, shown] = [{ event: 'login', code: '0' }, { arg: { topic: 'account' }, data: [{}] }];
   assertEquals([(await bitget(yes, shown)).no, (await bitget(yes, shown)).kept.length], [null, 1]);
   const wrong = await bitget({ event: 'error', code: '30011', msg: 'Invalid ACCESS_KEY' }, shown);
   assertEquals(wrong.kept, []);
   assertMatch(wrong.no!, /key/i);
   assertMatch((await bitget(yes, { event: 'error', code: '30001', msg: 'no such channel' })).no!, /is the account on UTA\?/);
+  // What it may do is asked for last, of a key that is good: one that may withdraw is refused, and so is one Bitget says nothing of.
+  assertEquals(wrong.asked, []);
+  const takes = await bitget(yes, shown, lets(['uta_mgt', 'uta_trade', 'withdraw']));
+  assertEquals([takes.no, takes.kept, takes.asked], [MAY_WITHDRAW, [], ['GET /api/v3/account/info']]);
+  for (const said of ['Bitget could not be reached', { code: '40014', msg: 'Incorrect permissions' }, { code: '00000' }, lets(), lets([])]) {
+    const { no, kept } = await bitget(yes, shown, said);
+    assertMatch(String(no), /^Bitget did not say whether this key may withdraw: try again/);
+    assertEquals(kept, []);
+  }
 
-  const gate = (errs: unknown) => run('gate', (m) => ({ header: { status: errs ? '401' : '200', channel: m.channel }, request_id: m.payload?.req_id, data: errs ? { errs } : { result: { uid: '7', api_key: 'key' } } }));
+  const gate = (errs: unknown, may: unknown = 'Gate could not be reached') => run('gate', (m) => ({ header: { status: errs ? '401' : '200', channel: m.channel }, request_id: m.payload?.req_id, data: errs ? { errs } : { result: { uid: '7', api_key: 'key' } } }), may, { k: 'c5dcfbf1f3a7aaaabbbb', s: 'secret', p: '' });
   assertEquals([(await gate(null)).no, (await gate(null)).kept.length], [null, 1]);
   const no = await gate({ label: 'INVALID_KEY', message: 'Invalid key provided' });
   assertEquals(no.kept, []);
   assertMatch(no.no!, /key/i);
+  // Gate lists all the account's keys, cut short: this one is refused by its own row alone, and taken where Gate does not tell.
+  const row = (key: string, ...perms: [string, boolean][]) => ({ state: 1, name: 'one', key, perms: perms.map(([name, read_only]) => ({ name, read_only })) });
+  const [mine, other] = ['c5dcfbf1f3a7*****', '99dcfbf1f3a7*****'];
+  for (const list of [[row(mine, ['futures', false], ['withdraw', false])], [row(other, ['spot', false]), row(mine, ['withdrawal', false])]]) {
+    const { no, kept, asked } = await gate(null, list);
+    assertEquals([no, kept, asked], [MAY_WITHDRAW, [], ['GET /api/v4/account/main_keys']]);
+  }
+  for (const list of [[row(mine, ['futures', false], ['spot', false], ['wallet', true])], [row(mine, ['withdraw', true])], [row(mine, ['futures', false]), row(other, ['withdraw', false])], [row('*****', ['withdraw', false])], [{ key: mine }, null], [], { label: 'FORBIDDEN', message: 'no permission' }]) {
+    const { no, kept } = await gate(null, list);
+    assertEquals([no, kept.length], [null, 1], JSON.stringify(list));
+  }
 });

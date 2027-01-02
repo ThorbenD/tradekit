@@ -6,16 +6,17 @@
  * of it or a part, by price or by ROI; and closing it, at the market or a limit, all or a share. Each says
  * in words what will happen and what it makes or loses, the closing fee in.
  */
-import { createSignal, For, onCleanup, Show } from 'solid-js';
+import { createEffect, createSignal, For, on, onCleanup, Show, untrack } from 'solid-js';
 import { Portal } from 'solid-js/web';
 import { pickPrice } from '../app/ui';
 import { tl, tlf } from '../lib/i18n';
 import { toast } from '../lib/toasts';
-import { cancel, closePrefs, exits, flatten, order } from './client';
+import { cancel, closePrefs, exits, flatten, notClosed, order, placeOf, trade } from './client';
 import { fromRight, litShare, shareOf } from './dialog-fit';
 import { coins, pct, price, usd } from './format';
 import { inFull, unread } from './price-text';
 import { exitPnl, roiText, roiTyped } from './liq';
+import { pricesOf } from './names';
 import { baseOf, isExit, LEFT, VENUE_INFO, type AccountRef, type OpenOrder, type Position } from './protocol';
 import { Slider } from './Slider';
 
@@ -24,6 +25,13 @@ const feeOf = (a: AccountRef, maker = false) => VENUE_INFO[a.venue].fee[maker ? 
 
 /** A number typed, or 0. */
 const n = (s: string) => (Number.isFinite(Number(s)) ? Number(s) : 0);
+
+/** What a price field here takes from a click on a chart, an order book or a DOM: a price on the coin's own steps. */
+const clicks = (a: AccountRef, coin: string) => {
+  const known = () => trade.markets()[placeOf(a)];
+  const fix = (v: number) => inFull(Number(known()?.get(coin) ? v.toFixed(known()!.get(coin)!.pxDecimals) : v.toPrecision(6)));
+  return { fix, pick: (set: (v: string) => void) => pickPrice((v) => set(fix(v)), (market, testnet) => (!testnet || a.network === 'testnet') && pricesOf(market, coin, known())) };
+};
 
 /** Where a panel opens: beside the cell or button that opened it. */
 export type Anchor = { top: number; bottom: number; left: number; right: number };
@@ -130,6 +138,7 @@ function Part(props: { qty: string; set: (v: string) => void; size: number; dec:
  */
 export function TpslDialog(props: { a: AccountRef; p: Position; mark: number; liq: number | null; dec: number; orders: OpenOrder[]; at: Anchor; onClose: () => void }) {
   const p = () => props.p;
+  const { fix, pick } = clicks(props.a, props.p.coin);
   const size = () => Math.abs(p().size);
   const own = (tp: boolean) => props.orders.find((o) => o.coin === p().coin && isExit(o) && /take profit/i.test(o.kind) === tp && (o.positionTpsl || Math.abs(o.size - size()) < 1e-9));
   const [part, setPart] = createSignal(false);
@@ -154,21 +163,28 @@ export function TpslDialog(props: { a: AccountRef; p: Position; mark: number; li
 
   /** One side's fields: its price and its ROI, kept in step, and a slider of ROI. */
   const side = (tp: boolean) => {
-    const was = own(tp)?.trigger ?? null;
-    const [px, setPx] = createSignal(was ? inFull(was) : '');
-    const [roi, setRoi] = createSignal(was ? roiText(tp, roiAt(was)) : '');
+    const was = () => own(tp)?.trigger ?? null;
+    /** The order's price its box was last given. */
+    let given = untrack(was);
+    const [px, setPx] = createSignal(given ? inFull(given) : '');
+    const [roi, setRoi] = createSignal(given ? roiText(tp, untrack(() => roiAt(given!))) : '');
     const fromPrice = (v: string) => (setPx(v), setRoi(n(v) > 0 ? roiText(tp, roiAt(n(v))) : ''));
     const fromRoi = (v: string) => {
       setRoi(v);
       const r = roiTyped(tp, v);
       const to = r === null ? 0 : priceAt(r);
-      setPx(to > 0 ? inFull(Number(to.toPrecision(6))) : '');
+      setPx(to > 0 ? fix(to) : '');
     };
+    /** Its box as the order there is. */
+    const take = () => ((given = was()), fromPrice(given ? inFull(given) : ''));
+    // The order moved with this open, its line dragged on the chart above all: its box goes with it, or Set would
+    // put it back where it was. Gone, its box is emptied, unless another price has been typed over it.
+    createEffect(on(was, (now) => !part() && now !== given && (now !== null || px() === inFull(given!)) && take(), { defer: true }));
     /** How far along its slider it is, in percent: a TP's gain, a stop's loss; nothing on the other side of the entry. */
     const along = () => Math.max(0, (roiTyped(tp, roi()) ?? 0) * (tp ? 100 : -100));
     const slide = (v: number) => fromRoi(`${tp || !v ? '' : '-'}${v.toFixed(1)}`);
     const bubble = () => `${((roiTyped(tp, roi()) ?? 0) * 100).toFixed(1).replace(/^-/, '−').replace(/^(?=[1-9]|0\.[1-9])/, '+')}%`;
-    return { tp, was, px, roi, fromPrice, fromRoi, along, slide, bubble, top: tp ? 150 : 75 };
+    return { tp, was, take, px, roi, fromPrice, fromRoi, along, slide, bubble, top: tp ? 150 : 75 };
   };
   const tp = side(true);
   const sl = side(false);
@@ -179,7 +195,7 @@ export function TpslDialog(props: { a: AccountRef; p: Position; mark: number; li
   const say = (s: ReturnType<typeof side>) => {
     const at = n(s.px());
     if (noPrice(s)) return tl('Not a price: write it as 44500.5');
-    if (!(at > 0)) return s.was && !part() ? tl('Taken off when you save') : s.tp ? tl('No take profit') : tl('No stop');
+    if (!(at > 0)) return s.was() && !part() ? tl('Taken off when you save') : s.tp ? tl('No take profit') : tl('No stop');
     if (wrong(s)) return tlf(s.tp ? "A {0}'s take profit goes {1} the price now ({2})" : "A {0}'s stop goes {1} the price now ({2})", tl(p().size > 0 ? 'long' : 'short'), tl(s.tp === p().size > 0 ? 'above' : 'below'), price(props.mark));
     const e = exitPnl({ entry: p().entry, size: signed(), margin: margin(), price: at, fee: feeOf(props.a) });
     // The numbers the sentence is for stand out: the price and the amount bold, the estimate bold in its colour.
@@ -208,7 +224,7 @@ export function TpslDialog(props: { a: AccountRef; p: Position; mark: number; li
     let no = !part() ? (t !== null || s !== null ? await exits(props.a.id, p().coin, t, s) : null) : ((t !== null ? await exits(props.a.id, p().coin, t, null, share) : null) ?? (s !== null ? await exits(props.a.id, p().coin, null, s, share) : null));
     // The whole position's emptied: the one it had is taken off.
     if (!no && !part()) {
-      const off = [tp, sl].filter((x) => x.was && !(n(x.px()) > 0)).map((x) => own(x.tp)!);
+      const off = [tp, sl].filter((x) => x.was() && !(n(x.px()) > 0)).map((x) => own(x.tp)!);
       if (off.length) no = await cancel(props.a.id, off.map((o) => ({ coin: o.coin, oid: o.oid })));
     }
     setBusy(false);
@@ -220,7 +236,7 @@ export function TpslDialog(props: { a: AccountRef; p: Position; mark: number; li
     <Card title={tlf('{0} take profit and stop', p().coin)} at={props.at} onClose={props.onClose}>
       <Facts p={p()} mark={props.mark} liq={props.liq} dec={props.dec} />
       <div class="om-dlg-tabs">
-        <button classList={{ on: !part() }} onClick={() => (setPart(false), tp.fromPrice(tp.was ? inFull(tp.was) : ''), sl.fromPrice(sl.was ? inFull(sl.was) : ''))} data-tip="The position's own: they close all of it, however it grows or shrinks, and replace those it had">
+        <button classList={{ on: !part() }} onClick={() => (setPart(false), tp.take(), sl.take())} data-tip="The position's own: they close all of it, however it grows or shrinks, and replace those it had">
           {tl('Entire')}
         </button>
         {/* A part's are new orders beside the position's own: their boxes start empty. */}
@@ -238,10 +254,10 @@ export function TpslDialog(props: { a: AccountRef; p: Position; mark: number; li
               <h4>{tl(s.tp ? 'Take profit' : 'Stop loss')}</h4>
               {/* The stop moved to where the position came in: at the entry, or where closing makes nothing after fees. */}
               <Show when={!s.tp}>
-                <button class="om-dlg-mini" data-tip="Stop at the entry price" onClick={() => s.fromPrice(inFull(p().entry))}>
+                <button class="om-dlg-mini" data-tip="Stop at the entry price" onClick={() => s.fromPrice(fix(p().entry))}>
                   {tl('Entry')}
                 </button>
-                <button class="om-dlg-mini" data-tip="Stop where closing makes nothing, after the fees in and out" onClick={() => s.fromPrice(inFull(Number(breakEven().toPrecision(6))))}>
+                <button class="om-dlg-mini" data-tip="Stop where closing makes nothing, after the fees in and out" onClick={() => s.fromPrice(fix(breakEven()))}>
                   B/E
                 </button>
               </Show>
@@ -254,8 +270,8 @@ export function TpslDialog(props: { a: AccountRef; p: Position; mark: number; li
                   inputmode="decimal"
                   value={s.px()}
                   onInput={(e) => s.fromPrice(e.currentTarget.value)}
-                  {...pickPrice((v) => s.fromPrice(inFull(Number(v.toPrecision(6)))))}
-                  onFocus={() => (setFocus(s.tp ? 'tp' : 'sl'), pickPrice((v) => s.fromPrice(inFull(Number(v.toPrecision(6))))).onFocus())}
+                  {...pick(s.fromPrice)}
+                  onFocus={(e) => (setFocus(s.tp ? 'tp' : 'sl'), pick(s.fromPrice).onFocus(e))}
                 />
                 <Show when={s.px()}>
                   <button class="tb" data-tip="Take it off" onClick={(e) => (e.preventDefault(), s.fromPrice(''))}>
@@ -290,9 +306,9 @@ export function TpslDialog(props: { a: AccountRef; p: Position; mark: number; li
           </section>
         )}
       </For>
-      {/* Said only while a box waits for a click on the chart; its line is kept, so the panel does not jump as the focus moves. */}
+      {/* Said only while a box waits for a click; its line is kept, so the panel does not jump as the focus moves. */}
       <p class="dim om-dlg-hint" style={{ visibility: focus() ? 'visible' : 'hidden' }}>
-        {tl(focus() === 'sl' ? 'Click the chart to set the stop there' : 'Click the chart to set the take profit there')}
+        {tl('Click a price on the chart or the book')}
       </p>
       <div class="om-dlg-acts">
         <button class="tb" onClick={() => props.onClose()}>
@@ -310,8 +326,9 @@ export function TpslDialog(props: { a: AccountRef; p: Position; mark: number; li
 export function CloseDialog(props: { a: AccountRef; p: Position; mark: number; liq: number | null; dec: number; at: Anchor; onClose: () => void }) {
   const p = () => props.p;
   const size = () => Math.abs(p().size);
+  const { fix, pick } = clicks(props.a, props.p.coin);
   const [limit, setLimit] = createSignal(false);
-  const [px, setPx] = createSignal(props.mark ? inFull(props.mark) : '');
+  const [px, setPx] = createSignal(props.mark ? fix(props.mark) : '');
   const [qty, setQty] = createSignal(inFull(Number((size() / 2).toFixed(props.dec))));
   const [busy, setBusy] = createSignal(false);
   const shown = () => Math.min(size(), n(qty()));
@@ -324,7 +341,7 @@ export function CloseDialog(props: { a: AccountRef; p: Position; mark: number; l
     const no = !limit() && all() ? await flatten(props.a.id, p().coin, p().size > 0) : await order(props.a.id, { coin: p().coin, buy, size: shown(), kind: limit() ? 'limit' : 'market', ...(limit() ? { price: at(), tif: 'Gtc' as const } : {}), reduceOnly: true });
     setBusy(false);
     const left = !!no?.startsWith(LEFT);
-    if (no) toast({ tone: 'warn', title: left ? tlf('{0} closed', p().coin) : tlf('{0} not closed', p().coin), body: no }, 10_000);
+    if (no) toast({ tone: 'warn', title: left ? tlf('{0} closed', p().coin) : notClosed(p().coin, no), body: no }, 10_000);
     if (!no || left) props.onClose();
   };
   return (
@@ -341,7 +358,7 @@ export function CloseDialog(props: { a: AccountRef; p: Position; mark: number; l
       <Show when={limit()}>
         <label class="om-dlg-box">
           <span>{tl('Limit price')}</span>
-          <input class="num" inputmode="decimal" value={px()} onInput={(ev) => setPx(ev.currentTarget.value)} {...pickPrice((v) => setPx(inFull(Number(v.toPrecision(6)))))} />
+          <input class="num" inputmode="decimal" value={px()} onInput={(ev) => setPx(ev.currentTarget.value)} {...pick(setPx)} />
         </label>
       </Show>
       <Part qty={qty()} set={setQty} size={size()} dec={props.dec} coin={baseOf(p().coin)} shares={[...closePrefs().parts.filter((x) => x > 0 && x < 100).map((x) => x / 100), 1]} />

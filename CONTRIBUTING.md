@@ -15,6 +15,8 @@ cargo test --workspace --exclude tradoor-wasm --locked
 cd web && deno task check && deno task test && deno task build && deno task size
 ```
 
+CI builds with Rust 1.95 (pinned in `rust-toolchain.toml`) and Binaryen 132's `wasm-opt`. The size budgets leave little room, so measure with those two.
+
 ## Contributor terms
 
 By sending a contribution to this repository, as a pull request, a patch or code in a message, you agree to this:

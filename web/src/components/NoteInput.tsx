@@ -2,17 +2,15 @@
 // Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
 
 import { createSignal, onMount } from 'solid-js';
+import { KIND_NAMES } from '../lib/drawing-options';
 import { tl } from '../lib/i18n';
 
-/** The text of a note whose anchor is already placed. Cancelling drops it —
- *  a note nobody wrote is not a drawing. */
-export function NoteInput(props: { initial?: string; onSave(label: string): void; onClose(): void }) {
-  const [text, setText] = createSignal(props.initial ?? '');
+/** The words of a text, a note or a callout (`kind`) whose anchor is already placed.
+ *  Cancelling drops it — a note nobody wrote is not a drawing. */
+export function NoteInput(props: { kind: string; onSave(label: string): void; onClose(): void }) {
+  const [text, setText] = createSignal('');
   let input!: HTMLInputElement;
-  onMount(() => {
-    input.focus();
-    input.setSelectionRange(input.value.length, input.value.length);
-  });
+  onMount(() => input.focus());
   const save = () => {
     const label = text().trim();
     props.onClose();
@@ -29,7 +27,7 @@ export function NoteInput(props: { initial?: string; onSave(label: string): void
         }}
       >
         <header>
-          <span class="title caps">{tl('Note')}</span>
+          <span class="title caps">{tl(KIND_NAMES[props.kind] ?? 'Note')}</span>
         </header>
         <input
           ref={input}

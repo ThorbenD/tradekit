@@ -189,11 +189,12 @@ impl Series {
     }
 
     /// Both series' rows; where both have a time, `self`'s row is kept, its
-    /// left-out columns filled from `other`'s.
+    /// left-out columns filled from `other`'s. As wide as the wider of the two:
+    /// a kind gains columns at its end, and its older files are topped up.
     pub fn merge(&self, other: &Series) -> Series {
-        let mut out = Series::empty(self.step, &self.scales);
+        let mut out = Series::empty(self.step, if other.scales.len() > self.scales.len() { &other.scales } else { &self.scales });
         let (mut i, mut j) = (0, 0);
-        let width = self.cols.len();
+        let width = out.cols.len();
         let at = |s: &Series, r: usize, c: usize| s.cols.get(c).map_or(f64::NAN, |col| col[r]);
         while i < self.len() || j < other.len() {
             let (a, b) = (self.time.get(i).copied(), other.time.get(j).copied());
@@ -330,6 +331,19 @@ mod tests {
         assert_eq!(m.time, [60_000, 120_000, 180_000, 600_000]);
         assert_eq!(m.row(2), [7.0, -3.25]);
         assert_eq!(m.slice(120_000, 600_000).time, [120_000, 180_000]);
+    }
+
+    #[test]
+    fn merging_is_as_wide_as_the_wider_series() {
+        let mut wide = Series::empty(60_000, &[4, 2, 1]);
+        wide.push(120_000, &[9.0, 9.0, 5.0]);
+        wide.push(240_000, &[8.0, 8.0, 6.0]);
+        for (m, first) in [(sample().merge(&wide), 1.2345), (wide.merge(&sample()), 9.0)] {
+            assert_eq!((m.scales.as_slice(), m.time.as_slice()), ([4, 2, 1].as_slice(), [120_000, 180_000, 240_000, 600_000].as_slice()));
+            assert_eq!((m.cols[0][0], m.cols[2][0], m.cols[2][2]), (first, 5.0, 6.0));
+            assert!(m.cols[2][1].is_nan() && m.cols[2][3].is_nan());
+            assert!(same(&m, &Series::decode(&m.encode().unwrap()).unwrap()));
+        }
     }
 
     #[cfg(feature = "gzip")]

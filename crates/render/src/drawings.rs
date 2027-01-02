@@ -127,10 +127,38 @@ pub enum DrawingKind {
     TimeCycles,
     /// A sine wave: a crest at the first point, a trough at the second, across the chart.
     SineLine,
+    /// A pitchfork from halfway along the pivot's swing, its median through the third point and not the middle of the swing.
+    InsidePitchfork,
+    /// Lines out from a pivot through the middle of a swing, its ends, and halfway to each.
+    Pitchfan,
+    /// Vertical lines at the fib ratios of one move's time, counted from a third point.
+    FibTimeExt,
+    /// A golden spiral round the first point, through the second: wider by the golden ratio each quarter turn.
+    FibSpiral,
+    /// Half circles round the first point on the second's side, at the fib ratios of the distance.
+    FibArcs,
+    /// Two lines out from a point, and arcs between them at the fib ratios of the first's length.
+    FibWedge,
+    /// A square cut in fifths both ways, with the Gann angles and quarter rings from its first corner.
+    GannSquare,
+    /// A slice of a circle: its middle, its edge, then how far round it goes.
+    Sector,
+    /// Made-up bars along a clicked path: a move as it might go.
+    GhostFeed,
+    /// A clicked path that a click on its first point closes, and fills.
+    Polyline,
+    /// A small mark whose note shows under the pointer, or once it is picked.
+    Note,
+    /// Rows and columns of words, standing at a point.
+    Table,
+    /// An emoji at a point, as large on screen as it was made.
+    Emoji,
+    /// A picture at a point, as large on screen as it was made.
+    Image,
 }
 
 impl DrawingKind {
-    pub const ALL: [DrawingKind; 62] = [
+    pub const ALL: [DrawingKind; 76] = [
         Self::Path,
         Self::Brush,
         Self::Trendline,
@@ -193,6 +221,20 @@ impl DrawingKind {
         Self::CyclicLines,
         Self::TimeCycles,
         Self::SineLine,
+        Self::InsidePitchfork,
+        Self::Pitchfan,
+        Self::FibTimeExt,
+        Self::FibSpiral,
+        Self::FibArcs,
+        Self::FibWedge,
+        Self::GannSquare,
+        Self::Sector,
+        Self::GhostFeed,
+        Self::Polyline,
+        Self::Note,
+        Self::Table,
+        Self::Emoji,
+        Self::Image,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -259,6 +301,20 @@ impl DrawingKind {
             Self::CyclicLines => "cyclic",
             Self::TimeCycles => "timecycles",
             Self::SineLine => "sine",
+            Self::InsidePitchfork => "insidepitchfork",
+            Self::Pitchfan => "pitchfan",
+            Self::FibTimeExt => "fibtimeext",
+            Self::FibSpiral => "fibspiral",
+            Self::FibArcs => "fibarcs",
+            Self::FibWedge => "fibwedge",
+            Self::GannSquare => "gannsquare",
+            Self::Sector => "sector",
+            Self::GhostFeed => "ghostfeed",
+            Self::Polyline => "polyline",
+            Self::Note => "note",
+            Self::Table => "table",
+            Self::Emoji => "emoji",
+            Self::Image => "image",
         }
     }
 
@@ -269,8 +325,8 @@ impl DrawingKind {
     /// Anchors the kind takes — the minimum for a path or brush.
     pub fn arity(self) -> usize {
         match self {
-            Self::Horizontal | Self::Vertical | Self::Cross | Self::Ray | Self::Text | Self::Circle | Self::MarkUp | Self::MarkDown | Self::PriceLabel | Self::Flag | Self::Pin | Self::Signpost | Self::Comment | Self::AnchoredVwap | Self::AnchoredProfile => 1,
-            Self::Long | Self::Short | Self::Channel | Self::Triangle | Self::RotRect | Self::Arc | Self::Curve | Self::Flat | Self::Disjoint | Self::Pitchfork | Self::Schiff | Self::ModSchiff | Self::FibExt | Self::BarsPattern => 3,
+            Self::Horizontal | Self::Vertical | Self::Cross | Self::Ray | Self::Text | Self::Circle | Self::MarkUp | Self::MarkDown | Self::PriceLabel | Self::Flag | Self::Pin | Self::Signpost | Self::Comment | Self::AnchoredVwap | Self::AnchoredProfile | Self::Note | Self::Table | Self::Emoji | Self::Image => 1,
+            Self::Long | Self::Short | Self::Channel | Self::Triangle | Self::RotRect | Self::Arc | Self::Curve | Self::Flat | Self::Disjoint | Self::Pitchfork | Self::Schiff | Self::ModSchiff | Self::FibExt | Self::BarsPattern | Self::InsidePitchfork | Self::Pitchfan | Self::FibTimeExt | Self::FibWedge | Self::Sector => 3,
             Self::DCurve => 4,
             k if k.is_pattern() => k.turn_labels().len(),
             _ => 2,
@@ -303,7 +359,53 @@ impl DrawingKind {
     }
 
     pub fn open_ended(self) -> bool {
-        matches!(self, Self::Path | Self::Brush)
+        matches!(self, Self::Brush) || self.clicked_on()
+    }
+
+    /// Placed a click at a time until it is ended: a path, a polyline, a ghost feed.
+    pub fn clicked_on(self) -> bool {
+        matches!(self, Self::Path | Self::GhostFeed | Self::Polyline)
+    }
+
+    /// Lines, arcs and fills that the page's own file makes of its points (web/src/engine/figures.ts), fetched with
+    /// the first chart that has one: they weigh nothing in the engine of a chart without.
+    pub fn is_made(self) -> bool {
+        matches!(
+            self,
+            Self::Regression
+                | Self::Flat
+                | Self::Disjoint
+                | Self::Pitchfork
+                | Self::Schiff
+                | Self::ModSchiff
+                | Self::InsidePitchfork
+                | Self::Pitchfan
+                | Self::FibFan
+                | Self::FibTimeExt
+                | Self::FibSpiral
+                | Self::FibArcs
+                | Self::FibWedge
+                | Self::GannBox
+                | Self::GannFan
+                | Self::GannSquare
+                | Self::Sector
+                | Self::Polyline
+                | Self::FibTime
+                | Self::FibCircles
+                | Self::CyclicLines
+                | Self::TimeCycles
+                | Self::SineLine
+        )
+    }
+
+    /// One line drawn through its points, closed or not (`outline`).
+    pub fn is_outline(self) -> bool {
+        matches!(self, Self::Disk | Self::Ellipse | Self::Triangle | Self::RotRect | Self::Arc | Self::Curve | Self::DCurve)
+    }
+
+    /// As large on screen as it was made, whatever the zoom, and drawn by the page's file over the chart.
+    pub fn is_sticker(self) -> bool {
+        matches!(self, Self::Note | Self::Table | Self::Emoji | Self::Image)
     }
 
     pub fn is_position(self) -> bool {
@@ -618,6 +720,11 @@ pub struct DrawingStyle {
     /// Up to three bands: a multiple each, whether drawn, its colour and dash.
     pub bands: Option<Vec<Level>>,
     pub profile: ProfileStyle,
+    /// A table's, an emoji's or a picture's width on screen, and its height to that width.
+    pub size: Option<f32>,
+    pub ratio: Option<f32>,
+    /// The other form of its kind: a Gann square as tall as it is wide on screen, a polyline closed.
+    pub alt: bool,
 }
 
 impl DrawingStyle {
@@ -737,6 +844,9 @@ impl DrawingStyle {
             "devPoc" => self.profile.dev_poc = LineSpec::parse(value),
             "devVa" => self.profile.dev_va = LineSpec::parse(value),
             "boxColor" => self.profile.box_color = color(),
+            "size" => self.size = size(),
+            "ratio" => self.ratio = size(),
+            "alt" => self.alt = flag(),
             "scaleLabels" => self.profile.scale_labels = Some(flag()),
             "pane" => self.pane = [Group::Pct, Group::Stoch, Group::Macd, Group::Atr, Group::Oi, Group::Delta, Group::Cvd, Group::Volume].into_iter().find(|g| g.as_str() == value),
             _ => {}
@@ -832,10 +942,9 @@ pub struct Placed<'a> {
     pub last: Option<f64>,
     /// The plot of the pane it stands in.
     pub plot: Rect,
-    /// A regression's fitted line and its bands, on screen: centre, upper and lower, each from its first time to its second.
-    pub fit: Option<[(f32, f32); 6]>,
     /// What a drawing reads off the bars: an anchored VWAP's line, or a volume
-    /// profile's rows as (top, bottom, length) with the point of control first.
+    /// profile's rows as (top, bottom, length) with the point of control first;
+    /// or what the page's file made of it (`runs`).
     pub series: Vec<(f32, f32, f32)>,
     /// One bar's width on screen, for what draws bars.
     pub bar_px: f32,
@@ -970,8 +1079,24 @@ pub fn handles(d: &Placed<'_>) -> Vec<(f32, f32)> {
             let (mx, my) = ((a.0 + b.0) / 2.0, (a.1 + b.1) / 2.0);
             vec![a, b, (a.0, b.1), (b.0, a.1), (a.0, my), (b.0, my), (mx, a.1), (mx, b.1)]
         }
+        DrawingKind::Table | DrawingKind::Emoji | DrawingKind::Image => {
+            let r = sticker(d);
+            vec![(r.x, r.y), (r.right(), r.y), (r.right(), r.bottom()), (r.x, r.bottom())]
+        }
         _ => d.points.clone(),
     }
+}
+
+/// The narrowest and the widest a picture is drawn.
+pub const STICKER_PX: (f32, f32) = (12.0, 1600.0);
+
+/// Where a note, a table, an emoji or a picture stands on screen: its point in the middle.
+pub fn sticker(d: &Placed<'_>) -> Rect {
+    let (x, y) = d.points[0];
+    let style = &d.shape.style;
+    let w = style.size.unwrap_or(20.0).within(STICKER_PX.0, STICKER_PX.1);
+    let h = w * style.ratio.unwrap_or(1.0);
+    Rect { x: x - w / 2.0, y: y - h / 2.0, w, h }
 }
 
 /// Steps around a circle: the turn of one step, as its cosine and sine, so a
@@ -1033,84 +1158,21 @@ pub fn outline(kind: DrawingKind, p: &[(f32, f32)]) -> Option<(Vec<(f32, f32)>, 
     })
 }
 
-/// A channel's or a pitchfork's lines on screen, the main one first, and the
-/// band filled between its outer lines as four corners.
-pub type Figure = (Vec<((f32, f32), (f32, f32))>, Option<[(f32, f32); 4]>);
-
-pub fn figure(d: &Placed<'_>) -> Option<Figure> {
-    let p = &d.points;
-    let (a, b) = (*p.first()?, *p.get(1)?);
-    let kind = d.shape.kind;
-    if kind == DrawingKind::Regression {
-        let f = d.fit?;
-        return Some((vec![(f[0], f[1]), (f[2], f[3]), (f[4], f[5])], Some([f[2], f[3], f[5], f[4]])));
+/// What the page's file made of a drawing, its lines and fills one by one: what each is, and the points it runs through.
+/// A line, in the drawing's dash: 0 a guide, 2 the main one, which its words stand on, 5 as wide as that. Solid ones:
+/// 4 a guide, 6 as wide as the main one, 7 a fainter guide. 8 a line not drawn, only picked; 9 a faint dashed one that is not
+/// picked. 3 a fill, fanned out from its first point; -1 one that is not picked, and the line through the rest as a 5 is:
+/// each arc of a chart full of them comes once. 10 and more: a ratio less ten, at its point.
+fn runs(d: &Placed<'_>, mut each: impl FnMut(i32, f32, &[(f32, f32)])) {
+    // One list for them all: a box has seventeen lines, and a chart full of them is drawn anew with every frame.
+    let points: Vec<(f32, f32)> = d.series.iter().map(|p| (p.1, p.2)).collect();
+    let mut rest = &points[..];
+    for run in d.series.chunk_by(|_, next| next.0 == 1.0) {
+        let line;
+        (line, rest) = rest.split_at(run.len());
+        each(run[0].0 as i32, run[0].0, line);
     }
-    // Out from `a` through `to`, as far as the plot's edge the way it runs.
-    let ray = |to: (f32, f32)| {
-        let (dx, dy) = (to.0 - a.0, to.1 - a.1);
-        let edge = if dx >= 0.0 { d.plot.right() } else { d.plot.x };
-        let t = if dx.abs() > 0.5 { ((edge - a.0) / dx).max(1.0) } else { 1.0 };
-        (a, (a.0 + dx * t, a.1 + dy * t))
-    };
-    match kind {
-        DrawingKind::FibFan => {
-            let mut lines: Vec<_> = FAN_RATIOS.iter().map(|r| ray((b.0, a.1 + (b.1 - a.1) * r))).collect();
-            lines.extend(FAN_RATIOS.iter().map(|r| ray((a.0 + (b.0 - a.0) * r, b.1))));
-            lines.insert(0, ray(b));
-            return Some((lines, None));
-        }
-        DrawingKind::GannFan => {
-            let (dx, dy) = (b.0 - a.0, b.1 - a.1);
-            let mut lines = vec![ray(b)];
-            for r in [2.0f32, 3.0, 4.0, 8.0] {
-                lines.push(ray((a.0 + dx, a.1 + dy * r)));
-                lines.push(ray((a.0 + dx * r, a.1 + dy)));
-            }
-            return Some((lines, None));
-        }
-        DrawingKind::GannBox => {
-            let corners = [a, (b.0, a.1), b, (a.0, b.1)];
-            let mut lines = vec![(a, b), (corners[1], corners[3])];
-            for r in [0.0f32, 0.25, 0.382, 0.5, 0.618, 0.75, 1.0] {
-                let (x, y) = (a.0 + (b.0 - a.0) * r, a.1 + (b.1 - a.1) * r);
-                lines.push(((x, a.1), (x, b.1)));
-                lines.push(((a.0, y), (b.0, y)));
-            }
-            return Some((lines, Some(corners)));
-        }
-        _ => {}
-    }
-    let c = *p.get(2)?;
-    Some(match kind {
-        DrawingKind::Flat => (vec![(a, b), ((a.0, c.1), (b.0, c.1))], Some([a, b, (b.0, c.1), (a.0, c.1)])),
-        DrawingKind::Disjoint => {
-            let end = (c.0 + (b.0 - a.0), c.1 - (b.1 - a.1));
-            (vec![(a, b), (c, end)], Some([a, b, end, c]))
-        }
-        _ => {
-            // Where the median starts: the pivot, or halfway up or along its swing.
-            let pivot = match kind {
-                DrawingKind::Schiff => (a.0, (a.1 + b.1) / 2.0),
-                DrawingKind::ModSchiff => mid(a, b),
-                _ => a,
-            };
-            let m = mid(b, c);
-            let (dx, dy) = (m.0 - pivot.0, m.1 - pivot.1);
-            // Out to the plot's right edge, or as far again as it came where it runs left.
-            let reach = |from: (f32, f32)| {
-                let t = if dx > 0.5 { ((d.plot.right() - from.0) / dx).max(1.0) } else { 2.0 };
-                (from.0 + dx * t, from.1 + dy * t)
-            };
-            let (eb, ec) = (reach(b), reach(c));
-            (vec![(pivot, reach(pivot)), (b, eb), (c, ec), (b, c)], Some([b, eb, ec, c]))
-        }
-    })
 }
-
-/// A fib fan's cuts of its move's rise and of its run.
-const FAN_RATIOS: [f32; 4] = [0.382, 0.5, 0.618, 0.786];
-/// A fib circle's rings, as parts of the distance to its second point.
-const RING_RATIOS: [f32; 6] = [0.382, 0.5, 0.618, 1.0, 1.618, 2.618];
 
 /// A dotted guide across a pattern, and the ratio it reads: price moves `i`→`j` over `k`→`l`.
 type Guide = ((f32, f32), (f32, f32), Option<[usize; 4]>);
@@ -1233,83 +1295,6 @@ fn pattern_distance(d: &Placed<'_>, cursor: (f32, f32), plot: Rect) -> f32 {
     let near = lines.chain(guide).fold(f32::INFINITY, f32::min);
     let inside = d.shape.style.fill_on.unwrap_or(true) && !kind.is_wave() && pattern_fills(kind).iter().any(|t| t[2] < p.len() && inside_convex(&[p[t[0]], p[t[1]], p[t[2]]], cursor));
     if inside { 0.0 } else { near }
-}
-
-/// The steps `n` for which `x0 + n·step` falls on the plot, from `min` on, at most `cap` of them.
-fn steps_on(x0: f32, step: f32, plot: Rect, min: Option<f32>, cap: usize) -> impl Iterator<Item = f32> {
-    let (t0, t1) = ((plot.x - x0) / step, (plot.right() - x0) / step);
-    let (lo, hi) = (t0.min(t1).ceil(), t0.max(t1).floor());
-    let lo = min.map_or(lo, |m| lo.max(m));
-    let count = if step.abs() < 0.5 || !(hi >= lo) { 0 } else { ((hi - lo) as usize + 1).min(cap) };
-    (0..count).map(move |i| lo + i as f32)
-}
-
-/// Cyclic lines' times on screen: one span apart from the first point, the way the second lies.
-fn cycle_xs(a: (f32, f32), b: (f32, f32), plot: Rect) -> Vec<f32> {
-    let step = b.0 - a.0;
-    if step.abs() < 2.0 {
-        return vec![a.0, b.0];
-    }
-    steps_on(a.0, step, plot, Some(0.0), 2000).map(|n| a.0 + n * step).collect()
-}
-
-/// Time cycles' arcs on screen, end to end across the plot: each a span wide
-/// on the first point's price, as tall as the second stands from it (half a
-/// span if level with it), bulging its way.
-fn time_arcs(a: (f32, f32), b: (f32, f32), plot: Rect) -> Vec<Vec<(f32, f32)>> {
-    let span = (b.0 - a.0).abs();
-    if span < 4.0 {
-        return Vec::new();
-    }
-    let rx = span / 2.0;
-    let rise = b.1 - a.1;
-    let ry = if rise.abs() > 4.0 { rise } else { -rx };
-    // Arcs whose middles lie within half a span of the plot.
-    let wide = Rect { x: plot.x - span, w: plot.w + 2.0 * span, ..plot };
-    steps_on(a.0 + rx, span, wide, None, 1000)
-        .map(|n| {
-            let cx = a.0 + rx + n * span;
-            let (mut x, mut y) = (1.0f32, 0.0f32);
-            let mut arc = Vec::with_capacity(ROUND_STEPS / 2 + 1);
-            for _ in 0..=ROUND_STEPS / 2 {
-                arc.push((cx + x * rx, a.1 + y * ry));
-                (x, y) = (x * STEP_COS - y * STEP_SIN, x * STEP_SIN + y * STEP_COS);
-            }
-            arc
-        })
-        .collect()
-}
-
-/// A sine line's points on screen across the plot: a crest at the first
-/// point, a trough at the second, sixteen samples to each half wave, turned by
-/// rotation rather than the library's cosine.
-fn sine_points(a: (f32, f32), b: (f32, f32), plot: Rect) -> Vec<(f32, f32)> {
-    let half = (b.0 - a.0).abs();
-    let dx = half / 16.0;
-    let period = 2.0 * half;
-    let k = ((plot.x - a.0) / period).floor();
-    let x0 = a.0 + k * period;
-    let steps = ((plot.right() - x0) / dx).ceil();
-    if half < 2.0 || !(steps < 8192.0) {
-        return vec![a, b];
-    }
-    let (mid_y, amp) = ((a.1 + b.1) / 2.0, (a.1 - b.1) / 2.0);
-    const C: f32 = 0.980_785_28;
-    const S: f32 = 0.195_090_32;
-    let (mut c, mut s) = (1.0f32, 0.0f32);
-    (0..=steps as usize)
-        .map(|i| {
-            let pt = (x0 + i as f32 * dx, mid_y + amp * c);
-            (c, s) = (c * C - s * S, c * S + s * C);
-            pt
-        })
-        .collect()
-}
-
-/// A fib time zone's lines: the Fibonacci numbers of its first span on from
-/// its start, as far as the plot reaches.
-fn fib_times(x0: f32, span: f32, plot: Rect) -> impl Iterator<Item = (u32, f32)> {
-    [0u32, 1, 2, 3, 5, 8, 13, 21, 34, 55, 89, 144, 233].into_iter().map(move |n| (n, x0 + span * n as f32)).take_while(move |(n, x)| *n == 0 || (span.abs() > 0.5 && *x >= plot.x && *x <= plot.right()))
 }
 
 fn centre(pts: &[(f32, f32)]) -> (f32, f32) {
@@ -1930,35 +1915,7 @@ pub fn paint(frame: &mut Frame, d: &Placed<'_>, plot: Rect, theme: &Theme) {
                 label(frame, tx, ty, text.clone(), talign, tbase);
             }
         }
-        (DrawingKind::FibTime, Some(b), _) => {
-            let span = b.0 - a.0;
-            for (n, x) in fib_times(a.0, span, plot) {
-                stroke(frame, (x, plot.y), (x, plot.bottom()), width.min(1.5), color, if n == 0 { Dash::Solid } else { dash });
-                frame.text(x + 3.0, plot.y + 3.0, fixed(f64::from(n), 0), text_color, Align::Left, Baseline::Top, font, None, Some(plot));
-            }
-        }
         (k, Some(_), _) if k.is_pattern() => paint_pattern(frame, d, plot, color, width, dash, fill, font),
-        (DrawingKind::CyclicLines, Some(b), _) => {
-            for (i, x) in cycle_xs(a, b, plot).into_iter().enumerate() {
-                stroke(frame, (x, plot.y), (x, plot.bottom()), width, color, if i == 0 { Dash::Solid } else { dash });
-            }
-        }
-        (DrawingKind::TimeCycles, Some(b), _) => {
-            let arcs = time_arcs(a, b, plot);
-            for arc in &arcs {
-                if let Some(fill) = fill {
-                    let m = ((arc[0].0 + arc[arc.len() - 1].0) / 2.0, a.1);
-                    for w in arc.windows(2) {
-                        frame.triangle(m, w[0], w[1], fill);
-                    }
-                }
-                trace(frame, arc, width, color, dash);
-            }
-            if arcs.is_empty() {
-                stroke(frame, a, b, width, color, Dash::Dashed);
-            }
-        }
-        (DrawingKind::SineLine, Some(b), _) => trace(frame, &sine_points(a, b, plot), width, color, dash),
         (DrawingKind::Measure, Some(b), _) => {
             let up = prices[1] >= prices[0];
             let tone = style.color.unwrap_or(if up { theme.reward } else { theme.risk });
@@ -2060,10 +2017,15 @@ pub fn paint(frame: &mut Frame, d: &Placed<'_>, plot: Rect, theme: &Theme) {
             let at = line.first().copied().unwrap_or(a);
             frame.circle(at.0, at.1, 3.0, color);
         }
-        (DrawingKind::BarsPattern, Some(b), _) => {
+        (DrawingKind::BarsPattern | DrawingKind::GhostFeed, Some(b), _) => {
             // The copied range marked where it was taken from; the copy, a wick and a body a bar, where it was put.
+            // A ghost feed's path is shown while it is made or held.
             let (x0, x1) = (a.0.min(b.0), a.0.max(b.0));
-            stroke(frame, (x0, a.1), (x1, a.1), 1.0, color.with_alpha(110), Dash::Dotted);
+            if kind == DrawingKind::BarsPattern {
+                stroke(frame, (x0, a.1), (x1, a.1), 1.0, color.with_alpha(110), Dash::Dotted);
+            } else if d.draft || d.selected {
+                trace(frame, &d.points, 1.0, color, Dash::Dashed);
+            }
             let body = (d.bar_px * 0.6).max(1.0);
             for pair in d.series.chunks(2) {
                 if let [(x, high, low), (_, open, close)] = pair {
@@ -2075,17 +2037,6 @@ pub fn paint(frame: &mut Frame, d: &Placed<'_>, plot: Rect, theme: &Theme) {
             }
         }
         (DrawingKind::VolumeProfile | DrawingKind::AnchoredProfile, _, _) => paint_profile(frame, d, plot, theme, color, font),
-        (DrawingKind::FibCircles, Some(b), _) => {
-            let r = (b.0 - a.0).hypot(b.1 - a.1);
-            stroke(frame, a, b, 1.0, color.with_alpha(110), Dash::Dashed);
-            for k in RING_RATIOS {
-                if let Some((mut ring, _)) = outline(DrawingKind::Disk, &[a, (a.0 + r * k, a.1)]) {
-                    ring.push(ring[0]);
-                    frame.polyline(&ring, width.min(1.5), if k == 1.0 { color } else { color.with_alpha(170) });
-                }
-                frame.text(a.0 + r * k + 3.0, a.1 - 2.0, trim_level(f64::from(k)), text_color, Align::Left, Baseline::Bottom, font, None, Some(plot));
-            }
-        }
         (DrawingKind::Signpost | DrawingKind::Comment, _, _) => {
             let (x, y) = a;
             let text = d.shape.label.clone().unwrap_or_default();
@@ -2099,21 +2050,42 @@ pub fn paint(frame: &mut Frame, d: &Placed<'_>, plot: Rect, theme: &Theme) {
                 frame.text(x, y - 10.0, text, fg, Align::Left, Baseline::Bottom, font, Some(bg), Some(plot));
             }
         }
-        (DrawingKind::Regression | DrawingKind::Flat | DrawingKind::Disjoint | DrawingKind::Pitchfork | DrawingKind::Schiff | DrawingKind::ModSchiff | DrawingKind::FibFan | DrawingKind::GannBox | DrawingKind::GannFan, Some(_), _) if figure(d).is_some() => {
-            let Some((lines, band)) = figure(d) else { return };
-            if let (Some(q), Some(fill)) = (band, fill) {
-                frame.triangle(q[0], q[1], q[2], fill);
-                frame.triangle(q[0], q[2], q[3], fill);
-            }
-            for (i, (p, q)) in lines.iter().enumerate() {
-                // The first is the main line; the rest are its guides, a touch lighter.
-                stroke(frame, *p, *q, if i == 0 { width } else { width.min(1.5) }, color, dash);
-            }
-            if let (Some(text), Some((p, q))) = (&d.shape.label, lines.first()) {
-                label(frame, (p.0 + q.0) / 2.0, (p.1 + q.1) / 2.0 - 4.0, text.clone(), Align::Center, Baseline::Bottom);
-            }
+        (k, _, _) if k.is_made() => {
+            let thin = width.min(1.5);
+            runs(d, |what, ratio, line| {
+                let (w, c, dash) = match what {
+                    0 => (thin, color, dash),
+                    2 | 5 | -1 => (width, color, dash),
+                    6 => (width, color, Dash::Solid),
+                    7 => (thin, color.with_alpha(170), Dash::Solid),
+                    9 => (1.0, color.with_alpha(110), Dash::Dashed),
+                    _ => (thin, color, Dash::Solid),
+                };
+                match *line {
+                    _ if what == 3 || what == -1 => {
+                        for q in line[1..].windows(2).filter(|_| fill.is_some()) {
+                            frame.triangle(line[0], q[0], q[1], fill.unwrap_or(color));
+                        }
+                        if what == -1 {
+                            trace(frame, &line[1..], w, c, dash);
+                        }
+                    }
+                    // At the plot's very top it hangs under its edge.
+                    [(x, y)] => {
+                        let (y, base) = if y == plot.y { (y + 3.0, Baseline::Top) } else { (y - 2.0, Baseline::Bottom) };
+                        frame.text(x, y, trim_level(f64::from(ratio - 10.0)), text_color, Align::Left, base, font, None, Some(plot));
+                    }
+                    _ if what == 8 => {}
+                    [p, q] => stroke(frame, p, q, w, c, dash),
+                    _ => trace(frame, line, w, c, dash),
+                }
+                if let (Some(text), 2) = (&d.shape.label, what) {
+                    let (p, q) = (line[0], line[line.len() - 1]);
+                    label(frame, (p.0 + q.0) / 2.0, (p.1 + q.1) / 2.0 - 4.0, text.clone(), Align::Center, Baseline::Bottom);
+                }
+            });
         }
-        (DrawingKind::Disk | DrawingKind::Ellipse | DrawingKind::Triangle | DrawingKind::RotRect | DrawingKind::Arc | DrawingKind::Curve | DrawingKind::DCurve, Some(b), _) if outline(kind, &d.points).is_some() => {
+        (k, Some(b), _) if k.is_outline() && outline(kind, &d.points).is_some() => {
             let Some((pts, closed)) = outline(kind, &d.points) else { return };
             if let (true, Some(fill)) = (closed, fill) {
                 // Every closed shape here is convex: a fan from its middle fills it.
@@ -2138,7 +2110,7 @@ pub fn paint(frame: &mut Frame, d: &Placed<'_>, plot: Rect, theme: &Theme) {
                 label(frame, at.0, at.1, text.clone(), Align::Center, Baseline::Middle);
             }
         }
-        (_, Some(b), _) => {
+        (k, Some(b), _) if !k.is_sticker() => {
             // Trendline.
             let (p, q) = extend(a, b, plot, ext_left, ext_right);
             stroke(frame, p, q, width, color, dash);
@@ -2421,13 +2393,6 @@ pub fn distance(d: &Placed<'_>, cursor: (f32, f32), plot: Rect) -> f32 {
             outside(cursor, (x, y - 2.0 - lines as f32 * (size + 4.0)), (x + 6.0 + widest as f32 * size * 0.6, y))
         }
         k if k.is_pattern() => pattern_distance(d, cursor, plot),
-        DrawingKind::CyclicLines if d.points.len() >= 2 => cycle_xs(d.points[0], d.points[1], plot).into_iter().map(|x| (cursor.0 - x).abs()).fold(f32::INFINITY, f32::min),
-        DrawingKind::TimeCycles if d.points.len() >= 2 => time_arcs(d.points[0], d.points[1], plot).iter().map(|arc| polyline_distance(arc, cursor)).fold(distance_to_segment(cursor, d.points[0], d.points[1]), f32::min),
-        DrawingKind::SineLine if d.points.len() >= 2 => polyline_distance(&sine_points(d.points[0], d.points[1], plot), cursor),
-        DrawingKind::FibTime if d.points.len() >= 2 => {
-            let (a, b) = (d.points[0], d.points[1]);
-            fib_times(a.0, b.0 - a.0, plot).map(|(_, x)| (cursor.0 - x).abs()).fold(f32::INFINITY, f32::min)
-        }
         DrawingKind::Fib | DrawingKind::FibExt if d.points.len() >= 2 => {
             let (a, b) = (d.points[0], d.points[1]);
             let o = if kind == DrawingKind::FibExt { d.points.get(2).copied().unwrap_or(a) } else { a };
@@ -2442,14 +2407,18 @@ pub fn distance(d: &Placed<'_>, cursor: (f32, f32), plot: Rect) -> f32 {
             let (p, q) = extend(d.points[0], d.points[1], plot, ext_left, ext_right);
             distance_to_segment(cursor, p, q)
         }
-        DrawingKind::Disk | DrawingKind::Ellipse | DrawingKind::Triangle | DrawingKind::RotRect | DrawingKind::Arc | DrawingKind::Curve | DrawingKind::DCurve => match outline(kind, &d.points) {
+        k if k.is_sticker() => {
+            let r = sticker(d);
+            outside(cursor, (r.x, r.y), (r.right(), r.bottom()))
+        }
+        k if k.is_outline() => match outline(kind, &d.points) {
             Some((pts, closed)) => {
                 let near = polyline_distance(&pts, cursor).min(if closed { distance_to_segment(cursor, pts[pts.len() - 1], pts[0]) } else { f32::INFINITY });
                 if closed && style.fill_on.unwrap_or(true) && inside_convex(&pts, cursor) { 0.0 } else { near }
             }
             None => f32::INFINITY,
         },
-        DrawingKind::BarsPattern => d.series.chunks(2).filter_map(|p| p.first()).map(|&(x, h, l)| if cursor.1 >= h && cursor.1 <= l { (cursor.0 - x).abs() } else { f32::INFINITY }).fold(nearest(&d.points, cursor), f32::min),
+        DrawingKind::BarsPattern | DrawingKind::GhostFeed => d.series.chunks(2).filter_map(|p| p.first()).map(|&(x, h, l)| if cursor.1 >= h && cursor.1 <= l { (cursor.0 - x).abs() } else { f32::INFINITY }).fold(nearest(&d.points, cursor), f32::min),
         DrawingKind::AnchoredVwap => d.series.windows(2).map(|w| distance_to_segment(cursor, (w[0].0, w[0].1), (w[1].0, w[1].1))).fold((nearest(&d.points[..1], cursor) - 4.0).max(0.0), f32::min),
         DrawingKind::VolumeProfile | DrawingKind::AnchoredProfile => match &d.profile {
             Some(pr) => {
@@ -2461,21 +2430,18 @@ pub fn distance(d: &Placed<'_>, cursor: (f32, f32), plot: Rect) -> f32 {
             }
             None => nearest(&d.points, cursor),
         },
-        DrawingKind::FibCircles if d.points.len() >= 2 => {
-            let (a, b) = (d.points[0], d.points[1]);
-            let (r, at) = ((b.0 - a.0).hypot(b.1 - a.1), (cursor.0 - a.0).hypot(cursor.1 - a.1));
-            RING_RATIOS.iter().map(|k| (at - r * k).abs()).fold(f32::INFINITY, f32::min)
+        k if k.is_made() => {
+            let mut near = f32::INFINITY;
+            runs(d, |what, _, line| {
+                near = near.min(match what {
+                    3 if style.fill_on.unwrap_or(true) && line[1..].windows(2).any(|q| inside_convex(&[line[0], q[0], q[1]], cursor)) => 0.0,
+                    3 | 9 => f32::INFINITY,
+                    -1 => polyline_distance(&line[1..], cursor),
+                    _ => polyline_distance(line, cursor),
+                });
+            });
+            near
         }
-        DrawingKind::Regression | DrawingKind::Flat | DrawingKind::Disjoint | DrawingKind::Pitchfork | DrawingKind::Schiff | DrawingKind::ModSchiff | DrawingKind::FibFan | DrawingKind::GannBox | DrawingKind::GannFan => match figure(d) {
-            Some((lines, band)) => {
-                let near = lines.iter().map(|(p, q)| distance_to_segment(cursor, *p, *q)).fold(f32::INFINITY, f32::min);
-                match band {
-                    Some(q) if style.fill_on.unwrap_or(true) && (inside_convex(&[q[0], q[1], q[2]], cursor) || inside_convex(&[q[0], q[2], q[3]], cursor)) => 0.0,
-                    _ => near,
-                }
-            }
-            None => f32::INFINITY,
-        },
         // Round ones: where their middle is from their point, and how far they reach.
         DrawingKind::Circle | DrawingKind::Signpost | DrawingKind::Comment | DrawingKind::MarkUp | DrawingKind::MarkDown | DrawingKind::Flag | DrawingKind::Pin | DrawingKind::PriceLabel => {
             let (x, y, reach) = match kind {
@@ -2511,7 +2477,11 @@ mod tests {
     #[test]
     fn a_scripts_drawing_kinds_are_the_charts() {
         use tradoor_core::studies::DRAWING_KINDS;
-        assert_eq!(DRAWING_KINDS.len(), DrawingKind::ALL.len());
+        // All but those that are words or pictures of the page's.
+        assert_eq!(DRAWING_KINDS.len(), DrawingKind::ALL.iter().filter(|k| !k.is_sticker()).count());
+        // The page's file is told a kind by its place.
+        let names: Vec<&str> = DrawingKind::ALL.iter().enumerate().inspect(|(i, k)| assert_eq!(*i, **k as usize)).map(|(_, k)| k.as_str()).collect();
+        assert!(include_str!("../../../web/src/engine/figures.ts").contains(&format!("'{}'", names.join(" "))), "{}", names.join(" "));
         for (name, points) in DRAWING_KINDS {
             let kind = DrawingKind::parse(name).unwrap_or_else(|| panic!("{name}"));
             assert_eq!(usize::from(points), if kind.open_ended() { 0 } else { kind.arity() }, "{name}");
@@ -2578,13 +2548,6 @@ mod tests {
         let tri = [(0.0, 100.0), (50.0, 200.0), (100.0, 120.0), (150.0, 180.0)];
         let sides = guides(DrawingKind::TrianglePattern, &tri, plot);
         assert!((sides[0].1.0 - sides[1].1.0).abs() < 0.01 && (sides[0].1.1 - sides[1].1.1).abs() < 0.5, "the sides meet: {sides:?}");
-        assert_eq!(cycle_xs((100.0, 0.0), (150.0, 0.0), plot), vec![100.0, 150.0, 200.0, 250.0, 300.0, 350.0, 400.0]);
-        let arcs = time_arcs((100.0, 200.0), (140.0, 200.0), plot);
-        assert!(arcs.len() >= 10 && arcs.iter().any(|a| (a[0].0 - 140.0).abs() < 0.01 && (a[12].1 - 180.0).abs() < 0.1), "a semicircle 20 up");
-        let wave = sine_points((100.0, 50.0), (140.0, 150.0), plot);
-        let near = |x: f32| wave.iter().min_by(|p, q| (p.0 - x).abs().total_cmp(&(q.0 - x).abs())).unwrap().1;
-        assert!((near(100.0) - 50.0).abs() < 0.5 && (near(140.0) - 150.0).abs() < 0.5 && (near(340.0) - 50.0).abs() < 1.0, "crest, trough, crest again");
-        assert!(wave.first().unwrap().0 <= 0.0 && wave.last().unwrap().0 >= 400.0);
     }
 
     #[test]

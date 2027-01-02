@@ -115,6 +115,12 @@ pub fn binance_open_interest(body: &str) -> Result<f64, VenueError> {
     num(v.get("openInterest")).ok_or_else(|| shape("binance open interest"))
 }
 
+/// Bybit's `openInterest`, Bitget's and Hyperliquid's count both sides of every position,
+/// Binance's and OKX's one (each held against its own trades, 2026-12-31): half of it.
+fn one_side(both: Option<&Value>) -> Option<f64> {
+    num(both).map(|b| b / 2.0)
+}
+
 /// Bybit's USDT perpetuals; its USDC ones are `…PERP`, dated ones carry `-`.
 pub fn bybit_tickers(body: &str) -> Result<Vec<Stat>, VenueError> {
     let v: Value = serde_json::from_str(body)?;
@@ -127,7 +133,7 @@ pub fn bybit_tickers(body: &str) -> Result<Vec<Stat>, VenueError> {
                 return None;
             }
             let mut s = stat(symbol.to_string(), num(r.get("lastPrice")), num(r.get("price24hPcnt")).map(|p| p * 100.0), num(r.get("turnover24h")))?;
-            s.open_interest = num(r.get("openInterest"));
+            s.open_interest = num(r.get("singleOpenInterest")).or_else(|| one_side(r.get("openInterest")));
             s.funding = eight_hours(num(r.get("fundingRate")), num(r.get("fundingIntervalHour")).unwrap_or(8.0));
             Some(s)
         })
@@ -189,7 +195,7 @@ pub fn bitget_tickers(body: &str, hours: &HashMap<String, f64>) -> Result<Vec<St
         .filter_map(|r| {
             let symbol = text(r, "symbol")?;
             let mut s = stat(symbol.to_string(), num(r.get("lastPr")), num(r.get("change24h")).map(|c| c * 100.0), num(r.get("quoteVolume")))?;
-            s.open_interest = num(r.get("holdingAmount"));
+            s.open_interest = one_side(r.get("holdingAmount"));
             s.funding = eight_hours(num(r.get("fundingRate")), hours.get(symbol).copied().unwrap_or(8.0));
             Some(s)
         })
@@ -209,7 +215,7 @@ pub fn hyperliquid(body: &str) -> Result<Vec<Stat>, VenueError> {
             let name = u["name"].as_str().filter(|n| !n.contains(':'))?;
             let last = num(c.get("midPx")).or_else(|| num(c.get("markPx")));
             let mut s = stat(canonical(&base_of(name), "USD"), last, change(num(c.get("prevDayPx")), last), num(c.get("dayNtlVlm")))?;
-            s.open_interest = num(c.get("openInterest"));
+            s.open_interest = one_side(c.get("openInterest"));
             s.funding = eight_hours(num(c.get("funding")), 1.0);
             s.native = Some(name.to_string());
             Some(s)
@@ -279,10 +285,10 @@ mod tests {
         let body = r#"{"retCode":0,"result":{"category":"linear","list":[
             {"symbol":"XMRPERP","lastPrice":"371.68","price24hPcnt":"0.032673","openInterest":"587.82","turnover24h":"89123.6547","fundingRate":"0.00005","fundingIntervalHour":"4"},
             {"symbol":"MNTUSDT-29JAN27","lastPrice":"1","price24hPcnt":"0","turnover24h":"1"},
-            {"symbol":"BTCUSDT","lastPrice":"46460.1","price24hPcnt":"-0.0112","openInterest":"52000.5","turnover24h":"2100000000.5","fundingRate":"0.00005","fundingIntervalHour":"4"}]}}"#;
+            {"symbol":"BTCUSDT","lastPrice":"46460.1","price24hPcnt":"-0.0112","openInterest":"52000.5","singleOpenInterest":"26000.25","turnover24h":"2100000000.5","fundingRate":"0.00005","fundingIntervalHour":"4"}]}}"#;
         let s = bybit_tickers(body).unwrap();
         assert_eq!(s.len(), 1);
-        assert!(close(s[0].change_pct, -1.12) && close(s[0].open_interest, 52000.5) && close(s[0].funding, 0.01));
+        assert!(close(s[0].change_pct, -1.12) && close(s[0].open_interest, 26000.25) && close(s[0].funding, 0.01));
     }
 
     #[test]
@@ -308,7 +314,7 @@ mod tests {
         let hours = bitget_funding_hours(r#"{"code":"00000","data":[{"symbol":"BTCUSDT","fundingRate":"0.0001","fundingRateInterval":"8"}]}"#).unwrap();
         let s = bitget_tickers(tickers, &hours).unwrap();
         assert_eq!(s.len(), 1);
-        assert!(close(s[0].change_pct, -1.102) && close(s[0].open_interest, 36049.7912) && close(s[0].funding, 0.01));
+        assert!(close(s[0].change_pct, -1.102) && close(s[0].open_interest, 18024.8956) && close(s[0].funding, 0.01));
     }
 
     #[test]
@@ -321,6 +327,7 @@ mod tests {
         assert_eq!(s.iter().map(|s| s.symbol.as_str()).collect::<Vec<_>>(), ["BTCUSD", "1000PEPEUSD"]);
         assert_eq!(s[0].last, 46464.5);
         assert_eq!(s[1].last, 0.011, "the mark where there is no mid");
+        assert!(close(s[0].open_interest, 23442.775), "counted once");
         assert_eq!((s[0].native.as_deref(), s[1].native.as_deref()), (Some("BTC"), Some("kPEPE")), "its own coin name, which candles are asked by");
         assert!(close(s[0].funding, 0.01));
     }

@@ -100,7 +100,7 @@ mod trades {
     pub const TRADES: TradeFeed = TradeFeed { urls, subscribe, ping, reply: no_reply, gzipped: false, most_symbols: usize::MAX, read };
 
     fn urls(venue: Venue) -> &'static [&'static str] {
-        if venue == Venue::GatePerp { &["wss://fx-ws.gateio.ws/v4/ws/usdt"] } else { &["wss://api.gateio.ws/ws/v4/"] }
+        if venue == Venue::GatePerp { &["decimal:wss://fx-ws.gateio.ws/v4/ws/usdt"] } else { &["wss://api.gateio.ws/ws/v4/"] }
     }
 
     fn side(venue: Venue) -> &'static str {
@@ -114,6 +114,11 @@ mod trades {
     /// Gate leaves a ping without the time unanswered.
     fn ping(venue: Venue) -> Option<String> {
         Some(format!("{{\"time\":{},\"channel\":\"{}.ping\"}}", now_secs(), side(venue)))
+    }
+
+    /// Text where it has its fraction (feed::DECIMAL), a number where it is cut off.
+    fn signed(size: &Value) -> Option<f64> {
+        size.as_f64().or_else(|| size.as_str()?.parse().ok()).filter(|s| s.is_finite())
     }
 
     fn read<'a>(venue: Venue, frame: &'a Value, into: &mut Vec<Print<'a>>) {
@@ -131,8 +136,12 @@ mod trades {
         }
         let Some(rows) = frame["result"].as_array() else { return };
         for r in rows {
-            let (Some(symbol), Some(price), Some(size)) = (r["contract"].as_str(), num(&r["price"]), r["size"].as_f64()) else { continue };
-            // In contracts; a negative size is a sale. It is the price that is read here.
+            let (Some(symbol), Some(price), Some(size)) = (r["contract"].as_str(), num(&r["price"]), signed(&r["size"])) else { continue };
+            // Taken over off the book, at a price of its own: Gate's candles leave it out.
+            if r["is_internal"] == true {
+                continue;
+            }
+            // In contracts; a negative size is a sale.
             into.push(Print { symbol, price, qty: size.abs(), buy: size > 0.0, at: millis(&r["create_time_ms"]) });
         }
     }

@@ -17,13 +17,16 @@ if command -v wasm-opt >/dev/null 2>&1; then
   # function with one caller stays its own, and one of up to four steps goes where it is called. Reads and
   # writes that all name one alignment, a hint no browser goes by, pack closer: more than another half. Not
   # --generate-global-effects: smaller still, but a chart zoomed far out then takes a fifth longer to draw.
-  wasm-opt --low-memory-unused --flatten --rereloop -Os --converge -Oz --one-caller-inline-max-function-size 300 --always-inline-max-function-size 4 --dealign --strip-target-features --strip-producers --enable-bulk-memory --enable-nontrapping-float-to-int --enable-sign-ext --enable-mutable-globals \
+  # A sum worked out twice is left so: kept in a local it is fewer bytes but packs worse, half a kilobyte in
+  # all, and the browser's compiler joins the two itself.
+  wasm-opt --low-memory-unused --flatten --rereloop -Os --converge -Oz --skip-pass=local-cse --one-caller-inline-max-function-size 300 --always-inline-max-function-size 4 --dealign --strip-target-features --strip-producers --enable-bulk-memory --enable-nontrapping-float-to-int --enable-sign-ext --enable-mutable-globals \
     -o web/src/wasm/pkg/tradoor_wasm_bg.wasm web/src/wasm/pkg/tradoor_wasm_bg.wasm
 fi
 # wasm-bindgen names each import by what it is and a hash, and each says which file it is from: some
 # ninety long names, in the glue and again in the wasm, which hardly compress. Only the two of them ever
 # read these: numbered in the glue's order instead, `i0` on, from `w`, a kilobyte less to download, and
-# the same from one build to the next.
+# the same from one build to the next. So is what the engine gives the glue, some hundred names, `o0` on:
+# another kilobyte. Its memory keeps its name.
 perl -e '
   use strict;
   local $/;
@@ -31,6 +34,8 @@ perl -e '
   my (%to, $n);
   open my $f, "<", $js or die "$js: $!"; my $glue = <$f>; close $f;
   $glue =~ s/(__wb[A-Za-z0-9_]*_[0-9a-f]{16})(?![0-9A-Za-z_])/$to{$1} \/\/= "i" . ($n++ \/\/ 0)/ge;
+  my (%out, $m);
+  $glue =~ s/\bwasm\.(?!memory\b)(\w+)/"wasm." . ($out{$1} \/\/= "o" . ($m++ \/\/ 0))/ge;
   $glue =~ s/"\.\/tradoor_wasm_bg\.js"/"w"/g == 1 or die "the glue names its file more than once, or never\n";
   open $f, "<:raw", $wasm or die "$wasm: $!"; my $bin = <$f>; close $f;
   my $at = 8;
@@ -41,19 +46,25 @@ perl -e '
     my $id = ord substr $bin, my $from = $at++, 1;
     my $size = $read->();
     my $body = $at;
-    if ($id != 2) { $at += $size; next }
+    if ($id != 2 && $id != 7) { $at += $size; next }
     my $count = $read->();
     my $out = $leb->($count);
-    for (1 .. $count) {
+    for (1 .. ($id == 7 ? $count : 0)) {
+      my $name = $word->();
+      $name = delete $out{$name} // $name;
+      $out .= $leb->(length $name) . $name . substr($bin, $at++, 1) . $leb->($read->());
+    }
+    for (1 .. ($id == 2 ? $count : 0)) {
       $word->();
       my $name = $word->();
       $name = $to{$name} // die "an import the glue does not name: $name\n" if $name =~ /_[0-9a-f]{16}$/;
       ord substr($bin, $at++, 1) and die "an import that is no function: $name\n";
       $out .= "\1w" . $leb->(length $name) . $name . "\0" . $leb->($read->());
     }
-    substr($bin, $from, $body + $size - $from) = "\2" . $leb->(length $out) . $out;
-    last;
+    substr($bin, $from, $body + $size - $from) = chr($id) . $leb->(length $out) . $out;
+    $at = $from + 1 + length($leb->(length $out)) + length $out;
   }
+  %out and die "the glue asks for what the engine does not have: @{[%out]}\n";
   # A panic in the standard library names its file by the hash of the compiler, one in a dependency by that of
   # the registry: noise that no one reads and nothing packs. As many zeros, so that nothing moves.
   $bin =~ s/(?<=\/rustc\/)([0-9a-f]{40})(?=\/)|(?<=index\.crates\.io-)([0-9a-f]{16})(?=\/)/"0" x length($1 \/\/ $2)/ge;
@@ -66,7 +77,8 @@ mkdir -p web/src/wasm/frost-script
 cp target/wasm32-unknown-unknown/wasm/tradoor_frost_script_wasm.wasm web/src/wasm/frost-script/frost-script.wasm
 if command -v wasm-opt >/dev/null 2>&1; then
   # A function called from one place stays its own unless it is tiny: 2 kB less, and scripts run some 6% faster.
-  wasm-opt -Oz --converge --reorder-functions-by-name --one-caller-inline-max-function-size 12 --strip-target-features --strip-producers --strip-debug --enable-bulk-memory --enable-nontrapping-float-to-int --enable-sign-ext --enable-mutable-globals \
+  # The engine's passes for the rest: 2.5 kB less again.
+  wasm-opt --low-memory-unused --flatten --rereloop -Os --converge -Oz --skip-pass=local-cse --one-caller-inline-max-function-size 12 --always-inline-max-function-size 4 --dealign --strip-target-features --strip-producers --strip-debug --enable-bulk-memory --enable-nontrapping-float-to-int --enable-sign-ext --enable-mutable-globals \
     -o web/src/wasm/frost-script/frost-script.wasm web/src/wasm/frost-script/frost-script.wasm
 fi
 # A footprint's minutes read and folded, in the footprint worker: no glue, nothing imported.
@@ -114,7 +126,8 @@ cargo build -p tradoor-rules-wasm --target wasm32-unknown-unknown --profile wasm
 mkdir -p web/src/wasm/rules
 cp target/wasm32-unknown-unknown/wasm/tradoor_rules_wasm.wasm web/src/wasm/rules/rules.wasm
 if command -v wasm-opt >/dev/null 2>&1; then
-  wasm-opt -Oz --converge --strip-target-features --strip-producers --strip-debug --enable-bulk-memory --enable-nontrapping-float-to-int --enable-sign-ext --enable-mutable-globals \
+  # A function called from one place stays its own, as in Frost Script's: 2 kB less.
+  wasm-opt -Oz --converge --one-caller-inline-max-function-size 12 --strip-target-features --strip-producers --strip-debug --enable-bulk-memory --enable-nontrapping-float-to-int --enable-sign-ext --enable-mutable-globals \
     -o web/src/wasm/rules/rules.wasm web/src/wasm/rules/rules.wasm
 fi
 # The order signer, a module of its own loaded only when someone trades: no glue, nothing imported.
@@ -148,8 +161,9 @@ for f in crates/order-wasm/modules/*.rs; do
   [ "$name" = checks ] && continue
   cp "$made/order_$name.wasm" "web/src/wasm/order/order-$name.wasm"
   if command -v wasm-opt >/dev/null 2>&1; then
-    # Packed as the engine is, two kilobytes less of each.
-    wasm-opt --low-memory-unused --flatten --rereloop -Os --converge -Oz --one-caller-inline-max-function-size 300 --always-inline-max-function-size 4 --dealign --strip-target-features --strip-producers --strip-debug --enable-bulk-memory --enable-nontrapping-float-to-int --enable-sign-ext --enable-mutable-globals \
+    # Packed as the engine is, two kilobytes less of each; a function called from one place stays its own unless
+    # it is tiny, as in Frost Script's, and that and no local-cse are half a kilobyte less again.
+    wasm-opt --low-memory-unused --flatten --rereloop -Os --converge -Oz --skip-pass=local-cse --one-caller-inline-max-function-size 12 --always-inline-max-function-size 4 --dealign --strip-target-features --strip-producers --strip-debug --enable-bulk-memory --enable-nontrapping-float-to-int --enable-sign-ext --enable-mutable-globals \
       -o "web/src/wasm/order/order-$name.wasm" "web/src/wasm/order/order-$name.wasm"
   fi
 done

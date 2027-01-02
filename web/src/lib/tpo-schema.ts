@@ -6,7 +6,8 @@
  * Loaded with the dialog; the defaults themselves live in tpo-settings, which
  * the chart needs from the start.
  */
-import { NAKED_TIP, TPO_DEFAULTS } from './tpo-settings';
+import { NAKED_TIP } from './tpo-looks';
+import { TPO_DEFAULTS } from './tpo-settings';
 
 interface Base {
   key: string;

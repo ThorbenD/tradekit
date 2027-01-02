@@ -34,6 +34,7 @@ const trade = (over: Partial<Trade> = {}): Trade => ({
   notes: '',
   createdAt: NOW - 50 * HOUR,
   updatedAt: NOW - 46 * HOUR,
+  tags: [],
   legs: [],
   fills: [],
   ...over,

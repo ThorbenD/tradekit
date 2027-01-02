@@ -76,13 +76,17 @@ row.
    exchange's logo, side and size. The Liquidations panel keeps a tape of the
    same streams for the page — switching tabs keeps it, a reload does not — with
    each exchange's connection beside it.
-6. For a few tickers (`TRADOOR_LIQUIDATIONS`, BTCUSDT, ETHUSDT and SOLUSDT by
+6. For a few tickers (`TRADOOR_LIQUIDATIONS`, BTC, ETH, SOL, HYPE and XAU by
    default) the server holds its own socket to every perpetual exchange, writes
    each hit to the `liquidation` table in one-second batches and deletes rows
    older than 24 hours every minute. `GET /api/liquidations/{ticker}` sums the
    last 1H, 4H, 12H and 24H across exchanges and returns the latest hits, which
-   seed the panel's tape. A day of three tickers is at most a few hundred
-   thousand rows, on a crash day.
+   seed the panel's tape. A day of them is at most a few hundred
+   thousand rows, on a crash day. Two exchanges need more than their stream
+   (`Sieve` in `crates/venues/src/feed.rs`): HTX tells of each liquidation twice,
+   once on each side, and the two are made one; OKX's stream has at most one a
+   second of each contract, so its own list is read every ten seconds as well,
+   and each liquidation counts once.
 7. `ChartEngine` (tradoor-render) turns candles, studies, drawings and the view
    into a `Frame`: one vertex buffer of triangles in draw order with clip
    batches, and a list of text commands. The worker uploads it in two buffer
@@ -104,6 +108,14 @@ row.
    alone. The exchange vouching for a bar the stream already closed brings the
    same bars again, and the studies are then not worked out again. Trades
    move the forming bar once a frame, however many arrive in it.
+   Two sorts of drawing are made by the page's side, in a file the worker
+   fetches with the first of them (`web/src/engine/drawn.ts`): the lines of
+   pitchforks, fib and Gann tools, cycles and the like (`figures.ts`), which
+   the engine asks for through `tradoorFigure` and then draws, picks and drags
+   as its own; and notes, tables, emoji and pictures (`stickers.ts`), on a
+   canvas of their own between the chart's words and the crosshair, made with
+   the first one on a chart and drawn again only where one of them changed.
+   A chart with neither pays for neither.
    A drawing sent to the back (`behind` in its style), or an indicator set
    behind the candles (`{id}/behind`, or `behind()` in its script; one shape
    of a script by `behind = true`), is marked as it is painted and its batches
@@ -166,7 +178,9 @@ Every exchange request of the server, the recorder and a backfill goes through
 `tradoor_limits` (`crates/limits`): one budget per exchange allowance (Binance
 futures 2,400 weight a minute, Bitfinex 45 requests…), weighed as the exchange
 counts it, split by process (server half, recorder and backfill 15% each). A
-429 pauses that exchange for the process, doubling; a ban (418, Binance's or
+429 pauses that exchange for the process, doubling (several refused together
+count as one); OKX, which counts by the two seconds, gets one second's worth at
+once and no more, a restart included; a ban (418, Binance's or
 Bybit's 403) ten minutes at least; an exchange whose own count of this address
 (`X-MBX-USED-WEIGHT-1M`, Bybit's and KuCoin's limit headers) passes 75% is left
 alone until its window resets. Nothing is asked of a paused exchange, so the
@@ -216,7 +230,8 @@ The file format is described in [format.md](format.md).
 | `GET /api/markets` | the same as one object a market (2.4 MB, 350 KB gzipped), for pages loaded before `catalog` |
 | `GET /api/index/candles?symbol=&interval=&start=&end=&limit=` | an index's bars — TOTAL and its parts, the dominances, the VIX — as `[open, o, h, l, c, 0]`, oldest first, the forming one with them |
 | `GET /api/index/latest?symbols=&interval=` | the last two bars of each index named, by symbol: a watchlist's indices in one request |
-| `GET POST /api/journal` · `PATCH DELETE /api/journal/{id}` | this browser's journal trades — written only for an account, signed in with Telegram (403 otherwise) — tagged (`ETag`; asked with an unchanged tag, 304); add one by hand; set its strategy, notes or fees, its prices or its size (`qty`, `leverage`), close it by hand (`closed` at `exit`, `breakeven`, `cancelled`) or give it back to price (`auto: true`); delete it |
+| `GET POST /api/journal` · `PATCH DELETE /api/journal/{id}` | this browser's journal trades — written only for an account, signed in with Telegram (403 otherwise) — tagged (`ETag`; asked with an unchanged tag, 304); add one by hand, in one go or step by step (`fills`: each entry and each exit with its price, size and time; `legs`: the partial stops, targets and adds still planned); set its strategy, `tags`, notes or fees, its prices, its size (`qty`, `leverage`), its `fills` (never a synced trade's: 400) or its `legs`, close it by hand (`closed` at `exit`, `breakeven`, `cancelled`) or give it back to price (`auto: true`); delete it |
+| `POST /api/journal/delete` | trades chosen together (`ids`, up to 20,000) deleted for good, all in one statement or none; each kept out as one alone is, whether an exchange or a drawing tells of it again; answers the ids that were there |
 | `GET /api/journal/reviews` · `PUT /api/journal/reviews/{week}` | this browser's weekly reviews; save a week's answers, for an account only |
 | `GET /api/training` · `GET /api/training/trades?run=` | training, for an account only: cash, leverages, positions with their liquidation prices, resting orders and the coins' live prices; a run's closed trades and every run's sum |
 | `POST /api/training/orders` · `DELETE /api/training/orders/{id}` | a market or limit order, long or short, with a take profit and stop loss; a resting order cancelled |
@@ -226,11 +241,15 @@ The file format is described in [format.md](format.md).
 | `GET /share/{id}` · `GET /share/{id}.png` | a shared picture's page, with the tags a link preview reads, and the picture itself, from `data/snapshots`; for anyone with the link |
 | `GET POST DELETE /api/drawings?market=&timeframe=` | list, create, clear — every timeframe of the market; `timeframe` records where it was drawn |
 | `PATCH DELETE /api/drawings/{id}` | move, relabel or restyle one drawing; remove it |
+| `POST /api/pictures` · `GET /api/pictures/{id}` | a signed-in reader's pictures on charts: one kept (WebP, PNG or JPEG, a megabyte at most, 50 MB an account) in `data/pictures`, and read back by its owner alone; one no drawing names for a week is removed |
 | `GET /api/liquidations/{ticker}/live` | every exchange's liquidations of a followed ticker as they happen, as server-sent events |
+| `GET /api/liquidation-exchanges?coin=&from=&to=` | how much of a followed coin's liquidations was on each exchange, longs and shorts in dollars; within the last 24 hours, before which only their sum is kept |
 | `GET /api/flow?coin=` · `GET /api/flow/minutes?market=&min=&coins=` · `PUT /api/flow/{market}` | one coin's flow on every market it is followed on, the coins followed, and this reader's crossings; the minutes a chart marks, past `min` where the chart has a size of its own (in coins with `coins=1`), the hardest 1,000; the threshold and whether to be told |
 | `PUT /api/flow/coins/{coin}` · `DELETE /api/flow/coins/{coin}` | a signed-in reader's: follow a coin's flow for the next day, week (`?for=week`) or until stopped (`?for=always`), seven at most; or take it off their list |
 | `GET /api/signals` · `PUT /api/signals/notify` · `GET /api/signals/stats` | what the latest screener scan found, with when it ran and runs next; whether this reader is told on Telegram when a pattern turns; the record — the history replayed, the live patterns since, and the latest of them |
-| `GET /api/open-interest?coin=&step=&from=&venues=` | aggregated open interest as candles of `step`, in coins; asking for a coin any exchange lists a perpetual on starts recording it |
+| `GET /api/open-interest?coin=&step=&from=&venues=` | aggregated open interest as candles of `step`, in coins; asking for a coin any exchange lists a perpetual on starts recording it. Without `venues` it is the total of the six big exchanges (Binance, Bybit, OKX, Hyperliquid with trade.xyz's gold, Gate, Bitget), each position counted once; Deribit, Kraken, Bitfinex, HTX and BloFin are recorded and answered where `venues` names them |
+| `GET /api/trades?coin=&of=&step=&from=` | what market orders of some sizes bought and sold in each step (`of=trades-100k-max` in coins, `trades-usd-0-10k` in dollars), on every exchange kept or those named after it (`sizes.rs`) |
+| `GET /api/orders?market=&days=&min=&coins=` | the largest single orders of the last 1, 2, 7 or 34 days and today, for the chart's bubbles: the 200 largest, or up to 1,000 past `min` |
 | `GET /api/depth?coin=&of=&step=&from=` | how BTC's, ETH's or SOL's order book leans within 1, 2.5 or 5 percent of the price as each step closed, over every exchange (`of=depth-1`) or those named after it, and how many were counted: one is only where its book reaches that far (`depth.rs`) |
 | `GET POST DELETE /api/alerts` | this browser's price alerts and their log; create; delete the stopped, active or all |
 | `GET PATCH /api/telegram` · `POST /api/telegram/link` · `POST /api/telegram/test` · `DELETE /api/telegram/{chat}` | the bot's state and this browser's chats; the reader's zone and how long messages stay; a link code; a test message; unlink |
@@ -246,7 +265,7 @@ Drawings and workspaces are scoped by the `x-tradoor-owner` header, the browser'
 | Table | |
 |---|---|
 | `drawing` | hand-drawn markup per browser id (`x-tradoor-owner`) and market, shown on every timeframe; points as `[{time, price}]`, `style` a flat object of settings |
-| `open_interest` | each venue's open interest in coins, a row a minute (backfilled at five minutes where the exchange keeps history), kept 35 days |
+| `open_interest` | each venue's open interest in coins, a row a minute (backfilled at five minutes where the exchange keeps history), kept 35 days. Hyperliquid's stands as the exchange gives it, both sides of every position, and is halved as it is read out |
 | `alert`, `alert_log` | price alerts per browser id, and each trigger (the last 500); the server follows the active ones' markets and fires them |
 | `telegram_sent` | alert messages sent to Telegram, a count per UTC day, for the status page |
 | `signal_scan`, `signal`, `signal_setup`, `signal_watch`, `signal_backtest_run`, `signal_backtest`, `signal_touch_backtest` | each screener scan, every pattern found (kept with the last scan that saw it, for ninety days, with how it played out), who is told when one turns, and the latest replay of the rules over the history |
@@ -257,11 +276,12 @@ Drawings and workspaces are scoped by the `x-tradoor-owner` header, the browser'
 | `workspace` | the terminal layout per browser id — panels, watchlists, indicators, theme, favourite timeframes — whole, with an optimistic version |
 | `tracked_market` | what the recorder keeps current, and from when |
 | `training_account`, `training_position`, `training_order`, `training_trade` | training per account's browser id: the run and its cash, the open positions and resting orders, and every position from first fill to flat, by run |
-| `journal_trade`, `journal_review` | the trading journal per account's browser id — each trade's legs and fills too — every long or short position drawn (tied to its drawing until that is deleted) and the trades added by hand, with how price or the hand closed them; and the weekly reviews' answers |
+| `journal_trade`, `journal_review` | the trading journal per account's browser id — each trade's legs and fills, its tags and the ids of the fills that opened it (`opens`) too — every long or short position drawn (tied to its drawing until that is deleted) and the trades added by hand, with how price or the hand closed them; and the weekly reviews' answers |
 | `market_cap`, `index_hour`, `index_bar`, `index_tick` | CoinGecko's crypto market cap with Bitcoin's, Ether's, Tether's, the ten largest's and the stablecoins' parts, a row a minute (some 50 MB a year), and each cap series rolled up by the hour; the VIX's daily bars from Cboe, the day's own moved by its delayed quote until the history carries it, and each new quote through the day |
 | `partition` | every file on disk: rows, bytes, sha256, first and last open |
 | `data_gap` | ranges the exchange could not supply |
 | `ingest_run` | recorder and backfill history |
+| `drives_forward`, `drives_forward_frame`, `drives_forward_gap` | the fork's forward record of three drives on BTCUSDT 15m and 1h for the BTC intraday study (`TRADOOR_DRIVES_FORWARD`, off unless set): a row a turn with its filters and each plan's outcome on five-minute bars, where each length's record began and has read to, and the bars Binance did not have. The fork's own schema (`bins/server/src/drives_forward.sql`, its version in `fork_schema`), made by the recorder and checked column by column at each start, not a numbered migration; the admin reads it at `/api/admin/drives-forward` |
 
 ## Workspace
 
@@ -386,8 +406,12 @@ the top bar (the phone's menu has it too): a view over the workspace, its
 charts left running under it. Every long or short position drawn on a chart
 is a trade in it — the drawing's entry, stop and target, and the coins its
 size settings buy — written by the drawings API as the drawing is (`sync_drawing`) and moved with
-it. Deleting the drawing leaves the trade, untied; an undo that draws the same
-position again takes it back. Price decides how each went: a watcher reads
+it. Its settings have a switch, Sync with the journal, on until it is turned off
+(`journal: false` in its style): off, the trade goes when nothing was written on
+it, and stays on its own when something was; on again, the drawing takes it back
+or makes one. A trade deleted in the journal sets its drawing's switch off, or
+the next drag would put it back. Deleting the drawing leaves the trade, untied;
+an undo that draws the same position again takes it back. Price decides how each went: a watcher reads
 each market's closed minutes from where it left off — Binance, Bybit,
 Hyperliquid, OKX and Bitget; another venue or an index is kept by hand — and
 walks every planned or open trade through them: open once price reaches the
@@ -406,7 +430,8 @@ went over at the size they held), the stop moves its size. The chart's settings
 and the journal's forms show what the numbers come to as they are typed, the
 journal's keeping the margin too and writing it to the drawing. A position may carry
 legs, set in its settings (`PositionTicket`, laid out as rsalianto's trade
-form, its strategy picked from sketched cards) and drawn dashed across its box:
+form: takes, cuts and added entries each a group of its own, with ready splits)
+and drawn dashed across its box:
 partial take profits between the entry and the target, partial cut losses
 between the entry and the stop, and added entries — each a price and a percent
 of the size the entry buys, kept in the drawing's style as `legs`
@@ -415,13 +440,83 @@ side first and nearest the entry first, each fill kept on the trade (`fills`);
 the trade closes once nothing is held, a win on the target's side and a loss
 on the stop's, and what it made is its fills against their average entry. Its
 risk, the unit of its R, is what it loses at the stop with every add and cut
-on the way filled. The view itself is
-rsalianto's journal: a dashboard of what the trades add up to (net P&L first;
-win rate, profit factor, average trade, drawdown; the equity curve, a P&L
-calendar, where it was made by pair, side or strategy, and the latest trades),
-the history — each trade
-opened to set its strategy and notes, close it by hand or open its chart —
-and the weekly review's nine questions beside the week's figures. A journal
+on the way filled. More put in after some came out never changes what those
+out had made: each exit is against what was held as it went (`book`).
+
+The view has three pages. The Diary is the list, a day at a time, what is open
+first (`Diary.tsx`), each trade a card (`Card.tsx`) or, picked as Details, a thin
+line without a chart. A card has the price's way through the trade: its closes
+from the exchange, straight from the browser as the charts ask (through the
+relay where a network blocks it), kept in the browser's own `tradoor-journal`
+database and asked for once the card is nearly in sight (`trace-store.ts`).
+Trades of a market near each other share a request, at most three go to an
+exchange at once, and what is kept of the newest is read before the list is
+drawn, so a card opens with its line. No answer, or an empty one for a trade of
+the last days, is asked again within seconds while the card is looked at; where
+there were none the trade is asked for again later, never written off for good.
+Where the exchange has none left, or where the trade's prices
+are none the market had then (`tradedOn` in `trace.ts`), only its steps are
+drawn, dotted between them. Only the cards near the screen exist. A closed
+trade asks for what is still missing: its setup, then how it was traded (by the
+plan, or which slip), then a note; the first two make it done, and the button at
+the left counts those that are not and goes through them. That count is one number for all
+of the journal (`left` in `Journal.tsx`), a filter or a period never changes it.
+On a phone a day is a leaf of the calendar over its trades (`DayHead`), kept in
+sight while they are read, and a card's figures have their names over them. Pressed, a trade opens
+where it stands to the rest (`TradeMore.tsx`), each answer a tap or typed and
+saved by itself (`FillIn.tsx`; what could not be sent is kept and sent again,
+`words.ts`). An open trade kept by hand has a line for what came next: some of it
+out, or more in, and the new average. Adding a trade and changing one are the
+same form (`TradeForm.tsx`): its entries and exits a line each
+(`StepLines.tsx`), its stop and target a field each until one more is asked for,
+then rows whose shares are split evenly until typed (`StepBox.tsx`, the sums in
+`steps.ts`), fees in dollars or per cent of each fill, and beside it the trade
+drawn as it is typed (`Draw.tsx`) and what it made. An exchange's own trade keeps
+the exchange's fills. A trade that made or lost no more than its own fees is
+break-even, neither won nor lost. The Dashboard is what they add up to: net P&L
+over the equity curve, a point a trade; win rate, average win and loss, the
+profit factor and the deepest fall; the period's parts side by side
+(`Columns.tsx`) and when the trades were made: by the session of their entry or
+exit, weekday or hold time; then the P&L calendar in dollars, R or pips with each
+week's total, where it was made by setup, pair or side, and what slips cost. A
+row or a day pressed lists its trades. A period is a week, a month, a year or all
+of it, the arrows going to the one before (`period.ts`, `PeriodPick.tsx`); a year
+opens into its months, a month into its weeks and a week into its days. A session
+(`sessions.ts`) is read from a trade's own times by the hours the chart's TPO
+sessions have (`crates/core/src/time.rs`: London from 08:00 there, New York 09:30
+to 16:00 there, Late until midnight UTC, Asia after it), so nothing is asked,
+nothing is stored and old trades have theirs too. Saturday and Sunday, by UTC as
+those hours are, are a session of their own, the weekend; the chart's profiles
+have the four on those days too. Which session a trade is in is therefore the
+same for everyone, while every hour, day, week and month the journal shows or
+counts by, and every time typed into it, is by the time zone of Settings, the
+device's own until one is chosen (`clock.ts`). The Review is
+the week's nine questions beside the week's figures. Gold, silver and pairs of
+currencies count in pips too (`pips.ts`: ten cents of gold, a cent of silver, the
+fourth decimal of a pair, the second against the yen): on the trade and beside
+each price as it is typed.
+
+Select, over the list, puts a box on every trade (`PickTrades.tsx`): Select all
+takes what the list shows and nothing a filter hides, and Delete asks once and
+is for good. A closed trade is shared as a picture (`ShareCard.tsx`, drawn by
+`share-draw.ts`): one figure large, any other under it, the chart, the prices and
+the setup as picked, kept as last left (`share-face.ts`). A period is shared as
+cards (`ShareRun.tsx`, what each says worked out in `cards.ts`): its numbers, its
+curve, its parts, its setups, sessions and weekdays, one at a time or all saved
+together. They open in R every time, or with the amounts hidden where no trade had
+a stop; money is on a picture only where it was picked, and never in the place of
+a figure there is none of. Where R comes from some of the trades alone, the card
+says how many. All is drawn, saved and copied in the browser.
+
+Trades synced from an exchange are told by every device signed in, each from
+the fills it has. One position is one entry however many devices tell it: its
+source is its first fill, the ids of the fills that opened it go with it
+(`opens`), and the server joins two that share one, or that stand within each
+other on one account, under a lock an owner; what was written on either is
+kept. One written before that was so is joined, or taken out where it never was
+and nothing is written on it, once a device tells of its trade again.
+A device whose position runs ahead of its fills waits for them rather
+than telling a trade it cannot yet place (`trips.ts`). A journal
 is kept for an account: a browser not signed in with Telegram is shown how to
 sign in, its positions are not written down, and the API turns its writes away
 (403); the watcher walks only accounts' trades.
@@ -594,14 +689,43 @@ bars after the third drive — so filters and plans can be tried offline.
 
 Footprint is the same prints kept by price rather than summed: a trade lands
 in the level its price falls in, and a minute is a column of levels
-(`footprint_minute`, `/api/footprint?market&from&to`). Eight markets are
-recorded — BTC and ETH, spot and perpetual, on Binance and Bybit — at the
-finest level a reader would want, a dollar on BTC and a tenth on ETH, since
-coarser groupings are made by adding levels together and cannot be undone. A
-month is kept. The levels of a minute are packed into one blob: the lowest
+(`footprint_minute`, `/api/footprint?market&from&to`). BTC and ETH are recorded
+on Binance, Bybit, Bitget, Gate and Lighter, SOL on the last three, BTC and HYPE on
+Hyperliquid and gold on it and Binance (`MARKETS` in `footprint.rs`), at the
+finest level a reader would want, a dollar on BTC, a tenth on ETH and a cent on SOL,
+since coarser groupings are made by adding levels together and cannot be undone. A
+month of minutes is kept, and hours for good.
+The levels of a minute are packed into one blob: the lowest
 level, then each level as the gap from the one before it and the two volumes,
 as varints of thousandths of a coin. A busy minute of BTC packs into some 130
 bytes where a row per level would be forty rows and ten times the bytes.
+
+A restart of the server, or a socket that drops, must not leave a hole in them.
+Stopping, the server writes the minute under way as far as it got, and the next
+run adds its own part to it. On Binance, Bitget and Gate the minutes cut are then asked
+for whole and put in the place of what was heard (`footprint_gaps.rs`); Lighter's
+are read back in `footprint_lighter.rs`; Bybit and Hyperliquid give no more than
+their last trades, so what passed while the server was away is missing there at
+first. The files Binance, Bybit and Bitget publish of every trade then replace the
+whole day, minutes and hours, whether or not a hole was seen (`mend` in
+`footprint_history.rs`; each day read is marked in `footprint_archive`), for the
+month that minutes are kept. Binance's and Bybit's are out the next morning; one of
+Bitget's runs from 16:00 to 16:00 UTC and is out a day and a half after it ends. So
+Hyperliquid alone keeps what a restart cost it.
+
+Hours from before the server recorded come from the same files
+(`TRADOOR_FOOTPRINT_HISTORY`, market@first-day), and on Gate and Lighter the minutes of
+each day that ends as well. Gate writes a file a month of every trade
+(`footprint_gate.rs`): days no file has, the month under way or one it never published,
+are paged through its REST, where a future's size is cut to whole contracts unless a
+header asks for its fraction, and each hour is kept only if it comes to the coins of
+Gate's own candle. Its futures files also hold trades off the book, taken over in
+liquidations by the look of them, which REST and the candles leave out: an hour of a
+file that is a thousandth off its candle is read again by REST, which reaches back 180 days.
+Lighter puts a day of all its markets in one Parquet file on AWS Open Data
+(`footprint_lighter_files.rs`), and only the six columns needed are downloaded, a tenth
+of it; its REST answers for the last half hour alone. Both are read the newest day
+first.
 
 A chart of minutes asks for its days one at a time, the minutes already added
 up into the longest bars its own are made of — 1, 2, 3, 5, 10, 15 or 30
@@ -621,10 +745,12 @@ The chart folds those minutes into its own bars and groups them onto ONE price
 grid for the screen, since a row that does not line up with its neighbour has
 nothing to compare against. A level reads as Split (the two sides apart),
 Delta, Total, Cluster (a bar as long as the level was busy, with its volume
-where it fits), Ladder (the delta added up from the foot of the bar) or
-Two-sided (a bar a side, sold to the left and bought to the right); the candle
-stands at the left of the cells or, on Bid × Ask and Split where asked and on
-Two-sided always, in a gap between the two sides. Every number is written in black or white, whichever
+where it fits), Ladder (the delta added up from the foot of the bar),
+Two-sided (a bar a side, sold to the left and bought to the right) or
+Delta × Volume (the delta in a cell coloured by it, and beside it a bar as long
+as the level's volume, in no side's colour; both figures or, too tight, neither);
+the candle stands at the left of the cells or, on Bid × Ask, Split and
+Delta × Volume where asked and on Two-sided always, in a gap between the two. Every number is written in black or white, whichever
 stands out more from the colour its cell actually shows. A side
 that took so many times what the other side took one level away — the
 diagonal, since a buyer lifts the offer where a seller hits the bid beneath it
@@ -638,6 +764,23 @@ rows holding seventy per cent of its volume and rings the one that traded most,
 either left out where the reader says so;
 its volume and delta are written under it, and every visible bar summed by
 price is drawn against the right edge, each row with what traded there.
+
+A footprint can count large orders alone. An exchange reports one market order as
+many trades, one for each resting order it took, so the server puts trades of one
+time and side together and judges the order by the whole of it
+(`bins/server/src/sizes.rs`), as the tape does; two orders of the same millisecond
+and side read as one. BTC and ETH on Binance, Bybit and Bitget, and SOL and XAU on
+Binance's perpetuals, are kept in ten bands of dollars, edges at 1K, 10K, 25K, 50K,
+100K, 250K, 500K, 1M and 5M, in files under `data/sizes`: by the minute and hour
+for good (CVD by Trade Size, `delta("trades-100k-max")` in any script), and for 35
+days by price from $10K up (the footprint, `min=` on its three requests) and one by
+one from $25K up (the Flow indicator's single orders). A day of BTC is about 0.6 MB.
+Binance's days are read whole from its archive of every trade
+(`TRADOOR_TRADE_SIZE_DAYS`), which also mends a day the server missed a part of, the
+footprint's minutes with it; the
+others begin when the server does. The bar under way is counted in the browser from
+the exchange's own trades, put together the same way (`LargeOrders` in
+`web/src/lib/fp-minutes.ts`).
 
 Every other market's footprint is recorded in the reader's own browser
 (`lib/fp-recorder`): while a chart shows a market, its trades come off the
@@ -749,11 +892,25 @@ ends. A profile can be expanded to a column a bracket at its time, merged with a
 neighbour, or split — back into its sessions, or at a bracket — from its own
 menu; the chart keeps those edits by profile start, as `e=…;m=…;s=…`.
 
+A chart's bars are candles, volume candles, a line, a step line or an area; the
+panel keeps `line` and `look`, and the engine is told with the styles. A line's
+pattern is `0` solid, `1` dashed, `2` dotted, `3` steps or `5` an area, and an
+indicator's lines take the same five: a step line holds each value across its own
+bar, an area shades the ground down to zero, or to the foot of the pane where zero
+is not in it. Volume candles (`price/volume=1`) use the warp TPO does, a knot a
+bar: each is one to two columns wide, by its volume against the mean of the fifty
+bars before it, and a tick works out the last one alone. The heatmap and the
+Spaghetti Chart place their bars by even widths, so neither goes with them.
+
 Times are written in the reader's zone — their device's by default, or UTC or any
 named zone from Settings, kept with the workspace. The page resolves the zone to
 an offset (again every minute, for daylight saving) and the engine shifts
 intraday axis and crosshair labels by it; daily and longer bars keep their
 exchange's UTC dates, as a daily candle is a UTC day.
+
+The themes (`web/src/lib/themes.ts`) are also written at each build as a file of
+their own, `/themes.json` (`web/theme-list.ts`), for pages of this site that are
+not built here and colour themselves as the terminal does.
 
 What a chart writes on its scales and draws around its bars can each be hidden:
 the switches (`web/src/lib/chart-labels.ts`) are kept with the theme and reach
@@ -1005,7 +1162,14 @@ engine worker → port: where the chart stands ┘   (compare(…) read by Frost
   length, or other settings, fit the lines again.
 - **Rust** works out the base of each line, the range, the scale's figures,
   which lines are named and where so that no name lies on another, and the line
-  under the pointer.
+  under the pointer. On a scale of their own 0 % is always written, where every
+  line began: the names part round it, coins that are up above it and coins that
+  are down under it, so a side with little room names fewer and the other more.
+  Lines that fit their pane leave room for one name on each side.
+- **A click on a line** picks the indicator, as on any other's: its row comes up
+  with its buttons, the names folded away or not, and Delete takes it off. The
+  engine is asked first (`studyAt`, `drawingAt`); where it has nothing there, the
+  page asks this worker (`at`), which picks as the pointer does.
 - **History** comes from the tradoor server (`bins/server/src/closes.rs`), which
   reads each bar length from Binance once for everyone, when someone first asks,
   and a bar at a time after. Each browser asking for itself would be 150 requests
@@ -1013,6 +1177,18 @@ engine worker → port: where the chart stands ┘   (compare(…) read by Frost
   server does not keep are asked of their exchange, four at a time.
 - **The figure at the pointer** is the page's, laid over the engine's own, which
   counts in the empty pane's scale.
+- **On the Community page** a card's lines are worked out by the server
+  (`bins/server/src/spaghetti.rs`, the same `crates/spaghetti-wasm`) from the
+  closes it already keeps, and sent with the rest of the card as heights in
+  tenths of a pixel, never as a picture; `web/src/community/still.ts` draws
+  them. The page's rules for what is drawn, named and coloured are written twice,
+  in Rust and in `lib/spaghetti.ts`: both are held to
+  `web/src/lib/spaghetti-cases.json` by their tests. Scripts that compare are
+  drawn last in a round, so they keep no other card waiting; one whose coins are
+  still being read (a month of 1h bars takes minutes after a start) comes with a
+  later round. The chart a card opens runs this same worker
+  (`web/src/community/lines.ts`), with the scale and the names from
+  `lib/spaghetti-scale.ts`, which the app's own layer uses too.
 
 ## Why these choices
 

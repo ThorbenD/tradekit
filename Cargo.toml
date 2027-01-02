@@ -3,7 +3,7 @@ resolver = "3"
 members = ["crates/*", "bins/*"]
 
 [workspace.package]
-version = "0.17.2"
+version = "0.19.0"
 edition = "2024"
 rust-version = "1.95"
 license = "AGPL-3.0-only"
@@ -16,6 +16,7 @@ tradoor-limits = { path = "crates/limits" }
 tradoor-render = { path = "crates/render" }
 tradoor-frost-script = { path = "crates/frost-script" }
 tradoor-frost-script-wasm = { path = "crates/frost-script-wasm" }
+tradoor-spaghetti-wasm = { path = "crates/spaghetti-wasm" }
 
 [profile.release]
 lto = true

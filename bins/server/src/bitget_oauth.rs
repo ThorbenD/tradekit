@@ -8,9 +8,10 @@
 //! `/api/bitget/callback`, encrypted to tradoor's public key (`callback`),
 //! and sends the browser back to `/bitget-oauth.html`, which reports here
 //! (`landed`). The trade worker that waits for the key is then given it, once
-//! (`key`). Until then it is held in memory alone, ten minutes at most.
-//! Bitget binds such a key to this server's address, so every request of it
-//! goes through the trade relay (trade_relay.rs).
+//! (`key`), sealed to that worker (sealed.rs). Until then it is held in
+//! memory alone, ten minutes at most. Bitget binds such a key to this
+//! server's address, so every request of it goes through the trade relay
+//! (trade_relay.rs).
 //!
 //! What ties the three together is `serialNo`, made here for one account's one
 //! try. Its link could be sent to someone else to agree to, and their key
@@ -18,7 +19,7 @@
 //! browser that agreed has come back signed in to the account that asked, and
 //! any other browser coming back throws the key away. Bitget signs neither
 //! `serialNo` nor `redirectUrl`, so this holds only as far as Bitget sends
-//! people to no other site: the admin's alone until that is known.
+//! people to no other site.
 //!
 //! `TRADOOR_BITGET_CLIENT_ID` is from Bitget's console and
 //! `TRADOOR_BITGET_PRIVATE_KEY` the private half of the key registered there
@@ -59,6 +60,8 @@ const HOLD: Duration = Duration::from_secs(20);
 const STARTS: Rate = Rate { name: "bitget-oauth", per_min: 2.0, burst: 6.0 };
 /// Answers opened with the private key, from one address: nobody may feed it guesses.
 const OPENED: Rate = Rate { name: "bitget-oauth-opened", per_min: 10.0, burst: 20.0 };
+/// Keys posted from one address: Bitget's own few servers send everybody's.
+const POSTED: Rate = Rate { name: "bitget-oauth-posted", per_min: 60.0, burst: 120.0 };
 const NOT_SET_UP: &str = "Connect with Bitget is not set up on this server";
 const NOT_OPEN: &str = "Connect with Bitget is not open to this account yet";
 
@@ -229,7 +232,7 @@ fn who(state: &AppState, headers: &HeaderMap) -> Option<String> {
 /// The account asking, where Connect with Bitget is open to it.
 async fn asking(state: &AppState, headers: &HeaderMap) -> ApiResult<(&'static Keys, String)> {
     let Some(k) = keys() else { return Err(ApiError::not_found(NOT_SET_UP)) };
-    if !crate::presence::admin_session(state, headers).await {
+    if !crate::presence::may_trade(state, headers, Some("bitget")).await {
         return Err(ApiError::forbidden(NOT_OPEN));
     }
     let Some(owner) = who(state, headers) else { return Err(ApiError::forbidden(NOT_OPEN)) };
@@ -307,7 +310,7 @@ pub async fn callback(State(state): State<AppState>, headers: HeaderMap, Form(p)
     let answer = |status: StatusCode, code: &str, msg: &str| unkept(status, json!({ "code": code, "msg": msg, "requestTime": now_ms().to_string() }));
     let Some(k) = keys() else { return answer(StatusCode::NOT_FOUND, "40404", "not set up") };
     // Bitget's own servers are few addresses for everybody's keys: these wait on the try, which must be under way.
-    if tries().live.is_empty() || !state.limits.take(OPENED, &crate::limits::client(&headers).unwrap_or_default()) {
+    if tries().live.is_empty() || !state.limits.take(POSTED, &crate::limits::client(&headers).unwrap_or_default()) {
         return answer(StatusCode::BAD_REQUEST, "40000", "refused");
     }
     let took = read_post(k, &p, now_ms()).is_some_and(|(serial, made)| tries().made(&serial, &p.client_user_id, made, Instant::now()));
@@ -344,19 +347,24 @@ pub async fn landed(State(state): State<AppState>, headers: HeaderMap, Json(l): 
 #[derive(Deserialize)]
 pub struct Serial {
     serial: String,
+    /// The page's public half, to seal the key to; none from a page of before.
+    #[serde(default)]
+    lock: String,
 }
 
 /// `POST /api/oauth/bitget/key`: the key, given once to the account that asked; 202 while it is not in yet.
 pub async fn key(State(state): State<AppState>, headers: HeaderMap, Json(s): Json<Serial>) -> ApiResult<Response> {
     let (_, owner) = asking(&state, &headers).await?;
+    let seal = crate::sealed::Seal::to(&s.lock, "bitget")?;
     let until = Instant::now() + HOLD;
     loop {
         let now = Instant::now();
         match tries().take(&s.serial, &owner, now) {
             Err(why) => return Err(ApiError(StatusCode::CONFLICT, why.into())),
             Ok(Some(m)) => {
+                let sealed = seal.close(&json!({ "api_key": m.api_key, "api_secret": m.secret, "passphrase": m.passphrase }))?;
                 tracing::info!("bitget oauth: a key handed over");
-                return Ok(unkept(StatusCode::OK, json!({ "api_key": m.api_key, "api_secret": m.secret, "passphrase": m.passphrase })));
+                return Ok(unkept(StatusCode::OK, sealed));
             }
             Ok(None) if now >= until => return Ok(unkept(StatusCode::ACCEPTED, json!({ "waiting": true }))),
             Ok(None) => {}

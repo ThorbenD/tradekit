@@ -10,7 +10,6 @@
  */
 import type { Product } from './api';
 import { coinOf } from './liquidation-venues';
-import { parseMarket } from './markets';
 
 export interface BookMarket {
   market: string;
@@ -20,11 +19,14 @@ export interface BookMarket {
 
 export interface BookChoice extends BookMarket {
   name: string;
+  quote: string;
   volume: number;
 }
 
 /** Books at most: a column each in the matrix. */
 export const BOOKS_MOST = 12;
+/** Names kept at most, those this coin is not listed on among them: a longer list reads as none (lib/book-settings). */
+const NAMES_MOST = 24;
 /** Exchanges that stream a page no book. */
 const BOOKLESS = new Set(['index', 'nado-perp', 'woofi-perp']);
 export const DOLLARS = /^(USDT|USDC|USD)$/;
@@ -49,13 +51,18 @@ function scaleOf(own: Product, p: Product): number | null {
   return (power === 0 || Math.abs(power) >= 3) && Math.abs(ratio / scale - 1) < 0.15 ? scale : null;
 }
 
-/** Every market of the panel's coin with a book to show, the busiest first; another quote than dollars only beside its own kind. */
+/**
+ * Every market of the panel's coin with a book to show, the busiest first; another quote than dollars only beside its own kind.
+ * Reads the whole catalogue, tens of thousands of markets: worked out once for a market and kept, never in a row of a list.
+ */
 export function bookChoices(market: string, products: readonly Product[]): BookChoice[] {
   const own = products.find((p) => p.market === market);
   if (!own || BOOKLESS.has(own.venue)) return [];
   const [coin] = parts(own.base);
   const best = new Map<string, BookChoice>();
   for (const p of products) {
+    // The coin is written somewhere in its name, whatever the count: all but a few are passed over here.
+    if (!p.base.includes(coin)) continue;
     if (BOOKLESS.has(p.venue) || p.kind === 'index' || p.symbol.endsWith('_TESTNET') || parts(p.base)[0] !== coin) continue;
     if (DOLLARS.test(own.quote) ? !DOLLARS.test(p.quote) : p.quote !== own.quote) continue;
     // A stock's token beside a coin of the same name is another thing.
@@ -65,28 +72,37 @@ export function bookChoices(market: string, products: readonly Product[]): BookC
     const name = `${p.venue}@${p.quote}`;
     const volume = p.quoteVolume24h ?? 0;
     const held = best.get(name);
-    if (p.market === market || !held || (volume > held.volume && held.market !== market)) best.set(name, { name, market: p.market, volume, scale });
+    if (p.market === market || !held || (volume > held.volume && held.market !== market)) best.set(name, { name, market: p.market, quote: p.quote, volume, scale });
   }
   return [...best.values()].sort((a, b) => b.volume - a.volume || (a.name < b.name ? -1 : 1));
 }
 
-/** The panel's market first, then those asked for that exist, once each; in another dollar where a venue has not the one named. */
-export function bookMarkets(market: string, names: string, products: readonly Product[]): BookMarket[] {
+/** The market a name asks for: in another dollar where its venue has not the one named. */
+const named = (name: string, wanted: readonly string[], choices: readonly BookChoice[]): BookChoice | undefined =>
+  choices.find((c) => c.name === name) ?? choices.find((c) => c.name.startsWith(`${name.split('@')[0]}@`) && !wanted.includes(c.name));
+
+const list = (names: string): string[] => names.split(',').filter(Boolean);
+
+/** The panel's market first, then those asked for that are among its choices, once each. */
+export function bookMarkets(market: string, names: string, choices: readonly BookChoice[]): BookMarket[] {
   const out: BookMarket[] = [{ market, scale: 1 }];
-  const choices = names ? bookChoices(market, products) : [];
-  const wanted = names.split(',').filter(Boolean);
-  const add = (c: BookChoice | undefined) => {
-    if (c && out.length < BOOKS_MOST && !out.some((b) => b.market === c.market)) out.push({ market: c.market, scale: c.scale });
-  };
+  const wanted = list(names);
   for (const name of wanted) {
-    const venue = name.split('@')[0];
-    add(choices.find((c) => c.name === name) ?? choices.find((c) => c.name.startsWith(`${venue}@`) && !wanted.includes(c.name)));
+    const c = named(name, wanted, choices);
+    if (c && out.length < BOOKS_MOST && !out.some((b) => b.market === c.market)) out.push({ market: c.market, scale: c.scale });
   }
   return out;
 }
 
-/** What a market is called beside others of its coin: `Futures USDT`, as its header reads. */
-export function bookKind(market: string, products: readonly Product[]): { perp: boolean; quote: string } {
-  const p = products.find((x) => x.market === market);
-  return { perp: parseMarket(market)?.venue.endsWith('perp') ?? false, quote: p?.quote ?? '' };
+/**
+ * The names with one exchange added, or taken off where it is in. The rest stay as they were asked for: those that do not
+ * list this coin are kept for the next one that they do, and the panel's own for when it shows another exchange's market.
+ */
+export function flipped(names: string, choice: BookChoice, choices: readonly BookChoice[]): string {
+  const wanted = list(names);
+  let [rest, was] = [wanted, wanted];
+  // Again until none is left: with its own name gone, one in another dollar of the same venue would bring it back.
+  do [rest, was] = [rest.filter((n) => named(n, rest, choices)?.market !== choice.market), rest];
+  while (rest.length < was.length);
+  return (rest.length < wanted.length ? rest : [...rest, choice.name].slice(-NAMES_MOST)).join(',');
 }

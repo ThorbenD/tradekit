@@ -2,18 +2,17 @@
 // Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
 
 /**
- * Layouts to start from, in the Layouts menu: Classic, the first visit's;
- * Multi-timeframe, one ticker at four timeframes; Order flow, the footprint
- * and its profile with the flow and liquidations under them; and DOM & Tape,
- * a one-minute chart beside the order book and every trade; Trading, a chart
- * over its positions beside the order ticket; and Trading advanced, with a
- * footprint beside the chart and the DOM, the two listed only where the order
- * system is open. Picking one lays
- * out the panels; the workspace keeps its theme, favourite timeframes and
- * watchlists.
+ * Layouts to start from, in the Layouts menu: Trading & Order Book, what a
+ * first visit opens on, and Classic, its second desktop; Multi-timeframe, one
+ * ticker at four timeframes; Order flow, the footprint and its profile with
+ * the flow and liquidations under them; DOM & Tape, a one-minute chart beside
+ * the order book and every trade; Trading, a chart over its positions beside
+ * the order ticket; and Trading advanced, with a footprint beside the chart
+ * and the DOM. Picking one lays out the panels; the workspace keeps its theme,
+ * favourite timeframes and watchlists.
  */
 import { DEFAULT_MARKET } from '../lib/markets';
-import { tradingAdvanced } from './first';
+import { tradingBook } from './first';
 import { bareChart, defaultWorkspace, LINK_COLORS, newPanel, tabsFor, uid, type ChartPanelState, type LayoutNode, type LinkColor, type LinkState, type Panel, type WatchlistPanelState, type WorkspaceDoc } from './model';
 
 export interface LayoutPreset {
@@ -28,7 +27,34 @@ const split = (dir: 'row' | 'column', sizes: number[], children: LayoutNode[]): 
 const links = (green: LinkState): Record<LinkColor, LinkState> => Object.fromEntries(LINK_COLORS.map((c) => [c, c === 'green' ? green : { market: DEFAULT_MARKET, timeframe: '1h' }])) as Record<LinkColor, LinkState>;
 const byId = (...panels: Panel[]): Record<string, Panel> => Object.fromEntries(panels.map((p) => [p.id, p]));
 
+/**
+ * Trading advanced's panels: a five-minute chart beside a fifteen-minute
+ * footprint over the positions, the DOM, the order ticket over the tape. All
+ * but the footprint on the green link, which it follows by ticker (symbols in
+ * step) at its own timeframe.
+ */
+function tradingAdvanced(): Pick<WorkspaceDoc, 'root' | 'panels'> {
+  const at = { link: 'green' as const, market: DEFAULT_MARKET, timeframe: '5m' };
+  const chart: ChartPanelState = { ...bareChart(at), hidden: 'ribbon,ema200', legendShut: false };
+  const footprint: ChartPanelState = { ...bareChart({ link: null, market: DEFAULT_MARKET, timeframe: '15m' }), footprint: true };
+  const [positions, alerts, dom, trade, tape, watchlist, liquidations] = (['positions', 'alerts', 'dom', 'trade', 'tape', 'watchlist', 'liquidations'] as const).map((type) => newPanel(type, at));
+  return {
+    root: split('row', [0.57, 0.19, 0.24], [
+      split('column', [0.7, 0.3], [split('row', [0.5, 0.5], [tabsFor(chart), tabsFor(footprint)]), tabsFor(positions!, alerts!)]),
+      tabsFor(dom!),
+      split('column', [0.58, 0.42], [tabsFor(trade!), tabsFor(tape!, watchlist!, liquidations!)]),
+    ]),
+    panels: Object.fromEntries([chart, footprint, positions!, alerts!, dom!, trade!, tape!, watchlist!, liquidations!].map((p) => [p.id, p])),
+  };
+}
+
 export const LAYOUTS: readonly LayoutPreset[] = [
+  {
+    id: 'trading-book',
+    name: 'Trading & Order Book',
+    note: 'An hourly chart beside the books of several exchanges added together, over your positions; the order ticket over the watchlist',
+    build: () => ({ ...tradingBook(), links: links({ market: DEFAULT_MARKET, timeframe: '1h' }), sync: { symbol: true, interval: false, crosshair: false, time: false, zoom: false } }),
+  },
   {
     id: 'classic',
     name: 'Classic',

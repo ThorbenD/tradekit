@@ -250,17 +250,17 @@
       <ul>
         <li>The indicator picker has three tabs: <b>Built-in</b>, <b>Community</b> and <b>My scripts</b>. One search covers all three.</li>
         <li>An indicator's settings can be saved as the default it starts with. The <b>Source</b> tab shows how it is worked out, where it is written in <a href="#frost-script">Frost Script</a>.</li>
-        <li>There are 62 drawing tools. A drawing belongs to its market, so it shows on every chart and timeframe of it.</li>
+        <li>There are 76 drawing tools. A drawing belongs to its market, so it shows on every chart and timeframe of it. A picture copied elsewhere goes on the chart with Ctrl+V: it is kept under your account, and only you see it.</li>
         <li><b>Backtest</b> on a chart tests a strategy on its bars, from a template, rules picked from lists, or a <a href="#strategies">script</a>.</li>
       </ul>
 
       <h2 id="price-alerts">Alerts</h2>
-      <p>Set a price alert with the clock beside the price axis. The Alerts panel makes the others: indicator rules, a rule over a whole watchlist, or <a href="#alerts">a script of your own</a>. Before you save a rule, it shows how often it would have fired over the last 1,000 bars.</p>
+      <p>Set a price alert with the clock beside the price axis. The Alerts panel makes the others: indicator rules, on the lines of <a href="#alerts">your own scripts</a> too, a rule over a whole watchlist, or a script that sends its own alerts. Before you save a rule, it shows how often it would have fired over the last 1,000 bars.</p>
       <p>Indicator alerts <b>on 15 minutes and longer</b> run on TradeKit's server for Binance, Bybit, OKX, Bitget, BingX and Hyperliquid, and reach you with TradeKit closed. Shorter timeframes and other exchanges run in your open tab, and the alert says so. Choose Telegram, Discord or browser notifications under <b>Settings → Notifications</b>.</p>
 
       <h2 id="practice">Training and the journal</h2>
       <p><b>Training</b>, in the top bar, gives you 100,000 USDT of paper money on Binance's USDT perpetuals at live prices, with fees, funding and liquidation. It has the ticket, DOM and order lines a real account uses, so it is the place to learn the <a href="#trading">order types</a>. Paper results say little about real ones: a real order can fill worse, or not at all.</p>
-      <p>The <b>Journal</b> keeps every long or short position you draw as a trade and settles it by price, with your win rate, equity curve and calendar.</p>
+      <p>The <b>Journal</b> keeps every long or short position you draw as a trade and settles it by price, with your win rate, profit factor, equity curve and calendar, by week, month or year. It works out the session each trade was entered in, Asia, London, New York or the weekend, from its times, and shows every hour in the time zone chosen in Settings. Each trade is a card with the price drawn from entry to exit; once it closes, the card asks for its setup and how you traded it. You can also add a trade by hand, share a closed one as a picture with only what you pick on it, share a week, a month or a year as cards in R only or in money, or press <b>Select</b> to delete several for good. To keep a drawing out, open the drawing's settings and turn <b>Sync with the journal</b> off.</p>
 
       <h2 id="shortcuts">Shortcuts</h2>
       <div class="scroll"><table>
@@ -444,7 +444,7 @@
       <h2 id="ways">Chart, DOM and typed orders</h2>
       <ul>
         <li><b>Chart.</b> Your orders and position are lines on it. Drag an order's line to move it, or press its ✕ to cancel.</li>
-        <li><b>DOM.</b> Click a bid to rest a buy there, an ask to rest a sell. Click your order to cancel it, or drag it to another price. With a position open, <kbd><span>Shift</span></kbd> and a click sets its stop, <kbd><span>Ctrl</span></kbd> and a click its take profit.</li>
+        <li><b>DOM.</b> Click a bid to rest a buy there, an ask to rest a sell. Click your order to cancel it, or drag it to another price. With a position open, <kbd><span>Shift</span></kbd> and a click sets its stop, <kbd><span>Ctrl</span></kbd> and a click its take profit. A click on any other column gives its price to the Limit or Stop order in the Trade panel; with a field chosen there, such as a take profit, a click on any row only fills it and sends nothing. Where the DOM does not trade, every column gives its price.</li>
         <li><b>Typed.</b> Press <kbd><span>/</span></kbd> and write the order. What it will do is shown in words before Enter sends it.</li>
       </ul>
 <pre><code>buy $500 btc                       <span class="c">at the market</span>
@@ -499,7 +499,7 @@ bind alt+b = buy $500 btc          <span class="c">put a line on a key</span></c
       <div class="picks" id="which">
         <a href="#bybit"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M0 16a16 16 0 1 0 32 0a16 16 0 1 0-32 0" fill="#000"/><path d="M15.4033 13.445V9.33372H16.23V13.445H15.4033Z" fill="#F6A500" transform="translate(-5 -5) scale(1.75)"/><path d="M5.77161 14.6663H4V10.555H5.70075C6.5275 10.555 7.00819 11.0049 7.00819 11.71C7.00819 12.1659 6.69875 12.4612 6.48498 12.5592C6.74009 12.675 7.06725 12.9348 7.06725 13.4828C7.06725 14.2505 6.52632 14.6663 5.77161 14.6663ZM5.63461 11.2707H4.82557V12.2179H5.63461C5.98538 12.2179 6.18144 12.0278 6.18144 11.7443C6.18144 11.462 5.98538 11.2707 5.63461 11.2707ZM5.68775 12.9395H4.82557V13.9505H5.68775C6.06215 13.9505 6.2405 13.7202 6.2405 13.4427C6.2405 13.1651 6.06215 12.9407 5.68775 12.9407V12.9395Z" fill="#FFF" transform="translate(-5 -5) scale(1.75)"/><path d="M9.58884 12.9797V14.6663H8.76799V12.9797L7.49598 10.555H8.39359L9.18373 12.212L9.96324 10.555H10.8609L9.58884 12.9797Z" fill="#FFF" transform="translate(-5 -5) scale(1.75)"/><path d="M13.2041 14.6663H11.4325V10.555H13.1332C13.96 10.555 14.4407 11.0049 14.4407 11.71C14.4407 12.1659 14.1312 12.4612 13.9175 12.5592C14.1726 12.675 14.4997 12.9348 14.4997 13.4828C14.4997 14.2505 13.9588 14.6663 13.2041 14.6663ZM13.0671 11.2707H12.2581V12.2179H13.0671C13.4179 12.2179 13.6139 12.0278 13.6139 11.7443C13.6139 11.462 13.4179 11.2707 13.0671 11.2707ZM13.1202 12.9395H12.2581V13.9505H13.1202C13.4946 13.9505 13.673 13.7202 13.673 13.4427C13.673 13.1651 13.4946 12.9407 13.1202 12.9407V12.9395Z" fill="#FFF" transform="translate(-5 -5) scale(1.75)"/><path d="M18.8933 11.2707V14.6663H18.0678V11.2707H16.9611V10.555H20V11.2707H18.8933Z" fill="#FFF" transform="translate(-5 -5) scale(1.75)"/></svg><b>Bybit</b><span>One button, no key to copy</span></a>
         <a href="#gate"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M0 16a16 16 0 1 0 32 0a16 16 0 1 0-32 0" fill="#000"/><path d="M300 465a165 165 0 0 1 0-330V0a300 300 0 1 0 300 300H465a165 165 0 0 1-165 165" fill="#2354E6" transform="translate(5 5) scale(0.036667)"/><path d="M300 300h165V135H300z" fill="#17E6A1" transform="translate(5 5) scale(0.036667)"/></svg><b>Gate</b><span>API key and secret</span></a>
-        <a href="#bitget"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M0 16a16 16 0 1 0 32 0a16 16 0 1 0-32 0" fill="#000"/><path d="M11.121 9.46h4.283l4.381 4.555a.785.785 0 0 1 .003 1.076L14.17 21H9.757l1.334-1.357l4.898-5.092l-4.836-5.092" fill="#00F0FF" transform="translate(2 2) scale(1.16667)"/><path d="M12.879 14.54H8.596L4.215 9.986a.785.785 0 0 1-.003-1.076L9.83 3h4.412l-1.334 1.357L8.01 9.449l4.836 5.092" fill="#00F0FF" transform="translate(2 2) scale(1.16667)"/></svg><b>Bitget</b><span>API key, secret and passphrase</span></a>
+        <a href="#bitget"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M0 16a16 16 0 1 0 32 0a16 16 0 1 0-32 0" fill="#000"/><path d="M11.121 9.46h4.283l4.381 4.555a.785.785 0 0 1 .003 1.076L14.17 21H9.757l1.334-1.357l4.898-5.092l-4.836-5.092" fill="#00F0FF" transform="translate(2 2) scale(1.16667)"/><path d="M12.879 14.54H8.596L4.215 9.986a.785.785 0 0 1-.003-1.076L9.83 3h4.412l-1.334 1.357L8.01 9.449l4.836 5.092" fill="#00F0FF" transform="translate(2 2) scale(1.16667)"/></svg><b>Bitget</b><span>One button, no key to copy</span></a>
       </div>
 
       <h2 id="before">Before you start</h2>
@@ -513,6 +513,7 @@ bind alt+b = buy $500 btc          <span class="c">put a line on a key</span></c
       <h2 class="ex" id="bybit"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M0 16a16 16 0 1 0 32 0a16 16 0 1 0-32 0" fill="#000"/><path d="M15.4033 13.445V9.33372H16.23V13.445H15.4033Z" fill="#F6A500" transform="translate(-5 -5) scale(1.75)"/><path d="M5.77161 14.6663H4V10.555H5.70075C6.5275 10.555 7.00819 11.0049 7.00819 11.71C7.00819 12.1659 6.69875 12.4612 6.48498 12.5592C6.74009 12.675 7.06725 12.9348 7.06725 13.4828C7.06725 14.2505 6.52632 14.6663 5.77161 14.6663ZM5.63461 11.2707H4.82557V12.2179H5.63461C5.98538 12.2179 6.18144 12.0278 6.18144 11.7443C6.18144 11.462 5.98538 11.2707 5.63461 11.2707ZM5.68775 12.9395H4.82557V13.9505H5.68775C6.06215 13.9505 6.2405 13.7202 6.2405 13.4427C6.2405 13.1651 6.06215 12.9407 5.68775 12.9407V12.9395Z" fill="#FFF" transform="translate(-5 -5) scale(1.75)"/><path d="M9.58884 12.9797V14.6663H8.76799V12.9797L7.49598 10.555H8.39359L9.18373 12.212L9.96324 10.555H10.8609L9.58884 12.9797Z" fill="#FFF" transform="translate(-5 -5) scale(1.75)"/><path d="M13.2041 14.6663H11.4325V10.555H13.1332C13.96 10.555 14.4407 11.0049 14.4407 11.71C14.4407 12.1659 14.1312 12.4612 13.9175 12.5592C14.1726 12.675 14.4997 12.9348 14.4997 13.4828C14.4997 14.2505 13.9588 14.6663 13.2041 14.6663ZM13.0671 11.2707H12.2581V12.2179H13.0671C13.4179 12.2179 13.6139 12.0278 13.6139 11.7443C13.6139 11.462 13.4179 11.2707 13.0671 11.2707ZM13.1202 12.9395H12.2581V13.9505H13.1202C13.4946 13.9505 13.673 13.7202 13.673 13.4427C13.673 13.1651 13.4946 12.9407 13.1202 12.9407V12.9395Z" fill="#FFF" transform="translate(-5 -5) scale(1.75)"/><path d="M18.8933 11.2707V14.6663H18.0678V11.2707H16.9611V10.555H20V11.2707H18.8933Z" fill="#FFF" transform="translate(-5 -5) scale(1.75)"/></svg><span>Bybit</span></h2>
       <p>Trades perpetuals and spot. Your Bybit account must be a unified trading account (UTA).</p>
       <h3>The quick way: Connect with Bybit</h3>
+      <p>This button is available when the server is configured for this exchange’s OAuth service. Otherwise, make the key yourself as shown below.</p>
       <ol class="steps">
         <li>In TradeKit, open <b>Settings → Trading accounts</b> and choose Bybit.</li>
         <li>Press <b>Connect with Bybit</b>. A Bybit window opens.</li>
@@ -528,6 +529,7 @@ bind alt+b = buy $500 btc          <span class="c">put a line on a key</span></c
         <li>Open <a href="https://www.bybit.com/app/user/api-management" target="_blank" rel="noopener">Bybit’s API page</a> and press <b>Create New Key</b>.</li>
         <li>Choose <b>System-generated API Keys</b>.</li>
       </ol>
+      <p>An account of Bybit Indonesia, Kazakhstan, Georgia or UAE has an API of its own: make the key on that site, and choose it under <b>Bybit site</b> in TradeKit. Accounts of Brazil and Argentina use Global. Bybit’s sites for Türkiye, Hong Kong, Japan and the EU are not supported.</p>
       <figure class="shot" style="max-width: 860px">
         <img src="../docs/screenshots/connect-bybit-3.webp" alt="Bybit’s API page: 1, the Create New Key button; 2, System-generated API Keys in the window that opens" width="1462" height="689" loading="lazy">
       </figure>
@@ -590,6 +592,20 @@ bind alt+b = buy $500 btc          <span class="c">put a line on a key</span></c
 
       <h2 class="ex" id="bitget"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M0 16a16 16 0 1 0 32 0a16 16 0 1 0-32 0" fill="#000"/><path d="M11.121 9.46h4.283l4.381 4.555a.785.785 0 0 1 .003 1.076L14.17 21H9.757l1.334-1.357l4.898-5.092l-4.836-5.092" fill="#00F0FF" transform="translate(2 2) scale(1.16667)"/><path d="M12.879 14.54H8.596L4.215 9.986a.785.785 0 0 1-.003-1.076L9.83 3h4.412l-1.334 1.357L8.01 9.449l4.836 5.092" fill="#00F0FF" transform="translate(2 2) scale(1.16667)"/></svg><span>Bitget</span></h2>
       <p>Trades perpetuals and spot. Your Bitget account must be a unified trading account (UTA).</p>
+      <h3>The quick way: Connect with Bitget</h3>
+      <p>This button is available when the server is configured for this exchange’s OAuth service. Otherwise, make the key yourself as shown below.</p>
+      <ol class="steps">
+        <li>In TradeKit, open <b>Settings → Trading accounts</b> and choose Bitget.</li>
+        <li>Press <b>Connect with Bitget</b>. A Bitget window opens.</li>
+      </ol>
+      <ol class="steps" start="3">
+        <li>Check the window is on <code>bitget.com</code>, and log in if it asks you to.</li>
+        <li>Press <b>Next</b> to agree. Bitget makes the key, and the account appears in TradeKit.</li>
+      </ol>
+      <p>Bitget asks for at least two of these on your account: phone number, email and Google 2FA. Turn them on first if it stops you.</p>
+      <div class="note"><b>Agree only in a window you opened yourself from TradeKit.</b> If someone sends you a Bitget link to agree to, close it: it could connect your account to theirs.</div>
+
+      <h3 id="bitget-key">Or make the key yourself</h3>
       <ol class="steps">
         <li>Open <a href="https://www.bitget.com/account/newapi" target="_blank" rel="noopener">Bitget’s API page</a> and press <b>Create API key</b>.</li>
         <li>Choose <b>System-generated API key</b>.</li>
@@ -627,7 +643,7 @@ bind alt+b = buy $500 btc          <span class="c">put a line on a key</span></c
       <h2 id="key-safety">Is my key safe?</h2>
       <ul>
         <li><b>It is kept in this browser only,</b> encrypted, and opens only with your signed-in TradeKit account. Connect once on each device.</li>
-        <li><b>A secret you paste never reaches TradeKit’s server.</b> Your browser signs each order with it. With Connect with Bybit, the server hands the new key to your browser once and keeps nothing.</li>
+        <li><b>A secret you paste never reaches TradeKit’s server.</b> Your browser signs each order with it. With Connect with Bybit or Bitget, the server hands the new key to your browser once and keeps nothing.</li>
         <li><b>Signed requests pass through TradeKit’s server</b> with the API key and, for Bitget, its passphrase. It keeps neither.</li>
         <li id="lock"><b>A lock password is optional,</b> under <b>Settings → Trading accounts → Keys</b>. Worth it on a shared computer. Nobody can recover it: if you forget it, remove the account and connect again.</li>
       </ul>
@@ -1024,13 +1040,13 @@ if islast {
     <div class="scroll"><table>
       <tr><th>Points</th><th>Kinds</th></tr>
       <tr><td>1</td><td><code>horizontal vertical cross ray text circle markup markdown pricelabel flag pin signpost comment avwap avprofile</code></td></tr>
-      <tr><td>2</td><td><code>trendline rect fib measure disk ellipse regression marker pricenote callout fibtime fibcircles fibfan gannbox gannfan vprofile cyclic timecycles sine</code></td></tr>
-      <tr><td>3</td><td><code>long short channel triangle rotrect arc curve flat disjoint pitchfork schiff mschiff fibext barspattern</code></td></tr>
+      <tr><td>2</td><td><code>trendline rect fib measure disk ellipse regression marker pricenote callout fibtime fibcircles fibfan gannbox gannfan vprofile cyclic timecycles sine fibspiral fibarcs gannsquare</code></td></tr>
+      <tr><td>3</td><td><code>long short channel triangle rotrect arc curve flat disjoint pitchfork schiff mschiff fibext barspattern insidepitchfork pitchfan fibtimeext fibwedge sector</code></td></tr>
       <tr><td>4</td><td><code>dcurve abcd tripattern elliott3 elliottwxy</code></td></tr>
       <tr><td>5</td><td><code>xabcd cypher</code></td></tr>
       <tr><td>6</td><td><code>elliott5 elliotttri elliottwxyxz</code></td></tr>
       <tr><td>7</td><td><code>headshoulders threedrives</code></td></tr>
-      <tr><td>2 to 10</td><td><code>path brush</code></td></tr>
+      <tr><td>2 to 10</td><td><code>path brush polyline ghostfeed</code></td></tr>
     </table></div>
     <p><code>text</code> is its words (a text, callout, note or comment's; a line's label). <code>color</code>, <code>width</code> and <code>style</code> (<code>solid dashed dotted</code>) are as a line's; left out, the tool's own. <code>options</code> sets anything else the tool's settings have, as <code>key=value</code> pairs joined by <code>;</code>:</p>
     <div class="scroll"><table>
@@ -1048,7 +1064,8 @@ if islast {
       <tr><td><code>circle</code></td><td>on it</td><td></td></tr>
       <tr><td><code>fib fibext</code></td><td>in the middle of its levels; <code>textH textV</code> place it, <code>textOn=0</code> hides it</td><td><code>levels</code> (<code>value,on,color,dash</code> joined by <code>|</code>: <code>levels=0,1|0.618,1,#ff9800|1,1</code>) <code>levelLabels=0 showPrices=0 showLevels=0</code> to hide its labels, prices or ratios; <code>levelsAs=percent reverse=1 logLevels=1</code>; <code>labelH labelV textH</code> (<code>left center right</code>) <code>textV</code> (<code>top middle bottom</code>); <code>trendOn=1 trendWidth trendDash</code> the line between its points</td></tr>
       <tr><td><code>channel</code></td><td>along it</td><td><code>levels</code> as a fib's (0 and 1 its lines, 0.5 its middle) <code>fillOn=0</code></td></tr>
-      <tr><td><code>regression flat disjoint pitchfork schiff mschiff fibfan gannbox gannfan</code></td><td>along it</td><td><code>fillOn=0</code> to leave it unfilled</td></tr>
+      <tr><td><code>regression flat disjoint pitchfork schiff mschiff insidepitchfork pitchfan fibfan gannbox gannsquare gannfan sector</code></td><td>along it</td><td><code>fillOn=0</code> to leave it unfilled; a <code>gannsquare</code> with <code>alt=1</code> is as tall on screen as it is wide</td></tr>
+      <tr><td><code>polyline</code></td><td></td><td><code>alt=1</code> closes it, and fills it</td></tr>
       <tr><td><code>disk ellipse triangle rotrect arc curve dcurve</code></td><td>in its middle</td><td><code>fillOn=0</code> to leave it open</td></tr>
       <tr><td><code>measure</code></td><td></td><td><code>axis=p</code> its price change alone, <code>axis=t</code> its time alone; left out, both</td></tr>
       <tr><td><code>long short</code></td><td></td><td>Points: entry, stop, target, each an x and a price. <code>sizeBy=risk</code> (<code>account risk riskUnit=%</code> or <code>riskUnit=cash</code>) or <code>sizeBy=margin</code> (<code>margin leverage</code>); <code>lot qtyDecimals</code>; <code>compact=1 alwaysStats=1</code>; <code>profitFill stopFill profitLine stopLine</code> colours; <code>legs</code> partial exits and adds as <code>kind,price,percent</code> joined by <code>|</code>, the kind <code>t</code> take profit, <code>c</code> cut loss or <code>a</code> add, the percent of the entry's size: <code>legs=t,64000,50|a,60500,25</code></td></tr>
@@ -1110,6 +1127,20 @@ alert(crossunder(fastLine, slowLine), "Crossed down at " + str(close))</code></p
       <li>The built-in <b>EMA Cross</b> and <b>SMA Cross</b> are written this way: open their <b>Source</b> tab to start from one.</li>
       <li>In a script with a pane of its own, an alert's mark is not drawn: the alert fires all the same.</li>
     </ul>
+    <h3>Make every script ready for alerts</h3>
+    <p>A script needs no <code>alert</code> of its own to be used in one. With the script on the chart, <b>Alerts → Indicator</b> lists each line it draws beside the built-in indicators', to compare with a number, a price or another line. Write every script so:</p>
+    <ul>
+      <li><b>Draw what is worth an alert as a line.</b> Only <code>plot</code>, <code>histogram</code>, <code>hline</code> and the close of <code>candles</code> or <code>ohlc</code> can be picked. A mark, label, box, table, background, candle colour or a coin of <code>compare</code> cannot.</li>
+      <li><b>Give each line a title that says what it is</b>, as <code>"Fast EMA"</code>. It is the name in the alert's list, and a line without one is only "Line 1" there.</li>
+      <li><b>Make each signal a line too</b>, with a value only on the bars where it holds. It is not drawn, and the alert is <b>Buy signal, Greater Than, 0</b>.</li>
+    </ul>
+<pre><code>average = ema(close, 21)
+buy = crossover(close, average)
+plot(average, "EMA", blue)
+mark(buy, "Buy", below, green)
+plot(buy ? low : na, "Buy signal", color = na)</code></pre>
+    <div class="note">On the price chart the signal carries a price, as <code>low</code> here, never 1 and 0: the scale makes room for a line that is not drawn too, and the candles would lie flat. In a pane whose lines run from 0 to about 100, as RSI's, <code>buy ? 1 : 0</code> is right. In a pane of small values, as MACD's, use <code>alert(buy, "Buy")</code> and <b>Alerts → Script</b>.</div>
+    <p>One indicator alert may read up to four scripts, with the settings they have on the chart, each reading its own market alone. The alert keeps each script as it was when saved, so a later edit of the script does not change the alert.</p>
 
     <h2 id="examples">Examples</h2>
     <p>The editor's examples are TradeKit's built-in indicators written in Frost Script, each giving exactly the built-in's numbers: SMA, EMA, the EMA 12/25 ribbon and EMA 200, Bollinger Bands, Keltner Channels, Ichimoku, RSI, Stochastic RSI, MACD, ATR, VWAP, anchored VWAP, the historical key levels, the swing structure map, trading sessions, moon phases, volume, volume delta and cumulative volume delta, a SuperTrend, and EMA Cross and SMA Cross, whose crosses are alerts; and CVD Aggregated, one coin's CVD on every exchange you tick, which reads the other markets with <code>cvd("bybit-perp")</code>; on-balance volume, <code>cum(sign(change(close)) * volume)</code>; WaveTrend MTF, a momentum oscillator reading five other timeframes with <code>timeframe(…)</code>, with divergences and a panel; and Net Taker Flow Marks, a dot on each bar whose net taker flow ran past a size you set, in dollars or in coins, larger each time the flow doubles and with how much it was beside it: <code>delta() * close</code>, or <code>delta()</code> for coins, with <code>delta("bybit-perp") * close("bybit-perp")</code> to add another exchange's. Open any of them, or any built-in's <b>Source</b> tab, to read it.</p>
@@ -1267,7 +1298,7 @@ if past {
     <div class="note warn"><b>Read a script before you trade on it.</b> A Community script is someone else's work. It cannot reach your account or your browser, but it can draw a line that misleads.</div>
     </section>
 
-    <footer><a href="/">Open the terminal</a><a href="/community.html">Community scripts</a><a href="https://github.com/tradoor-terminal/tradoor">Source on GitHub</a><a href="https://discord.gg/zCaWsFpXq4">Discord</a><a href="https://t.me/tradoorterminal">Telegram</a><br><a href="/disclaimer.html">Disclaimer</a><a href="/privacy.html">Privacy Policy</a><a href="/terms.html">Terms of Service</a></footer>
+    <footer><a href="/">Open the terminal</a><a href="/community.html">Community scripts</a><a href="https://github.com/tradoor-terminal/tradoor">Source on GitHub</a><a href="https://x.com/tradoorterminal">X</a><a href="https://discord.gg/zCaWsFpXq4">Discord</a><a href="https://t.me/tradoorterminal">Telegram</a><br><a href="/disclaimer.html">Disclaimer</a><a href="/privacy.html">Privacy Policy</a><a href="/terms.html">Terms of Service</a></footer>
   </main>
 </div>
 </body>

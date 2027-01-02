@@ -1172,6 +1172,22 @@ fn signal_text(turned: &[Told], bar: i64, offset: i32) -> String {
 
 // ---------------------------------------------------------------- the API
 
+const LIMIT_COLUMNS: &str = "limit_price, found_bar, limit_until, limit_levels, limit_at, limit_entry, limit_outcome, limit_ret, limit_outcome_at";
+
+fn limit_json(r: &tokio_postgres::Row) -> Option<Value> {
+    r.get::<_, Option<f64>>("limit_price").map(|price| json!({
+        "price": price,
+        "setAt": r.get::<_, i64>("found_bar"),
+        "until": r.get::<_, Option<i64>>("limit_until"),
+        "levels": r.get::<_, Option<Value>>("limit_levels"),
+        "filledAt": r.get::<_, Option<i64>>("limit_at"),
+        "entry": r.get::<_, Option<f64>>("limit_entry"),
+        "outcome": r.get::<_, Option<String>>("limit_outcome"),
+        "ret": r.get::<_, Option<f64>>("limit_ret"),
+        "outcomeAt": r.get::<_, Option<i64>>("limit_outcome_at"),
+    }))
+}
+
 /// `GET /api/signals`: what the latest scan found, when it ran and when the
 /// next will, and whether this reader is told on Telegram.
 pub async fn list(State(state): State<AppState>, headers: HeaderMap) -> ApiResult<Json<Value>> {
@@ -1192,18 +1208,9 @@ pub async fn list(State(state): State<AppState>, headers: HeaderMap) -> ApiResul
             "deltaAgainst": r.get::<_, Option<bool>>(18),
             "deltas": r.get::<_, Option<Value>>(19),
             // The limit entry, once the scan that first saw it has been weighed again.
-            "limit": r.get::<_, Option<f64>>(20).map(|price| json!({
-                "price": price,
-                "setAt": r.get::<_, i64>(9),
-                "until": r.get::<_, Option<i64>>(21),
-                "levels": r.get::<_, Option<Value>>(22),
-                "filledAt": r.get::<_, Option<i64>>(23),
-                "entry": r.get::<_, Option<f64>>(24),
-                "outcome": r.get::<_, Option<String>>(25),
-                "ret": r.get::<_, Option<f64>>(26),
-            })),
-            "endedWhy": r.get::<_, Option<String>>(27),
-            "timeframe": r.get::<_, String>(28),
+            "limit": limit_json(r),
+            "endedWhy": r.get::<_, Option<String>>("ended_why"),
+            "timeframe": r.get::<_, String>("timeframe"),
             "id": r.get::<_, i64>(0),
             "market": r.get::<_, String>(1),
             "side": r.get::<_, String>(2),
@@ -1217,13 +1224,15 @@ pub async fn list(State(state): State<AppState>, headers: HeaderMap) -> ApiResul
             "target": r.get::<_, Option<f64>>(10),
             "stop": r.get::<_, Option<f64>>(11),
             "entry": r.get::<_, Option<f64>>(12),
+            "entryAt": r.get::<_, Option<i64>>("entry_at"),
             "outcome": r.get::<_, Option<String>>(13),
+            "outcomeAt": r.get::<_, Option<i64>>("outcome_at"),
             "ret": r.get::<_, Option<f64>>(14),
             "lastSeen": r.get::<_, i64>(15),
         })
     };
-    const COLUMNS: &str = "id, market, side, drives, turned_at, turn_price, score, divergence, price, found_bar, target, stop, entry, outcome, ret, seen_bar, levels, delta_divergence, delta_against, deltas,
-        limit_price, limit_until, limit_levels, limit_at, limit_entry, limit_outcome, limit_ret, ended_why, timeframe";
+    let columns = format!("id, market, side, drives, turned_at, turn_price, score, divergence, price, found_bar, target, stop, entry, outcome, ret, seen_bar, levels, delta_divergence, delta_against, deltas,
+        ended_why, timeframe, entry_at, outcome_at, {LIMIT_COLUMNS}");
     let (signals, ended, touches) = match &scan {
         Some(scan) => {
             let bar: i64 = scan.get(0);
@@ -1260,13 +1269,13 @@ pub async fn list(State(state): State<AppState>, headers: HeaderMap) -> ApiResul
                 .collect::<Vec<_>>();
             // The day's and the week's first: the strong kind.
             let now = client
-                .query(&format!("SELECT {COLUMNS} FROM signal WHERE seen_bar = $1 ORDER BY timeframe = '4h', turned_at IS NULL, score DESC, market"), &[&bar])
+                .query(&format!("SELECT {columns} FROM signal WHERE seen_bar = $1 ORDER BY timeframe = '4h', turned_at IS NULL, score DESC, market"), &[&bar])
                 .await?;
             // Gone from the list within the last day, turned or ended by price: the reader saw them, and should see why they went.
             let gone = client
                 .query(
                     &format!(
-                        "SELECT {COLUMNS} FROM signal WHERE seen_bar < $1 AND seen_bar >= $1 - $2 AND (turned_at IS NOT NULL OR ended_why IN ('played', 'outdone', 'broken'))
+                        "SELECT {columns} FROM signal WHERE seen_bar < $1 AND seen_bar >= $1 - $2 AND (turned_at IS NOT NULL OR ended_why IN ('played', 'outdone', 'broken'))
                          ORDER BY seen_bar DESC, score DESC"
                     ),
                     &[&bar, &(6 * STEP)],
@@ -1436,7 +1445,7 @@ pub async fn stats(State(state): State<AppState>, headers: HeaderMap) -> ApiResu
     let touches_since = client.query_one("SELECT min(touched_at), count(*) FILTER (WHERE outcome IS NULL) FROM signal_setup WHERE touched_at IS NOT NULL", &[]).await?;
     let touches_recent = client
         .query(
-            "SELECT market, side, drives, touched_at, touch_price, target, became, outcome, ret, best, worst FROM signal_setup
+            "SELECT market, side, drives, touched_at, touch_price, target, became, outcome, ret, best, worst, levels, outcome_at FROM signal_setup
              WHERE touched_at IS NOT NULL ORDER BY touched_at DESC LIMIT 40",
             &[],
         )
@@ -1455,6 +1464,8 @@ pub async fn stats(State(state): State<AppState>, headers: HeaderMap) -> ApiResu
                 "ret": r.get::<_, Option<f64>>(8),
                 "best": r.get::<_, Option<f64>>(9),
                 "worst": r.get::<_, Option<f64>>(10),
+                "levels": r.get::<_, Option<Value>>(11),
+                "outcomeAt": r.get::<_, Option<i64>>(12),
             })
         })
         .collect::<Vec<_>>();
@@ -1480,8 +1491,8 @@ pub async fn stats(State(state): State<AppState>, headers: HeaderMap) -> ApiResu
         .await?;
     let recent = client
         .query(
-            "SELECT id, market, side, drives, score, divergence, entry_at, entry, target, stop, outcome, outcome_at, ret, best, worst, timeframe FROM signal
-             WHERE entry_at IS NOT NULL ORDER BY entry_at DESC, score DESC LIMIT 60",
+            &format!("SELECT id, market, side, drives, score, divergence, entry_at, entry, target, stop, outcome, outcome_at, ret, best, worst, timeframe, levels, {LIMIT_COLUMNS} FROM signal
+             WHERE entry_at IS NOT NULL ORDER BY entry_at DESC, score DESC LIMIT 60"),
             &[],
         )
         .await?
@@ -1504,6 +1515,8 @@ pub async fn stats(State(state): State<AppState>, headers: HeaderMap) -> ApiResu
                 "best": r.get::<_, Option<f64>>(13),
                 "worst": r.get::<_, Option<f64>>(14),
                 "timeframe": r.get::<_, String>(15),
+                "levels": r.get::<_, Option<Value>>(16),
+                "limit": limit_json(r),
             })
         })
         .collect::<Vec<_>>();

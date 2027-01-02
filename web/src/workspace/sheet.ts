@@ -2,10 +2,10 @@
 // Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
 
 /**
- * The sheet under a phone's chart, with the order ticket and the positions: dragged by its head (or pulled down by
- * its content at its top) to any size, the chart above it following the finger frame by frame, and holding in the
- * middle as the split screen's divider does; let go, it stays where it is, or folds to its tabs. On a phone on its
- * side it stands beside the chart. The phone's workspace and Training both have one.
+ * The sheet under a phone's chart, with the order ticket and the positions: dragged by its handle to any size, the
+ * chart above it following the finger frame by frame, and holding in the middle as the split screen's divider does;
+ * let go, it stays where it is, or folds to its tabs. The handle alone moves it: a list scrolled under it never does.
+ * On a phone on its side it stands beside the chart. The phone's workspace and Training both have one.
  */
 import { batch, createEffect, createSignal, on, onCleanup } from 'solid-js';
 import { readPref, writePref } from '../lib/prefs';
@@ -23,7 +23,7 @@ const FLICK = 1.2;
 const FOLD_NEAR = 0.06;
 /** The glide to a stop after it is let go, ms. */
 const GLIDE_MS = 160;
-/** How far a press on the tabs moves before it is the sheet's drag rather than a tap, px. */
+/** How far a press on the handle moves before it is a drag rather than a tap, px. */
 const SLOP = 8;
 /** How far the sheet goes for a finger moved so far: from a standstill where the drag begins, under the finger again some 40 px on. */
 const followed = (by: number): number => Math.sign(by) * Math.max(0, Math.min(Math.abs(by), (Math.abs(by) - SLOP) * 1.2));
@@ -33,7 +33,7 @@ const MAX_SIDE = 0.66;
 /** Folded beside the chart: its edge alone, a strip to tap or drag open, px. */
 const FOLD_SIDE_PX = 22;
 
-export function createSheet(o: { /** Where its size is kept, upright and on its side. */ key: string; sideKey: string; side: () => boolean; /** Whether there is a sheet at all: a wider screen lays the same panels out in a grid. */ on?: () => boolean }) {
+export function createSheet(o: { /** Where its size is kept, upright and on its side. */ key: string; sideKey: string; side: () => boolean; }) {
   const { side } = o;
   const prefKey = () => (side() ? o.sideKey : o.key);
   // Any size it was left at, within what a drag can give; else half.
@@ -83,8 +83,7 @@ export function createSheet(o: { /** Where its size is kept, upright and on its 
   const along = (p: { clientX: number; clientY: number }) => (side() ? p.clientX : p.clientY);
   /**
    * A drag of the sheet from `from`: `move` follows it (past a few pixels it is a drag, and true), `end` lets it
-   * go where it is (near the bottom or flicked down, folded); true if it was a drag. The handle's pointer and a
-   * finger pulling the content down both drive it.
+   * go where it is (near the bottom or flicked down, folded); true if it was a drag.
    */
   const begin = (from: number, t0: number, started?: () => void) => {
     const h = el.getBoundingClientRect();
@@ -105,7 +104,6 @@ export function createSheet(o: { /** Where its size is kept, upright and on its 
         if (!dragging) {
           if (Math.abs(y - from) < SLOP) return false;
           dragging = true;
-          setHeld(true);
           started?.();
           setSliding({ share: start, shell: size });
         }
@@ -126,21 +124,19 @@ export function createSheet(o: { /** Where its size is kept, upright and on its 
       },
     };
   };
-  /** The click a drag ends in (on a tab, the grip, the chart) is not a tap. */
+  /** The click a drag ends in (on the handle, the chart) is not a tap. */
   const swallowClick = () => {
     const stop = (c: Event) => (c.stopPropagation(), c.preventDefault());
     addEventListener('click', stop, { capture: true, once: true });
     setTimeout(() => removeEventListener('click', stop, true), 0);
   };
   /**
-   * A press on the handle or the tab row: moved up or down past a few pixels it drags the sheet, let go where it
-   * is; a tap on a tab is the tab's, a tap on the handle folds or opens it.
+   * A press on the handle: moved past a few pixels it drags the sheet, let go where it is; a tap folds or opens it.
    */
   const grip = (e: PointerEvent) => {
     if (e.button !== 0 || sliding()) return;
     const el = e.currentTarget as HTMLElement;
-    // On the handle itself at once; on a tab, once it is a drag.
-    setHeld(e.target instanceof Element && !!e.target.closest('.mdock-grip'));
+    setHeld(true);
     const d = begin(along(e), e.timeStamp, () => {
       try {
         el.setPointerCapture(e.pointerId);
@@ -161,44 +157,6 @@ export function createSheet(o: { /** Where its size is kept, upright and on its 
     addEventListener('pointerup', end);
     addEventListener('pointercancel', end);
   };
-  /**
-   * A finger pulling the sheet's content down, the content at its top: the sheet comes down with it, as a phone's
-   * own sheets do, not only by its handle. Sideways, up, in a field, or with the list scrolled, it is the content's.
-   */
-  const pullable = (body: HTMLElement) => {
-    let pull: { x: number; y: number; t: number; d?: ReturnType<typeof begin>; decided?: boolean } | null = null;
-    const atTop = (from: EventTarget | null) => {
-      for (let el = from instanceof Element ? from : null; el && el !== body; el = el.parentElement) {
-        const o = getComputedStyle(el).overflowY;
-        if ((o === 'auto' || o === 'scroll') && el.scrollHeight > el.clientHeight + 1 && el.scrollTop > 0) return false;
-      }
-      return true;
-    };
-    body.addEventListener('touchstart', (e) => {
-      const t = e.touches[0];
-      const field = e.target instanceof Element && e.target.closest('input, textarea, select, [contenteditable="true"], [role="slider"]');
-      pull = e.touches.length === 1 && t && o.on?.() !== false && !side() && !sliding() && !field ? { x: t.clientX, y: t.clientY, t: e.timeStamp } : null;
-    }, { passive: true });
-    body.addEventListener('touchmove', (e) => {
-      const t = e.touches[0];
-      if (!pull || !t) return;
-      const dx = t.clientX - pull.x, dy = t.clientY - pull.y;
-      if (!pull.decided) {
-        if (Math.abs(dx) < SLOP && Math.abs(dy) < SLOP) return;
-        pull.decided = true;
-        if (!(dy > 0 && dy > Math.abs(dx) * 1.5 && e.cancelable && atTop(e.target))) return void (pull = null);
-        pull.d = begin(pull.y, pull.t);
-      }
-      e.preventDefault();
-      pull.d!.move(t.clientY, e.timeStamp);
-    }, { passive: false });
-    const done = () => {
-      if (pull?.d?.end()) swallowClick();
-      pull = null;
-    };
-    body.addEventListener('touchend', done);
-    body.addEventListener('touchcancel', done);
-  };
   /** The shared box's style: while dragged, padded by what the sheet covers, so the chart ends where the sheet starts. */
   const shellStyle = () => (sliding() ? { [side() ? 'padding-right' : 'padding-bottom']: `${covers()}px` } : undefined);
   /** The sheet's own: while dragged, as large as it can be and slid by its transform; else its size. */
@@ -209,5 +167,5 @@ export function createSheet(o: { /** Where its size is kept, upright and on its 
         : share() === FOLDED
           ? { [dim]: `${foldPx()}px` }
           : { [dim]: `${share() * 100}%` })(side() ? 'width' : 'height', side() ? MAX_SIDE : MAX_SHARE);
-  return { share, folded, sliding, held, toggle, grip, pullable, shell, shellStyle, sheetStyle };
+  return { share, folded, sliding, held, toggle, grip, shell, shellStyle, sheetStyle };
 }

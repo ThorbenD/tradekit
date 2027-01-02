@@ -44,6 +44,12 @@ export function coinOfMarket(market: string, known: Known): string | null {
   return (inUsdc(market) ? names.map(usdcPerp).find((c) => known.has(c)) : undefined) ?? names.find((c) => known.has(c)) ?? null;
 }
 
+/** Whether a market's prices are a coin's of an account, whichever dollar either is in: not 1000PEPE's for PEPE. */
+export function pricesOf(market: string, coin: string, known: Known): boolean {
+  const c = coinOfMarket(market, known);
+  return c !== null && baseOf(c) === baseOf(coin);
+}
+
 /** The spot pair of a market's coin on a venue, `BTC/USDT`; null where it trades none. */
 export function spotOfMarket(market: string, known: Known): string | null {
   const m = parseMarket(market);

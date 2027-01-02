@@ -181,6 +181,7 @@ export function asJournal(t: ClosedTrade): Trade {
     auto: false,
     strategy: REASON_LABEL[t.reason],
     notes: '',
+    tags: [],
     createdAt: t.closedAt,
     updatedAt: t.closedAt,
     legs: [],

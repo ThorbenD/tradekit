@@ -46,19 +46,19 @@ fn account(state: &AppState, headers: &HeaderMap) -> ApiResult<String> {
 }
 
 /// Ten letters and digits, some fifty-one bits: a link is not come upon by trying.
-fn new_id() -> String {
+pub fn new_id() -> String {
     const LETTERS: &[u8] = b"abcdefghijkmnpqrstuvwxyz23456789";
     let mut bytes = [0u8; 10];
     getrandom::fill(&mut bytes).expect("the system's randomness");
     bytes.iter().map(|b| char::from(LETTERS[usize::from(*b) % LETTERS.len()])).collect()
 }
 
-fn valid_id(id: &str) -> bool {
+pub fn valid_id(id: &str) -> bool {
     id.len() == 10 && id.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit())
 }
 
 /// What the bytes are: a PNG or a JPEG, as the page makes them, or nothing kept here.
-fn picture_type(b: &[u8]) -> Option<&'static str> {
+pub fn picture_type(b: &[u8]) -> Option<&'static str> {
     if b.starts_with(b"\x89PNG\r\n\x1a\n") {
         Some("image/png")
     } else if b.starts_with(&[0xff, 0xd8, 0xff]) {
@@ -77,7 +77,7 @@ fn folder(state: &AppState) -> PathBuf {
 }
 
 /// The pictures' files off the disk; one already gone is no matter.
-async fn remove(folder: &FilePath, ids: impl IntoIterator<Item = String>) {
+pub async fn remove(folder: &FilePath, ids: impl IntoIterator<Item = String>) {
     for id in ids {
         if let Err(e) = tokio::fs::remove_file(folder.join(&id)).await
             && e.kind() != std::io::ErrorKind::NotFound

@@ -154,7 +154,7 @@ export function Training(props: { chart: typeof ChartPanel }) {
   const phone = watch(PHONE_QUERY);
   const turned = watch(SIDE_QUERY);
   const side = () => phone() && turned();
-  const sheet = createSheet({ key: 'trainingSheet', sideKey: 'trainingSheetSide', side, on: phone });
+  const sheet = createSheet({ key: 'trainingSheet', sideKey: 'trainingSheetSide', side });
 
   // ---------------------------------------------------------------- the order system
 
@@ -444,15 +444,15 @@ export function Training(props: { chart: typeof ChartPanel }) {
             {/* A wider screen lays the ticket and the lists in the grid (the sheet is display: contents there). */}
             <section class="tr-sheet" classList={{ mdock: phone(), folded: phone() && sheet.folded(), held: sheet.held() }} style={phone() ? sheet.sheetStyle() : undefined}>
               <Show when={phone()}>
-                {/* On its side the grip is the sheet's left edge, and the tabs are tapped, not dragged. */}
+                {/* On its side the grip is at the sheet's left edge. */}
                 <Show when={side()}>
                   <button class="mdock-grip" aria-label={tl(sheet.folded() ? 'Open' : 'Fold')} data-tip="Drag to resize, tap to fold or open" onPointerDown={sheet.grip} onClick={sheet.toggle}>
                     <i />
                   </button>
                 </Show>
-                <div class="mdock-head" onPointerDown={(e) => !side() && sheet.grip(e)}>
+                <div class="mdock-head">
                   <Show when={!side()}>
-                    <button class="mdock-grip" aria-label={tl(sheet.folded() ? 'Open' : 'Fold')} data-tip="Drag to resize, tap to fold or open" onClick={sheet.toggle}>
+                    <button class="mdock-grip" aria-label={tl(sheet.folded() ? 'Open' : 'Fold')} data-tip="Drag to resize, tap to fold or open" onPointerDown={sheet.grip} onClick={sheet.toggle}>
                       <i />
                     </button>
                   </Show>
@@ -472,12 +472,12 @@ export function Training(props: { chart: typeof ChartPanel }) {
                   </header>
                 </div>
               </Show>
-              <div class="tr-ticket" classList={{ panelbody: phone() }} ref={sheet.pullable}>
+              <div class="tr-ticket" classList={{ panelbody: phone() }}>
                 <Show when={os()}>
                   <Trading panel={ticket} />
                 </Show>
               </div>
-              <div class="tr-tabs" classList={{ panelbody: phone() }} ref={sheet.pullable}>
+              <div class="tr-tabs" classList={{ panelbody: phone() }}>
                 <Show when={os()}>
                   <Trading panel={below} extra={{ label: 'Statistics', view: () => <Statistics history={history()} onRun={(run) => void trainingApi.history(run).then(setHistory, (e) => setError(errorText(e)))} /> }} />
                 </Show>
@@ -517,7 +517,7 @@ function Statistics(props: { history: History | null; onRun: (run: number) => vo
     ['Worst', money(s().worst), 'bear'],
     ['Max drawdown', money(-s().maxDrawdown), 'bear'],
     ['Streak', s().streak ? tlf(s().streakKind === 'win' ? '{0} wins' : '{0} losses', s().streak) : '—'],
-    ['Avg hold', s().avgHoldHours === null ? '—' : s().avgHoldHours! < 1 ? `${Math.round(s().avgHoldHours! * 60)} min` : `${s().avgHoldHours!.toFixed(1)} h`],
+    ['Avg hold', s().avgHold === null ? '—' : s().avgHold! < 3_600_000 ? `${Math.round(s().avgHold! / 60_000)} min` : `${(s().avgHold! / 3_600_000).toFixed(1)} h`],
     ['Fees paid', money(-fees()), 'bear'],
     ['Funding', money(funding())],
   ];

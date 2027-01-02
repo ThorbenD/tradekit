@@ -55,25 +55,25 @@ Releases through **v0.15.0.6** were published under the upstream branding. Those
 
 [Upstream demonstration video](https://github.com/user-attachments/assets/b2c01779-4422-43ef-a779-b952d131a8eb)
 
-**⚡ Light and fast.** The chart engine is Rust in a Web Worker, drawing with WebGL2 on an OffscreenCanvas, so the page thread never touches a candle. A minute chart with months behind it costs what one opened today does.
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/icons/fast-dark.svg"><img src="docs/icons/fast-light.svg" alt="" width="18" height="21" align="absmiddle"></picture>&nbsp; **Light and fast.** The chart engine is Rust in a Web Worker, drawing with WebGL2 on an OffscreenCanvas, so the page thread never touches a candle. A minute chart with months behind it costs what one opened today does.
 
-**📊 Order flow and market profile.** A DOM and a tape on every exchange, an order book that adds several exchanges together, its heatmap under the candles, TPO profiles by session, footprints with bid and ask at every price, liquidations and net taker flow.
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/icons/order-flow-dark.svg"><img src="docs/icons/order-flow-light.svg" alt="" width="18" height="21" align="absmiddle"></picture>&nbsp; **Order flow and market profile.** A DOM and a tape on every exchange, an order book that adds several exchanges together, its heatmap under the candles, TPO profiles by session, footprints with bid and ask at every price, liquidations and net taker flow.
 
-**🔥 Live from the source.** Twenty-six exchanges streamed straight to the browser: trades fold into the forming bar and order books fill the DOM, from one-second bars to a year.
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/icons/live-dark.svg"><img src="docs/icons/live-light.svg" alt="" width="18" height="21" align="absmiddle"></picture>&nbsp; **Live from the source.** Twenty-six exchanges streamed straight to the browser: trades fold into the forming bar and order books fill the DOM, from one-second bars to a year.
 
-**❄️ Your own indicators.** Frost Script, a small language that can only draw on its chart, with a Community to share scripts in.
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/icons/indicators-dark.svg"><img src="docs/icons/indicators-light.svg" alt="" width="18" height="21" align="absmiddle"></picture>&nbsp; **Your own indicators.** Frost Script, a small language that can only draw on its chart, with a Community to share scripts in.
 
-**🔔 Alerts that keep watching.** RSI, Stoch RSI, crosses, MACD, Bollinger, VWAP, volume or your own Frost Script, on one market or a whole watchlist, weighed on the server and sent to Telegram, Discord or your phone with TradeKit closed.
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/icons/alerts-dark.svg"><img src="docs/icons/alerts-light.svg" alt="" width="18" height="21" align="absmiddle"></picture>&nbsp; **Alerts that keep watching.** RSI, Stoch RSI, crosses, MACD, Bollinger, VWAP, volume or your own Frost Script, on one market or a whole watchlist, weighed on the server and sent to Telegram, Discord or your phone with TradeKit closed.
 
-**🧪 Backtests in your browser.** Rules picked from lists or a Frost Script strategy, filled with each exchange's fees, slippage and funding, beside the chart or under it.
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/icons/backtests-dark.svg"><img src="docs/icons/backtests-light.svg" alt="" width="18" height="21" align="absmiddle"></picture>&nbsp; **Backtests in your browser.** Rules picked from lists or a Frost Script strategy, filled with each exchange's fees, slippage and funding, beside the chart or under it.
 
-**✏️ 62 drawing tools.** Fibonacci, channels, pitchforks, Gann, anchored VWAP, volume profiles, long and short positions, kept with the market on every chart of it.
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/icons/drawing-dark.svg"><img src="docs/icons/drawing-light.svg" alt="" width="18" height="21" align="absmiddle"></picture>&nbsp; **76 drawing tools.** Fibonacci, channels, pitchforks, Gann, anchored VWAP, volume profiles, long and short positions, kept with the market on every chart of it.
 
-**🎯 Orders from the chart.** A ticket, the chart, the DOM and hotkeys send your orders to your own exchange account. They are signed in your browser, and a secret key you paste never leaves it.
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/icons/orders-dark.svg"><img src="docs/icons/orders-light.svg" alt="" width="18" height="21" align="absmiddle"></picture>&nbsp; **Orders from the chart.** A ticket, the chart, the DOM and hotkeys send your orders to your own exchange account. They are signed in your browser, and a secret key you paste never leaves it.
 
-**📓 Journal and training.** Every position you draw becomes a trade that price settles, and a paper account trades Binance's perpetuals at live prices.
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/icons/journal-dark.svg"><img src="docs/icons/journal-light.svg" alt="" width="18" height="21" align="absmiddle"></picture>&nbsp; **Journal and training.** Every position you draw becomes a trade that price settles, and a paper account trades Binance's perpetuals at live prices.
 
-**🔓 Free and open.** AGPL-3.0, and one Docker image to host it yourself.
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/icons/open-dark.svg"><img src="docs/icons/open-light.svg" alt="" width="18" height="21" align="absmiddle"></picture>&nbsp; **Free and open.** AGPL-3.0, and one Docker image to host it yourself.
 
 > **TradeKit is software.** It is not a financial service. It gives no advice, holds no money, manages no account and makes no decision for you: what to trade, when, and whether to trade at all is yours alone. Read the [disclaimer](#disclaimer).
 
@@ -91,8 +91,8 @@ Releases through **v0.15.0.6** were published under the upstream branding. Those
 - Panes that move, fold and maximize, the price scale on either side with every label and line to show or hide, a watermark, grid and candle colours of your own
 - Drawings belong to the market and show on every chart and timeframe of it
 - Ctrl+Z brings back a drawing, or an indicator taken off a chart with its settings
-- Watchlists with columns of your choice, 25 themes, a US economic calendar, and shortcuts you can change
-- The same workspace on every device after signing in with Telegram, Discord or [Pocket ID on a configured server](deploy/pi/auth/README.md)
+- Watchlists with columns of your choice, 26 themes, a US economic calendar, and shortcuts you can change
+- Signed in with Pocket ID, Telegram or Discord, the same workspace on every device
 - TradeKit messenger: one public room for everyone on the site, with how many are online
 - Thirteen languages, chosen in Settings: English, Spanish, French, Portuguese, Russian, Turkish, Chinese, Japanese, Korean, Thai, Vietnamese, Indonesian and Malay
 
@@ -124,7 +124,7 @@ Releases through **v0.15.0.6** were published under the upstream branding. Those
   <img src="docs/screenshots/themes.webp" alt="A 4-hour BTCUSDT chart in six themes: Ink on Paper, Cobalt Night, Hyperliquid, Daylight, Midnight Navigator and Cobalt Dusk" width="100%">
 </p>
 
-25 themes, each picked whole in Settings: dark, light, light charts on a dark page, black and white candles, and the looks of the Binance, Bybit, Hyperliquid and trade.xyz apps. Every colour can be changed after, and the theme is kept with the workspace, so it follows your account.
+26 themes, each picked whole in Settings: dark, light, light charts on a dark page, black and white candles, and the looks of the Binance, Bybit, Hyperliquid and trade.xyz apps. Every colour can be changed after, and the theme is kept with the workspace, so it follows your account.
 
 ### Twenty-six exchanges
 
@@ -137,27 +137,21 @@ Binance, Bybit, OKX, Bitget, Kraken, Hyperliquid, Lighter, Gate, Aster, HTX, Bit
 ### Trade on your own account
 
 <table>
-  <tr><th align="left">Exchange</th><th align="left">Status</th><th align="left">Trade</th><th align="left">Connect with</th><th align="left">Fee offer</th></tr>
+  <tr><th align="left">Exchange</th><th align="left">Trade</th><th align="left">Connect</th></tr>
   <tr>
-    <td><a href="https://www.bybit.com/invite?ref=EWPZAPL"><img src="docs/exchanges/bybit.svg" alt="" width="22" height="22" align="top"></a> <a href="https://www.bybit.com/invite?ref=EWPZAPL"><b>Bybit</b></a></td>
-    <td><img src="docs/exchanges/badges/partner.svg" alt="Partner" height="20"></td>
-    <td><img src="docs/exchanges/badges/perps.svg" alt="Perps" height="20"> <img src="docs/exchanges/badges/spot.svg" alt="Spot" height="20"></td>
-    <td><img src="docs/exchanges/badges/oauth.svg" alt="OAuth" height="20"> <img src="docs/exchanges/badges/api-key.svg" alt="API key" height="20"></td>
-    <td>–</td>
+    <td><a href="https://www.bybit.com/invite?ref=EWPZAPL"><img src="docs/exchanges/badges/bybit.svg" alt="" width="26" height="29" align="absmiddle"></a> <a href="https://www.bybit.com/invite?ref=EWPZAPL"><b>Bybit</b></a><br><img src="docs/exchanges/badges/partner.svg" alt="Partner" height="29" align="absmiddle"></td>
+    <td><img src="docs/exchanges/badges/markets.svg" alt="Perps and spot" height="58" align="absmiddle"></td>
+    <td><img src="docs/exchanges/badges/oauth.svg" alt="OAuth" height="29" align="absmiddle"><br><img src="docs/exchanges/badges/api-key.svg" alt="API key" height="29" align="absmiddle"></td>
   </tr>
   <tr>
-    <td><a href="https://www.gate.com/signup?ref=SFNBQMGEFT&amp;invite_uid=63950620"><img src="docs/exchanges/gate.svg" alt="" width="22" height="22" align="top"></a> <a href="https://www.gate.com/signup?ref=SFNBQMGEFT&amp;invite_uid=63950620"><b>Gate</b></a></td>
-    <td><img src="docs/exchanges/badges/partner.svg" alt="Partner" height="20"></td>
-    <td><img src="docs/exchanges/badges/perps.svg" alt="Perps" height="20"> <img src="docs/exchanges/badges/spot.svg" alt="Spot" height="20"></td>
-    <td><img src="docs/exchanges/badges/api-key.svg" alt="API key" height="20"></td>
-    <td>–</td>
+    <td><a href="https://www.gate.com/signup?ref=SFNBQMGEFT&amp;invite_uid=63950620"><img src="docs/exchanges/badges/gate.svg" alt="" width="26" height="29" align="absmiddle"></a> <a href="https://www.gate.com/signup?ref=SFNBQMGEFT&amp;invite_uid=63950620"><b>Gate</b></a><br><img src="docs/exchanges/badges/partner.svg" alt="Partner" height="29" align="absmiddle"></td>
+    <td><img src="docs/exchanges/badges/markets.svg" alt="Perps and spot" height="58" align="absmiddle"></td>
+    <td><img src="docs/exchanges/badges/api-key.svg" alt="API key" height="29" align="absmiddle"></td>
   </tr>
   <tr>
-    <td><a href="https://partner.bitget.com/bg/tradoorr"><img src="docs/exchanges/bitget.svg" alt="" width="22" height="22" align="top"></a> <a href="https://partner.bitget.com/bg/tradoorr"><b>Bitget</b></a></td>
-    <td><img src="docs/exchanges/badges/partner.svg" alt="Partner" height="20"></td>
-    <td><img src="docs/exchanges/badges/perps.svg" alt="Perps" height="20"> <img src="docs/exchanges/badges/spot.svg" alt="Spot" height="20"></td>
-    <td><img src="docs/exchanges/badges/api-key.svg" alt="API key" height="20"> <img src="docs/exchanges/badges/passphrase.svg" alt="Passphrase" height="20"></td>
-    <td><a href="https://partner.bitget.com/bg/tradoorr"><img src="docs/exchanges/badges/fee-10.svg" alt="Fee 10% back" height="20"></a></td>
+    <td><a href="https://partner.bitget.com/bg/tradoorr"><img src="docs/exchanges/badges/bitget.svg" alt="" width="26" height="29" align="absmiddle"></a> <a href="https://partner.bitget.com/bg/tradoorr"><b>Bitget</b></a><br><img src="docs/exchanges/badges/partner.svg" alt="Partner" height="29" align="absmiddle"><br><a href="https://partner.bitget.com/bg/tradoorr"><img src="docs/exchanges/badges/fee-10.svg" alt="Fee: 10% back" height="29" align="absmiddle"></a></td>
+    <td><img src="docs/exchanges/badges/markets.svg" alt="Perps and spot" height="58" align="absmiddle"></td>
+    <td><img src="docs/exchanges/badges/oauth.svg" alt="OAuth" height="29" align="absmiddle"><br><img src="docs/exchanges/badges/api-key.svg" alt="API key" height="29" align="absmiddle"><br><img src="docs/exchanges/badges/passphrase.svg" alt="Passphrase" height="29" align="absmiddle"></td>
   </tr>
 </table>
 
@@ -203,7 +197,7 @@ Binance, Bybit, OKX, Bitget, Kraken, Hyperliquid, Lighter, Gate, Aster, HTX, Bit
   <img src="docs/screenshots/indicators.webp" alt="The indicator picker: a search box, the Built-in, Community and My scripts tabs, favourites, the built-ins by what they are for, and New Frost Script" width="440">
 </p>
 
-Built-in, Community and My scripts in one searchable picker, and New Frost Script to write your own. EMA ribbon, EMA 200, RSI, Stoch RSI, MACD, Bollinger Bands, Keltner, Ichimoku, VWAP and VWAP levels, anchored VWAP, volume delta, cumulative volume delta (CVD) and CVD aggregated across exchanges, on-balance volume (OBV), volume profile, key levels, swing structure map, sessions, moon phases and open interest, each with its own settings, and those saved as the default it starts with. VWAP takes its anchor, price source, offset, bands in deviations or percent, and a timeframe of its own.
+Built-in, Community and My scripts in one searchable picker, and New Frost Script to write your own. EMA ribbon, EMA 200, RSI, Stoch RSI, MACD, Bollinger Bands, Keltner, Ichimoku, VWAP and VWAP levels, anchored VWAP, volume delta, cumulative volume delta (CVD), CVD aggregated across exchanges and CVD by trade size, small orders against large, on-balance volume (OBV), volume profile, key levels, swing structure map, sessions, moon phases and open interest, each with its own settings, and those saved as the default it starts with. VWAP takes its anchor, price source, offset, bands in deviations or percent, and a timeframe of its own.
 
 ### Aggregated indicators
 
@@ -216,7 +210,9 @@ One pane for the whole market instead of one exchange:
 
 ### Drawing tools
 
-- 62 kinds: lines, rays, channels, pitchforks, Fibonacci retracement, extension, fan and time zones, Gann box and fan, shapes, brushes, arrows, notes, price and date ranges, forecasts and bar patterns
+- 76 kinds: lines, rays, channels, pitchforks, Fibonacci retracement, extension, fan, arcs, spiral and time zones, Gann box, square and fan, shapes, brushes, arrows, notes, tables, emoji, price and date ranges, forecasts, bar patterns and ghost feeds
+- Pictures: pasted with Ctrl+V or chosen from a file, kept under your account
+- Zoom in on a box dragged over the chart, and back out a step at a time
 - Anchored VWAP with bands, a fixed range volume profile with delta and up to 1,000 rows, and an anchored volume profile
 - Long and short positions with targets and stops, each one a journal trade
 - An object tree to hide, clone, group and delete them; styles saved by name, and a favourites bar
@@ -261,7 +257,7 @@ The order book by price on every exchange: bids, asks, what traded at each price
 </p>
 
 - TPO profiles by day, week, month or session, with value area, POC, single prints and poor highs and lows
-- Footprints as delta, bid and ask, two-sided bars, volume, cluster or ladder, with the candle beside the cells or between them, and a per-bar table
+- Footprints as delta, bid and ask, two-sided bars, volume, delta beside volume, cluster or ladder, with the candle beside the cells or between them, and a per-bar table; of every trade, or of large orders alone
 - Imbalances ringed at a ratio, a minimum and a stack length of your own; naked POCs and stacks carried to the right until price trades back in them
 - Footprint history kept on the server for BTC and ETH; any other coin is recorded in your own browser, and a right-click fills an empty bar from Binance's trade history
 
@@ -295,11 +291,27 @@ The order book by price on every exchange: bids, asks, what traded at each price
 ### Journal
 
 <p align="center">
-  <img src="docs/screenshots/journal.webp" alt="The journal's dashboard: net P&L, win rate, equity curve, P&L calendar and the latest trades" width="100%">
+  <img src="docs/screenshots/journal.webp" alt="The journal's diary, with sample trades: a card a trade with the price's own way from entry to exit, its setup, how it was traded and a note, the first asking what its setup was; beside them net P&L and its curve, win rate, average win and loss, profit factor, fees, what each session made and a P&L calendar" width="100%">
 </p>
 
 - Every long or short position you draw is a journal trade, settled by price
-- A dashboard: P&amp;L, win rate, equity curve, calendar in money or R, by pair, side or strategy
+- A diary: a card a trade with the price drawn from entry to exit, its result and its fees; or a thin line a trade, without charts
+- It asks for what is missing on a closed trade: the setup, picked by its sketch, how you traded it, and a note
+- Add a trade by hand: entries and exits in parts, stop, target and fees, drawn as you type with what it made
+- Select trades, or all of them, and delete them for good
+- The session of every trade, Asia, London, New York or the weekend, read from its own times and shown in your time zone: nothing to type, old trades too
+
+<p align="center">
+  <img src="docs/screenshots/journal-year.webp" alt="The journal's dashboard for a year of sample trades: net P&L over its curve, win rate, average win and loss, profit factor and deepest fall, then what each month made and what the trades entered in Asia, London and New York made" width="100%">
+</p>
+
+- A dashboard for a week, a month, a year or all time: P&amp;L and its curve, win rate, average win and loss, profit factor and deepest fall
+- Press a month for its weeks, a week for its days, a day for its trades
+- By entry or exit session, weekday, hold time, setup, pair or side, what slips cost, and a calendar in money, R or pips
+
+- Share a period as cards: its numbers, curve, months, setups, sessions and weekdays, saved one at a time or together
+- Results in R only, in money, or with the amounts hidden; R only until you pick another
+- Share a closed trade too, with only what you pick on it. Pictures are made in your browser and never sent to the server
 
 ### Order system
 
@@ -400,7 +412,7 @@ cd web && deno install && deno task dev   # http://127.0.0.1:5173
 
 Markets are written `venue:SYMBOL`, for example `binance-perp:BTCUSDT`. One not backfilled still charts, from the exchange's REST API.
 
-Tests: `cargo test`, then in `web/`: `deno task check`, `deno task test`, and `deno task size` after `deno task build`.
+Tests: `cargo test`, then in `web/`: `deno task check`, `deno task test`, and `deno task size` after `deno task build`. `rust-toolchain.toml` holds Rust at 1.95, as CI does; for `deno task size` to measure what CI measures, put Binaryen 132's `wasm-opt` first on the `PATH` before `./scripts/build-wasm.sh`; a newer one packs the engine WASM differently.
 
 ### Publishing a GitHub release
 
@@ -501,7 +513,7 @@ Reload the page afterwards. If a tab still shows the old version, a hard reload 
 
 **Bots are optional.** With `TRADOOR_TELEGRAM_TOKEN` or the Discord keys set, Telegram or Discord can be linked to your account in Settings to receive alerts. They are never used to sign in. Browser push alerts need no keys.
 
-**Secret keys you paste and wallet keys** for the order system never reach the server, in local mode or not. The one exception is a key made with Connect with Bybit, which the server hands to your browser once and does not keep. Bitget and Gate requests pass through it with the API key and, for Bitget, its passphrase; it keeps neither. The keys are encrypted in the browser that added them, and the browser only allows that on HTTPS or on `localhost`/`127.0.0.1`. A phone opening the server as `http://192.168.x.x` can chart but cannot add a trading account; HTTPS in front fixes that.
+**Secret keys you paste and wallet keys** for the order system never reach the server, in local mode or not. The one exception is a key made with Connect with Bybit or Connect with Bitget, which the server hands to your browser once and does not keep. Bitget and Gate requests pass through it with the API key and, for Bitget, its passphrase; it keeps neither. The keys are encrypted in the browser that added them, and the browser only allows that on HTTPS or on `localhost`/`127.0.0.1`. A phone opening the server as `http://192.168.x.x` can chart but cannot add a trading account; HTTPS in front fixes that.
 
 ## How it's built
 
@@ -545,6 +557,7 @@ One image holds the binaries and the web app; `deploy/compose.yml` runs it besid
 # On your machine
 docker build -t tradoor:latest .
 ssh user@server 'sudo mkdir -p /var/www/tradoor && sudo chown $USER /var/www/tradoor'
+ssh user@server 'sudo mkdir -p /var/www/tradoor/web && sudo chown 10001 /var/www/tradoor/web'   # the container that fills it runs as uid 10001
 docker save tradoor:latest | gzip | ssh user@server 'gunzip | docker load'
 scp deploy/compose.yml deploy/nginx/tradoor.conf deploy/nginx/security-headers.conf deploy/nginx/http.conf user@server:/var/www/tradoor/
 scp deploy/env.example user@server:/var/www/tradoor/.env
@@ -639,9 +652,10 @@ You only need a key to trade from TradeKit. Charts, alerts, the journal and Trai
 
 - It is kept in your browser, encrypted, and only the part of the page that signs orders can open it. It is opened for one signature and wiped again.
 - Unlocking it takes this browser and your signed-in TradeKit account together. A lock password of your own can be added on top; nobody can recover that password, us included.
-- **A secret you paste never leaves your browser.** TradeKit's server never receives it and cannot place an order without you. With Connect with Bybit, Bybit gives the new key to the server, which hands it to your browser once and keeps nothing.
-- Bitget and Gate do not accept orders straight from a web page, and a Bybit key made for the registered “Tradoor Terminal” application works from TradeKit's server alone, so the signed request passes through TradeKit's server. It carries the API key's id, Bitget's passphrase and a signature good for that one request, never the secret. The server passes it on and keeps none of it.
-- Hyperliquid's agent key cannot withdraw, and the Lighter signer cannot sign a withdrawal or a transfer.
+- **A secret you paste never leaves your browser.** TradeKit's server never receives it and cannot place an order without you. With Connect with Bybit or Connect with Bitget, the exchange gives the new key to the server, which hands it to your browser once, encrypted for that browser alone, and keeps nothing.
+- Bitget and Gate do not accept orders straight from a web page, and a Bybit key made for the registered Bybit application works from TradeKit's server alone, so the signed request passes through TradeKit's server. It carries the API key's id, Bitget's passphrase and a signature good for that one request, never the secret. The server passes it on and keeps none of it.
+- Hyperliquid's agent key cannot withdraw, and TradeKit's Lighter signer cannot sign a withdrawal or a transfer.
+- A Bybit or Bitget key that can withdraw is refused when you connect it, and so is a Gate key where Gate says it can.
 
 **What you should do**
 

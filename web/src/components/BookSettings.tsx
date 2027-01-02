@@ -8,8 +8,7 @@
  */
 import { createMemo, createSignal, For, onCleanup, onMount, Show, type JSX } from 'solid-js';
 import { Portal } from 'solid-js/web';
-import type { Product } from '../lib/api';
-import { bookChoices, bookKind, bookMarkets, BOOKS_MOST, type BookChoice } from '../lib/book-markets';
+import { BOOKS_MOST, flipped, type BookChoice, type BookMarket } from '../lib/book-markets';
 import { BOOK_BIG, BOOK_COLS, BOOK_EASE, BOOK_EVERY, BOOK_STRIP, BOOK_TICKS, BOOK_WINDOWS, BOOK_WITHIN, MAJORS, movedCol, ROW_PX, stepDecimals, TEXT_PX, toggledCol, VIEWS, type BookChanges, type BookCol, type BookSettings, type BookView } from '../lib/book-settings';
 import { pointerDrag } from '../lib/drag';
 import { ExchangeLogo, exchangeOfVenue } from '../lib/exchanges';
@@ -52,7 +51,10 @@ export default function BookSettingsMenu(props: {
   settings: BookSettings;
   changed: boolean;
   market: string;
-  products: readonly Product[];
+  /** The coin's markets with a book, those shown now, and whether the list of them has been read. */
+  choices: readonly BookChoice[];
+  books: readonly BookMarket[];
+  listed: boolean;
   tick: number;
   change(patch: BookChanges): void;
   reset(): void;
@@ -227,18 +229,11 @@ export default function BookSettingsMenu(props: {
     </>
   );
 
-  const choices = () => bookChoices(props.market, props.products);
-  const books = () => bookMarkets(props.market, s().with, props.products);
-  const on = (c: BookChoice) => books().some((b) => b.market === c.market);
-  const names = () => s().with.split(',').filter(Boolean);
-  const flip = (c: BookChoice) => {
-    const all = choices();
-    const merged = books().slice(1).flatMap((b) => all.find((x) => x.market === b.market)?.name ?? []);
-    // Those that do not list this coin are kept for the next one that they do.
-    const absent = names().filter((n) => !all.some((x) => x.name.split('@')[0] === n.split('@')[0]));
-    const next = merged.includes(c.name) ? merged.filter((n) => n !== c.name) : [...merged, c.name];
-    props.change({ with: [...next, ...absent].join(',') });
-  };
+  const shown = createMemo(() => new Set(props.books.map((b) => b.market)));
+  const on = (c: BookChoice) => shown().has(c.market);
+  const flip = (c: BookChoice) => props.change({ with: flipped(s().with, c, props.choices) });
+  /** The busiest others of one kind, as many as there is room for. */
+  const all = (kind: 'perp' | 'spot') => props.change({ with: props.choices.filter((c) => c.market !== props.market && parseMarket(c.market)?.venue.endsWith(kind)).slice(0, BOOKS_MOST - 1).map((c) => c.name).join(',') });
   const Exchanges = () => (
     <>
       <Head>{tl('Added together')}</Head>
@@ -249,23 +244,23 @@ export default function BookSettingsMenu(props: {
         <button class="dbtn" onClick={() => props.change({ with: MAJORS })}>
           <span>{bookWord('Largest')}</span>
         </button>
-        <button class="dbtn" onClick={() => props.change({ with: choices().filter((c) => c.market !== props.market && parseMarket(c.market)?.venue.endsWith('perp')).slice(0, BOOKS_MOST - 1).map((c) => c.name).join(',') })}>
+        <button class="dbtn" onClick={() => all('perp')}>
           <span>{tl('Perpetuals')}</span>
         </button>
-        <button class="dbtn" onClick={() => props.change({ with: choices().filter((c) => c.market !== props.market && parseMarket(c.market)?.venue.endsWith('spot')).slice(0, BOOKS_MOST - 1).map((c) => c.name).join(',') })}>
+        <button class="dbtn" onClick={() => all('spot')}>
           <span>{tl('Spot')}</span>
         </button>
       </div>
-      <Show when={choices().length > 0} fallback={<p class="dnote">{tl(props.products.length === 0 ? 'Loading the list of markets…' : 'No other exchange here lists this coin.')}</p>}>
+      <Show when={props.choices.length > 0} fallback={<p class="dnote">{tl(!props.listed ? 'Loading the list of markets…' : 'No other exchange here lists this coin.')}</p>}>
         <div class="book-venues">
-          <For each={choices()}>
+          <For each={props.choices}>
             {(c) => {
               const own = () => c.market === props.market;
-              const full = () => !on(c) && books().length >= BOOKS_MOST;
+              const full = () => !on(c) && props.books.length >= BOOKS_MOST;
               return (
                 <button role="switch" aria-checked={on(c)} disabled={own() || full()} classList={{ on: on(c) }} data-tip={own() ? 'This panel’s own market' : full() ? tlf('{0} at most', BOOKS_MOST) : undefined} onClick={() => flip(c)}>
                   <ExchangeLogo exchange={exchangeOfVenue(parseMarket(c.market)?.venue ?? '')} size={13} />
-                  <span>{marketTitle(c.market, bookKind(c.market, props.products).quote)}</span>
+                  <span>{marketTitle(c.market, c.quote)}</span>
                   <span class="vol num" data-tip="Traded in 24 hours">
                     {c.volume > 0 ? `$${compact(c.volume)}` : ''}
                   </span>

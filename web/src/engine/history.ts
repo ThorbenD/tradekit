@@ -14,7 +14,7 @@ import { decode_partition } from '../wasm/pkg/tradoor_wasm.js';
 import { parseMarket, type MarketRef } from '../lib/markets';
 import { emptyCols, KEYS, type Cols } from './cols';
 import { INTERVALS, lacksUtc, marketInterval } from './intervals';
-import { fetchExchange, getJson, intervalEnd, intervalMs, MINUTE, pageLimit, rowsIn, type Range, type Row } from './exchange-rest';
+import { fetchExchange, getJson, intervalEnd, intervalMs, MINUTE, ownFile, pageLimit, rowsIn, type Range, type Row } from './exchange-rest';
 import { nativeOf } from '../lib/native';
 
 export { getJson, intervalEnd, intervalMs, type Range, type Row };
@@ -152,9 +152,7 @@ function manifest(ref: MarketRef): Promise<Manifest | null> {
   if (hit && Date.now() - hit.at < MANIFEST_TTL_MS) return hit.value;
   // Anything but a manifest — a 404, a proxy error, an HTML fallback page —
   // means the market is not archived here, not that the chart is broken.
-  const value = fetch(`/data/${key}/manifest.json`, { cache: 'no-cache' })
-    .then((r) => (r.ok ? (r.json() as Promise<Manifest>) : null))
-    .catch(() => null);
+  const value = ownFile(`/data/${key}/manifest.json`, async (r) => (r.ok ? ((await r.json()) as Manifest) : null), { cache: 'no-cache' }).catch(() => null);
   manifests.set(key, { at: Date.now(), value });
   return value;
 }
@@ -164,9 +162,10 @@ async function fetchPartition(ref: MarketRef, base: string, file: PartitionInfo)
   // A month or a year of them may be in this browser already; a day never is.
   const own = period.length < 8 && (await kept?.().then((k) => k.file(`${ref.venue}:${ref.symbol}|${base}`, file, decode), () => null));
   if (own) return own;
-  const res = await fetch(`/data/${ref.venue}/${ref.symbol}/${base}/${period}.tdc.gz?v=${sha256?.slice(0, 12) ?? ''}`);
-  if (!res.ok) throw new Error(`history file ${base}/${period} answered ${res.status}`);
-  let bytes = new Uint8Array(await res.arrayBuffer());
+  let bytes = await ownFile(`/data/${ref.venue}/${ref.symbol}/${base}/${period}.tdc.gz?v=${sha256?.slice(0, 12) ?? ''}`, async (res) => {
+    if (!res.ok) throw new Error(`history file ${base}/${period} answered ${res.status}`);
+    return new Uint8Array(await res.arrayBuffer());
+  });
   // Still gzip unless a server in between set Content-Encoding and the browser inflated it.
   if (bytes[0] === 0x1f && bytes[1] === 0x8b) {
     const inflated = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'));
