@@ -174,6 +174,12 @@ struct Cli {
     /// five gigabytes more the first time, 180 MB a day after. 0 for none.
     #[arg(long, env = "TRADOOR_TRADE_SIZE_DAYS", default_value_t = 0)]
     trade_size_days: i64,
+    /// Record every three drives on Binance's BTCUSDT perpetual 15m and 1h bars
+    /// for the BTC intraday study's forward check (drives_forward.rs), on a
+    /// database connection of its own. Nothing is shown; the admin reads it at
+    /// /api/admin/drives-forward. Off unless set.
+    #[arg(long, env = "TRADOOR_DRIVES_FORWARD", action = clap::ArgAction::Set, default_value_t = false, value_parser = clap::builder::BoolishValueParser::new(), num_args = 0..=1, default_missing_value = "true")]
+    drives_forward: bool,
     /// A key of 32 characters or more opens the owner's status page
     /// (/online.html): readers on screen, Telegram accounts, the server's state.
     /// Without one the page has nothing to read.
@@ -429,7 +435,9 @@ async fn main() -> anyhow::Result<()> {
             journal::start(work.clone(), &doh, catalog.clone());
             let site = Some(cli.site_url.trim().to_string()).filter(|s| !s.is_empty());
             signals::start(work.clone(), &doh, catalog.clone(), notify.clone(), site);
-            drives_forward::start(work.clone(), &doh);
+            if cli.drives_forward {
+                drives_forward::start(self::pool(&database_url, drives_forward::CONNECTIONS, Some(drives_forward::STATEMENT_MS))?, &doh);
+            }
             let training = training::Live::new();
             training::start(work.clone(), doh.clone(), training.clone());
             let presence = presence::Presence::start(&cli.admin_key, work.clone());

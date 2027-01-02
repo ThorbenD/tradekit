@@ -180,6 +180,7 @@ pub fn router(state: AppState, data_dir: PathBuf, web_dir: Option<PathBuf>) -> R
         .route("/admin/messenger-mode", axum::routing::post(crate::messenger::moderate_mode))
         .route("/admin/status", get(crate::presence::status))
         .route("/admin/trade-counts", get(crate::trade_counts::admin))
+        .route("/admin/drives-forward", get(crate::drives_forward::admin))
         .route("/admin/gate-channel", get(crate::gate_channel::admin))
         .route("/admin/gate", get(crate::presence::gate))
         .route("/announcement", get(crate::announce::current))

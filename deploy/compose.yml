@@ -63,6 +63,7 @@ x-app: &app
     # SOL and XAU: about two gigabytes downloaded the first time, a file at a time,
     # then a day at a time. 0 reads none.
     TRADOOR_TRADE_SIZE_DAYS: ${TRADOOR_TRADE_SIZE_DAYS:-30}
+    TRADOOR_DRIVES_FORWARD: ${TRADOOR_DRIVES_FORWARD:-false}
   volumes:
     - data:/data
 

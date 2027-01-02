@@ -281,6 +281,7 @@ Drawings and workspaces are scoped by the `x-tradoor-owner` header, the browser'
 | `partition` | every file on disk: rows, bytes, sha256, first and last open |
 | `data_gap` | ranges the exchange could not supply |
 | `ingest_run` | recorder and backfill history |
+| `drives_forward`, `drives_forward_frame`, `drives_forward_gap` | the fork's forward record of three drives on BTCUSDT 15m and 1h for the BTC intraday study (`TRADOOR_DRIVES_FORWARD`, off unless set): a row a turn with its filters and each plan's outcome on five-minute bars, where each length's record began and has read to, and the bars Binance did not have. The fork's own schema (`bins/server/src/drives_forward.sql`, its version in `fork_schema`), made by the recorder and checked column by column at each start, not a numbered migration; the admin reads it at `/api/admin/drives-forward` |
 
 ## Workspace
 
