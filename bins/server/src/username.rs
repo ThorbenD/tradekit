@@ -103,6 +103,18 @@ pub fn as_telegram(username: &str, telegram: &str) -> bool {
     username.eq_ignore_ascii_case(telegram.trim().trim_start_matches('@'))
 }
 
+/// Whether `name` is the developer's and refused to `owner`: it is what the admin's Telegram session is known by
+/// (crate::presence), so no account may be the first to take it. The account that holds it keeps it (`claim`),
+/// one that went by it before may take it back (a name kept when two accounts were joined), and a server in
+/// local mode has no such name.
+async fn the_developers(client: &impl deadpool_postgres::GenericClient, local: bool, owner: &str, name: &str) -> anyhow::Result<bool> {
+    if local || !name.eq_ignore_ascii_case(crate::presence::ADMIN_USERNAME) {
+        return Ok(false);
+    }
+    let held = client.query_opt("SELECT 1 FROM account_username_past WHERE name = lower($2) AND owner = $1", &[&owner, &name]).await?;
+    Ok(held.is_none())
+}
+
 /// Renames from one account: a few at once, then one in ten minutes.
 const RENAME: Rate = Rate { name: "username", per_min: 0.1, burst: 3.0 };
 
@@ -136,6 +148,9 @@ pub async fn claim(State(state): State<AppState>, headers: HeaderMap, Json(body)
     }
     let someone_elses = || ApiError::bad_request(format!("@{name} is someone else's: choose another"));
     let tx = client.transaction().await?;
+    if the_developers(&tx, state.local.is_some(), &owner, &name).await? {
+        return Err(ApiError::bad_request("that username is reserved: choose another"));
+    }
     let taken = tx
         .query_opt(
             "SELECT 1 FROM account_username WHERE lower(name) = lower($2) AND owner <> $1
@@ -191,6 +206,25 @@ mod tests {
             assert!(n.starts_with(MADE) && n.len() == MADE.len() + letters, "{n}");
             assert!(n[MADE.len()..].bytes().all(|b| DRAWN.contains(&b)), "{n}");
         }
+    }
+
+    #[tokio::test]
+    async fn no_account_takes_the_developers_name_first() {
+        const PAST: &str = "username-test-developer-before";
+        let Some(pool) = crate::test_database().await else { return };
+        let client = pool.get().await.unwrap();
+        client.execute("DELETE FROM account_username_past WHERE owner = $1", &[&PAST]).await.unwrap();
+        assert!(the_developers(&client, false, "username-test-anyone", "rsalianto").await.unwrap());
+        assert!(the_developers(&client, false, "username-test-anyone", "RSalianto").await.unwrap(), "whatever the capitals");
+        assert!(!the_developers(&client, false, "username-test-anyone", "rsalianto_").await.unwrap(), "another name");
+        assert!(!the_developers(&client, true, "username-test-anyone", "rsalianto").await.unwrap(), "local mode has no developer's name");
+        client
+            .execute("INSERT INTO account_username_past (name, owner, released_at) VALUES ('rsalianto', $1, 0) ON CONFLICT (name) DO UPDATE SET owner = $1", &[&PAST])
+            .await
+            .unwrap();
+        assert!(!the_developers(&client, false, PAST, "rsalianto").await.unwrap(), "the account that went by it takes it back");
+        assert!(the_developers(&client, false, "username-test-anyone", "rsalianto").await.unwrap(), "and no one else");
+        client.execute("DELETE FROM account_username_past WHERE owner = $1", &[&PAST]).await.unwrap();
     }
 
     #[test]

@@ -13,12 +13,18 @@
 //!
 //! The key goes in the `Authorization` header, never the address, so no log
 //! holds it; it is compared in time that does not depend on how much of it was
-//! right; and wrong ones are refused past a few a minute from one address, and
-//! from everyone together.
+//! right; and past a few wrong ones a minute from one address, or from
+//! everyone together, the refusal is a plain "too many" and no longer logged.
+//! Those limits count refusals after the key is compared and hold back no
+//! right one: what holds back guessing is the key's length and the API's own
+//! limits in front of every request (`limits.rs`).
 //!
 //! The key alone is not enough: every admin request must also come from a
 //! live session of the admin account — signed in with Telegram, the account
-//! whose username is `@rsalianto` (that account cannot change it, and a name left stays its holder's) — so
+//! whose username is `@rsalianto` (that account cannot change it, a name left stays its holder's,
+//! and no other account may take it first: `username.rs`),
+//! or signed in with Pocket ID as a subject listed in `TRADOOR_ADMIN_OIDC_SUBJECTS`
+//! (the admin pages alone, not the order system's exchanges: `pocket_id.rs`) — so
 //! a leaked key opens nothing in another browser. The account is checked
 //! first, the key second. A server in local mode has one account, its owner's,
 //! and skips the account check.
@@ -129,6 +135,12 @@ impl Presence {
             }
         });
         presence
+    }
+
+    /// The admin pages with `key`, and nothing counted: for a test of the checks.
+    #[cfg(test)]
+    pub(crate) fn with_key(key: &str) -> Self {
+        Self::new(Some(key.to_string()))
     }
 
     fn new(key: Option<String>) -> Self {
@@ -401,9 +413,7 @@ pub const TRIED_EXCHANGES: [&str; 4] = ["binance", "okx", "bingx", "bitunix"];
 
 /// The signed-in account this request is a live session of, if any.
 pub fn signed_in(state: &AppState, headers: &HeaderMap) -> Option<String> {
-    let token = headers.get(crate::session::SESSION_HEADER).and_then(|v| v.to_str().ok())?;
-    let owner = state.sessions.live_hash(&crate::session::hash(token))?;
-    state.sessions.is_account(&owner).then_some(owner)
+    Admins::of(state).signed_in(headers)
 }
 
 /// Whether this request may use the order system: on `exchange`, or with
@@ -411,82 +421,128 @@ pub fn signed_in(state: &AppState, headers: &HeaderMap) -> Option<String> {
 /// notes to oneself). Any signed-in account on an open exchange; the admin on all;
 /// local mode's owner on all but those still being tried out.
 pub async fn may_trade(state: &AppState, headers: &HeaderMap, exchange: Option<&str>) -> bool {
-    if state.local.is_some() {
-        return !tried(exchange);
-    }
-    let open = exchange.is_none_or(|x| OPEN_EXCHANGES.contains(&x));
-    (open && signed_in(state, headers).is_some()) || admin_session(state, headers).await
+    Admins::of(state).may_trade(headers, exchange).await
 }
 
 fn tried(exchange: Option<&str>) -> bool {
     exchange.is_some_and(|x| TRIED_EXCHANGES.contains(&x))
 }
 
-/// Whether this request comes from a live Telegram session of the admin
-/// account. No session, or one that has ended, is answered without the database.
-pub async fn admin_session(state: &AppState, headers: &HeaderMap) -> bool {
-    if state.local.is_some() {
-        return true;
-    }
-    let Some(token) = headers.get(crate::session::SESSION_HEADER).and_then(|v| v.to_str().ok()) else { return false };
-    let key = crate::session::hash(token);
-    if state.sessions.live_hash(&key).is_none() {
-        return false;
-    }
-    let read = async {
-        let client = state.pool.get().await?;
-        let row = client
-            .query_opt(
-                "SELECT 1 FROM account_session s JOIN account_username u ON u.owner = s.owner
-                 WHERE s.token_hash = $1 AND s.provider = 'telegram' AND lower(u.name) = $2",
-                &[&key, &ADMIN_USERNAME],
-            )
-            .await?;
-        anyhow::Ok(row.is_some())
-    };
-    read.await.unwrap_or_else(|e| {
-        tracing::warn!(error = %e, "admin: the session's account");
-        false
-    })
+/// What the admin's checks read, from the server's state (`of`) or, in a
+/// test, from its parts.
+pub(crate) struct Admins<'a> {
+    pub local: bool,
+    pub sessions: &'a crate::session::Sessions,
+    pub pool: &'a deadpool_postgres::Pool,
+    pub pocket_id: Option<&'a crate::pocket_id::Proxy>,
+    pub presence: &'a Presence,
+    pub limits: &'a Limits,
 }
 
-/// A refusal counted against the wrong-key limits: past a few a minute, not even read.
-fn wrong(state: &AppState, headers: &HeaderMap, status: StatusCode, error: &str, what: &str) -> Response {
-    let ip = limits::client(headers);
-    let allowed = ip.as_deref().is_none_or(|ip| state.limits.take(WRONG_KEY, ip)) && state.limits.take(WRONG_KEYS, "all");
-    if !allowed {
-        return limits::too_many("wrong keys");
+impl<'a> Admins<'a> {
+    pub fn of(state: &'a AppState) -> Self {
+        Self { local: state.local.is_some(), sessions: &state.sessions, pool: &state.pool, pocket_id: state.pocket_id.as_deref(), presence: &state.presence, limits: &state.limits }
     }
-    tracing::warn!(from = ip.as_deref().unwrap_or("?"), "{what}");
-    (status, Json(json!({ "error": error, "admin": false }))).into_response()
+
+    fn signed_in(&self, headers: &HeaderMap) -> Option<String> {
+        let token = headers.get(crate::session::SESSION_HEADER).and_then(|v| v.to_str().ok())?;
+        let owner = self.sessions.live_hash(&crate::session::hash(token))?;
+        self.sessions.is_account(&owner).then_some(owner)
+    }
+
+    /// The order system's admin is the Telegram one alone: an admin subject of
+    /// Pocket ID opens the admin pages and no exchange more than any account's.
+    pub async fn may_trade(&self, headers: &HeaderMap, exchange: Option<&str>) -> bool {
+        if self.local {
+            return !tried(exchange);
+        }
+        let open = exchange.is_none_or(|x| OPEN_EXCHANGES.contains(&x));
+        (open && self.signed_in(headers).is_some()) || self.session(headers, false).await
+    }
+
+    /// Whether this request comes from a live Telegram session of the admin
+    /// account, or, `with_pocket_id`, a session opened through Pocket ID by an
+    /// admin subject (`pocket_id::admin_session`). No session, or one that has
+    /// ended, is answered without the database; both are read on one connection.
+    pub async fn session(&self, headers: &HeaderMap, with_pocket_id: bool) -> bool {
+        if self.local {
+            return true;
+        }
+        let Some(token) = headers.get(crate::session::SESSION_HEADER).and_then(|v| v.to_str().ok()) else { return false };
+        let key = crate::session::hash(token);
+        if self.sessions.live_hash(&key).is_none() {
+            return false;
+        }
+        let pocket_id = self.pocket_id.filter(|_| with_pocket_id);
+        let read = async {
+            let client = self.pool.get().await?;
+            let row = client
+                .query_opt(
+                    "SELECT 1 FROM account_session s JOIN account_username u ON u.owner = s.owner
+                     WHERE s.token_hash = $1 AND s.provider = 'telegram' AND lower(u.name) = $2",
+                    &[&key, &ADMIN_USERNAME],
+                )
+                .await?;
+            anyhow::Ok(row.is_some() || crate::pocket_id::admin_session(pocket_id, &client, &key).await?)
+        };
+        read.await.unwrap_or_else(|e| {
+            tracing::warn!(error = %e, "admin: the session's account");
+            false
+        })
+    }
+
+    /// A refusal counted against the wrong-key limits: past a few a minute a
+    /// plain "too many", not logged. The key was compared before; a right one
+    /// is not held back by them.
+    fn wrong(&self, headers: &HeaderMap, status: StatusCode, error: &str, what: &str) -> Response {
+        let ip = limits::client(headers);
+        let allowed = ip.as_deref().is_none_or(|ip| self.limits.take(WRONG_KEY, ip)) && self.limits.take(WRONG_KEYS, "all");
+        if !allowed {
+            return limits::too_many("wrong keys");
+        }
+        tracing::warn!(from = ip.as_deref().unwrap_or("?"), "{what}");
+        (status, Json(json!({ "error": error, "admin": false }))).into_response()
+    }
+
+    /// See `refused`.
+    pub async fn refused(&self, headers: &HeaderMap) -> Option<Response> {
+        if self.presence.key.is_none() {
+            return Some(StatusCode::NOT_FOUND.into_response());
+        }
+        if !self.session(headers, true).await {
+            return Some(self.wrong(headers, StatusCode::FORBIDDEN, "not the admin account", "an admin request from another account"));
+        }
+        if self.presence.admits(headers) {
+            return None;
+        }
+        Some(self.wrong(headers, StatusCode::UNAUTHORIZED, "wrong key", "a wrong admin key"))
+    }
+
+    /// See `gate`.
+    pub async fn gate(&self, headers: &HeaderMap) -> Response {
+        if self.presence.key.is_none() {
+            return StatusCode::NOT_FOUND.into_response();
+        }
+        if self.session(headers, true).await {
+            return Json(json!({ "admin": true })).into_response();
+        }
+        self.wrong(headers, StatusCode::FORBIDDEN, "not the admin account", "an admin request from another account")
+    }
 }
 
 /// The answer for a request that is not the admin's; none for one that is.
 /// No key set is no page at all. Then the account (a Telegram session of the
-/// admin's), then the key: either wrong is refused, and past a few a minute not even read.
+/// admin's, or a Pocket ID session of an admin subject), then the key: either
+/// wrong is refused. Past a few wrong a minute, the refusal is a plain "too
+/// many" and no longer logged; a right one is still let through.
 pub async fn refused(state: &AppState, headers: &HeaderMap) -> Option<Response> {
-    if state.presence.key.is_none() {
-        return Some(StatusCode::NOT_FOUND.into_response());
-    }
-    if !admin_session(state, headers).await {
-        return Some(wrong(state, headers, StatusCode::FORBIDDEN, "not the admin account", "an admin request from another account"));
-    }
-    if state.presence.admits(headers) {
-        return None;
-    }
-    Some(wrong(state, headers, StatusCode::UNAUTHORIZED, "wrong key", "a wrong admin key"))
+    Admins::of(state).refused(headers).await
 }
 
 /// `GET /api/admin/gate`: whether this browser is signed in as the admin
 /// account, before the key is asked for. Says nothing else.
 pub async fn gate(State(state): State<AppState>, headers: HeaderMap) -> Response {
-    if state.presence.key.is_none() {
-        return StatusCode::NOT_FOUND.into_response();
-    }
-    if admin_session(&state, &headers).await {
-        return Json(json!({ "admin": true })).into_response();
-    }
-    wrong(&state, &headers, StatusCode::FORBIDDEN, "not the admin account", "an admin request from another account")
+    Admins::of(&state).gate(&headers).await
 }
 
 /// `GET /api/admin/status`: the counts and the server's state, for the key's holder.
@@ -634,6 +690,8 @@ mod tests {
         assert!(admin_by(false, Some("rsalianto"), Some("telegram")));
         assert!(admin_by(false, Some("RSalianto"), Some("telegram")), "usernames are matched without case");
         assert!(!admin_by(false, Some("rsalianto"), Some("discord")), "another way in is not enough");
+        // The page offers the order system's exchanges to the Telegram admin alone: a Pocket ID admin subject has the admin pages.
+        assert!(!admin_by(false, Some("rsalianto"), Some("pocket-id")));
         assert!(!admin_by(false, Some("rsalianto_"), Some("telegram")));
         assert!(!admin_by(false, None, Some("telegram")));
         assert!(admin_by(true, None, None), "local mode's one account");

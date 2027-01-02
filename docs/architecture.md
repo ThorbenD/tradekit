@@ -282,6 +282,7 @@ Drawings and workspaces are scoped by the `x-tradoor-owner` header, the browser'
 | `data_gap` | ranges the exchange could not supply |
 | `ingest_run` | recorder and backfill history |
 | `drives_forward`, `drives_forward_frame`, `drives_forward_gap` | the fork's forward record of three drives on BTCUSDT 15m and 1h for the BTC intraday study (`TRADOOR_DRIVES_FORWARD`, off unless set): a row a turn with its filters and each plan's outcome on five-minute bars, where each length's record began and has read to, and the bars Binance did not have. The fork's own schema (`bins/server/src/drives_forward.sql`, its version in `fork_schema`), made by the recorder and checked column by column at each start, not a numbered migration; the admin reads it at `/api/admin/drives-forward` |
+| `pocket_id_session` | the fork's: the Pocket ID subject (issuer and `sub`) each session opened by signing in through Pocket ID was opened with, ending with its session. Made only when `TRADOOR_ADMIN_OIDC_SUBJECTS` lists one, whose admin pages go by it (`pocket_id.rs`); its version in `fork_schema`, not a numbered migration |
 
 ## Workspace
 
