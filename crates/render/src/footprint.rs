@@ -145,9 +145,10 @@ pub const READABLE_SPACING: f64 = 90.0;
 const READABLE_ROW: f32 = 16.0;
 /// A cell is never drawn thinner than this, so a busy bar still reads.
 const MIN_ROW: f32 = 1.0;
-/// A slot narrower than this is all cells: no room for a candle beside them,
-/// nor for a number in a cell. Zoomed out that far, a column is colour alone.
-const CANDLE_FROM: f32 = 32.0;
+/// Below this bar spacing, the price pane switches to regular candles.
+pub const MIN_SPACING: f64 = 24.0;
+/// Below this slot width, use the compact footprint rendering.
+const COMPACT_WIDTH: f32 = 32.0;
 /// The shortest a row is fitted to, zoomed far out.
 const COMPACT_ROW: f32 = 3.0;
 /// A slot narrower than this drops every outline: a few pixels of colour read alone.
@@ -239,10 +240,9 @@ pub struct Slot {
     pub gap: f32,
 }
 
-/// Whether bars this far apart are too narrow for numbers: the columns are
-/// colour alone, every outline dropped, as a footprint zoomed out is read.
+/// Whether the columns use compact styling, with smaller numbers where they fit.
 pub fn compact(bar_spacing: f32) -> bool {
-    slot(0.0, bar_spacing, false).candle_width <= 0.0
+    slot(0.0, bar_spacing, false).width < COMPACT_WIDTH
 }
 
 /// How tall a row is fitted to stand: finer as the bars narrow, so a narrow
@@ -262,7 +262,7 @@ fn ramp(t: &Theme, side: Color, strength: f64) -> Color {
 pub fn slot(center: f32, bar_spacing: f32, centred: bool) -> Slot {
     let width = (bar_spacing * 0.86).max(2.0);
     let left = center - width / 2.0;
-    if width < CANDLE_FROM {
+    if f64::from(bar_spacing) < MIN_SPACING {
         return Slot { left, width, candle: center, candle_width: 0.0, cells: left, cells_width: width, gap: 0.0 };
     }
     let candle_width = (width * 0.1).within(3.0, 9.0).round();
@@ -1260,7 +1260,7 @@ mod tests {
         f.begin(400.0, 300.0, 1.0, theme.background);
         let x = |l: f64| 200.0 + l as f32 * 30.0;
         let y = |p: f64| 300.0 - (p as f32 - 99.0) * 12.0;
-        // Thirty pixels apart: no candle and no outlines, but room for a figure.
+        // Thirty pixels apart: compact columns with room for a figure.
         let view = View { dpr: 1.0, plot, bar_spacing: 30.0, table: 0.0, char_width: 6.0, theme: &theme, x: &x, y: &y };
         assert!(compact(30.0));
         let busy = Bar { time: 0, levels: vec![(100.0, 27_000_000.0, 4_000_000.0), (101.0, 1_000_000.0, 8_000_000.0)], ..Default::default() };
