@@ -616,6 +616,7 @@ Every push runs the Rust tests, the WASM build, the web app's type check, build 
 - **`SITE_URL`** (repository variable): canonical URL, Open Graph image, `robots.txt` and sitemap, and links in Telegram messages.
 - **Analytics:** none of TradeKit's own. On Cloudflare, turn on Web Analytics for the site (Automatic setup) and Cloudflare adds its tag to each page; the page's policy allows it. Page views only, no cookie.
 - **`TRADOOR_ADMIN_KEY`** (server `.env`, `openssl rand -hex 32`): opens `/online.html`, the status page, with readers, accounts, server load, Frost Script moderation and announcements.
+- **`TRADOOR_ADMIN_OIDC_SUBJECTS`** (server `.env`, with Pocket ID in front, see `deploy/pi/auth/README.md`): the Pocket ID user IDs (OIDC subjects, comma-separated) that are the admin account. A session opened with Pocket ID by one of them opens the status page with the key, and the order system's admin exchanges. Unset, no one.
 - **Partner exchanges:** Rewards in the top bar lists referral links (`web/src/components/Referrals.tsx`), offered once per browser; `?noreferral` turns the offer off on a device.
 - **Flow of other coins:** signed-in readers add up to seven coins of their own; the server records at most twenty at a time.
 - **Indices:** TOTAL, BTC.D and the rest are worked out by the server from CoinGecko's figures; the VIX is Cboe's, delayed.

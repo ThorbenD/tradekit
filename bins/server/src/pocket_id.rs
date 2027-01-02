@@ -2,6 +2,12 @@
 // Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
 
 //! An account key earned at the Pocket ID gate in front of this server.
+//!
+//! The admin's rights can be bound to Pocket ID users as well: each by the
+//! OIDC subject the gate passes (`TRADOOR_ADMIN_OIDC_SUBJECTS`), never by a
+//! name or an address the user could change. Only a session opened through
+//! Pocket ID, of the account that holds such a subject as its key, is the
+//! admin's (`admin_session`). None is listed unless set.
 
 use anyhow::{Context, ensure};
 use axum::Json;
@@ -24,9 +30,26 @@ const USER_HEADER: &str = "x-forwarded-user";
 pub struct Proxy {
     issuer: String,
     key: String,
+    /// The admin's Pocket ID keys, as `account.subject` holds them.
+    admins: Vec<String>,
 }
 
 impl Proxy {
+    /// The proxy as the server is configured: none without an issuer and a
+    /// key, and admin subjects only with both.
+    pub fn configured(issuer: &str, key: &str, admins: &[String]) -> anyhow::Result<Option<Self>> {
+        let admins: Vec<&str> = admins.iter().map(|s| s.trim()).filter(|s| !s.is_empty()).collect();
+        let Some(mut proxy) = Self::new(issuer, key)? else {
+            ensure!(admins.is_empty(), "TRADOOR_ADMIN_OIDC_SUBJECTS needs TRADOOR_POCKET_ID_ISSUER and TRADOOR_POCKET_ID_PROXY_KEY");
+            return Ok(None);
+        };
+        for subject in admins {
+            ensure!(valid_subject(subject), "TRADOOR_ADMIN_OIDC_SUBJECTS must list Pocket ID user IDs, separated by commas");
+            proxy.admins.push(format!("{}\n{subject}", proxy.issuer));
+        }
+        Ok(Some(proxy))
+    }
+
     pub fn new(issuer: &str, key: &str) -> anyhow::Result<Option<Self>> {
         if issuer.is_empty() && key.is_empty() {
             return Ok(None);
@@ -52,6 +75,7 @@ impl Proxy {
         Ok(Some(Self {
             issuer: issuer.to_owned(),
             key: key.to_owned(),
+            admins: Vec::new(),
         }))
     }
 
@@ -62,11 +86,31 @@ impl Proxy {
         }
         // Pocket ID uses opaque ASCII user IDs. Reject header lists as well as duplicate fields.
         let subject = single(headers, USER_HEADER)?;
-        if !(1..=255).contains(&subject.len()) || !subject.bytes().all(|b| b.is_ascii_graphic() && b != b',') {
+        if !valid_subject(subject) {
             return None;
         }
         Some(format!("{}\n{subject}", self.issuer))
     }
+}
+
+fn valid_subject(subject: &str) -> bool {
+    (1..=255).contains(&subject.len()) && subject.bytes().all(|b| b.is_ascii_graphic() && b != b',')
+}
+
+/// Whether the live session `session_hash` was opened through Pocket ID by an
+/// account that holds one of the admin subjects. Nothing is read when none is set.
+pub async fn admin_session(proxy: Option<&Proxy>, client: &impl GenericClient, session_hash: &str) -> anyhow::Result<bool> {
+    let Some(admins) = proxy.map(|p| &p.admins).filter(|a| !a.is_empty()) else {
+        return Ok(false);
+    };
+    let row = client
+        .query_opt(
+            "SELECT 1 FROM account_session s JOIN account a ON a.owner = s.owner
+             WHERE s.token_hash = $1 AND s.provider = $2 AND a.provider = $2 AND a.subject = ANY($3)",
+            &[&session_hash, &PROVIDER, admins],
+        )
+        .await?;
+    Ok(row.is_some())
 }
 
 fn single<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {

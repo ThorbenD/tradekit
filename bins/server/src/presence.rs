@@ -18,7 +18,8 @@
 //!
 //! The key alone is not enough: every admin request must also come from a
 //! live session of the admin account — signed in with Telegram, the account
-//! whose username is `@rsalianto` (that account cannot change it, and a name left stays its holder's) — so
+//! whose username is `@rsalianto` (that account cannot change it, and a name left stays its holder's),
+//! or signed in with Pocket ID as a subject listed in `TRADOOR_ADMIN_OIDC_SUBJECTS` — so
 //! a leaked key opens nothing in another browser. The account is checked
 //! first, the key second. A server in local mode has one account, its owner's,
 //! and skips the account check.
@@ -423,18 +424,25 @@ fn tried(exchange: Option<&str>) -> bool {
 }
 
 /// Whether this request comes from a live Telegram session of the admin
-/// account. No session, or one that has ended, is answered without the database.
+/// account, or a Pocket ID session of an admin subject. No session, or one
+/// that has ended, is answered without the database.
 pub async fn admin_session(state: &AppState, headers: &HeaderMap) -> bool {
-    if state.local.is_some() {
+    session_is_admin(state.local.is_some(), &state.sessions, &state.pool, state.pocket_id.as_deref(), headers).await
+}
+
+/// `admin_session` from its parts: also a session opened through Pocket ID by
+/// an admin subject (`pocket_id::admin_session`).
+pub(crate) async fn session_is_admin(local: bool, sessions: &crate::session::Sessions, pool: &deadpool_postgres::Pool, pocket_id: Option<&crate::pocket_id::Proxy>, headers: &HeaderMap) -> bool {
+    if local {
         return true;
     }
     let Some(token) = headers.get(crate::session::SESSION_HEADER).and_then(|v| v.to_str().ok()) else { return false };
     let key = crate::session::hash(token);
-    if state.sessions.live_hash(&key).is_none() {
+    if sessions.live_hash(&key).is_none() {
         return false;
     }
     let read = async {
-        let client = state.pool.get().await?;
+        let client = pool.get().await?;
         let row = client
             .query_opt(
                 "SELECT 1 FROM account_session s JOIN account_username u ON u.owner = s.owner
@@ -442,7 +450,7 @@ pub async fn admin_session(state: &AppState, headers: &HeaderMap) -> bool {
                 &[&key, &ADMIN_USERNAME],
             )
             .await?;
-        anyhow::Ok(row.is_some())
+        anyhow::Ok(row.is_some() || crate::pocket_id::admin_session(pocket_id, &client, &key).await?)
     };
     read.await.unwrap_or_else(|e| {
         tracing::warn!(error = %e, "admin: the session's account");
@@ -463,7 +471,8 @@ fn wrong(state: &AppState, headers: &HeaderMap, status: StatusCode, error: &str,
 
 /// The answer for a request that is not the admin's; none for one that is.
 /// No key set is no page at all. Then the account (a Telegram session of the
-/// admin's), then the key: either wrong is refused, and past a few a minute not even read.
+/// admin's, or a Pocket ID session of an admin subject), then the key: either
+/// wrong is refused, and past a few a minute not even read.
 pub async fn refused(state: &AppState, headers: &HeaderMap) -> Option<Response> {
     if state.presence.key.is_none() {
         return Some(StatusCode::NOT_FOUND.into_response());
