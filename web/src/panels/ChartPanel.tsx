@@ -1463,7 +1463,8 @@ function ChartPanelMount(props: ChartPanelProps & { lost: () => void }) {
     const p = pattern();
     const w = patternWindow();
     const s = status();
-    if (!p || !w || p === framed || s.loading || !s.bars || s.market !== p.market || s.timeframe !== (p.timeframe ?? '4h')) return;
+    // On the bars of the timeframe the chart is on now, which need not be the pattern's: its times frame it on any.
+    if (!p || !w || p === framed || s.loading || !s.bars || s.market !== p.market || s.timeframe !== timeframe()) return;
     const first = p.drives[0]?.at;
     if (first === undefined) return;
     framed = p;

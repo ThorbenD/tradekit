@@ -7,6 +7,7 @@ import { FakeTime } from 'jsr:@std/testing@1/time';
 import * as window from './entry-zone.ts';
 import { entryZone, livePrice, riskReward, rrPart, zoneParts, type Bars, type ZoneInput } from './entry-zone.ts';
 import * as entries from './pattern-entry.ts';
+import { createRoot, createSignal } from 'solid-js';
 
 const H4 = 4 * 3_600_000;
 // A short: the third drive near 110, the stop over it, the take-profits under it.
@@ -149,4 +150,69 @@ Deno.test('live R:R reads the market price from a chart on another timeframe', (
   assertEquals(livePrice('binance-perp:XRPUSDT', { market: 'binance-perp:BTCUSDT', timeframe: '4h', price: 46_600 }), null);
   assertEquals(livePrice('binance-perp:XRPUSDT', undefined), null);
   assertEquals(livePrice('binance-perp:XRPUSDT', { market: 'binance-perp:XRPUSDT', timeframe: '1h', price: Number.NaN }), null);
+});
+
+// A 4h short opened on a chart of 1h: the window keeps its own bar from that chart's prices.
+const H1 = 3_600_000;
+const mixedShort = { market: 'binance-perp:BTCUSDT', side: 'bear' as const, drives: [{ at: H4 * 7, price: 104 }, { at: H4 * 8, price: 106 }, { at: H4 * 9, price: 108 }], score: 60, divergence: false, levels: { tp: [103, 100, 96], sl: 113 }, enteredAt: H4 * 10, entry: 108, timeframe: '4h' };
+
+async function onOneHour(history: (calls: number) => Bars, run: (step: (price: number, at: number) => Promise<void>, w: ReturnType<typeof window.watchPattern>) => Promise<void>) {
+  const time = new FakeTime(H4 * 10 + H1 / 2);
+  try {
+    await createRoot(async (dispose) => {
+      const [tail, setTail] = createSignal<{ market: string; timeframe: string; price: number } | undefined>();
+      let calls = 0;
+      const w = window.watchPattern(mixedShort, tail, () => ({}), () => Promise.resolve(history(++calls)));
+      const step = async (price: number, at: number) => {
+        time.now = at;
+        setTail({ market: mixedShort.market, timeframe: '1h', price });
+        await time.runMicrotasks();
+        await Promise.resolve();
+      };
+      await run(step, w);
+      dispose();
+    });
+  } finally {
+    time.restore();
+  }
+}
+const rect = (w: ReturnType<typeof window.watchPattern>) => w.drawings().find((d) => d.kind === 'rect');
+
+Deno.test('on a chart of another timeframe a stop ends the window and R:R stays gone after a pullback', async () => {
+  await onOneHour(() => bars(10, []), async (step, w) => {
+    await step(108, H4 * 10 + H1);
+    assertEquals(w.rr()?.label, 'R:R 1.6');
+    await step(114, H4 * 10 + H1 + 60_000);
+    assertEquals(w.rr(), null);
+    await step(108, H4 * 10 + H1 + 120_000);
+    assertEquals(w.rr(), null, 'a pullback does not reopen it');
+    assertEquals(rect(w)?.points[1]!.time, H4 * 11, 'the window ends with the stop bar, and Keep drawings saves that');
+    // The next 4h bar: the history now has the stop bar closed.
+    await step(108, H4 * 11 + H1);
+    assertEquals(w.rr(), null);
+    assertEquals(rect(w)?.points[1]!.time, H4 * 11);
+  });
+});
+
+Deno.test('on a chart of another timeframe TP1 ends the window, after its first bar', async () => {
+  await onOneHour((calls) => (calls > 1 ? bars(10, [[108.5, 106]]) : bars(10, [])), async (step, w) => {
+    await step(106, H4 * 10 + H1);
+    assert(w.rr());
+    await step(108, H4 * 11 + H1);
+    assert(w.rr(), 'a new bar: TP1 counts from here');
+    await step(102.5, H4 * 11 + H1 + 60_000);
+    assertEquals(w.rr(), null);
+    await step(106, H4 * 11 + H1 + 120_000);
+    assertEquals(w.rr(), null);
+    assertEquals(rect(w)?.points[1]!.time, H4 * 12);
+  });
+});
+
+Deno.test('the bar live prices are on merges with the same bar in the history', () => {
+  const seen = window.observe(window.observe(undefined, H4 * 11, 107), H4 * 11, 105);
+  assertEquals(seen, { time: H4 * 11, open: 107, high: 107, low: 105 });
+  assertEquals(window.observe(seen, H4 * 12, 104), { time: H4 * 12, open: 104, high: 104, low: 104 });
+  const m = window.withForming(bars(10, [[109, 106], [112, 104]]), seen);
+  assertEquals([m.bars!.time, m.forming], [[H4 * 10], { time: H4 * 11, open: 108, high: 112, low: 104 }]);
+  assertEquals(window.withForming(bars(10, [[109, 106]]), seen).forming, seen);
 });

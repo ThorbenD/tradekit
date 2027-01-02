@@ -239,6 +239,27 @@ export function livePrice(market: string, tail: CandleUpdate | undefined): numbe
   return tail?.market === market && Number.isFinite(tail.price) ? tail.price : null;
 }
 
+/** The bar `time` as live prices show it: a new bar from its first price, or the one seen so far widened. */
+export function observe(seen: CandleEdge | undefined, time: number, price: number): CandleEdge {
+  return seen?.time === time ? { ...seen, high: Math.max(seen.high, price), low: Math.min(seen.low, price) } : { time, open: price, high: price, low: price };
+}
+
+/**
+ * History with the bar live prices are on taken out and given as the forming bar, widened by what the
+ * history had of it: so it is reached once, with the extremes from before the pattern was opened too.
+ */
+export function withForming(bars: Bars | null, seen: CandleEdge | undefined): { bars: Bars | null; forming: CandleEdge | undefined } {
+  if (!seen) return { bars, forming: undefined };
+  const n = bars?.time.length ?? 0;
+  const i = n && bars!.time[n - 1] === seen.time ? n - 1 : n;
+  if (!bars || i === n) return { bars, forming: seen };
+  const cut = <T extends ArrayLike<number>>(a: T) => Array.prototype.slice.call(a, 0, i) as number[];
+  return {
+    bars: { time: cut(bars.time), open: cut(bars.open), high: cut(bars.high), low: cut(bars.low), close: cut(bars.close) },
+    forming: { time: seen.time, open: bars.open[i]!, high: Math.max(bars.high[i]!, seen.high), low: Math.min(bars.low[i]!, seen.low) },
+  };
+}
+
 /** Reactive geometry for a single opening of a pattern, owned by that opening. */
 export function watchPattern(p: ShownPattern, tail: Accessor<CandleUpdate | undefined>, theme: Accessor<Record<string, string>>, load: (market: string, timeframe: string, bars: number, from: number) => Promise<Bars>) {
   const timeframe = p.timeframe ?? '4h';
@@ -250,8 +271,17 @@ export function watchPattern(p: ShownPattern, tail: Accessor<CandleUpdate | unde
     const b = tail();
     return b?.market === p.market && b.timeframe === timeframe ? b : undefined;
   };
+  // A chart on another timeframe: the pattern's bar is kept from that chart's live prices, over the
+  // same bar in the history, which is read again at each new bar.
+  let seen: CandleEdge | undefined;
+  const observed = createMemo(() => {
+    const b = tail();
+    if (!plan || latest() || b?.market !== p.market || !Number.isFinite(b.price)) return seen;
+    seen = observe(seen, barStart(Date.now(), timeframe), b.price);
+    return seen;
+  });
   const [history] = createResource(
-    () => plan ? latest()?.closed?.time ?? 0 : false,
+    () => plan ? latest()?.closed?.time ?? observed()?.time ?? 0 : false,
     () => load(p.market, timeframe, Math.max(3, Math.min(2000, Math.ceil((Date.now() - plan!.from) / barMs) + 2)), plan!.from - barMs).catch(() => null),
   );
   const [clock, setClock] = createSignal(Date.now());
@@ -265,7 +295,8 @@ export function watchPattern(p: ShownPattern, tail: Accessor<CandleUpdate | unde
   const zone = createMemo(() => {
     if (!plan || !input) return null;
     const tail = latest();
-    const next = entryZone({ ...input, bars: history.latest, closed: tail?.closed, forming: tail?.forming, hitUntil });
+    const mixed = tail ? null : withForming(history.latest ?? null, observed());
+    const next = entryZone({ ...input, bars: mixed ? mixed.bars : history.latest, closed: tail?.closed, forming: tail ? tail.forming : mixed?.forming, hitUntil });
     if (next?.ended) hitUntil = next.until;
     return next;
   }, null, { equals: (a, b) => a === b || (a != null && b != null && a.until === b.until && a.ended === b.ended) });
