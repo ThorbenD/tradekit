@@ -245,15 +245,17 @@ export function observe(seen: CandleEdge | undefined, time: number, price: numbe
 }
 
 /**
- * The pattern's bar `time` (`barMs` long) as a chart of another timeframe shows it: its price, and the
- * extremes of the chart's own bars that lie wholly within, so a high or low between two prices counts.
- * A longer chart bar's extremes may be from before or after it, and are left out.
+ * The pattern's bar `time` (`barMs` long, the one now forming) as a chart of another timeframe shows it:
+ * its price, and the extremes of the chart's bars that are all from within it, so a high or low between
+ * two prices counts: a closed bar wholly inside, and the forming bar if it opened within, however long
+ * (a day's bar opened with the pattern's four hours holds only those so far). A bar opened before it
+ * may have its extremes from before, and is left to the pattern bar's shorter bars (`early`).
  */
 export function widen(seen: CandleEdge | undefined, time: number, barMs: number, b: CandleUpdate): CandleEdge {
   let next = observe(seen, time, b.price);
   const ms = tfMs(b.timeframe);
   for (const e of [b.closed, b.forming]) {
-    if (!e || !(ms <= barMs) || e.time < time || e.time + ms > time + barMs) continue;
+    if (!e || e.time < time || e.time >= time + barMs || (e === b.closed && e.time + ms > time + barMs)) continue;
     next = { time, open: e.time === time ? e.open : next.open, high: Math.max(next.high, e.high), low: Math.min(next.low, e.low) };
   }
   return next;
@@ -271,6 +273,9 @@ export function early(sub: Bars | null | undefined, time: number, barMs: number,
   if (!edge || seen?.time !== time) return seen?.time === time ? seen : edge;
   return { time, open: edge.open, high: Math.max(edge.high, seen.high), low: Math.min(edge.low, seen.low) };
 }
+
+/** How long after a shorter bar's close it is read: the exchange has it by then. */
+const SUB_LAG_MS = 15_000;
 
 /** A length of bar to read a pattern bar's part so far from, if it has one. */
 function shorter(barMs: number): string | null {
@@ -313,10 +318,17 @@ export function watchPattern(p: ShownPattern, tail: Accessor<CandleUpdate | unde
     seen = widen(seen, barStart(Date.now(), timeframe), barMs, b);
     return seen;
   });
+  // Read again a little after each of its shorter bars closes, whatever the chart's own bars show.
   const sub = shorter(barMs);
   const [before] = createResource(
-    () => plan && sub && !latest() ? observed()?.time ?? false : false,
-    (time) => load(p.market, sub!, Math.ceil(barMs / tfMs(sub!)) + 1, time).catch(() => null),
+    () => {
+      const time = plan && sub && !latest() ? observed()?.time : undefined;
+      return time == null ? false : `${time}:${barStart(Date.now() - SUB_LAG_MS, sub!)}`;
+    },
+    (key) => {
+      const time = Number(key.split(':')[0]);
+      return load(p.market, sub!, Math.ceil(barMs / tfMs(sub!)) + 1, time).catch(() => null);
+    },
   );
   const [history] = createResource(
     () => plan ? latest()?.closed?.time ?? observed()?.time ?? 0 : false,
@@ -352,7 +364,7 @@ export function watchPattern(p: ShownPattern, tail: Accessor<CandleUpdate | unde
     pattern: p,
     drawings,
     rr,
-    ready: () => !plan || (!history.loading && history.latest !== undefined && !before.loading),
+    ready: () => !plan || (!history.loading && history.latest !== undefined && !(before.loading && before.latest === undefined)),
     until: plan?.until ?? p.limit?.until ?? enteredAt ?? p.drives.at(-1)?.at ?? 0,
     barMs,
   };

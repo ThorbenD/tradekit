@@ -157,7 +157,7 @@ const H1 = 3_600_000;
 const mixedShort = { market: 'binance-perp:BTCUSDT', side: 'bear' as const, drives: [{ at: H4 * 7, price: 104 }, { at: H4 * 8, price: 106 }, { at: H4 * 9, price: 108 }], score: 60, divergence: false, levels: { tp: [103, 100, 96], sl: 113 }, enteredAt: H4 * 10, entry: 108, timeframe: '4h' };
 
 type Tick = { price: number; closed?: window.CandleEdge; forming?: window.CandleEdge };
-async function onOneHour(history: (calls: number, timeframe: string, from: number) => Bars, run: (step: (price: number | Tick, at: number) => Promise<void>, w: ReturnType<typeof window.watchPattern>) => Promise<void>, start = H4 * 10 + H1 / 2) {
+async function onOneHour(history: (calls: number, timeframe: string, from: number) => Bars, run: (step: (price: number | Tick, at: number) => Promise<void>, w: ReturnType<typeof window.watchPattern>) => Promise<void>, start = H4 * 10 + H1 / 2, chart = '1h') {
   const time = new FakeTime(start);
   try {
     await createRoot(async (dispose) => {
@@ -166,7 +166,7 @@ async function onOneHour(history: (calls: number, timeframe: string, from: numbe
       const w = window.watchPattern(mixedShort, tail, () => ({}), (_m, tf, _n, from) => Promise.resolve(history(tf === '4h' ? ++calls : calls, tf, from)));
       const step = async (tick: number | Tick, at: number) => {
         time.now = at;
-        setTail({ market: mixedShort.market, timeframe: '1h', ...(typeof tick === 'number' ? { price: tick } : tick) });
+        setTail({ market: mixedShort.market, timeframe: chart, ...(typeof tick === 'number' ? { price: tick } : tick) });
         await time.runMicrotasks();
         await Promise.resolve();
       };
@@ -245,12 +245,58 @@ Deno.test('on a chart of another timeframe a hit before the pattern was opened e
   }, from + 2 * H1);
 });
 
-Deno.test('a chart bar longer than the pattern bar lends it its price only', () => {
+Deno.test('a chart bar opened before the pattern bar lends it its price only', () => {
   const daily = { market: 'm', timeframe: '1d', price: 108, forming: { time: 0, open: 100, high: 130, low: 90 } };
   assertEquals(window.widen(undefined, H4 * 2, H4, daily), { time: H4 * 2, open: 108, high: 108, low: 108 });
+  const together = { ...daily, forming: { time: H4 * 6, open: 107, high: 114, low: 106 } };
+  assertEquals(window.widen(undefined, H4 * 6, H4, together), { time: H4 * 6, open: 107, high: 114, low: 106 }, 'a day opened with the pattern bar holds only its part so far');
   const hour = { market: 'm', timeframe: '1h', price: 108, closed: { time: H4 * 2, open: 107, high: 110, low: 106 }, forming: { time: H4 * 2 + H1, open: 108, high: 109, low: 105 } };
   assertEquals(window.widen(undefined, H4 * 2, H4, hour), { time: H4 * 2, open: 107, high: 110, low: 105 });
   const before = { ...hour, closed: { time: H4 * 2 - H1, open: 1, high: 999, low: 1 } };
   assertEquals(window.widen(undefined, H4 * 2, H4, before).high, 109, 'a bar from before the pattern bar is left out');
   assertEquals(window.early({ time: [H4 * 2, H4 * 2 + 300_000], open: [107, 1], high: [111, 109], low: [106, 104], close: [1, 1] }, H4 * 2, H4, { time: H4 * 2, open: 108, high: 112, low: 107 }), { time: H4 * 2, open: 107, high: 112, low: 104 });
+});
+
+// The pattern's 4h bars from the chart's bars, whatever their length: shorter, the same, longer.
+const quiet = (n: number) => bars(10, Array.from({ length: n }, () => [108.5, 107] as [number, number]));
+
+Deno.test('on a daily chart opened with the pattern bar a stop between two prices ends the window', async () => {
+  // The review's probe: the day and the 4h bar open at 00:00; the day's high 109, then 114, at a price of 108.
+  const day = H4 * 12;
+  await onOneHour((_c, tf) => (tf === '4h' ? quiet(2) : none), async (step, w) => {
+    await step({ price: 108, forming: { time: day, open: 108, high: 109, low: 107 } }, day + 60_000);
+    assertEquals(w.rr()?.label, 'R:R 1.6');
+    await step({ price: 108, forming: { time: day, open: 108, high: 114, low: 107 } }, day + 120_000);
+    assertEquals(w.rr(), null);
+    assertEquals(w.ready(), true);
+    assertEquals(rect(w)?.points[1]!.time, day + H4);
+  }, day + 30_000, '1d');
+});
+
+Deno.test('on a daily chart a high from before the pattern bar does not end it, its 5m bars do', async () => {
+  const bar = H4 * 13;
+  let asked = 0;
+  const five = () => (Date.now() >= bar + 5 * 60_000 + 15_000 ? { time: [bar], open: [108], high: [114], low: [107], close: [108] } : none);
+  await onOneHour((_c, tf) => (tf === '4h' ? quiet(3) : (asked++, five())), async (step, w) => {
+    // The day opened at 00:00 and was at 130 before 04:00: not the pattern bar's.
+    const daily = (high: number) => ({ price: 108, forming: { time: H4 * 12, open: 120, high: Math.max(130, high), low: 100 } });
+    await step(daily(110), bar + 60_000);
+    assertEquals(w.rr()?.label, 'R:R 1.6', 'the earlier high of the day is left out');
+    await step(daily(114), bar + 3 * 60_000);
+    assert(w.rr(), 'the bar of the day cannot tell when it reached 114');
+    await step(daily(114), bar + 6 * 60_000);
+    assertEquals(w.rr(), null, 'the 5m bar closed at 04:05 with 114, read again after it');
+    assertEquals(rect(w)?.points[1]!.time, bar + H4);
+    assert(asked >= 2);
+  }, bar + 30_000, '1d');
+});
+
+Deno.test('on a chart of the pattern timeframe its own bar ends the window', async () => {
+  await onOneHour((_c, tf) => (tf === '4h' ? quiet(1) : none), async (step, w) => {
+    await step({ price: 108, forming: { time: H4 * 11, open: 108, high: 109, low: 107 } }, H4 * 11 + 60_000);
+    assert(w.rr());
+    await step({ price: 108, forming: { time: H4 * 11, open: 108, high: 114, low: 107 } }, H4 * 11 + 120_000);
+    assertEquals(w.rr(), null);
+    assertEquals(rect(w)?.points[1]!.time, H4 * 12);
+  }, H4 * 11 + 30_000, '4h');
 });
