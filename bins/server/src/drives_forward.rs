@@ -78,6 +78,8 @@ const FIVE_MS: i64 = 5 * 60_000;
 const GRACE_MS: i64 = 30 * 60_000;
 /// Bars after the turn F1 waits for WaveTrend to cross.
 const F1_BARS: usize = 6;
+/// Unbroken bars before the third drive F1's WaveTrend needs: its averages then hold what a longer read gives.
+const F1_WARM: usize = 200;
 /// The open interest rise into the third push F3 asks for.
 const F3_OI: f64 = 0.003;
 /// The part of the third push's five-minute spot bars F3 needs, as in the study.
@@ -546,8 +548,9 @@ fn f1_play(trade: &Trade, entry: f64, at: i64, path: &[Candle], gap: Option<i64>
 
 /// F1's trigger from the length's `bars` (in order) up to the open
 /// `last_open`, the sixth bar after the turn's or the newest closed before it.
-/// It is read from the bars that run unbroken from the third drive on, so a bar
-/// missing after a trigger does not undo it. A bar it needs that is not there
+/// It is read from the bars that run unbroken from `F1_WARM` bars before the
+/// third drive on, so a short answer does not make up a WaveTrend of its own
+/// and a bar missing after a trigger does not undo it. A bar it needs that is not there
 /// is waited for (`missing_at`); only once it was asked for again (`confirmed`)
 /// and is past the grace is it taken as one Binance never had.
 #[allow(clippy::too_many_arguments)]
@@ -560,6 +563,13 @@ fn trigger_state(side: Side, bars: &[Candle], third_at: i64, turn_at: i64, step:
         }
     };
     let Some(third) = bars.iter().position(|b| b.open_time == third_at) else { return lost(third_at, "bars") };
+    let mut start = third;
+    while start > 0 && bars[start - 1].open_time == bars[start].open_time - step {
+        start -= 1;
+    }
+    if third - start < F1_WARM {
+        return lost(bars[start].open_time - step, "warmup");
+    }
     let mut end = third;
     while end + 1 < bars.len() && bars[end + 1].open_time == bars[end].open_time + step {
         end += 1;
@@ -907,9 +917,9 @@ impl Recorder {
             bail!("only {lead} bars before {from} in the read to {end}");
         }
         let holes = gaps(&bars, step, end);
-        // Still missing, and only just due: Binance may have it at the next look.
-        if let Some((a, _)) = holes.iter().find(|&&(a, b)| b <= last && a + step + GRACE_MS > now) {
-            bail!("the bar opening at {a} is not there yet");
+        // Still missing, and its newest bar only just due: Binance may have them at the next look.
+        if let Some((_, b)) = holes.iter().find(|&&(_, b)| b + GRACE_MS > now) {
+            bail!("the bar closing at {b} is not there yet");
         }
         let kept = found(&bars, &taker, step, end, target, started, done_to, &holes);
         let mut client = self.db().await?;
@@ -1056,11 +1066,20 @@ impl Recorder {
         if state.get("missing_at").is_none() {
             return Ok(state);
         }
-        // A bar it needs is not there: asked for again from the third drive on, the two answers put together.
-        let n = u32::try_from((end_open - trade.third_at) / step + 1).unwrap_or(BARS).clamp(1, BARS);
-        rows.extend(self.klines(&self.perp, PERP, trade.frame.interval(), step, Some(trade.third_at), Some(end_open), n, end_open + step).await?);
+        // A bar it needs is not there: asked for again from its WaveTrend's lead on, the two answers put together.
+        let missing_at = state["missing_at"].as_i64().unwrap_or(trade.third_at);
+        let from = (trade.third_at - F1_WARM as i64 * step).min(missing_at);
+        let n = u32::try_from((end_open - from) / step + 1).unwrap_or(BARS).clamp(1, BARS);
+        let again = self.klines(&self.perp, PERP, trade.frame.interval(), step, Some(from), Some(end_open), n, end_open + step).await?;
+        rows.extend(again.iter().copied());
         let rows = tidy(rows);
-        Ok(trigger_state(trade.side, &candles(&rows), trade.third_at, trade.turn_at, step, last_open, settled, true))
+        let state = trigger_state(trade.side, &candles(&rows), trade.third_at, trade.turn_at, step, last_open, settled, false);
+        let Some(at) = state["missing_at"].as_i64() else { return Ok(state) };
+        // Gone for good only where the answer asked for it ran across it, or where nothing after it came:
+        // an answer that stopped short says nothing of the bars it did not reach.
+        let across = again.first().is_some_and(|(b, _)| b.open_time < at) && again.iter().any(|(b, _)| b.open_time > at);
+        let confirmed = across || !rows.iter().any(|(b, _)| b.open_time > at);
+        Ok(trigger_state(trade.side, &candles(&rows), trade.third_at, trade.turn_at, step, last_open, settled, confirmed))
     }
 
     /// Reads F3's inputs and keeps what came of it: after `F3_TRIES` failures, missing.

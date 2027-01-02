@@ -347,6 +347,13 @@ fn the_trigger_is_read_from_unbroken_bars_and_a_bar_that_never_came_ends_it() {
     let first = trigger_state(Side::Bear, &before, third_at, turn_at, M15, last_open, turn_at + M15 + SETTLE_MS, false);
     assert_eq!(first["result"], "waiting", "{first}");
     assert_eq!(trigger_state(Side::Bear, &before, third_at, turn_at, M15, last_open, turn_at + M15 + SETTLE_MS, true)["result"], "waiting");
+    // An answer that begins at the third drive: no WaveTrend of its own, it waits for the lead; void only once confirmed.
+    let cut = bars[THIRD..=TURN + F1_BARS].to_vec();
+    let lead = trigger_state(Side::Bear, &cut, third_at, turn_at, M15, last_open, last_open + M15 + GRACE_MS, false);
+    assert_eq!((lead["result"].as_str(), lead["missing_at"].as_i64()), (Some("waiting"), Some(bars[THIRD - 1].open_time)));
+    let gone = trigger_state(Side::Bear, &cut, third_at, turn_at, M15, last_open, last_open + M15 + GRACE_MS, true);
+    assert_eq!((gone["result"].as_str(), gone["reason"].as_str()), (Some("void"), Some("warmup")));
+    assert_eq!(trigger_state(Side::Bear, &bars[THIRD - F1_WARM..=TURN + F1_BARS], third_at, turn_at, M15, last_open, last_open + M15 + SETTLE_MS, false), state, "its lead is enough");
     // A bar missing after a trigger does not undo it.
     if let Some(n) = state["bars"].as_u64().filter(|&n| (n as usize) < F1_BARS) {
         let mut after = upto(TURN + F1_BARS);
@@ -418,14 +425,16 @@ mod recorded {
         short: AtomicUsize,
         /// Spot answers this many times with no bars, as a 200.
         spot_empty: AtomicUsize,
+        /// Fifteen-minute bars opening at these are not in any answer.
+        gone: Mutex<Vec<i64>>,
         asked: Mutex<Vec<String>>,
     }
 
-    fn rows(bars: &[(Candle, f64)], step: i64, q: &std::collections::HashMap<String, String>, now: i64, late: i64, cap: usize) -> Value {
+    fn rows(bars: &[(Candle, f64)], step: i64, q: &std::collections::HashMap<String, String>, now: i64, late: i64, cap: usize, gone: &[i64]) -> Value {
         let n = |k: &str| q.get(k).and_then(|v| v.parse::<i64>().ok());
         let (start, end) = (n("startTime"), n("endTime"));
         let limit = (n("limit").unwrap_or(500) as usize).min(if cap > 0 { cap } else { usize::MAX });
-        let there: Vec<&(Candle, f64)> = bars.iter().filter(|(b, _)| b.open_time <= now && b.open_time < late && start.is_none_or(|s| b.open_time >= s) && end.is_none_or(|e| b.open_time <= e)).collect();
+        let there: Vec<&(Candle, f64)> = bars.iter().filter(|(b, _)| b.open_time <= now && b.open_time < late && !gone.contains(&b.open_time) && start.is_none_or(|s| b.open_time >= s) && end.is_none_or(|e| b.open_time <= e)).collect();
         let page: Vec<&(Candle, f64)> = if start.is_some() { there.into_iter().take(limit).collect() } else { there[there.len().saturating_sub(limit)..].to_vec() };
         Value::Array(
             page.iter()
@@ -450,7 +459,8 @@ mod recorded {
                         "1h" => (&market.h1, 4 * M15, i64::MAX, 0),
                         _ => (&market.m5, FIVE_MS, i64::MAX, 0),
                     };
-                    Json(rows(bars, step, &q, now, late, cap))
+                    let gone = if interval == "15m" { market.gone.lock().unwrap().clone() } else { Vec::new() };
+                    Json(rows(bars, step, &q, now, late, cap, &gone))
                 }
             }
         };
@@ -464,7 +474,7 @@ mod recorded {
                         market.spot_empty.fetch_sub(1, Ordering::SeqCst);
                         return Json(json!([]));
                     }
-                    Json(rows(&market.m5, FIVE_MS, &q, market.now.load(Ordering::SeqCst), i64::MAX, 0))
+                    Json(rows(&market.m5, FIVE_MS, &q, market.now.load(Ordering::SeqCst), i64::MAX, 0, &[]))
                 }
             }
         };
@@ -503,7 +513,7 @@ mod recorded {
             .collect();
         // Each fifteen minutes as three bars of five with its range; spot takers sell a little.
         let m5 = m15.iter().flat_map(|(b, _)| (0..3).map(move |k| (Candle { open_time: b.open_time + k * FIVE_MS, volume: 10.0, ..*b }, 4.0))).collect();
-        Market { m15, h1, m5, now: AtomicI64::new(0), late_from: AtomicI64::new(i64::MAX), oi_fails: AtomicUsize::new(0), short: AtomicUsize::new(0), spot_empty: AtomicUsize::new(0), asked: Mutex::new(Vec::new()) }
+        Market { m15, h1, m5, now: AtomicI64::new(0), late_from: AtomicI64::new(i64::MAX), oi_fails: AtomicUsize::new(0), short: AtomicUsize::new(0), spot_empty: AtomicUsize::new(0), gone: Mutex::new(Vec::new()), asked: Mutex::new(Vec::new()) }
     }
 
     async fn the_turn(pool: &deadpool_postgres::Pool, third_at: i64) -> Option<tokio_postgres::Row> {
@@ -670,6 +680,85 @@ mod recorded {
         rec.tick(at(TURN + 3)).await;
         let row = the_turn(&pool, third_at).await.unwrap();
         assert_eq!((row.get::<_, String>(1), row.get::<_, i32>(2)), ("ok".into(), 1));
+        fresh(&pool).await;
+    }
+
+    async fn rows_of(pool: &deadpool_postgres::Pool, third_at: i64) -> i64 {
+        pool.get().await.unwrap().query_one("SELECT count(*) FROM drives_forward WHERE frame = '15m' AND side = 'bear' AND third_at = $1", &[&third_at]).await.unwrap().get(0)
+    }
+
+    #[tokio::test]
+    async fn two_bars_missing_wait_for_the_newest_and_the_turn_is_kept_once_they_come() {
+        let Some(pool) = crate::test_database().await else { return };
+        let _one = TABLES_IN_USE.lock().await;
+        fresh(&pool).await;
+        let data = Arc::new(market());
+        let base = pretend(data.clone()).await;
+        let mut rec = Recorder::new(pool.clone(), reqwest::Client::new(), &base, &base, Duration::ZERO);
+        assert_eq!(rec.schema(BASE).await.unwrap(), Schema::Ready);
+        let bars = series(BASE);
+        let close = |i: usize| bars[i].open_time + M15;
+        let at = |i: usize| close(i) + SETTLE_MS + 1_000;
+        let third_at = bars[THIRD].open_time;
+        data.now.store(at(700), Ordering::SeqCst);
+        rec.tick(at(700)).await;
+        // The review's probe: the turn's bar and the one before missing, read 61 s after the next close.
+        *data.gone.lock().unwrap() = vec![bars[TURN - 1].open_time, bars[TURN].open_time];
+        data.now.store(at(TURN + 1), Ordering::SeqCst);
+        rec.tick(at(TURN + 1)).await;
+        assert_eq!(frame(&pool, "15m").await, Some((close(700), Some(close(700)))), "the newest missing close is 961 s old: not read through");
+        assert_eq!(rows_of(&pool, third_at).await, 0);
+        // Both come: the turn is kept once, a forward case read late.
+        data.gone.lock().unwrap().clear();
+        data.now.store(at(TURN + 2), Ordering::SeqCst);
+        rec.tick(at(TURN + 2)).await;
+        assert_eq!(rows_of(&pool, third_at).await, 1);
+        assert_eq!(the_turn(&pool, third_at).await.unwrap().get::<_, String>(0), "caught_up");
+        assert_eq!(frame(&pool, "15m").await, Some((close(700), Some(close(TURN + 2)))));
+        rec.tick(at(TURN + 2)).await;
+        assert_eq!(rows_of(&pool, third_at).await, 1);
+        fresh(&pool).await;
+    }
+
+    #[tokio::test]
+    async fn f1_from_short_answers_waits_and_comes_out_as_from_the_whole_series() {
+        let Some(pool) = crate::test_database().await else { return };
+        let _one = TABLES_IN_USE.lock().await;
+        fresh(&pool).await;
+        let data = Arc::new(market());
+        let base = pretend(data.clone()).await;
+        let mut rec = Recorder::new(pool.clone(), reqwest::Client::new(), &base, &base, Duration::ZERO);
+        assert_eq!(rec.schema(BASE).await.unwrap(), Schema::Ready);
+        let bars = series(BASE);
+        let close = |i: usize| bars[i].open_time + M15;
+        let at = |i: usize| close(i) + SETTLE_MS + 1_000;
+        let third_at = bars[THIRD].open_time;
+        let (turn_at, last_open) = (bars[TURN].open_time, bars[TURN + F1_BARS].open_time);
+        let whole = trigger_state(Side::Bear, &bars[..=TURN + F1_BARS], third_at, turn_at, M15, last_open, last_open + M15 + GRACE_MS, false);
+        assert_eq!(whole["result"], "at", "{whole}");
+        data.now.store(at(700), Ordering::SeqCst);
+        rec.tick(at(700)).await;
+        // The turn found from whole answers; its trigger read only after, from nine bars an answer (the review's probe).
+        data.now.store(at(TURN), Ordering::SeqCst);
+        rec.detect(Frame::M15, at(TURN)).await.unwrap();
+        assert!(the_turn(&pool, third_at).await.is_some());
+        data.short.store(9, Ordering::SeqCst);
+        data.now.store(at(TURN), Ordering::SeqCst);
+        rec.tick(at(TURN)).await;
+        for i in [TURN + F1_BARS + 1, TURN + F1_BARS + 4 * 4, TURN + 48] {
+            data.now.store(at(i), Ordering::SeqCst);
+            rec.tick(at(i)).await;
+            let kept: Value = the_turn(&pool, third_at).await.unwrap().get(7);
+            assert_eq!(kept["F1_trigger"]["result"], "waiting", "{kept}");
+            assert_ne!(kept["F1"]["done"], true, "{kept}");
+        }
+        // Whole answers again: F1 as from the whole series.
+        data.short.store(0, Ordering::SeqCst);
+        data.now.store(at(TURN + 49), Ordering::SeqCst);
+        rec.tick(at(TURN + 49)).await;
+        let kept: Value = the_turn(&pool, third_at).await.unwrap().get(7);
+        assert_eq!((&kept["F1_trigger"]["result"], &kept["F1_trigger"]["entry"], &kept["F1_trigger"]["entry_at"]), (&whole["result"], &whole["entry"], &whole["entry_at"]), "{kept}");
+        assert_ne!(kept["F1"]["result"], "none", "{kept}");
         fresh(&pool).await;
     }
 }
