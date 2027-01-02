@@ -364,8 +364,10 @@ export interface Signal {
   target: number | null;
   stop: number | null;
   entry: number | null;
+  entryAt?: number | null;
   /** How it played out, once it has; and the move so far, the pattern's way. */
   outcome: SignalOutcome | null;
+  outcomeAt?: number | null;
   ret: number | null;
   /** The close of the newest bar of the last scan that saw it. */
   lastSeen: number;
@@ -401,6 +403,7 @@ export interface SignalLimit {
   /** How the trade went, or `missed` when price never came back or reached TP1 first. */
   outcome: SignalOutcome | 'missed' | null;
   ret: number | null;
+  outcomeAt?: number | null;
 }
 
 /** What takers did on the push into a drive: bought less sold, in dollars and
@@ -456,6 +459,9 @@ export interface SignalPlayed {
   divergence: boolean;
   entryAt: number;
   entry: number | null;
+  levels?: SignalLevels | null;
+  limit?: SignalLimit | null;
+  timeframe?: string;
   target: number | null;
   stop: number | null;
   outcome: SignalOutcome | null;
@@ -497,6 +503,8 @@ export interface SignalTouchPlayed {
   ret: number | null;
   best: number | null;
   worst: number | null;
+  levels?: SignalLevels | null;
+  outcomeAt?: number | null;
 }
 
 /** One way of setting the take-profits and the stop, replayed: a kind, a side and a cut of it. */

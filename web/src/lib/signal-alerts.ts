@@ -13,7 +13,7 @@ import { api, type SignalsState } from './api';
 import { readPref, writePref } from './prefs';
 import { symbolOf } from './markets';
 import { toast } from './toasts';
-import { openPattern, signalPattern, touchPattern, type Openable } from './patterns';
+import { openPattern, touchPattern, type Openable } from './patterns';
 import { tl, tlf } from './i18n';
 
 const POLL_MS = 60_000;
@@ -46,7 +46,7 @@ function newsOf(state: SignalsState): News[] {
       title: `${strong ? '⭐ ' : ''}${symbolOf(s.market)} ${s.timeframe.toUpperCase()} — ${tl(`${way} three drives ${turned ? 'turned' : 'forming'}`)}`,
       body: `${tlf('Score {0}', s.score)}${s.deltaDivergence ? ` · ${tl('Δ divergence')}` : ''}${s.divergence ? ` · ${tl('RSI divergence')}` : ''} — ${tl('open it on the chart')}`,
       bull: s.side === 'bull',
-      open: signalPattern(s),
+      open: s,
     });
   }
   for (const t of state.touches) {

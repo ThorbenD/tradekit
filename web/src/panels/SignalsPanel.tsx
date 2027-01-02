@@ -328,7 +328,7 @@ export function SignalsPanel(props: { panel: SignalsPanelState }) {
                 class="sig-row"
                 classList={{ shown: isShown(s), strong }}
                 data-tip={tlf('Drives at {0} · {1} · {2}{3}{4} — open it on the chart', s.drives.map((d) => price(d.price)).join(', '), pushesText(s.deltas), turned() ? tlf('Stochastic RSI turned at {0}', price(s.turnPrice ?? s.price)) : tl('waiting for Stochastic RSI to turn'), s.divergence ? ' · RSI weaker at the third drive' : '', s.levels ? ` · ${levelsText(s.levels)}` : '')}
-                onClick={() => open({ ...s, enteredAt: s.turnedAt ?? undefined })}
+                onClick={() => open(s)}
               >
                 <span class={`sig-state ${s.side}`} classList={{ turned: turned() }}>
                   {s.side === 'bear' ? '▼' : '▲'}
@@ -422,7 +422,7 @@ export function SignalsPanel(props: { panel: SignalsPanelState }) {
           </For>
           <For each={ended()}>
             {(s) => (
-              <button class="sig-row ended" classList={{ shown: isShown(s) }} data-tip={tlf('{0}{1} — open it on the chart', why(s), s.ret !== null && s.outcome ? ` · ${pct(s.ret)}` : '')} onClick={() => open({ ...s, enteredAt: s.turnedAt ?? undefined })}>
+              <button class="sig-row ended" classList={{ shown: isShown(s) }} data-tip={tlf('{0}{1} — open it on the chart', why(s), s.ret !== null && s.outcome ? ` · ${pct(s.ret)}` : '')} onClick={() => open(s)}>
                 <span class={`sig-out ${s.outcome ?? 'gone'}`}>
                   {s.outcome ? OUTCOME[s.outcome][0] : '·'}
                   <span class="word"> {s.outcome ? tlx('outcome', OUTCOME[s.outcome][1]).toUpperCase() : tl('ENDED')}</span>

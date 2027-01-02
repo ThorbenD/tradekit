@@ -7,6 +7,8 @@ import type { DrawingPoint, MagnetMode } from '../engine/protocol';
 import type { ChartKind, Drawing } from '../lib/api';
 import type { SnapAct } from '../lib/capture';
 import type { Style } from '../lib/drawing-style';
+import type { ShownPattern } from '../lib/pattern-entry';
+export type { ShownPattern } from '../lib/pattern-entry';
 import { readJson, readPref, writePref } from '../lib/prefs';
 
 export type Overlay =
@@ -216,22 +218,6 @@ export function setChartView(patch: Partial<ChartView>): void {
 
 /** A pattern the Signal panel opened, drawn on the charts of its market until
  *  it is closed or kept (ChartPanel). Shown, not saved. */
-export interface ShownPattern {
-  market: string;
-  side: 'bear' | 'bull';
-  drives: { at: number; price: number }[];
-  score: number;
-  divergence: boolean;
-  /** At the line: the third drive is price reaching it now, not yet a closed bar. */
-  stage?: 'line';
-  /** The trade, from the bar it was entered on: take-profits and the stop. */
-  levels?: { tp: number[]; sl: number };
-  enteredAt?: number;
-  /** The length of bar it was found on, which the chart frames it at; four hours where not said. */
-  timeframe?: string;
-  /** The limit entry, from the bar it was set on to the end of its two days. */
-  limit?: { price: number; from: number; until: number };
-}
 export const [shownPattern, setShownPattern] = createSignal<ShownPattern | null>(null);
 
 /** Journal trades drawn where each was entered and closed (journal/picture.ts), on

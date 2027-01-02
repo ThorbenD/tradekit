@@ -6,7 +6,7 @@
  * the DOM around them — toolbar, drawing rail, legend, menus — and forwards
  * pointer input.
  */
-import { batch, createEffect, createMemo, createSignal, For, type JSX, on, onCleanup, onMount, Show, untrack } from 'solid-js';
+import { batch, createEffect, createMemo, createRoot, createSignal, For, type JSX, on, onCleanup, onMount, Show, untrack } from 'solid-js';
 import { listedAtTop } from '../lib/legend-place';
 import { lazy } from '../lib/lazy';
 import { watchPixels } from '../lib/pixel-size';
@@ -16,7 +16,7 @@ import { chartPrefs, setChartPrefs, setFillFocus, positionsPanels, fillOnChart, 
 import { Brand } from '../components/Brand';
 import { DrawFavs, DrawingRail, favsOnChart, hintOf, pickTool } from './RailFrame';
 import { call, debugClient, heardAt, holdChart, lastPrice, releaseChart, send, type SlotHandlers } from '../engine/client';
-import type { ChartEvent, ChartStatus, DrawingPoint, Legend, LiveStatus, PointerKind, ReplayState, StudyMeta, TpoHover } from '../engine/protocol';
+import type { ChartEvent, ChartStatus, DrawingPoint, FromWorker, Legend, LiveStatus, PointerKind, ReplayState, StudyMeta, TpoHover } from '../engine/protocol';
 import type { BacktestState } from '../lib/backtest-state';
 import { api, catalog, errorText, type AlertStyle, type ChartKind, type Drawing, type Product } from '../lib/api';
 import type { DrawingPatch } from '../components/DrawingSettings';
@@ -35,6 +35,7 @@ import { FRAME_MS, glideShare } from '../lib/glide';
 import { recordable, recordedMarkets, recordedNow, recorderSettings, sizedMarkets } from '../lib/fp-settings';
 /** The recorder, the trade streams and the minute book: a chunk of its own, loaded when a chart needs one (lib/fp-kit). */
 type FpKit = typeof import('../lib/fp-kit');
+type ZoneKit = typeof import('../lib/entry-zone');
 /** The kit once loaded: a chart shown again has it from its first run. */
 let kitLoaded: FpKit | null = null;
 import { FOOTPRINT_MODES, FOOTPRINT_STATS, footprintMoreText, toggleFootprintUnder } from '../workspace/model';
@@ -250,39 +251,6 @@ const REPLAY_CLICK_SLOP = 5;
 const REPLAY_BADGE = { label: 'REPLAY', tone: 'warn', title: 'A bar replay: this chart stands in the past, and every bar after its cursor is hidden.' };
 
 
-/** A pattern's side in the colours the chart gives a short and a long. */
-const PATTERN_COLOR = { bear: '#f23645', bull: '#089981' } as const;
-const FOUR_HOURS = 4 * 3_600_000;
-
-/**
- * A pattern from the Signal panel as drawings: the line through its first two
- * drives carried a little past the third, and each drive ringed and numbered.
- */
-function patternParts(p: ShownPattern): { kind: string; points: DrawingPoint[]; label: string | null; style: Style }[] {
-  const [first, second, third] = p.drives;
-  if (!first || !second || !third) return [];
-  const color = PATTERN_COLOR[p.side];
-  const slope = (second.price - first.price) / (second.at - first.at);
-  const end = third.at + Math.max(2, Math.round((third.at - first.at) * 0.12 / FOUR_HOURS)) * FOUR_HOURS;
-  return [
-    { kind: 'trendline', points: [{ time: first.at, price: first.price }, { time: end, price: first.price + slope * (end - first.at) }], label: null, style: { color: '#d1d4dc', width: 1.5 } },
-    ...p.drives.map((d, i) => ({ kind: 'circle', points: [{ time: d.at, price: d.price }], label: String(i + 1), style: { color, width: 2, textColor: color, fill: `${color}26` } })),
-    // The trade, from where it was entered: take-profits green, the stop red.
-    ...(p.levels && p.enteredAt
-      ? [...p.levels.tp.map((price, i) => ({ price, label: `TP${i + 1}`, color: '#089981' })), { price: p.levels.sl, label: 'SL', color: '#f23645' }].map((l) => ({
-          kind: 'ray',
-          points: [{ time: p.enteredAt!, price: l.price }],
-          label: l.label,
-          style: { color: l.color, width: 1, dash: 'dashed', textColor: l.color, priceLabels: true },
-        }))
-      : []),
-    // The limit entry, across the two days it waits.
-    ...(p.limit
-      ? [{ kind: 'trendline', points: [{ time: p.limit.from, price: p.limit.price }, { time: p.limit.until, price: p.limit.price }], label: 'Limit', style: { color: '#ffc247', width: 1.5, textColor: '#ffc247', priceLabels: true } }]
-      : []),
-  ];
-}
-
 /**
  * The training view's chart: its markets alone, on any timeframe a chart
  * offers, candles only, its drawings its own — and the account's positions laid over them,
@@ -443,7 +411,9 @@ function ChartPanelMount(props: ChartPanelProps & { lost: () => void }) {
   const [replayStepMs, setReplayStepMs] = createSignal(0);
 
   // The panel's canvases and engine slot outlive this mount: see holdChart.
+  const [candleTail, setCandleTail] = createSignal<Extract<FromWorker, { t: 'price' }>>();
   const handlers: SlotHandlers = {
+    candles: setCandleTail,
     lost: () => props.lost(),
     cursor: setCursor,
     legend: takeLegend,
@@ -1439,7 +1409,8 @@ function ChartPanelMount(props: ChartPanelProps & { lost: () => void }) {
   // The rail's eye and lock leave them out or let the pointer through, on every chart.
   createEffect(() => {
     const tf = timeframe();
-    const p = pattern();
+    const entry = patternWindow();
+    const rr = entry?.rr();
     const view = chartView();
     send({
       t: 'drawings',
@@ -1448,7 +1419,7 @@ function ChartPanelMount(props: ChartPanelProps & { lost: () => void }) {
         ...painted(view.hideDrawings ? [] : drawings())
           .filter((d) => visibleOn(d.style, tf) && !d.style.hidden)
           .map((d) => ({ id: d.id, kind: d.kind, points: d.points, label: d.label, style: view.lockDrawings ? { ...d.style, locked: true } : d.style, timeframe: d.timeframe })),
-        ...(p ? patternParts(p).map((d, i) => ({ id: -1_000_000 - i, ...d, style: { ...d.style, locked: true } })) : []),
+        ...(entry ? [...entry.drawings(), ...(rr ? [rr] : [])].map((d, i) => ({ id: -1_000_000 - i, ...d, style: { ...d.style, locked: true } })) : []),
         ...(view.hidePositions ? [] : (traded()?.parts ?? [])).map((d, i) => ({ id: -3_000_000 - i, ...d, style: { ...d.style, locked: true } })),
         // The order system's lines that a drag acts on stay unlocked (`live`), and its fills' marks (`tid`), which a
         // hover reads and a click shows in Trades; the rest the pointer passes through.
@@ -1470,15 +1441,34 @@ function ChartPanelMount(props: ChartPanelProps & { lost: () => void }) {
     const p = shownPattern();
     return p && p.market === market() && chartKind() === 'candles' ? p : null;
   };
-  // Brought into view once its market's bars of its length are in: from a
-  // little before the first drive to now.
+  const [patternWindow, setPatternWindow] = createSignal<ReturnType<ZoneKit['watchPattern']>>();
+  createEffect(on(pattern, (p) => {
+    if (!p) return;
+    let active = true;
+    let dispose: (() => void) | undefined;
+    onCleanup(() => {
+      active = false;
+      dispose?.();
+      setPatternWindow(undefined);
+    });
+    void import('../lib/entry-zone').then((k) => {
+      if (active) createRoot((cleanup) => {
+        dispose = cleanup;
+        setPatternWindow(k.watchPattern(p, candleTail, () => doc.theme, (market, timeframe, bars, from) => call('marketBars', { market, timeframe, bars, from })));
+      });
+    }, () => undefined);
+  }));
   let framed: ShownPattern | null = null;
   createEffect(() => {
     const p = pattern();
+    const w = patternWindow();
     const s = status();
-    if (!p || p === framed || s.loading || s.bars === 0 || s.market !== p.market || s.timeframe !== (p.timeframe ?? '4h')) return;
+    if (!p || !w || p === framed || s.loading || !s.bars || s.market !== p.market || s.timeframe !== (p.timeframe ?? '4h')) return;
+    const first = p.drives[0]?.at;
+    if (first === undefined) return;
     framed = p;
-    showRange((Date.now() - p.drives[0]!.at) / 86_400_000 + 2);
+    const end = Math.max(first + w.barMs, w.until);
+    send({ t: 'span', id: sid, from: first - w.barMs, to: end + (end - first) / 4 });
   });
   // Leaving its market closes it: coming back later is not asking for it again.
   createEffect(
@@ -1487,11 +1477,14 @@ function ChartPanelMount(props: ChartPanelProps & { lost: () => void }) {
       if (p && prev === p.market && m !== p.market) setShownPattern(null);
     }, { defer: true }),
   );
-  /** The pattern's line and circles saved as this chart's own drawings. */
+  /** Save the resolved pattern geometry on this chart. */
   const keepPattern = (p: ShownPattern) => {
+    const w = untrack(patternWindow);
+    if (w?.pattern !== p || !w.ready()) return;
+    const parts = w.drawings();
     setShownPattern(null);
     void (async () => {
-      for (const part of patternParts(p)) await saveDrawing(part);
+      for (const part of parts) await saveDrawing(part);
     })();
   };
 
@@ -2846,7 +2839,7 @@ function ChartPanelMount(props: ChartPanelProps & { lost: () => void }) {
                   {p().stage === 'line' ? tl('at the line · not confirmed yet') : tlf('score {0}{1}', p().score, p().divergence ? ' · RSI divergence' : '')}
                   {p().limit ? tlf(' · limit {0}', formatPrice(p().limit!.price, digitsFor(p().market, p().limit!.price))) : ''}
                 </span>
-                <button class="tb" data-tip="Save the line and the circles as drawings on this chart" onClick={() => keepPattern(p())}>
+                <button class="tb" data-tip="Save the line and the circles as drawings on this chart" disabled={!patternWindow()?.ready()} onClick={() => keepPattern(p())}>
                   {tl('Keep drawings')}
                 </button>
                 <button class="iconbtn" aria-label={tl('Close the pattern')} data-tip="Close — nothing is saved" onClick={() => setShownPattern(null)}>

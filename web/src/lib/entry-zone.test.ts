@@ -1,0 +1,145 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
+
+/// <reference lib="deno.ns" />
+import { assert, assertAlmostEquals, assertEquals } from 'jsr:@std/assert@1';
+import { FakeTime } from 'jsr:@std/testing@1/time';
+import * as window from './entry-zone.ts';
+import { entryZone, riskReward, rrPart, zoneParts, type Bars, type ZoneInput } from './entry-zone.ts';
+import * as entries from './pattern-entry.ts';
+
+const H4 = 4 * 3_600_000;
+// A short: the third drive near 110, the stop over it, the take-profits under it.
+const BEAR = { tp: [103, 100, 96], sl: 113 };
+const BULL = { tp: [97, 100, 104], sl: 87 };
+const short = (over: Partial<ZoneInput> = {}): ZoneInput => ({ side: 'bear', entry: 104.5, enteredAt: H4 * 10, levels: BEAR, limit: { price: 108, until: H4 * 22 }, barMs: H4, ...over });
+
+/** Bars from `from` on, each its time with a high and a low. */
+const bars = (from: number, hl: [number, number, number?, number?][]): Bars => ({
+  time: hl.map((_, i) => (from + i) * H4), high: hl.map((b) => b[0]), low: hl.map((b) => b[1]),
+  open: hl.map((b) => b[2] ?? (b[0] + b[1]) / 2), close: hl.map((b) => b[3] ?? (b[0] + b[1]) / 2),
+});
+
+Deno.test('list, notifications and Latest use the scan entry, not the turn candle', () => {
+  const row = { entryAt: H4 * 10, entry: 108, levels: BEAR };
+  for (const payload of [row, { ...row, turnedAt: H4 * 9 }]) {
+    const entry = entries.patternEntry(payload);
+    assertEquals(entry.enteredAt, H4 * 10);
+    const z = entryZone(short({ ...entry, bars: bars(9, [[113, 102], [108, 102], [108, 104]]) }))!;
+    assertEquals([z.from, z.until, z.ended], [H4 * 10, H4 * 11, true]);
+  }
+});
+
+Deno.test('the first touch or intrabar fill candle can stop out but cannot take TP1', () => {
+  for (const mode of ['touch', 'fill'] as const) {
+    const limit = { price: 108, from: H4 * 10, until: H4 * 22 };
+    const first = short({ mode, limit, bars: bars(9, [[107, 104], [109, 102], [109, 102]]) });
+    assertEquals(entryZone(first)!.until, H4 * 12);
+    assertEquals(entryZone({ ...first, bars: bars(9, [[107, 104], [113, 102]]) })!.until, H4 * 11);
+  }
+  const closeFill = entryZone(short({ mode: 'fill', limit: { price: 108, from: H4 * 10, until: H4 * 22 }, bars: bars(9, [[109, 104, 107, 108], [109, 102]]) }))!;
+  assertEquals(closeFill.until, H4 * 11);
+});
+
+Deno.test('an intrabar entry with a gap still skips TP1 on its first available candle', () => {
+  const history = { ...bars(9, [[107, 104], [109, 102], [109, 102]]), time: [H4 * 9, H4 * 11, H4 * 12] };
+  const z = entryZone(short({ mode: 'touch', bars: history }))!;
+  assertEquals(z.until, H4 * 13);
+});
+
+Deno.test('limit-only rows keep their fill time, wait time and evaluation time', () => {
+  const limit = { price: 108, setAt: H4 * 10, until: H4 * 22, levels: BEAR, filledAt: H4 * 13, entry: 109 };
+  assertEquals(entries.patternEntry({ limit }), {
+    enteredAt: H4 * 13, entry: 109, levels: BEAR, mode: 'fill',
+    limit: { price: 108, from: H4 * 10, until: H4 * 22 }, outcomeAt: undefined, settled: false,
+  });
+  const missed = entries.patternEntry({ limit: { ...limit, filledAt: null, entry: null, outcome: 'missed', outcomeAt: H4 * 15 } });
+  assertEquals([missed.enteredAt, missed.entry, missed.mode, missed.outcomeAt, missed.settled], [H4 * 10, 108, 'wait', H4 * 15, true]);
+  const z = entryZone(short({ ...missed, bars: bars(10, [[109, 101, 102]]) }))!;
+  assertEquals([z.until, z.ended, rrPart(z, 107, H4 * 10)], [H4 * 11, true, null], 'TP1 at the open precedes a later fill');
+  const filledFirst = entryZone(short({ ...missed, bars: bars(10, [[109, 101, 105]]) }))!;
+  assertEquals(filledFirst.until, H4 * 15, 'a bar that reaches the limit first cannot be a missed limit');
+});
+
+Deno.test('limit duration falls back only when expiry is missing', () => {
+  assertEquals(entryZone(short({ entry: 108, limit: null }))!.until, H4 * 22);
+  assertEquals(entryZone(short({ limit: { price: 108, until: null } }))!.until, H4 * 22);
+  assertEquals(entryZone(short({ limit: { price: 108, until: H4 * 9 } })), null);
+});
+
+Deno.test('a forming candle uses its extremes and its hit survives a pullback and same-count rollover', () => {
+  const now = H4 * 14 + 1000;
+  const hit = entryZone(short({ now, forming: { time: H4 * 14, open: 107, high: 108, low: 102 } }))!;
+  assertEquals([hit.until, hit.ended], [H4 * 15, true]);
+  const pullback = entryZone(short({ now, price: 107, hitUntil: hit.until, bars: bars(13, [[108, 104]]) }))!;
+  assertEquals(rrPart(pullback, 107, now), null);
+  const rollover = entryZone(short({ now: H4 * 15, hitUntil: hit.until, bars: bars(14, [[108, 104]]) }))!;
+  assertEquals([rollover.until, rollover.ended], [H4 * 15, true]);
+  const corrected = entryZone(short({ hitUntil: rollover.until, bars: bars(13, [[108, 102]]) }))!;
+  assertEquals(corrected.until, H4 * 14, 'an earlier confirmed hit takes precedence');
+});
+
+Deno.test('weekly live hits end Monday UTC or at the earlier planned end', () => {
+  const from = Date.UTC(2026, 11, 28);
+  const now = Date.UTC(2026, 11, 30);
+  const monday = Date.UTC(2027, 0, 4);
+  const z = short({ entry: 108, enteredAt: from, barMs: 604_800_000, timeframe: '1w', price: 102, now, limit: null });
+  assertEquals(entryZone(z)!.until, monday);
+  assertEquals(entryZone({ ...z, limit: { price: 108, until: now + 60_000 } })!.until, now + 60_000);
+});
+
+Deno.test('both sides use a single neutral fill and captions outside opposite edges', () => {
+  for (const [input, price, oneToOne] of [
+    [short(), 108, 106.5],
+    [short({ side: 'bull', entry: 95.5, levels: BULL, limit: { price: 92, until: H4 * 22 } }), 92, 93.5],
+  ] as const) {
+    const z = entryZone(input)!;
+    assertEquals([z.reference, z.oneToOne, z.referenceLabel], [price, oneToOne, 'Limit']);
+    const [box, reference, edge, below] = zoneParts(z, undefined, 2);
+    assertEquals([box?.kind, box?.style.fill], ['rect', '#dfe6e01a']);
+    assertEquals([reference?.style.width, reference?.style.priceLabels, edge?.style.dash, edge?.points[0]?.price], [1, undefined, 'dashed', oneToOne]);
+    const refLabel = `Limit ${price.toFixed(2)}`;
+    assertEquals([reference?.label, edge?.label, below?.label, below?.style.fillOn],
+      z.side === 'bear' ? [refLabel, null, '1:1 TP2', false] : [null, '1:1 TP2', refLabel, false]);
+  }
+});
+
+Deno.test('equality keeps one price line, while a reference beyond 1:1 draws no zone', () => {
+  for (const limit of [null, { price: 106.5, until: H4 * 22 }]) {
+    const z = entryZone(short({ entry: limit ? 105 : 106.5, limit }))!;
+    assertEquals(zoneParts(z).length, 1);
+    assertEquals(zoneParts(z, undefined, 2)[0]!.label, `${limit ? 'Limit' : 'Entry'} 106.50`);
+    assertEquals(rrPart(z, 106.5, H4 * 12)!.label, 'R:R 1.0');
+  }
+  assertEquals(entryZone(short({ entry: 105, limit: null })), null);
+});
+
+Deno.test('live R:R has a plot-edge label, neutral colours and a half-open time window', () => {
+  const z = entryZone(short())!;
+  const now = H4 * 12;
+  assertAlmostEquals(riskReward('bear', 107, BEAR)!, 7 / 6);
+  assertAlmostEquals(riskReward('bull', 92, BULL)!, 8 / 5);
+  assertEquals(riskReward('bear', 99, BEAR), null);
+  const rr = rrPart(z, 107.2, now)!;
+  assertEquals([rr.kind, rr.label, rr.style.labelRight, rr.style.labelLeft, rr.style.textColor], ['horizontal', 'R:R 1.2', true, true, '#dfe6e0']);
+  assertEquals(rrPart(z, 104, now)!.style.textColor, '#dfe6e0a6');
+  assertEquals(rrPart(z, 107, now, '#232823')!.style.textColor, '#232823');
+  assertEquals(zoneParts(z, '#232823')[0]!.style.fill, '#2328231a');
+  assertEquals(rrPart(z, 107, H4 * 9), null);
+  assert(rrPart(z, 107, H4 * 10));
+  assertEquals(rrPart(z, 107, H4 * 22), null);
+  assertEquals(rrPart(z, null, now), null);
+  assertEquals(rrPart(z, 113.5, now), null);
+});
+
+Deno.test('the window clock publishes start and expiry without a price update and cancels on close', () => {
+  using time = new FakeTime(H4 * 10 - 1);
+  const updates: number[] = [];
+  const cancel = window.watchWindowClock(H4 * 10, H4 * 10 + 3, (at) => updates.push(at));
+  time.tick(4);
+  assertEquals(updates, [H4 * 10, H4 * 10 + 3]);
+  cancel();
+  window.watchWindowClock(H4 * 10 + 5, H4 * 10 + 9, (at) => updates.push(at))();
+  time.tick(9);
+  assertEquals(updates.length, 2);
+});
