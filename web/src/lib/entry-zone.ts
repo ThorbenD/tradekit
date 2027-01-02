@@ -245,6 +245,39 @@ export function observe(seen: CandleEdge | undefined, time: number, price: numbe
 }
 
 /**
+ * The pattern's bar `time` (`barMs` long) as a chart of another timeframe shows it: its price, and the
+ * extremes of the chart's own bars that lie wholly within, so a high or low between two prices counts.
+ * A longer chart bar's extremes may be from before or after it, and are left out.
+ */
+export function widen(seen: CandleEdge | undefined, time: number, barMs: number, b: CandleUpdate): CandleEdge {
+  let next = observe(seen, time, b.price);
+  const ms = tfMs(b.timeframe);
+  for (const e of [b.closed, b.forming]) {
+    if (!e || !(ms <= barMs) || e.time < time || e.time + ms > time + barMs) continue;
+    next = { time, open: e.time === time ? e.open : next.open, high: Math.max(next.high, e.high), low: Math.min(next.low, e.low) };
+  }
+  return next;
+}
+
+/** The pattern's bar `time` from its shorter bars `sub` so far, the part before the pattern was opened; with what live prices showed since. */
+export function early(sub: Bars | null | undefined, time: number, barMs: number, seen: CandleEdge | undefined): CandleEdge | undefined {
+  let edge: CandleEdge | undefined;
+  const n = sub?.time.length ?? 0;
+  for (let i = 0; i < n; i++) {
+    const t = sub!.time[i]!;
+    if (t < time || t >= time + barMs) continue;
+    edge = edge ? { ...edge, high: Math.max(edge.high, sub!.high[i]!), low: Math.min(edge.low, sub!.low[i]!) } : { time, open: sub!.open[i]!, high: sub!.high[i]!, low: sub!.low[i]! };
+  }
+  if (!edge || seen?.time !== time) return seen?.time === time ? seen : edge;
+  return { time, open: edge.open, high: Math.max(edge.high, seen.high), low: Math.min(edge.low, seen.low) };
+}
+
+/** A length of bar to read a pattern bar's part so far from, if it has one. */
+function shorter(barMs: number): string | null {
+  return barMs > FOUR_HOURS ? '1h' : barMs > 300_000 ? '5m' : null;
+}
+
+/**
  * History with the bar live prices are on taken out and given as the forming bar, widened by what the
  * history had of it: so it is reached once, with the extremes from before the pattern was opened too.
  */
@@ -271,15 +304,20 @@ export function watchPattern(p: ShownPattern, tail: Accessor<CandleUpdate | unde
     const b = tail();
     return b?.market === p.market && b.timeframe === timeframe ? b : undefined;
   };
-  // A chart on another timeframe: the pattern's bar is kept from that chart's live prices, over the
-  // same bar in the history, which is read again at each new bar.
+  // A chart on another timeframe: the pattern's bar is kept from that chart's live prices and its bars
+  // within, over the same bar's shorter bars so far and the history, both read again at each new bar.
   let seen: CandleEdge | undefined;
   const observed = createMemo(() => {
     const b = tail();
     if (!plan || latest() || b?.market !== p.market || !Number.isFinite(b.price)) return seen;
-    seen = observe(seen, barStart(Date.now(), timeframe), b.price);
+    seen = widen(seen, barStart(Date.now(), timeframe), barMs, b);
     return seen;
   });
+  const sub = shorter(barMs);
+  const [before] = createResource(
+    () => plan && sub && !latest() ? observed()?.time ?? false : false,
+    (time) => load(p.market, sub!, Math.ceil(barMs / tfMs(sub!)) + 1, time).catch(() => null),
+  );
   const [history] = createResource(
     () => plan ? latest()?.closed?.time ?? observed()?.time ?? 0 : false,
     () => load(p.market, timeframe, Math.max(3, Math.min(2000, Math.ceil((Date.now() - plan!.from) / barMs) + 2)), plan!.from - barMs).catch(() => null),
@@ -295,7 +333,7 @@ export function watchPattern(p: ShownPattern, tail: Accessor<CandleUpdate | unde
   const zone = createMemo(() => {
     if (!plan || !input) return null;
     const tail = latest();
-    const mixed = tail ? null : withForming(history.latest ?? null, observed());
+    const mixed = tail ? null : withForming(history.latest ?? null, early(before.latest, observed()?.time ?? NaN, barMs, observed()));
     const next = entryZone({ ...input, bars: mixed ? mixed.bars : history.latest, closed: tail?.closed, forming: tail ? tail.forming : mixed?.forming, hitUntil });
     if (next?.ended) hitUntil = next.until;
     return next;
@@ -314,7 +352,7 @@ export function watchPattern(p: ShownPattern, tail: Accessor<CandleUpdate | unde
     pattern: p,
     drawings,
     rr,
-    ready: () => !plan || (!history.loading && history.latest !== undefined),
+    ready: () => !plan || (!history.loading && history.latest !== undefined && !before.loading),
     until: plan?.until ?? p.limit?.until ?? enteredAt ?? p.drives.at(-1)?.at ?? 0,
     barMs,
   };

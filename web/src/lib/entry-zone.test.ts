@@ -156,16 +156,17 @@ Deno.test('live R:R reads the market price from a chart on another timeframe', (
 const H1 = 3_600_000;
 const mixedShort = { market: 'binance-perp:BTCUSDT', side: 'bear' as const, drives: [{ at: H4 * 7, price: 104 }, { at: H4 * 8, price: 106 }, { at: H4 * 9, price: 108 }], score: 60, divergence: false, levels: { tp: [103, 100, 96], sl: 113 }, enteredAt: H4 * 10, entry: 108, timeframe: '4h' };
 
-async function onOneHour(history: (calls: number) => Bars, run: (step: (price: number, at: number) => Promise<void>, w: ReturnType<typeof window.watchPattern>) => Promise<void>) {
-  const time = new FakeTime(H4 * 10 + H1 / 2);
+type Tick = { price: number; closed?: window.CandleEdge; forming?: window.CandleEdge };
+async function onOneHour(history: (calls: number, timeframe: string, from: number) => Bars, run: (step: (price: number | Tick, at: number) => Promise<void>, w: ReturnType<typeof window.watchPattern>) => Promise<void>, start = H4 * 10 + H1 / 2) {
+  const time = new FakeTime(start);
   try {
     await createRoot(async (dispose) => {
-      const [tail, setTail] = createSignal<{ market: string; timeframe: string; price: number } | undefined>();
+      const [tail, setTail] = createSignal<{ market: string; timeframe: string } & Tick | undefined>();
       let calls = 0;
-      const w = window.watchPattern(mixedShort, tail, () => ({}), () => Promise.resolve(history(++calls)));
-      const step = async (price: number, at: number) => {
+      const w = window.watchPattern(mixedShort, tail, () => ({}), (_m, tf, _n, from) => Promise.resolve(history(tf === '4h' ? ++calls : calls, tf, from)));
+      const step = async (tick: number | Tick, at: number) => {
         time.now = at;
-        setTail({ market: mixedShort.market, timeframe: '1h', price });
+        setTail({ market: mixedShort.market, timeframe: '1h', ...(typeof tick === 'number' ? { price: tick } : tick) });
         await time.runMicrotasks();
         await Promise.resolve();
       };
@@ -176,10 +177,11 @@ async function onOneHour(history: (calls: number) => Bars, run: (step: (price: n
     time.restore();
   }
 }
+const none: Bars = { time: [], open: [], high: [], low: [], close: [] };
 const rect = (w: ReturnType<typeof window.watchPattern>) => w.drawings().find((d) => d.kind === 'rect');
 
 Deno.test('on a chart of another timeframe a stop ends the window and R:R stays gone after a pullback', async () => {
-  await onOneHour(() => bars(10, []), async (step, w) => {
+  await onOneHour((_c, tf) => (tf === '4h' ? bars(10, []) : none), async (step, w) => {
     await step(108, H4 * 10 + H1);
     assertEquals(w.rr()?.label, 'R:R 1.6');
     await step(114, H4 * 10 + H1 + 60_000);
@@ -195,7 +197,7 @@ Deno.test('on a chart of another timeframe a stop ends the window and R:R stays 
 });
 
 Deno.test('on a chart of another timeframe TP1 ends the window, after its first bar', async () => {
-  await onOneHour((calls) => (calls > 1 ? bars(10, [[108.5, 106]]) : bars(10, [])), async (step, w) => {
+  await onOneHour((calls, tf) => (tf !== '4h' ? none : calls > 1 ? bars(10, [[108.5, 106]]) : bars(10, [])), async (step, w) => {
     await step(106, H4 * 10 + H1);
     assert(w.rr());
     await step(108, H4 * 11 + H1);
@@ -215,4 +217,40 @@ Deno.test('the bar live prices are on merges with the same bar in the history', 
   const m = window.withForming(bars(10, [[109, 106], [112, 104]]), seen);
   assertEquals([m.bars!.time, m.forming], [[H4 * 10], { time: H4 * 11, open: 108, high: 112, low: 104 }]);
   assertEquals(window.withForming(bars(10, [[109, 106]]), seen).forming, seen);
+});
+
+// The review's probe: two price updates of 108, the chart's 1h bar reaching 114 (or 102) between them.
+for (const [extreme, label] of [[{ high: 114, low: 107 }, 'the stop'], [{ high: 109, low: 102 }, 'TP1 past the entry bar']] as const) {
+  Deno.test(`on a chart of another timeframe ${label} between two prices ends the window`, async () => {
+    const at = label === 'the stop' ? H4 * 10 : H4 * 11;
+    await onOneHour((_c, tf) => (tf === '4h' ? bars(10, at > H4 * 10 ? [[108.5, 107]] : []) : none), async (step, w) => {
+      await step({ price: 108, forming: { time: at + H1, open: 108, high: 109, low: 107 } }, at + H1 + 60_000);
+      assert(w.rr(), 'open while the extremes stay inside');
+      await step({ price: 108, forming: { time: at + H1, open: 108, ...extreme } }, at + H1 + 120_000);
+      assertEquals(w.rr(), null, 'the close is unchanged, the bar reached it');
+      assertEquals(w.ready(), true);
+      assertEquals(rect(w)?.points[1]!.time, at + H4);
+    }, at + H1 + 30_000);
+  });
+}
+
+Deno.test('on a chart of another timeframe a hit before the pattern was opened ends the window', async () => {
+  // Opened at 2h into the 4h bar; its 5m bars so far reached the stop at 1h.
+  const from = H4 * 10;
+  const five = { time: [from, from + H1], open: [108, 108], high: [109, 113.5], low: [107, 107], close: [108, 108] };
+  await onOneHour((_c, tf) => (tf === '4h' ? bars(10, []) : five), async (step, w) => {
+    await step(108, from + 2 * H1);
+    assertEquals(w.rr(), null);
+    assertEquals(rect(w)?.points[1]!.time, from + H4);
+  }, from + 2 * H1);
+});
+
+Deno.test('a chart bar longer than the pattern bar lends it its price only', () => {
+  const daily = { market: 'm', timeframe: '1d', price: 108, forming: { time: 0, open: 100, high: 130, low: 90 } };
+  assertEquals(window.widen(undefined, H4 * 2, H4, daily), { time: H4 * 2, open: 108, high: 108, low: 108 });
+  const hour = { market: 'm', timeframe: '1h', price: 108, closed: { time: H4 * 2, open: 107, high: 110, low: 106 }, forming: { time: H4 * 2 + H1, open: 108, high: 109, low: 105 } };
+  assertEquals(window.widen(undefined, H4 * 2, H4, hour), { time: H4 * 2, open: 107, high: 110, low: 105 });
+  const before = { ...hour, closed: { time: H4 * 2 - H1, open: 1, high: 999, low: 1 } };
+  assertEquals(window.widen(undefined, H4 * 2, H4, before).high, 109, 'a bar from before the pattern bar is left out');
+  assertEquals(window.early({ time: [H4 * 2, H4 * 2 + 300_000], open: [107, 1], high: [111, 109], low: [106, 104], close: [1, 1] }, H4 * 2, H4, { time: H4 * 2, open: 108, high: 112, low: 107 }), { time: H4 * 2, open: 107, high: 112, low: 104 });
 });
