@@ -66,7 +66,7 @@ With 12 cells, one false pass by chance is plausible. A pass therefore only make
 
 ## Forward check
 
-Logged live from the release after this study on: every Three Drives turn on BTCUSDT 15m and 1h under the unchanged rules, with the outcome of M0 and V1–V3 and the filter states F1–F3. Re-check after 100 new turn trades per timeframe with the same criteria, on the forward data alone. At the previous study's rate (about 45 turns a year on 15m and 10 on 1h) that takes some two years on 15m; on 1h 100 cases are out of reach in useful time, so 1h gets an interim look at 30 cases, as orientation only.
+Logged live from the release after this study on: every Three Drives turn on BTCUSDT 15m and 1h under the unchanged rules, with the outcome of M0 and V1–V3 and the filter states F1–F3. Re-check after 100 new turn trades per timeframe with the same criteria, on the forward data alone. At the previous study's rate (about 45 turns a year on 15m and 10 on 1h) that takes some two years on 15m; on 1h 100 cases are out of reach in useful time, so 1h gets an interim look at its first 30 cases, as orientation only, and is judged like 15m once 100 are in (`scripts/drives-forward-eval.py`). Funding counts one finite rate per 8h settlement: a duplicated row is merged, two rates for one settlement stop the evaluation. Turns whose bars from the first drive to the turn include a bar Binance never had are not recorded; the gap stays in `drives_forward_gap`.
 
 ## Approval
 

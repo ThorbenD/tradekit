@@ -41,8 +41,9 @@ import bisect, json, math, random, statistics as st, sys, unittest
 FIVE = 300_000
 EIGHT_H = 8 * 3_600_000
 SHARES = (0.5, 0.25, 0.25)
-NEED = {"15m": 100, "1h": 30}
-ORIENTATION = {"1h"}
+NEED = {"15m": 100, "1h": 100}
+# 1h reaches its hundred only after years: a look at its first 30 meanwhile, as orientation only.
+INTERIM = {"1h": 30}
 MIN_N = 30
 CELLS = ("M0", "V1", "V2", "V3", "F1", "F2", "F3")
 # The management F1-F3 run with: the study's development choice, V1 on both lengths.
@@ -64,8 +65,19 @@ class Funding:
     """Settled rates; `None` for a trade without them is not allowed once loaded."""
 
     def __init__(self, rows):
-        # Funding is settled on the 8h mark; the stamp carries a few ms of jitter.
-        self.rows = sorted((int(t) // 1000 * 1000, float(r)) for t, r in rows)
+        # Funding is settled on the 8h mark; the stamp carries a few ms of jitter. One finite rate a
+        # settlement: a row twice (pages that overlap) is one, two rates for one settlement judge nothing.
+        by = {}
+        for t, r in rows:
+            t, r = int(t), float(r)
+            mark = round(t / EIGHT_H) * EIGHT_H
+            if abs(t - mark) > 60_000:
+                raise ValueError(f"funding at {t} is not on an 8h settlement")
+            if not math.isfinite(r):
+                raise ValueError(f"funding at {mark} is {r}")
+            if by.setdefault(mark, r) != r:
+                raise ValueError(f"funding at {mark} is both {by[mark]} and {r}")
+        self.rows = sorted(by.items())
         self.t = [r[0] for r in self.rows]
 
     @classmethod
@@ -75,11 +87,12 @@ class Funding:
         return cls([l[:2] for l in lines[1:]])
 
     def covers(self, t0, t1):
-        """Whether every 8h settlement in [t0, t1] is there."""
-        if not self.t or self.t[0] > t0 - EIGHT_H or self.t[-1] < t1:
+        """Whether every 8h settlement a position held from t0 to t1 pays (t0 < mark <= t1) is there, and the ones either side."""
+        if not self.t:
             return False
-        i, j = max(bisect.bisect_right(self.t, t0) - 1, 0), bisect.bisect_right(self.t, t1)
-        return all(b - a <= EIGHT_H + 60_000 for a, b in zip(self.t[i:j + 1], self.t[i + 1:j + 1]))
+        have = set(self.t)
+        first = t0 // EIGHT_H * EIGHT_H
+        return all(m in have for m in range(first, t1 // EIGHT_H * EIGHT_H + EIGHT_H + 1, EIGHT_H))
 
     def pct(self, side, t0, t1):
         """Funding paid by the position between t0 (entry) and t1 (exit), % of notional. Longs pay a positive rate."""
@@ -244,11 +257,13 @@ def evaluate(frames, gaps, rows, funding):
         started = f["started_at"]
         fwd = [r for r in mine if r["origin"] in ("live", "caught_up") and r["entry_at"] >= started and not r["passed"]]
         need = NEED[frame]
-        cohort = fwd[:need]
+        look = INTERIM.get(frame) if len(fwd) < need else None
+        interim = look is not None and len(fwd) >= look
+        cohort = fwd[:look] if interim else fwd[:need]
         open_ = [r for r in cohort if not r["done"] or r["f3_status"] == "pending"]
         by_origin = {o: sum(r["origin"] == o for r in mine) for o in ("backfill", "live", "caught_up")}
         holes = [g for g in gaps if g["frame"] in (frame, "5m") and g["to_at"] > started]
-        label = " (Orientierung, keine Wertung)" if frame in ORIENTATION else ""
+        label = f" (Orientierung an {look} Fällen, keine Wertung)" if interim else ""
         out.append(f"== {frame}{label}: Beginn {started}, gelesen bis {f['done_to']}; Zeilen {len(mine)} {by_origin}, vorwärts {len(fwd)}, übersprungen (TP1 hinter Einstieg) {sum(r['passed'] for r in mine if r['entry_at'] >= started)}, Lücken {len(holes)}")
         due = len(cohort) == need
         final = due and not open_
@@ -281,7 +296,7 @@ def evaluate(frames, gaps, rows, funding):
             if cell == "M0":
                 line += " -> Referenz"
                 verdicts[(frame, cell)] = None
-            elif final and frame not in ORIENTATION:
+            elif final:
                 v, fwd_only = verdict(frame, cell, s)
                 dev = DEV_NET[frame].get(cell)
                 line += f" -> {v} (vorwärts allein: {fwd_only}; Studie Dev netto {dev:+.3f} R)"
@@ -356,6 +371,33 @@ class SelfTest(unittest.TestCase):
         self.assertEqual(v[("15m", "M0")], None)
         lines, v = evaluate(frames, [], rows, NO_FUNDING)
         self.assertTrue(all(x is None for x in v.values()), "no verdict without funding")
+
+    def test_funding_is_one_rate_a_settlement_on_its_grid(self):
+        base = [(k * EIGHT_H, 0.0) for k in range(-1, 4)]
+        once = Funding(base)
+        with_rate = Funding([(t, 0.001 if t == EIGHT_H else r) for t, r in base])
+        twice = Funding([(t, 0.001 if t == EIGHT_H else r) for t, r in base] + [(EIGHT_H + 5, 0.001)])
+        self.assertAlmostEqual(with_rate.pct("bull", 0, EIGHT_H), 0.1)
+        self.assertAlmostEqual(twice.pct("bull", 0, EIGHT_H), 0.1, msg="a row twice is paid once")
+        self.assertTrue(twice.covers(0, EIGHT_H))
+        self.assertTrue(once.covers(0, 2 * EIGHT_H))
+        with self.assertRaises(ValueError):
+            Funding(base + [(EIGHT_H, 0.002)])
+        with self.assertRaises(ValueError):
+            Funding(base + [(EIGHT_H + 3_600_000, 0.001)])
+        with self.assertRaises(ValueError):
+            Funding(base + [(4 * EIGHT_H, float("nan"))])
+        self.assertFalse(Funding([(t, r) for t, r in base if t != 2 * EIGHT_H]).covers(0, 3 * EIGHT_H), "the grid, not the spacing of what is there")
+
+    def test_an_hour_is_judged_at_a_hundred_and_looked_at_as_orientation_from_thirty(self):
+        rows = [_row(i, frame="1h") for i in range(110)]
+        frames = {"1h": dict(frame="1h", started_at=0, done_to=0)}
+        f = Funding([(1_767_225_600_000 - EIGHT_H + k * EIGHT_H, 0.0) for k in range(200)])
+        lines, v = evaluate(frames, [], rows, f)
+        self.assertEqual(v[("1h", "V1")][1]["n"], 100, "judged on its first hundred")
+        lines, v = evaluate(frames, [], rows[:40], f)
+        self.assertTrue(any("Orientierung an 30" in l for l in lines), lines)
+        self.assertIsNone(v[("1h", "V1")])
 
     def test_open_void_and_missing_are_counted_not_traded(self):
         rows = [_row(i) for i in range(30)] + [_row(40, result="void"), _row(41, f3_status="missing", f3=None), _row(42, done=False)]
