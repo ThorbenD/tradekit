@@ -3,7 +3,10 @@
 
 /// <reference lib="deno.ns" />
 import { assert, assertAlmostEquals, assertEquals } from 'jsr:@std/assert@1';
+import { FakeTime } from 'jsr:@std/testing@1/time';
+import * as window from './entry-zone.ts';
 import { entryZone, riskReward, rrPart, zoneParts, type Bars, type ZoneInput } from './entry-zone.ts';
+import * as entries from './pattern-entry.ts';
 
 const H4 = 4 * 3_600_000;
 // A short: the third drive near 110, the stop over it, the take-profits under it.
@@ -12,97 +15,131 @@ const BULL = { tp: [97, 100, 104], sl: 87 };
 const short = (over: Partial<ZoneInput> = {}): ZoneInput => ({ side: 'bear', entry: 104.5, enteredAt: H4 * 10, levels: BEAR, limit: { price: 108, until: H4 * 22 }, barMs: H4, ...over });
 
 /** Bars from `from` on, each its time with a high and a low. */
-const bars = (from: number, hl: [number, number][]): Bars => ({ time: hl.map((_, i) => (from + i) * H4), high: hl.map((b) => b[0]), low: hl.map((b) => b[1]), barMs: H4 });
-
-Deno.test('a short’s ideal is the higher of entry and limit, its worst edge the middle of the stop and TP2', () => {
-  const z = entryZone(short())!;
-  assertEquals([z.ideal, z.worst, z.idealLabel, z.from, z.until, z.ended], [108, 106.5, 'Limit', H4 * 10, H4 * 22, false]);
+const bars = (from: number, hl: [number, number, number?, number?][]): Bars => ({
+  time: hl.map((_, i) => (from + i) * H4), high: hl.map((b) => b[0]), low: hl.map((b) => b[1]),
+  open: hl.map((b) => b[2] ?? (b[0] + b[1]) / 2), close: hl.map((b) => b[3] ?? (b[0] + b[1]) / 2),
 });
 
-Deno.test('a long mirrors it: the lower of entry and limit, down to the middle of the stop and TP2', () => {
-  const z = entryZone({ side: 'bull', entry: 95.5, enteredAt: H4 * 10, levels: BULL, limit: { price: 92, until: H4 * 22 }, barMs: H4 })!;
-  assertEquals([z.ideal, z.worst, z.idealLabel], [92, 93.5, 'Limit']);
+Deno.test('list, notifications and Latest use the scan entry, not the turn candle', () => {
+  const row = { entryAt: H4 * 10, entry: 108, levels: BEAR };
+  for (const payload of [row, { ...row, turnedAt: H4 * 9 }]) {
+    const entry = entries.patternEntry(payload);
+    assertEquals(entry.enteredAt, H4 * 10);
+    const z = entryZone(short({ ...entry, bars: bars(9, [[113, 102], [108, 102], [108, 104]]) }))!;
+    assertEquals([z.from, z.until, z.ended], [H4 * 10, H4 * 11, true]);
+  }
 });
 
-Deno.test('the entry is the ideal where it beats the limit', () => {
-  const z = entryZone(short({ entry: 108.5, limit: { price: 104, until: H4 * 22 } }))!;
-  assertEquals([z.ideal, z.idealLabel], [108.5, 'Entry']);
+Deno.test('the first touch or intrabar fill candle can stop out but cannot take TP1', () => {
+  for (const mode of ['touch', 'fill'] as const) {
+    const limit = { price: 108, from: H4 * 10, until: H4 * 22 };
+    const first = short({ mode, limit, bars: bars(9, [[107, 104], [109, 102], [109, 102]]) });
+    assertEquals(entryZone(first)!.until, H4 * 12);
+    assertEquals(entryZone({ ...first, bars: bars(9, [[107, 104], [113, 102]]) })!.until, H4 * 11);
+  }
+  const closeFill = entryZone(short({ mode: 'fill', limit: { price: 108, from: H4 * 10, until: H4 * 22 }, bars: bars(9, [[109, 104, 107, 108], [109, 102]]) }))!;
+  assertEquals(closeFill.until, H4 * 11);
 });
 
-Deno.test('no box where even the ideal entry has less than 1:1 to TP2', () => {
-  assertEquals(entryZone(short({ entry: 105, limit: null })), null);
-  assertEquals(entryZone({ side: 'bull', entry: 95, enteredAt: H4 * 10, levels: BULL, limit: null, barMs: H4 }), null);
+Deno.test('an intrabar entry with a gap still skips TP1 on its first available candle', () => {
+  const history = { ...bars(9, [[107, 104], [109, 102], [109, 102]]), time: [H4 * 9, H4 * 11, H4 * 12] };
+  const z = entryZone(short({ mode: 'touch', bars: history }))!;
+  assertEquals(z.until, H4 * 13);
 });
 
-Deno.test('without a limit, or with one that ends before the entry, the window is twelve bars', () => {
+Deno.test('limit-only rows keep their fill time, wait time and evaluation time', () => {
+  const limit = { price: 108, setAt: H4 * 10, until: H4 * 22, levels: BEAR, filledAt: H4 * 13, entry: 109 };
+  assertEquals(entries.patternEntry({ limit }), {
+    enteredAt: H4 * 13, entry: 109, levels: BEAR, mode: 'fill',
+    limit: { price: 108, from: H4 * 10, until: H4 * 22 }, outcomeAt: undefined, settled: false,
+  });
+  const missed = entries.patternEntry({ limit: { ...limit, filledAt: null, entry: null, outcome: 'missed', outcomeAt: H4 * 15 } });
+  assertEquals([missed.enteredAt, missed.entry, missed.mode, missed.outcomeAt, missed.settled], [H4 * 10, 108, 'wait', H4 * 15, true]);
+  const z = entryZone(short({ ...missed, bars: bars(10, [[109, 101, 102]]) }))!;
+  assertEquals([z.until, z.ended, rrPart(z, 107, H4 * 10)], [H4 * 11, true, null], 'TP1 at the open precedes a later fill');
+  const filledFirst = entryZone(short({ ...missed, bars: bars(10, [[109, 101, 105]]) }))!;
+  assertEquals(filledFirst.until, H4 * 15, 'a bar that reaches the limit first cannot be a missed limit');
+});
+
+Deno.test('limit duration falls back only when expiry is missing', () => {
   assertEquals(entryZone(short({ entry: 108, limit: null }))!.until, H4 * 22);
-  assertEquals(entryZone(short({ entry: 108, limit: { price: 107, until: H4 * 9 }, barMs: 86_400_000 }))!.until, H4 * 10 + 12 * 86_400_000);
+  assertEquals(entryZone(short({ limit: { price: 108, until: null } }))!.until, H4 * 22);
+  assertEquals(entryZone(short({ limit: { price: 108, until: H4 * 9 } })), null);
 });
 
-Deno.test('the first bar after the entry to reach TP1 or the stop ends the window at its close', () => {
-  const tp1 = entryZone(short({ bars: bars(10, [[104, 102], [105, 104], [106, 104], [105, 102.9], [104, 100]]) }))!;
-  assertEquals([tp1.until, tp1.ended], [H4 * 14, true], 'the entry bar itself reaching TP1 does not count');
-  const stop = entryZone(short({ bars: bars(11, [[107, 104], [113, 106]]) }))!;
-  assertEquals([stop.until, stop.ended], [H4 * 13, true]);
-  const calm = entryZone(short({ bars: bars(11, [[107, 104], [108, 104]]) }))!;
-  assertEquals([calm.until, calm.ended], [H4 * 22, false]);
-  const long = entryZone({ side: 'bull', entry: 92, enteredAt: H4 * 10, levels: BULL, limit: null, barMs: H4, bars: bars(11, [[95, 91], [97.2, 94]]) })!;
-  assertEquals([long.until, long.ended], [H4 * 13, true]);
-  const late = entryZone(short({ bars: bars(30, [[104, 100]]) }))!;
-  assertEquals([late.until, late.ended], [H4 * 22, false], 'bars past the window do not end it');
-});
-
-Deno.test('the live price past TP1 or the stop ends the window at the close of the bar under way', () => {
+Deno.test('a forming candle uses its extremes and its hit survives a pullback and same-count rollover', () => {
   const now = H4 * 14 + 1000;
-  const tp1 = entryZone(short({ price: 102.5, now }))!;
-  assertEquals([tp1.until, tp1.ended], [H4 * 15, true]);
-  const stop = entryZone(short({ price: 113.2, now }))!;
-  assertEquals([stop.until, stop.ended], [H4 * 15, true]);
-  const calm = entryZone(short({ price: 105, now }))!;
-  assertEquals([calm.until, calm.ended], [H4 * 22, false]);
-  const after = entryZone(short({ price: 102.5, now: H4 * 30 }))!;
-  assertEquals([after.until, after.ended], [H4 * 22, false], 'a price after the window has nothing to end');
-  const long = entryZone({ side: 'bull', entry: 92, enteredAt: H4 * 10, levels: BULL, limit: null, barMs: H4, price: 97.1, now })!;
-  assertEquals([long.until, long.ended], [H4 * 15, true]);
+  const hit = entryZone(short({ now, forming: { time: H4 * 14, open: 107, high: 108, low: 102 } }))!;
+  assertEquals([hit.until, hit.ended], [H4 * 15, true]);
+  const pullback = entryZone(short({ now, price: 107, hitUntil: hit.until, bars: bars(13, [[108, 104]]) }))!;
+  assertEquals(rrPart(pullback, 107, now), null);
+  const rollover = entryZone(short({ now: H4 * 15, hitUntil: hit.until, bars: bars(14, [[108, 104]]) }))!;
+  assertEquals([rollover.until, rollover.ended], [H4 * 15, true]);
+  const corrected = entryZone(short({ hitUntil: rollover.until, bars: bars(13, [[108, 102]]) }))!;
+  assertEquals(corrected.until, H4 * 14, 'an earlier confirmed hit takes precedence');
 });
 
-Deno.test('risk:reward is to TP2, and none where the price is past the stop or TP2', () => {
-  assertAlmostEquals(riskReward('bear', 107, BEAR)!, 7 / 6);
-  assertEquals(riskReward('bear', 113.5, BEAR), null);
-  assertEquals(riskReward('bear', 99, BEAR), null);
-  assertAlmostEquals(riskReward('bull', 92, BULL)!, 8 / 5);
-  assertEquals(riskReward('bull', 86, BULL), null);
+Deno.test('weekly live hits end Monday UTC or at the earlier planned end', () => {
+  const from = Date.UTC(2026, 11, 28);
+  const now = Date.UTC(2026, 11, 30);
+  const monday = Date.UTC(2027, 0, 4);
+  const z = short({ entry: 108, enteredAt: from, barMs: 604_800_000, timeframe: '1w', price: 102, now, limit: null });
+  assertEquals(entryZone(z)!.until, monday);
+  assertEquals(entryZone({ ...z, limit: { price: 108, until: now + 60_000 } })!.until, now + 60_000);
 });
 
-Deno.test('the zone is six borderless bands from green at the ideal to yellow at the worst, and the ideal’s line', () => {
-  const z = entryZone(short())!;
-  const parts = zoneParts(z);
-  const bands = parts.filter((p) => p.kind === 'rect');
-  assertEquals(bands.length, 6);
-  assertEquals(bands[0]!.points[0]!.price, 108);
-  assertEquals(bands[5]!.points[1]!.price, 106.5);
-  for (let i = 1; i < 6; i++) assertEquals(bands[i]!.points[0]!.price, bands[i - 1]!.points[1]!.price, 'the bands tile the zone');
-  for (const b of bands) assertEquals([b.points[0]!.time, b.points[1]!.time, String(b.style.color).slice(7)], [H4 * 10, H4 * 22, '00']);
-  assert(String(bands[0]!.style.fill).startsWith('#089981'));
-  assert(String(bands[5]!.style.fill).startsWith('#ffc247'));
-  const line = parts.at(-1)!;
-  assertEquals([line.kind, line.label, line.points, line.style.priceLabels], ['trendline', 'Limit', [{ time: H4 * 10, price: 108 }, { time: H4 * 22, price: 108 }], true]);
+Deno.test('both sides use a single neutral fill and captions outside opposite edges', () => {
+  for (const [input, price, oneToOne] of [
+    [short(), 108, 106.5],
+    [short({ side: 'bull', entry: 95.5, levels: BULL, limit: { price: 92, until: H4 * 22 } }), 92, 93.5],
+  ] as const) {
+    const z = entryZone(input)!;
+    assertEquals([z.reference, z.oneToOne, z.referenceLabel], [price, oneToOne, 'Limit']);
+    const [box, reference, edge, below] = zoneParts(z, undefined, 2);
+    assertEquals([box?.kind, box?.style.fill], ['rect', '#dfe6e01a']);
+    assertEquals([reference?.style.width, reference?.style.priceLabels, edge?.style.dash, edge?.points[0]?.price], [1, undefined, 'dashed', oneToOne]);
+    const refLabel = `Limit ${price.toFixed(2)}`;
+    assertEquals([reference?.label, edge?.label, below?.label, below?.style.fillOn],
+      z.side === 'bear' ? [refLabel, null, '1:1 TP2', false] : [null, '1:1 TP2', refLabel, false]);
+  }
 });
 
-Deno.test('the risk:reward number follows the price while the window is open, in the colour of its band', () => {
+Deno.test('equality keeps one price line, while a reference beyond 1:1 draws no zone', () => {
+  for (const limit of [null, { price: 106.5, until: H4 * 22 }]) {
+    const z = entryZone(short({ entry: limit ? 105 : 106.5, limit }))!;
+    assertEquals(zoneParts(z).length, 1);
+    assertEquals(zoneParts(z, undefined, 2)[0]!.label, `${limit ? 'Limit' : 'Entry'} 106.50`);
+    assertEquals(rrPart(z, 106.5, H4 * 12)!.label, 'R:R 1.0');
+  }
+  assertEquals(entryZone(short({ entry: 105, limit: null })), null);
+});
+
+Deno.test('live R:R has a plot-edge label, neutral colours and a half-open time window', () => {
   const z = entryZone(short())!;
   const now = H4 * 12;
-  const mid = rrPart(z, 107.2, now)!;
-  assertEquals([mid.kind, mid.label, mid.points], ['text', 'R:R 1.2', [{ time: H4 * 10, price: 107.2 }]], 'at the window’s left edge, always in view, at the price’s height');
-  assert(String(mid.style.textBg).length === 9, 'on a faint backing over the candles');
-  assert(!['#089981', '#ffc247', '#787b86'].includes(String(mid.style.textColor)), 'between the edges it is a mix');
-  assertEquals(rrPart(z, 109, now)!.style.textColor, '#089981', 'better than the ideal is green');
-  assertEquals(rrPart(z, 104, now)!.style.textColor, '#787b86', 'past the worst edge is grey');
-  assertEquals(rrPart(z, 107, H4 * 22), null, 'the window has passed');
-  assertEquals(rrPart({ ...z, ended: true }, 107, now), null, 'TP1 or the stop ended it');
+  assertAlmostEquals(riskReward('bear', 107, BEAR)!, 7 / 6);
+  assertAlmostEquals(riskReward('bull', 92, BULL)!, 8 / 5);
+  assertEquals(riskReward('bear', 99, BEAR), null);
+  const rr = rrPart(z, 107.2, now)!;
+  assertEquals([rr.kind, rr.label, rr.style.labelRight, rr.style.labelLeft, rr.style.textColor], ['horizontal', 'R:R 1.2', true, true, '#dfe6e0']);
+  assertEquals(rrPart(z, 104, now)!.style.textColor, '#dfe6e0a6');
+  assertEquals(rrPart(z, 107, now, '#232823')!.style.textColor, '#232823');
+  assertEquals(zoneParts(z, '#232823')[0]!.style.fill, '#2328231a');
+  assertEquals(rrPart(z, 107, H4 * 9), null);
+  assert(rrPart(z, 107, H4 * 10));
+  assertEquals(rrPart(z, 107, H4 * 22), null);
   assertEquals(rrPart(z, null, now), null);
-  assertEquals(rrPart(z, 113.5, now), null, 'past the stop');
-  assertEquals(rrPart(z, 103, now), null, 'at TP1 the trade has gone');
-  const long = entryZone({ side: 'bull', entry: 92, enteredAt: H4 * 10, levels: BULL, limit: null, barMs: H4 })!;
-  assertEquals(rrPart(long, 97.5, now), null, 'a long past TP1');
+  assertEquals(rrPart(z, 113.5, now), null);
+});
+
+Deno.test('the window clock publishes start and expiry without a price update and cancels on close', () => {
+  using time = new FakeTime(H4 * 10 - 1);
+  const updates: number[] = [];
+  const cancel = window.watchWindowClock(H4 * 10, H4 * 10 + 3, (at) => updates.push(at));
+  time.tick(4);
+  assertEquals(updates, [H4 * 10, H4 * 10 + 3]);
+  cancel();
+  window.watchWindowClock(H4 * 10 + 5, H4 * 10 + 9, (at) => updates.push(at))();
+  time.tick(9);
+  assertEquals(updates.length, 2);
 });

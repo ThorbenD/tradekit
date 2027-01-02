@@ -1,55 +1,33 @@
 # Entry zone for the Three-Drives setup
 
-Date: 2027-01-01 · Approved by Thorben on 2027-01-01 (short design, approach 1).
+Approved by Thorben on 2027-01-01. Updated on 2027-01-02 after review and the BTC backtest.
 
-## Why
+## Purpose
 
-A Three-Drives pattern opened from the Signal panel draws its take-profits and stop as rays from the entry bar, but not the entry itself. Thorben cannot see where the entry was meant to be, or whether he is already too late to take it. The pattern usually sits on a chart with WaveTrend below, which is why the task was first named after WaveTrend; the setup with SL and TP1–TP3 is the Signal panel's Three-Drives setup (`patternParts` in `web/src/panels/ChartPanel.tsx`, levels from `drives::levels` in `bins/server/src/drives.rs`).
+Opening a Three-Drives pattern from Signal shows the entry window, its reference price, and the price where reward to TP2 equals risk to SL. The window appears with the existing drives, take-profits and stop. Live R:R describes the current price. Hit probability is a separate project. The display leaves space for a later label.
 
-## Goals
+## Signal sources and time
 
-- A box on the chart that marks the entry window: where the ideal entry is, and until when and down to which price an entry still makes sense.
-- Green at the ideal level, turning yellow as the entry gets worse.
-- The current risk:reward to TP2 as a coloured number at the box while the window is open.
+The active and ended lists, Record › Latest, notifications and deeplinks share one normalization. The server supplies the recorded entry time, trade levels and the limit's wait, fill, expiry and evaluation data.
 
-## Non-goals
+- A confirmed pattern starts at the entry recorded by the confirming scan. The first candle opening at or after that time can hit TP1 or SL.
+- A touch starts in the candle of the touch. A filled limit-only row starts at its fill. For a touch or intrabar fill, SL counts in the first eligible candle and TP1 counts from the next candle. A limit already crossed at the setting scan's close follows the confirmed-entry rule.
+- A waiting or missed limit starts at the setting scan, including the first candle opening at that boundary. The waiting rules check TP1 at the open before considering a fill. A fill during the candle takes precedence over a later TP1 in that candle. A missed window uses its evaluation cutoff and has no live R:R.
+- Limit expiry is a hard bound. The twelve-bar fallback applies when there is no expiry. A window ends at the earlier of that bound and the close of its first qualifying candle. Weekly closes are Mondays at 00:00 UTC.
+- The chart uses closed candles and the forming candle's extremes. Once a candle has hit an exit for the displayed pattern, later price updates retain that hit. The clock updates at the window boundaries.
 
-- A hit probability learned from past signals. It is a separate project; the design only leaves room beside the R:R number for a later label such as `· 62 %`.
-- Any change to the server's rules, the record, the replays or Telegram alerts.
-- New SL/TP logic for WaveTrend.
+## Prices and drawings
 
-## Anti-goals
+For shorts the reference is the higher of the entry and limit prices. For longs it is the lower. The 1:1 level is the midpoint between SL and TP2. If the reference has R:R below 1:1, the zone is omitted. At equality the reference price line remains.
 
-- A busy chart: no borders around each band, no second gradient direction, no extra toggle.
-- A box whose edges disagree with how the record scores the trade: the limit's two days, TP1 and SL come from the same data the record uses.
+The window uses a single faint neutral rectangle, a thin solid `Limit` or `Entry` line with its price, and a thin dashed `1:1 TP2` line. The price of a waiting limit is labelled `Limit`. The neutral line also applies to the fallback limit drawing.
 
-## Behaviour
+While the window is open, `R:R x.x` shows reward to TP2 divided by risk to SL at the current price. The text uses the chart's neutral colour, dimmed beyond the 1:1 edge. The R:R label is anchored inside the left edge of the plot. Price and 1:1 captions sit on opposite sides of the zone. Opening a pattern frames the first drive and leaves room beyond the projected window end for the captions. Retaining a pattern waits for its history response. An explicit history failure permits saving the available geometry. The live R:R label remains transient.
 
-**When.** Every opened Three-Drives pattern that carries levels (TP1–TP3, SL), an entry bar and an entry price: live signals, ended rows from the record, limit-only rows and touches at the line. Desktop and phone alike, because it is drawn as ordinary chart drawings. No switch of its own: it comes and goes with the pattern. *Keep* saves the bands with the rest of the pattern; the R:R number is not saved.
+## Implementation
 
-**Time.** From the entry bar to the end of the limit's two days (`limit.until`; without a limit, entry + 12 bars of the pattern's timeframe), or earlier at the close of the first bar after the entry that reaches TP1 or the SL; a live price already past TP1 or the SL ends it at the close of the bar under way. It is drawn up to its planned end even where that end lies in the future, so the right edge shows until when an entry is still acceptable.
+`web/src/lib/pattern-entry.ts` normalizes the entry. `web/src/lib/entry-zone.ts` computes the window and creates existing drawing types. It loads when a pattern first opens. The server exports existing signal fields. The chart worker supplies candle extremes in its price messages.
 
-**Price.**
-- The ideal edge is the better of the entry price and the limit: for a short the higher one, for a long the lower one. A touch has no limit; its ideal is the touch price.
-- The acceptable edge is where R:R to TP2 falls to 1:1, which is exactly the midpoint between the SL and TP2.
-- If the ideal edge is already worse than that midpoint, no box is drawn.
+## Addendum of 2027-01-02
 
-**Look.** Six stacked, faintly filled bands from green (`#089981`) at the ideal edge to yellow (`#ffc247`) at the acceptable edge, no borders. Only the ideal edge gets a thin line with a price label; it replaces today's yellow *Limit* line.
-
-**R:R number.** Only while the window is open (now is before its right edge and it has not ended early): at the height of the current price, at the box's left edge on a faint dark backing (changed during the visual check from the right edge, which usually lies ahead out of view, and from the live candle, where the chart's edge cut it off), e.g. `R:R 1.8`, measured to TP2 (reward to TP2 over risk to SL from the current price). Its colour is the band the price is in; above the ideal edge green, past the acceptable edge grey. When the price is on the wrong side of the SL or TP2 no number is shown.
-
-## Approaches
-
-1. **Stacked existing rectangles, in the browser** (chosen). Built next to `patternParts`, from a small pure module with tests. No change to the chart engine, whose WASM is at 209.46 of 210 kB; *Keep* saves the bands like any drawing. The gradient is stepped, which at low opacity hardly shows.
-2. A real gradient fill in the Rust renderer: smooth, but touches the renderer, the drawing format and the server's validation, and would almost certainly break the engine's size limit.
-3. The server computes the zone and sends it: one source of truth with the record, but a rules version bump and new replays for something that only displays; drawing stays in the browser anyway.
-
-## As built
-
-- `web/src/lib/entry-zone.ts` works out the window and its drawings; it loads with the first pattern shown, to keep the app's main script under its 100 kB limit. `web/src/lib/pattern-entry.ts` finds the entry price.
-
-## Left to the builder
-
-- Module layout, names and the exact band alphas.
-- How the chart's bars reach the zone for the early end at TP1/SL and for the current price.
-- Passing the entry price into `ShownPattern` (the signal's `entry`, the limit's price or fill, a touch's `touchPrice`).
+The coordinator approved the neutral display on Thorben's behalf. In the BTC backtest, entries at the reference edge performed worst among the compared entry locations. The prior colour gradient implied an entry-quality ranking and was replaced by the neutral fill and the labelled reference and 1:1 lines. The review also established the timing and history rules above.

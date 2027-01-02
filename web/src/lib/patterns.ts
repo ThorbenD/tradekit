@@ -8,31 +8,26 @@
  */
 import { batch } from 'solid-js';
 import { setShownPattern, setShownTrades } from '../app/ui';
-import type { Signal, SignalLimit, SignalPoint, SignalTouch } from './api';
-import { entryOf } from './pattern-entry';
+import type { SignalPoint, SignalTouch } from './api';
+import { patternEntry, type PatternEntry } from './pattern-entry';
 import { activate, tabsOf } from '../workspace/model';
 import { doc, setPanelMarket, setPanelTimeframe, targetChart, update } from '../workspace/store';
 
 const FOUR_HOURS = 4 * 3_600_000;
 
 /** Any pattern a row can open: the list's, or the record's. */
-export interface Openable {
+export interface Openable extends PatternEntry {
   market: string;
   side: 'bear' | 'bull';
   drives: SignalPoint[];
   score: number;
   divergence: boolean;
-  stage?: 'line';
-  levels?: { tp: number[]; sl: number } | null;
-  enteredAt?: number;
-  entry?: number | null;
-  limit?: SignalLimit | null;
   /** The length of bar it was found on; four hours where not said. */
   timeframe?: string;
 }
 
 /** A touch as a pattern to draw: its two drives, and the third where price reached the line, on that bar. */
-export const touchPattern = (t: Pick<SignalTouch, 'market' | 'side' | 'drives' | 'touchedAt' | 'touchPrice'> & { levels?: { tp: number[]; sl: number } | null }): Openable => ({
+export const touchPattern = (t: Pick<SignalTouch, 'market' | 'side' | 'drives' | 'touchedAt' | 'touchPrice'> & Pick<PatternEntry, 'levels' | 'outcome' | 'outcomeAt'>): Openable => ({
   market: t.market,
   side: t.side,
   drives: [...t.drives, { at: Math.floor(t.touchedAt / FOUR_HOURS) * FOUR_HOURS, price: t.touchPrice }],
@@ -40,12 +35,11 @@ export const touchPattern = (t: Pick<SignalTouch, 'market' | 'side' | 'drives' |
   divergence: false,
   stage: 'line',
   levels: t.levels,
-  enteredAt: Math.floor(t.touchedAt / FOUR_HOURS) * FOUR_HOURS,
+  entryAt: Math.floor(t.touchedAt / FOUR_HOURS) * FOUR_HOURS,
   entry: t.touchPrice,
+  outcome: t.outcome,
+  outcomeAt: t.outcomeAt,
 });
-
-/** A pattern of the list, entered where it turned. */
-export const signalPattern = (s: Signal): Openable => ({ ...s, enteredAt: s.turnedAt ?? undefined });
 
 /**
  * The pattern on a chart — the one given, or the one the panels drive — at its
@@ -57,9 +51,8 @@ export function openPattern(s: Openable, target: { id: string } | null = targetC
   const tabs = front ? tabsOf(doc.root, target.id) : null;
   batch(() => {
     if (tabs && tabs.active !== target.id) update((d) => activate(d, tabs.id, target.id));
-    const limit = s.limit ? { price: s.limit.price, from: s.limit.setAt, until: s.limit.until ?? s.limit.setAt } : undefined;
     setShownTrades(null);
-    setShownPattern({ market: s.market, side: s.side, drives: s.drives, score: s.score, divergence: s.divergence, stage: s.stage, levels: (s.levels ?? s.limit?.levels) ?? undefined, enteredAt: s.enteredAt ?? s.limit?.setAt, entry: entryOf(s), limit, timeframe: s.timeframe });
+    setShownPattern({ market: s.market, side: s.side, drives: s.drives, score: s.score, divergence: s.divergence, stage: s.stage, timeframe: s.timeframe, ...patternEntry(s) });
     setPanelMarket(target.id, s.market);
     setPanelTimeframe(target.id, s.timeframe ?? '4h');
   });

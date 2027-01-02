@@ -2,6 +2,7 @@
 // Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
 
 /** Messages between the page and the engine worker. */
+import type { CandleEdge } from '../lib/entry-zone';
 import type { SocketState } from './streams';
 import type { ViewKind } from '../lib/chart-view';
 
@@ -340,7 +341,7 @@ export interface Calls {
   lowerBars: { args: { market: string; interval: string; barMs: number; times: number[] }; result: ({ time: Float64Array; open: Float64Array; high: Float64Array; low: Float64Array; close: Float64Array } | null)[] };
   /** Another market's closed bars at a timeframe, `bars` of them at most: the strategy tester's markets tab. */
   /** `all`: every bar there is, however far back it goes. */
-  marketBars: { args: { market: string; timeframe: string; bars: number; all?: boolean }; result: Omit<ChartBars, 'market' | 'timeframe'> };
+  marketBars: { args: { market: string; timeframe: string; bars: number; all?: boolean; from?: number }; result: Omit<ChartBars, 'market' | 'timeframe'> };
   /** `?debug`: whether the worker hears the page — how many messages it has had, and the market a chart was last asked for. */
   ping: { args: { id: string }; result: { worker: string; up: number; got: number; slots: number; asked: string | null } };
 }
@@ -464,7 +465,7 @@ export type FromWorker =
   | { t: 'status'; id: string; value: ChartStatus }
   /** A parked chart let go for room: its panel builds a new one when shown. */
   | { t: 'evicted'; id: string }
-  | { t: 'price'; id: string; market: string; price: number; precision: number }
+  | { t: 'price'; id: string; market: string; price: number; precision: number; timeframe: string; closed?: CandleEdge; forming?: CandleEdge }
   | { t: 'replay'; id: string; value: ReplayState }
   | { t: 'bars'; id: string; value: ChartBars }
   | { t: 'reply'; req: number; value?: unknown; error?: string };

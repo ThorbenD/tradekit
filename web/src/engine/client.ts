@@ -18,6 +18,7 @@ export interface SlotHandlers {
   replay(value: ReplayState): void;
   /** The chart's closed bars, while its strategy tester watches them. */
   bars?(value: ChartBars): void;
+  candles?(value: Extract<FromWorker, { t: 'price' }>): void;
   /** Its engine slot was let go while the panel was on screen: the panel builds a new one. */
   lost?(): void;
 }
@@ -82,6 +83,7 @@ function dispatch(msg: FromWorker): void {
     case 'price': {
       const panel = panelOf.get(msg.id);
       if (panel) setPrices(panel, nextPrice(prices[panel], msg.market, msg.price, msg.precision));
+      slots.get(msg.id)?.candles?.(msg);
       return;
     }
     default: {

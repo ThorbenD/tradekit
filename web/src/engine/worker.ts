@@ -1278,6 +1278,7 @@ class Slot {
     this.metaDirty = true;
     if (this.live) this.setPrice(this.live.close);
     else if (k.time.length > 0 && !this.far) this.setPrice(k.close.at(-1)!);
+    this.markPrice();
   }
 
   private startLive(gen: number, tf: TfInfo): void {
@@ -1404,6 +1405,7 @@ class Slot {
     if (!prev && this.closed.time.length === 0) this.engine.set_message('');
     this.liveDue = true;
     this.setPrice(bar.close);
+    if (bar.time !== prev?.time || bar.high !== prev.high || bar.low !== prev.low) this.markPrice();
   }
 
   /**
@@ -1612,7 +1614,11 @@ class Slot {
   private flushPrice(): void {
     if (!this.priceDirty) return;
     this.priceDirty = false;
-    post({ t: 'price', id: this.id, market: this.market, price: this.price, precision: this.engine.precision() });
+    const b = this.closed;
+    const i = b.time.length - 1;
+    const closed = i >= 0 ? { time: b.time[i]!, open: b.open[i]!, high: b.high[i]!, low: b.low[i]! } : undefined;
+    const forming = this.live && this.live.time > (closed?.time ?? -Infinity) ? this.live : undefined;
+    post({ t: 'price', id: this.id, market: this.market, price: this.price, precision: this.engine.precision(), timeframe: this.timeframe, closed, forming });
   }
 
   private setStatus(patch: Partial<ChartStatus>): void {
@@ -1835,12 +1841,14 @@ const calls: Handlers = {
     for (const t of times.slice(0, 40)) out.push(await rangeCols(market, interval, t, t + barMs).catch(() => null));
     return out;
   },
-  marketBars: async ({ market, timeframe, bars, all }) => {
+  marketBars: async ({ market, timeframe, bars, all, from }) => {
     const held = await hold(market, timeframe, bars);
     try {
       // What is held is still of use where the exchange, asked for what is older yet, does not answer.
       while (all && (await held.series.older().catch(() => false)));
-      const k = lastBars(foldNow(timeframe, held.series.cols), all ? 1e9 : bars);
+      if (from != null) while (held.series.cols.time[0]! > from && await held.series.older());
+      const folded = foldNow(timeframe, held.series.cols);
+      const k = from == null ? lastBars(folded, all ? 1e9 : bars) : sliceCols(folded, lowerBound(folded.time, from));
       return { ...copyBars(k), barMs: held.tf.barMs, decimals: precisionOf(k) };
     } finally {
       held.release();

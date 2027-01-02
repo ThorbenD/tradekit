@@ -1,15 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Tradoor Terminal © 2026 rsalianto, https://github.com/tradoor-terminal/tradoor (terms: LICENSING.md)
 
-/**
- * A Signal panel pattern's entry window: from the ideal entry, the better of
- * where it was entered and its limit, to where risk:reward to TP2 falls to
- * 1:1 — the middle of the stop and TP2 — and from the entry bar to the end of
- * the limit's two days, or the close of the first bar after it to reach TP1
- * or the stop. Drawn as bands from green to yellow, the ideal's line, and the
- * price's risk:reward while the window is open.
- */
+/** A Three-Drives entry window and its reference levels. */
+import { createMemo, createResource, createSignal, onCleanup, type Accessor } from 'solid-js';
 import type { Style } from './drawing-style';
+import { formatPrice } from './format';
+import type { EntryMode, ShownPattern } from './pattern-entry';
+import { CHART_THEME, readableOn, UI_THEME } from './theme';
+import { barStart, tfMs } from './timeframes';
 
 export type Side = 'bear' | 'bull';
 export interface Levels {
@@ -18,33 +16,37 @@ export interface Levels {
 }
 export interface Bars {
   time: ArrayLike<number>;
+  open: ArrayLike<number>;
   high: ArrayLike<number>;
   low: ArrayLike<number>;
-  barMs: number;
+  close: ArrayLike<number>;
 }
 export interface ZoneInput {
   side: Side;
   entry: number;
   enteredAt: number;
   levels: Levels;
-  limit?: { price: number; until: number } | null;
-  /** The length of the pattern's bar. */
+  limit?: { price: number; from?: number; until: number | null } | null;
+  mode?: EntryMode;
+  timeframe?: string;
   barMs: number;
-  /** The market's closed bars at that length, where they are in. */
   bars?: Bars | null;
-  /** The price now, and when that is: the bar under way is in no closed bar. */
+  closed?: CandleEdge;
+  forming?: CandleEdge;
   price?: number | null;
   now?: number;
+  hitUntil?: number;
+  settled?: boolean;
+  outcomeAt?: number;
 }
 export interface EntryZone {
   side: Side;
-  ideal: number;
-  worst: number;
+  reference: number;
+  oneToOne: number;
   from: number;
   until: number;
-  /** Cut short by TP1 or the stop. */
   ended: boolean;
-  idealLabel: 'Limit' | 'Entry';
+  referenceLabel: 'Limit' | 'Entry';
   levels: Levels;
 }
 export interface Part {
@@ -54,16 +56,10 @@ export interface Part {
   style: Style;
 }
 
-const GREEN = [0x08, 0x99, 0x81];
-const YELLOW = [0xff, 0xc2, 0x47];
-const GREY = '#787b86';
-const BANDS = 6;
-/** Bars a window waits without a limit's own end: the limit's two days of four-hour bars. */
+const NEUTRAL = UI_THEME.find((t) => t.name === 'ui.text')!.value;
+const CHART_TEXT = CHART_THEME.find((t) => t.name === 'text')!.value;
+const CHART_BACKGROUND = CHART_THEME.find((t) => t.name === 'background')!.value;
 const WINDOW_BARS = 12;
-
-const hex = (rgb: number[]) => `#${rgb.map((v) => Math.round(v).toString(16).padStart(2, '0')).join('')}`;
-/** Green at 0, yellow at 1. */
-const mix = (t: number) => hex(GREEN.map((g, i) => g + (YELLOW[i]! - g) * t));
 
 /** Risk:reward to TP2 from `price`; null where either side of it is gone. */
 export function riskReward(side: Side, price: number, levels: Levels): number | null {
@@ -74,72 +70,212 @@ export function riskReward(side: Side, price: number, levels: Levels): number | 
 }
 
 export function entryZone(z: ZoneInput): EntryZone | null {
-  const bear = z.side === 'bear';
-  // Better for a short is higher, for a long lower.
-  const better = (a: number, b: number) => (bear ? a > b : a < b);
-  const limit = z.limit ?? null;
-  const fromLimit = limit !== null && better(limit.price, z.entry);
-  const ideal = fromLimit ? limit.price : z.entry;
-  const worst = (z.levels.sl + z.levels.tp[1]!) / 2;
-  if (!better(ideal, worst)) return null;
+  const dir = z.side === 'bear' ? -1 : 1;
+  const { limit, levels, mode, barMs, bars, settled } = z;
+  const atOrPast = (a: number, b: number) => dir * (a - b) >= 0;
+  const fromLimit = !!limit && (mode === 'wait' || dir * (z.entry - limit.price) > 0);
+  const reference = fromLimit ? limit.price : z.entry;
+  const oneToOne = (levels.sl + levels.tp[1]!) / 2;
   const from = z.enteredAt;
-  let until = limit && limit.until > from ? limit.until : from + WINDOW_BARS * z.barMs;
-  let ended = false;
-  const tp1 = z.levels.tp[0]!;
-  // Whether prices as low and as high as these reach TP1 or the stop.
-  const reach = (low: number, high: number) => (bear ? low <= tp1 || high >= z.levels.sl : high >= tp1 || low <= z.levels.sl);
-  const b = z.bars;
-  if (b) {
-    for (let i = 0; i < b.time.length; i++) {
-      const t = b.time[i]!;
-      if (t <= from) continue;
-      if (t >= until) break;
-      if (reach(b.low[i]!, b.high[i]!)) {
-        until = t + b.barMs;
-        ended = true;
-        break;
+  const planned = limit?.until ?? from + WINDOW_BARS * barMs;
+  if (!atOrPast(oneToOne, reference) || planned <= from) return null;
+
+  let until = Math.min(planned, z.hitUntil ?? Infinity);
+  if (settled && z.outcomeAt != null && z.outcomeAt > from) until = Math.min(until, z.outcomeAt);
+  let ended = !!settled || z.hitUntil != null;
+  const tp1 = levels.tp[0]!;
+  let waiting = mode === 'wait';
+  let first = true;
+  const limitPrice = limit?.price ?? z.entry;
+  let enteredWithin = mode === 'touch' || mode === 'fill';
+  const finish = (t: number) => {
+    until = Math.min(until, t + barMs);
+    ended = true;
+    return true;
+  };
+  const reached = (time: number, open: number, high: number, low: number) => {
+    if (time < from || time >= until) return false;
+    const skipTp = enteredWithin && first && (time === from || (bars?.time[0] ?? Infinity) <= from);
+    first = false;
+    const [withMove, against] = dir === 1 ? [high, low] : [low, high];
+    if (waiting) {
+      // The server checks the open for TP1, then the open and extreme for a fill.
+      if (atOrPast(open, tp1)) return finish(time);
+      if (!atOrPast(limitPrice, against)) return atOrPast(withMove, tp1) && finish(time);
+      if (settled) return true;
+      waiting = false;
+      return atOrPast(levels.sl, against) && finish(time);
+    }
+    return (atOrPast(levels.sl, against) || (!skipTp && atOrPast(withMove, tp1))) && finish(time);
+  };
+  let done = false;
+  if (bars) {
+    for (let i = 0; i < bars.time.length; i++) {
+      const t = bars.time[i]!;
+      if (t < from) {
+        // A limit already crossed at the scan close starts on the next bar, like a scan entry.
+        if (mode === 'fill' && from <= (limit?.from ?? -Infinity) && t + barMs === from) enteredWithin = !atOrPast(limitPrice, bars.close[i]!);
+        continue;
       }
+      if (t >= until) break;
+      const b = z.closed?.time === t ? z.closed : undefined;
+      done = reached(t, b?.open ?? bars.open[i]!, b?.high ?? bars.high[i]!, b?.low ?? bars.low[i]!);
+      if (done) break;
     }
   }
-  const { price, now } = z;
-  if (!ended && price != null && now !== undefined && now > from && now < until && reach(price, price)) {
-    until = Math.floor(now / z.barMs) * z.barMs + z.barMs;
-    ended = true;
+  const last = bars?.time[(bars?.time.length ?? 0) - 1] ?? -Infinity;
+  for (const b of done ? [] : [z.closed && z.closed.time > last ? z.closed : undefined, z.forming]) {
+    if (b && reached(b.time, b.open, b.high, b.low)) break;
   }
-  return { side: z.side, ideal, worst, from, until, ended, idealLabel: fromLimit ? 'Limit' : 'Entry', levels: z.levels };
+  const { now, price } = z;
+  if (!z.forming && now != null && price != null && now >= from && now < until) {
+    reached(barStart(now, z.timeframe ?? '4h'), price, price, price);
+  }
+  return { side: z.side, reference, oneToOne, from, until, ended, referenceLabel: fromLimit ? 'Limit' : 'Entry', levels };
 }
 
-/** The window as drawings: six faint bands, ideal to worst, and the ideal's line. */
-export function zoneParts(z: EntryZone): Part[] {
-  const step = (z.worst - z.ideal) / BANDS;
-  const bands: Part[] = Array.from({ length: BANDS }, (_, i) => ({
-    kind: 'rect',
-    points: [
-      { time: z.from, price: z.ideal + step * i },
-      { time: z.until, price: i === BANDS - 1 ? z.worst : z.ideal + step * (i + 1) },
-    ],
-    label: null,
-    style: { color: '#00000000', width: 1, fillOn: true, fill: `${mix(i / (BANDS - 1))}29` },
-  }));
-  const color = hex(GREEN);
-  const line: Part = {
-    kind: 'trendline',
-    points: [{ time: z.from, price: z.ideal }, { time: z.until, price: z.ideal }],
-    label: z.idealLabel,
-    style: { color, width: 1, textColor: color, priceLabels: true },
-  };
-  return [...bands, line];
+export function zoneParts(z: EntryZone, text = NEUTRAL, precision?: number): Part[] {
+  const edge = (price: number, label: string | null, style: Style = {}): Part => ({
+    kind: 'trendline', points: [{ time: z.from, price }, { time: z.until, price }], label,
+    style: { color: text, width: 1, textColor: text, ...style },
+  });
+  const reference = `${z.referenceLabel} ${formatPrice(z.reference, precision)}`;
+  if (z.reference === z.oneToOne) return [edge(z.reference, reference)];
+  const short = z.side === 'bear';
+  const lower = short ? z.oneToOne : z.reference;
+  return [{
+    kind: 'rect', points: [{ time: z.from, price: z.reference }, { time: z.until, price: z.oneToOne }],
+    label: null, style: { color: '#00000000', width: 1, fillOn: true, fill: `${text}1a` },
+  }, edge(z.reference, short ? reference : null), edge(z.oneToOne, short ? null : '1:1 TP2', { dash: 'dashed' }), {
+    // A flat transparent rectangle places the lower caption below its edge.
+    kind: 'rect', points: [{ time: z.from, price: lower }, { time: z.until, price: lower }],
+    label: short ? '1:1 TP2' : reference, style: { color: '#00000000', fillOn: false, textColor: text },
+  }];
 }
 
-/** The price's risk:reward to TP2 while the window is open, at its left edge at the price's height: the chart's live edge would cut it off, and its right edge is often out of view ahead. */
-export function rrPart(z: EntryZone, price: number | null, now: number): Part | null {
-  if (price === null || z.ended || now >= z.until) return null;
+export function rrPart(z: EntryZone, price: number | null, now: number, text = NEUTRAL, background = CHART_BACKGROUND): Part | null {
+  if (price === null || z.ended || now < z.from || now >= z.until) return null;
   const tp1 = z.levels.tp[0]!;
   if (z.side === 'bear' ? price <= tp1 : price >= tp1) return null;
   const rr = riskReward(z.side, price, z.levels);
   if (rr === null) return null;
-  // How far from the ideal toward the worst edge the price is, band by band.
-  const t = (price - z.ideal) / (z.worst - z.ideal);
-  const textColor = t <= 0 ? hex(GREEN) : t > 1 ? GREY : mix(Math.min(BANDS - 1, Math.floor(t * BANDS)) / (BANDS - 1));
-  return { kind: 'text', points: [{ time: z.from, price }], label: `R:R ${rr.toFixed(1)}`, style: { textColor, textSize: 12, textBg: '#000000a0' } };
+  const dimmed = z.side === 'bear' ? price < z.oneToOne : price > z.oneToOne;
+  return { kind: 'horizontal', points: [{ time: z.from, price }], label: `R:R ${rr.toFixed(1)}`,
+    style: { color: '#00000000', labelRight: true, labelLeft: true, textColor: dimmed ? `${text}a6` : text, textBg: `${background}cc` } };
+}
+
+/** Re-evaluate the half-open interval at its boundaries, even on a quiet feed. */
+export function watchWindowClock(from: number, until: number, tick: (now: number) => void): () => void {
+  let timer: ReturnType<typeof setTimeout>;
+  const schedule = (now: number) => {
+    const next = now < from ? from : until;
+    if (now < next) timer = setTimeout(() => {
+      const at = Date.now();
+      tick(at);
+      schedule(at);
+    }, Math.min(next - now, 2_147_483_647));
+  };
+  schedule(Date.now());
+  return () => clearTimeout(timer);
+}
+
+/** A pattern's side in the colours the chart gives a short and a long. */
+const PATTERN_COLOR = { bear: '#f23645', bull: '#089981' } as const;
+const FOUR_HOURS = 4 * 3_600_000;
+
+/**
+ * A pattern from the Signal panel as drawings: the line through its first two
+ * drives carried a little past the third, each drive ringed and numbered, and
+ * its trade with the window to enter it in (`entry-zone`).
+ */
+function patternParts(p: ShownPattern, zone: Part[] | null, text: string): Part[] {
+  const [first, second, third] = p.drives;
+  if (!first || !second || !third) return [];
+  const color = PATTERN_COLOR[p.side];
+  const slope = (second.price - first.price) / (second.at - first.at);
+  const end = third.at + Math.max(2, Math.round((third.at - first.at) * 0.12 / FOUR_HOURS)) * FOUR_HOURS;
+  return [
+    { kind: 'trendline', points: [{ time: first.at, price: first.price }, { time: end, price: first.price + slope * (end - first.at) }], label: null, style: { color: '#d1d4dc', width: 1.5 } },
+    ...p.drives.map((d, i) => ({ kind: 'circle', points: [{ time: d.at, price: d.price }], label: String(i + 1), style: { color, width: 2, textColor: color, fill: `${color}26` } })),
+    // The trade, from where it was entered: take-profits green, the stop red.
+    ...(p.levels && p.enteredAt != null
+      ? [...p.levels.tp.map((price, i) => ({ price, label: `TP${i + 1}`, color: '#089981' })), { price: p.levels.sl, label: 'SL', color: '#f23645' }].map((l) => ({
+          kind: 'ray',
+          points: [{ time: p.enteredAt!, price: l.price }],
+          label: l.label,
+          style: { color: l.color, width: 1, dash: 'dashed', textColor: l.color, priceLabels: true },
+        }))
+      : []),
+    // Where to enter, and until when; without one, the limit entry across the two days it waits.
+    ...(zone ?? []),
+    ...(!zone && p.limit?.until != null && p.limit.until > p.limit.from
+      ? [{ kind: 'trendline', points: [{ time: p.limit.from, price: p.limit.price }, { time: p.limit.until, price: p.limit.price }], label: `Limit ${formatPrice(p.limit.price)}`, style: { color: text, width: 1, textColor: text } }]
+      : []),
+  ];
+}
+
+export interface CandleEdge {
+  time: number;
+  open: number;
+  high: number;
+  low: number;
+}
+
+interface CandleUpdate {
+  market: string;
+  timeframe: string;
+  price: number;
+  precision?: number;
+  closed?: CandleEdge;
+  forming?: CandleEdge;
+}
+
+/** Reactive geometry for a single opening of a pattern, owned by that opening. */
+export function watchPattern(p: ShownPattern, tail: Accessor<CandleUpdate | undefined>, theme: Accessor<Record<string, string>>, load: (market: string, timeframe: string, bars: number, from: number) => Promise<Bars>) {
+  const timeframe = p.timeframe ?? '4h';
+  const barMs = tfMs(timeframe);
+  const { entry, enteredAt, levels } = p;
+  const input = entry != null && enteredAt != null && levels ? { ...p, entry, enteredAt, levels, timeframe, barMs } : null;
+  const plan = input && entryZone(input);
+  const latest = () => {
+    const b = tail();
+    return b?.market === p.market && b.timeframe === timeframe ? b : undefined;
+  };
+  const [history] = createResource(
+    () => plan ? latest()?.closed?.time ?? 0 : false,
+    () => load(p.market, timeframe, Math.max(3, Math.min(2000, Math.ceil((Date.now() - plan!.from) / barMs) + 2)), plan!.from - barMs).catch(() => null),
+  );
+  const [clock, setClock] = createSignal(Date.now());
+  if (plan && !plan.ended) onCleanup(watchWindowClock(plan.from, plan.until, setClock));
+  const background = () => (theme().background ?? CHART_BACKGROUND).slice(0, 7);
+  const text = createMemo(() => {
+    const color = theme()['ui.text'] ?? NEUTRAL;
+    return (readableOn(color, background()) ? color : theme().text ?? CHART_TEXT).slice(0, 7);
+  });
+  let hitUntil: number | undefined;
+  const zone = createMemo(() => {
+    if (!plan || !input) return null;
+    const tail = latest();
+    const next = entryZone({ ...input, bars: history.latest, closed: tail?.closed, forming: tail?.forming, hitUntil });
+    if (next?.ended) hitUntil = next.until;
+    return next;
+  }, null, { equals: (a, b) => a === b || (a != null && b != null && a.until === b.until && a.ended === b.ended) });
+  const precision = createMemo(() => latest()?.precision);
+  const drawings = createMemo(() => {
+    const z = zone();
+    return patternParts(p, z && zoneParts(z, text(), precision()), text());
+  });
+  const rr = createMemo(() => {
+    const z = zone();
+    const price = latest()?.price;
+    return z && rrPart(z, price ?? null, Math.max(clock(), Date.now()), text(), background());
+  });
+  return {
+    pattern: p,
+    drawings,
+    rr,
+    ready: () => !plan || (!history.loading && history.latest !== undefined),
+    until: plan?.until ?? p.limit?.until ?? enteredAt ?? p.drives.at(-1)?.at ?? 0,
+    barMs,
+  };
 }
