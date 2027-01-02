@@ -23,6 +23,7 @@ mod depth;
 mod discord;
 mod dns;
 mod drives;
+mod drives_forward;
 mod drawings;
 mod econ;
 mod favourites;
@@ -428,6 +429,7 @@ async fn main() -> anyhow::Result<()> {
             journal::start(work.clone(), &doh, catalog.clone());
             let site = Some(cli.site_url.trim().to_string()).filter(|s| !s.is_empty());
             signals::start(work.clone(), &doh, catalog.clone(), notify.clone(), site);
+            drives_forward::start(work.clone(), &doh);
             let training = training::Live::new();
             training::start(work.clone(), doh.clone(), training.clone());
             let presence = presence::Presence::start(&cli.admin_key, work.clone());
